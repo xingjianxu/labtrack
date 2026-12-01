@@ -1,0 +1,15 @@
+# LabTrack 开发准则
+
+从[计划索引](docs/plans/README.md)找到当前计划，再从[任务索引](docs/tasks/README.md)进入可领取的卡。在独立会话中先读卡上引用的[业务规则](docs/business.md)和[架构](docs/architecture.md)，按[开发流程](docs/development-workflow.md)核对远程状态与直接前置。
+
+## 界面
+
+Avoid unnecessary secondary labels and descriptions. Let the layout do the explaining.
+
+使用 React 与 mtone 构建任务界面。在确需编辑结构化正文的位置使用 mtone-blockeditor。保留完成操作所需的字段名、错误、权限反馈和状态变化提示。按角色的实际工作组织导航和表单。
+
+## 开工与交付
+
+每项实施工作对应一个真实 GitHub Issue、一张卡和独立 Worktree。[业务规则](docs/business.md)定义角色、数据和验收口径，[架构](docs/architecture.md)定义契约、依赖和运行环境，[开发流程](docs/development-workflow.md)定义领取、署名、验证和交付步骤。构建、测试和部署入口随本仓库交付，凭据由目标环境提供，远程写入按当前授权执行。
+
+在宿主机直接构建和测试。部署目标仅为共享开发环境。项目内使用通用工具和脚本，不引入容器、NixOS 配置或 flake 部署。涉及业务规则的修改须同时更新权威规则、受影响的卡与验收场景。
