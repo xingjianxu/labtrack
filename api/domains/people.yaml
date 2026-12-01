@@ -1,10 +1,15 @@
 people:
   get:
     operationId: listPeople
-    summary: 在组成员查询档案，管理员可按稳定 ID 选人开户
-    description: 同名者按独立档案返回。各项与详情使用相同的权限裁剪；管理员可读取开户状态、账号 ID 和兼任角色。
+    summary: 在组成员查询名册，管理员可按稳定 ID 选人开户
+    description: 含在组、离组及外部档案。同名者按独立档案返回，筛选条件取交集。各项与详情使用相同的权限裁剪；管理员可读取开户状态、账号 ID 和兼任角色。
     parameters:
       - {in: query, name: name, description: 按姓名子串筛选。, schema: {type: string}}
+      - {in: query, name: kind, schema: {$ref: '#/schemas/Kind'}}
+      - {in: query, name: inGroup, schema: {type: boolean}}
+      - {in: query, name: advisorId, schema: {$ref: '../openapi.yaml#/components/schemas/PersonId'}}
+      - {in: query, name: directionId, schema: {$ref: './directions.yaml#/schemas/DirectionId'}}
+      - {in: query, name: degree, schema: {$ref: '#/schemas/Degree'}}
     responses:
       '200':
         description: 符合条件的档案。
@@ -13,10 +18,14 @@ people:
             schema: {type: array, items: {$ref: '#/schemas/PersonView'}}
       '401': {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
       '403': {$ref: '../openapi.yaml#/components/responses/Forbidden'}
+      '422': {$ref: '../openapi.yaml#/components/responses/InvalidFields'}
   post:
     operationId: createPerson
-    summary: 管理员创建开户使用的人员档案
-    description: 最小信息为姓名和类别。组内人员默认在组，外部合作者不在组。学生学籍及联系资料可暂缺。
+    summary: 导师或管理员建档，秘书可补建外部作者
+    description: |
+      最小信息为姓名和类别。组内人员默认在组，外部合作者不在组。联系资料可暂缺。
+      只有学生档案可填写指导导师、研究方向、学号、学位和入学年月，均可暂缺。指导导师须为在组导师，方向须已存在。
+      仅外部合作者可填写署名单位；秘书仅可提交外部合作者的姓名、类别和署名单位。
     parameters:
       - {$ref: '../openapi.yaml#/components/parameters/Origin'}
     requestBody:
@@ -31,33 +40,116 @@ people:
               name: {$ref: '#/schemas/Text'}
               kind: {$ref: '#/schemas/Kind'}
               advisorId: {$ref: '../openapi.yaml#/components/schemas/PersonId'}
+              directionId: {$ref: './directions.yaml#/schemas/DirectionId'}
+              affiliation: {$ref: '#/schemas/Text'}
               studentNumber: {$ref: '#/schemas/Text'}
               degree: {$ref: '#/schemas/Degree'}
               enrollmentMonth: {$ref: '#/schemas/Month'}
               phone: {$ref: '#/schemas/Text'}
               homeAddress: {$ref: '#/schemas/Text'}
-          example: {name: 林宁, kind: student}
+          examples:
+            student: {value: {name: 林宁, kind: student}}
+            external: {value: {name: 林宁, kind: external, affiliation: 启明大学}}
     responses:
       '201': {$ref: '#/responses/Person'}
       '401': {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
       '403': {$ref: '../openapi.yaml#/components/responses/Forbidden'}
-      '422': {$ref: '../openapi.yaml#/components/responses/InvalidFields'}
+      '422':
+        description: 字段无效，例如在非学生档案上填写指导导师、研究方向、学号、学位或入学年月。
+        content:
+          application/json:
+            schema: {$ref: '../openapi.yaml#/components/schemas/ApiError'}
+            example: {code: INVALID_FIELDS, message: 请核对填写的字段}
 person:
   parameters:
     - {name: personId, in: path, required: true, schema: {$ref: '../openapi.yaml#/components/schemas/PersonId'}}
   get:
     operationId: getPerson
     summary: 按当前权限读取指定档案
+    description: 学生查看他人时仅获公开字段。兼任秘书不会增加对他人私密字段的读取权。
     responses:
       '200': {$ref: '#/responses/Person'}
       '401': {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
       '403': {$ref: '../openapi.yaml#/components/responses/Forbidden'}
       '404': {$ref: '../openapi.yaml#/components/responses/NotFound'}
+      '422': {$ref: '../openapi.yaml#/components/responses/InvalidFields'}
+  patch:
+    operationId: updatePerson
+    summary: 导师或管理员修订档案，秘书可修订外部作者署名信息
+    description: |
+      省略的字段沿用原值。学号、学位、入学年月、指导导师和方向限学生档案。
+      仅在组导师或管理员可修改指导导师及研究方向。用 null 解除对应关系，用非空 ID 分配在组导师或已有方向。
+      仅外部合作者可填写或清空署名单位；秘书仅可修改外部合作者的姓名和署名单位。
+      普通学生尝试为自己分配导师或方向时返回 403，原归属保持不变。
+    parameters:
+      - {$ref: '../openapi.yaml#/components/parameters/Origin'}
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            minProperties: 2
+            required: [version]
+            properties:
+              version: {$ref: '../openapi.yaml#/components/schemas/Revision'}
+              name: {$ref: '#/schemas/Text'}
+              advisorId:
+                description: |
+                  学位论文模块接入后，待审题目的处理权限与待办交接随指导关系在同一事务生效。
+                  原导师立即失去裁决权。有新导师时由其接手，原申请时间和流转历史保留。
+                oneOf: [{$ref: '../openapi.yaml#/components/schemas/PersonId'}, {type: 'null'}]
+              directionId: {oneOf: [{$ref: './directions.yaml#/schemas/DirectionId'}, {type: 'null'}]}
+              affiliation: {oneOf: [{$ref: '#/schemas/Text'}, {type: 'null'}]}
+              studentNumber: {$ref: '#/schemas/Text'}
+              degree: {$ref: '#/schemas/Degree'}
+              enrollmentMonth: {$ref: '#/schemas/Month'}
+              phone: {$ref: '#/schemas/Text'}
+              homeAddress: {$ref: '#/schemas/Text'}
+          examples:
+            assignAdvisor: {value: {version: 2, advisorId: a3876090-f6bf-413f-abb2-d978ad75ded9}}
+            assignDirection: {value: {version: 2, directionId: 7aa52cc0-27b1-44b1-a063-620630686536}}
+            clearDirection: {value: {version: 3, directionId: null}}
+            external: {value: {version: 1, affiliation: 启明大学}}
+    responses:
+      '200': {$ref: '#/responses/Person'}
+      '401': {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
+      '403': {$ref: '../openapi.yaml#/components/responses/Forbidden'}
+      '404': {$ref: '../openapi.yaml#/components/responses/NotFound'}
+      '409': {$ref: '../openapi.yaml#/components/responses/VersionConflict'}
+      '422':
+        description: 字段无效，例如不存在的方向、非在组导师、非学生档案上的指导导师、研究方向或学籍字段，以及未知字段。
+        content:
+          application/json:
+            schema: {$ref: '../openapi.yaml#/components/schemas/ApiError'}
+            example: {code: INVALID_FIELDS, message: 请核对填写的字段}
+  delete:
+    operationId: deletePerson
+    summary: 导师或管理员删除未被引用的档案，秘书仅可删除未被引用的外部档案
+    description: 账号、指导关系、组会、任务、项目或成果署名等仍引用该档案时保留人员及全部关联记录。
+    parameters:
+      - {in: query, name: version, required: true, schema: {$ref: '../openapi.yaml#/components/schemas/Revision'}}
+      - {$ref: '../openapi.yaml#/components/parameters/Origin'}
+    responses:
+      '204': {description: 档案已删除。}
+      '401': {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
+      '403': {$ref: '../openapi.yaml#/components/responses/Forbidden'}
+      '404': {$ref: '../openapi.yaml#/components/responses/NotFound'}
+      '409':
+        description: 档案版本已变化或仍有引用。
+        content:
+          application/json:
+            schema: {$ref: '../openapi.yaml#/components/schemas/ApiError'}
+            examples:
+              referenced: {value: {code: PERSON_REFERENCED, message: 档案仍被引用，不可删除}}
+              stale: {value: {code: STALE_VERSION, message: 记录已更新，请刷新}}
+      '422': {$ref: '../openapi.yaml#/components/responses/InvalidFields'}
 candidates:
   get:
     operationId: listStudentCandidates
     summary: 导师或管理员选择任务执行人或组会汇报人
-    description: 返回在组且账号已开通并启用的学生；尚未设密或首登资料未齐同样入选。尚未开户、账号禁用或已离组者不入选。
+    description: 返回在组且账号已开通并启用的学生；尚未设密或首登资料未齐同样入选。尚未开户、账号禁用、已离组人员及外部作者均不入选。
     responses:
       '200':
         description: 每份符合条件的档案返回一项公开的选人信息。
@@ -69,6 +161,25 @@ candidates:
               - {id: dbeaeddb-80eb-4221-b305-3b7ca898e042, name: 林宁}
       '401': {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
       '403': {$ref: '../openapi.yaml#/components/responses/Forbidden'}
+contributorCandidates:
+  get:
+    operationId: listContributorCandidates
+    summary: 在组成员选择成果署名或项目参与人员
+    description: 含组内成员、历史成员与外部合作者。无需开户，按人员 ID 区分重名；外部合作者可附署名单位。返回公开的选人字段。
+    parameters:
+      - {in: query, name: name, description: 按姓名子串筛选。, schema: {type: string}}
+    responses:
+      '200':
+        description: 符合条件的署名对象。外部合作者保留独立的人员 ID 和类别。
+        content:
+          application/json:
+            schema: {type: array, items: {$ref: '#/schemas/ContributorCandidate'}}
+            example:
+              - {id: 7e20680e-e8f4-4a08-a3ba-f3c4d318f721, name: 林宁, kind: student, inGroup: true}
+              - {id: dbeaeddb-80eb-4221-b305-3b7ca898e042, name: 林宁, kind: external, inGroup: false, affiliation: 启明大学}
+      '401': {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
+      '403': {$ref: '../openapi.yaml#/components/responses/Forbidden'}
+      '422': {$ref: '../openapi.yaml#/components/responses/InvalidFields'}
 profile:
   get:
     operationId: getMyStudentProfile
@@ -165,6 +276,16 @@ schemas:
     properties:
       id: {$ref: '../openapi.yaml#/components/schemas/PersonId'}
       name: {type: string}
+  ContributorCandidate:
+    type: object
+    additionalProperties: false
+    required: [id, name, kind, inGroup]
+    properties:
+      id: {$ref: '../openapi.yaml#/components/schemas/PersonId'}
+      name: {type: string}
+      kind: {$ref: '#/schemas/Kind'}
+      inGroup: {type: boolean}
+      affiliation: {$ref: '#/schemas/Text'}
   PrivateFields:
     type: object
     additionalProperties: false
@@ -185,7 +306,10 @@ schemas:
       kind: {$ref: '#/schemas/Kind'}
       inGroup: {type: boolean}
       advisorId: {type: [string, 'null'], format: uuid}
-      directionId: {type: [string, 'null'], format: uuid}
+      directionId: {oneOf: [{$ref: './directions.yaml#/schemas/DirectionId'}, {type: 'null'}]}
+      affiliation:
+        $ref: '#/schemas/Text'
+        description: 外部合作者的公开署名单位，有值时返回。
       degree: {oneOf: [{$ref: '#/schemas/Degree'}, {type: 'null'}]}
       enrollmentMonth: {oneOf: [{$ref: '#/schemas/Month'}, {type: 'null'}]}
       private:
@@ -197,7 +321,7 @@ schemas:
       actions:
         type: array
         uniqueItems: true
-        items: {type: string, enum: [open_account, manage_roles, complete_profile, edit_contact]}
+        items: {type: string, enum: [open_account, manage_roles, complete_profile, edit_contact, edit_person, delete_person]}
 responses:
   Person:
     description: 按当前有效身份裁剪的档案及其版本。
@@ -224,3 +348,11 @@ responses:
               <<: *public
               private: {loginEmail: lin@example.org, studentNumber: M26017, phone: '13900000017', homeAddress: 示例路17号}
               actions: [edit_contact]
+          assigned:
+            summary: 导师分配研究方向后读取学生档案
+            value:
+              <<: *public
+              version: 3
+              directionId: 7aa52cc0-27b1-44b1-a063-620630686536
+              private: {loginEmail: lin@example.org, studentNumber: M26017, phone: '13900000017', homeAddress: 示例路17号}
+              actions: [edit_person, delete_person]
