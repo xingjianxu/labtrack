@@ -1,0 +1,370 @@
+#!/usr/bin/env -S python3 -B
+"""Run identity-service acceptance against a binary inside one tools/test-run lease."""
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
+from datetime import datetime, timezone
+from hashlib import sha256
+from http.cookiejar import CookieJar
+import json
+import os
+from pathlib import Path
+import re
+import secrets
+import subprocess
+import sys
+import time
+from urllib.error import HTTPError, URLError
+from urllib.parse import parse_qs, quote, urlsplit
+from uuid import UUID
+from urllib.request import build_opener, HTTPCookieProcessor, ProxyHandler, Request
+
+from host_db import database_name, query
+from lease import resources
+
+
+def lease_config():
+    run_id = os.environ.get("LABTRACK_RUN_ID", "")
+    directory, db = resources(run_id)
+    url = os.environ["LABTRACK_DATABASE_URL"]
+    bind = os.environ["LABTRACK_BIND"]
+    if not re.fullmatch(r"127\.0\.0\.1:1510[2-9]", bind):
+        sys.exit("identity test requires a leased loopback port")
+    origin = "http://" + bind
+    if os.environ["LABTRACK_PUBLIC_URL"] != origin + "/":
+        sys.exit("public URL differs from the leased endpoint")
+    if os.environ["LABTRACK_UPLOAD_DIR"] != str(directory / "uploads") or database_name(url) != db:
+        sys.exit("identity test requires its own leased database and directory")
+    marker = query(url, """SELECT shobj_description(oid,'pg_database') FROM pg_database
+                           WHERE datname=current_database() AND pg_get_userbyid(datdba)=current_user""")
+    if marker != "labtrack-test:" + run_id:
+        sys.exit("database is missing its test lease marker")
+    return url, origin
+
+
+class Client:
+    def __init__(self, origin):
+        self.origin = origin
+        self.cookies = CookieJar()
+        self.opener = build_opener(ProxyHandler({}), HTTPCookieProcessor(self.cookies))
+
+    def request(self, method, path, data=None, *, status=200, code=None, headers=None):
+        payload = json.dumps(data).encode() if data is not None else None
+        hdr = {"Content-Type": "application/json", "Origin": self.origin, **(headers or {})}
+        req = Request(self.origin + "/api/" + path, data=payload, method=method, headers=hdr)
+        try:
+            response = self.opener.open(req, timeout=8)
+        except HTTPError as error:
+            response = error
+        with response:
+            raw = response.read()
+            self.status = response.status
+            expected = (status,) if isinstance(status, int) else status
+            if self.status not in expected:
+                raise AssertionError(f"{method} {path} expected HTTP {status}, got {response.status}")
+            body = json.loads(raw) if raw else None
+            if code is not None and (body["code"] != code or not body["message"]):
+                raise AssertionError(f"{method} {path} expected API error {code}")
+            return body
+
+
+@contextmanager
+def running(binary, origin):
+    subprocess.run([binary, "migrate"], check=True)
+    child = subprocess.Popen([binary, "serve"])
+    try:
+        deadline = time.monotonic() + 20
+        observer = Client(origin)
+        while True:
+            if child.poll() is not None:
+                raise RuntimeError("identity service exited before readiness")
+            try:
+                health = observer.request("GET", "health", status=(200, 503))
+                if observer.status == 200 and health["status"] == "ok":
+                    break
+            except URLError:
+                pass
+            if time.monotonic() >= deadline:
+                raise RuntimeError("identity service did not become healthy")
+            time.sleep(0.1)
+        yield health["sha"]
+    finally:
+        child.terminate()
+        try:
+            child.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            child.kill()
+            child.wait()
+
+
+SETUP = "password-setup"
+ACCOUNTS = "admin/accounts"
+CANDIDATES = "people/student-candidates"
+PROFILE = "me/student-profile"
+CONTACT = "me/contact"
+
+
+def bootstrap(binary, *args, succeeds=True):
+    result = subprocess.run([binary, "bootstrap-admin", *args], capture_output=True, text=True, timeout=15)
+    if (result.returncode == 0) != succeeds:
+        raise AssertionError(f"bootstrap-admin returned {result.returncode}, expected success={succeeds}")
+    return json.loads(result.stdout) if succeeds else None
+
+
+def setup_payload(opened, password, origin):
+    link = urlsplit(opened["setupUrl"])
+    assert link.scheme + "://" + link.netloc == origin and link.path == "/set-password"
+    fields = parse_qs(link.fragment, strict_parsing=True)
+    assert fields["personId"] == [opened["personId"]] and len(fields["token"]) == 1
+    assert datetime.fromisoformat(opened["expiresAt"].replace("Z", "+00:00")) > datetime.now(timezone.utc)
+    return {"personId": opened["personId"], "token": fields["token"][0], "password": password}
+
+
+def login(client, email, password, person_id, access):
+    session = client.request("POST", "session", {"email": email, "password": password})
+    assert session["access"] == access and session["real"] == session["effective"]
+    assert session["effective"]["personId"] == person_id
+    cookie, = client.cookies
+    assert cookie.name == "labtrack_session" and cookie.path == "/"
+    assert cookie.has_nonstandard_attr("HttpOnly")
+    assert cookie.get_nonstandard_attr("SameSite", "").lower() == "lax"
+    return cookie.value
+
+
+def create(admin, name, kind, **fields):
+    return admin.request("POST", "people", {"name": name, "kind": kind, **fields}, status=201)
+
+
+def opening(person, email):
+    return {"personId": person["id"], "personVersion": person["version"], "email": email}
+
+
+def open_account(admin, person, email):
+    result = admin.request("POST", ACCOUNTS, opening(person, email), status=201)
+    assert result["personId"] == person["id"]
+    return result
+
+
+def check_candidates(client, *people):
+    candidates = client.request("GET", CANDIDATES)
+    assert all(set(item) == {"id", "name"} for item in candidates)
+    assert sorted(item["id"] for item in candidates) == sorted(person["id"] for person in people)
+
+
+def role(admin, account, value, method):
+    path = f"{ACCOUNTS}/{account['id']}/roles/{value}?version={account['version']}"
+    return admin.request(method, path)
+
+
+def check_clipped(person):
+    private_keys = {"private", "account", "loginEmail", "studentNumber", "phone", "homeAddress"}
+    assert private_keys.isdisjoint(person), "private fields visible to student secretary"
+
+
+def check_accounts(binary, db, origin):
+    visitor = Client(origin)
+    visitor.request("GET", "session", status=401, code="UNAUTHENTICATED")
+    password = secrets.token_urlsafe(24)
+    audit_secrets = [password]
+    initial = bootstrap(binary, "--new", "首位管理员", "Admin@Example.test")
+    owner_id = str(UUID(initial["account"]["id"]))
+    owner_person = str(UUID(initial["personId"]))
+    bootstrap(binary, "--new", "另一管理者", "other@example.test", succeeds=False)
+    payload = setup_payload(initial, password, origin)
+    audit_secrets.append(payload["token"])
+    visitor.request("POST", SETUP, payload, status=204)
+    admin = Client(origin)
+    audit_secrets.append(login(admin, "admin@example.test", password, owner_person, "full"))
+    admin.request("POST", "people", {"name": "不应创建", "kind": "staff"},
+                  status=403, code="ORIGIN_DENIED", headers={"Origin": "https://example.invalid"})
+
+    student_a = create(admin, "同名学生", "student")
+    student_b = create(admin, "同名学生", "student", studentNumber="M26002", degree="phd",
+                       enrollmentMonth="2026-09", phone="13900000002", homeAddress="保密样例二号")
+    staff = create(admin, "专职成员", "staff")
+    external = create(admin, "外部作者", "external")
+    advisor_a = create(admin, "导师甲", "advisor")
+    advisor_b = create(admin, "导师乙", "advisor")
+    a_id, b_id = str(UUID(student_a["id"])), str(UUID(student_b["id"]))
+    assert a_id != b_id
+    same_name = "people?name=" + quote("同名学生")
+    assert {p["id"] for p in admin.request("GET", same_name)} == {a_id, b_id}
+    check_candidates(admin)
+    a_opened = open_account(admin, student_a, "  Student.A@Example.test ")
+    check_candidates(admin, student_a)
+    admin.request("POST", ACCOUNTS, opening(student_b, "STUDENT.A@example.test"),
+                  status=409, code="EMAIL_IN_USE")
+    admin.request("POST", ACCOUNTS, opening(external, "outside@example.test"),
+                  status=409, code="PERSON_INELIGIBLE")
+    current_a = admin.request("GET", f"people/{a_id}")
+    admin.request("POST", ACCOUNTS, opening(current_a, "second-a@example.test"),
+                  status=409, code="PERSON_ALREADY_BOUND")
+    admin.request("POST", ACCOUNTS, {**opening(student_b, "student.b@example.test"),
+                                     "personVersion": student_b["version"] + 1},
+                  status=409, code="STALE_VERSION")
+    b_opened = open_account(admin, student_b, "student.b@example.test")
+    check_candidates(admin, student_a, student_b)
+    b_account = str(UUID(b_opened["account"]["id"]))
+    query(db, f"UPDATE labtrack.account SET enabled=false WHERE id='{b_account}'")
+    check_candidates(admin, student_a)
+    query(db, f"UPDATE labtrack.account SET enabled=true WHERE id='{b_account}'")
+    check_candidates(admin, student_a, student_b)
+
+    # One student cannot use a token selected for her namesake. Two parallel
+    # redemptions of the correct pair may initialize only one credential.
+    a_password, b_password = secrets.token_urlsafe(24), secrets.token_urlsafe(24)
+    a_setup = setup_payload(a_opened, a_password, origin)
+    b_setup = setup_payload(b_opened, b_password, origin)
+    audit_secrets.extend((a_password, b_password, a_setup["token"], b_setup["token"]))
+    visitor.request("POST", SETUP, {**b_setup, "personId": a_id}, status=409, code="SETUP_UNAVAILABLE")
+    visitor.request("POST", SETUP, a_setup, status=204)
+    visitor.request("POST", SETUP, a_setup, status=409, code="SETUP_UNAVAILABLE")
+
+    def redeem():
+        client = Client(origin)
+        body = client.request("POST", SETUP, b_setup, status=(204, 409))
+        if client.status == 409:
+            assert body["code"] == "SETUP_UNAVAILABLE"
+        return client.status
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        attempts = [pool.submit(redeem) for _ in range(2)]
+        assert sorted(attempt.result() for attempt in attempts) == [204, 409]
+
+    staff_opened = open_account(admin, staff, "staff@example.test")
+    staff_account = str(UUID(staff_opened["account"]["id"]))
+    expired = setup_payload(staff_opened, password, origin)
+    audit_secrets.append(expired["token"])
+    query(db, f"UPDATE labtrack.password_setup SET expires_at=now()-interval '1 second' WHERE account_id='{staff_account}'")
+    visitor.request("POST", SETUP, expired, status=409, code="SETUP_UNAVAILABLE")
+    visitor.request("POST", "session", {"email": "staff@example.test", "password": password},
+                    status=401, code="INVALID_CREDENTIALS")
+
+    advisors = []
+    for person, email in [(advisor_a, "advisor.a@example.test"), (advisor_b, "advisor.b@example.test")]:
+        opened = open_account(admin, person, email)
+        advisor_password = secrets.token_urlsafe(24)
+        payload = setup_payload(opened, advisor_password, origin)
+        audit_secrets.extend((advisor_password, payload["token"]))
+        visitor.request("POST", SETUP, payload, status=204)
+        advisor = Client(origin)
+        audit_secrets.append(login(advisor, email, advisor_password, person["id"], "full"))
+        check_candidates(advisor, student_a, student_b)
+        assert advisor.request("GET", f"people/{b_id}")["private"]["studentNumber"] == "M26002"
+        advisors.append(advisor)
+
+    namesake = Client(origin)
+    audit_secrets.append(login(namesake, "student.b@example.test", b_password, b_id, "full"))
+    visitor.request("POST", "session", {"email": "student.a@example.test", "password": b_password},
+                    status=401, code="INVALID_CREDENTIALS")
+    member = Client(origin)
+    cookie = login(member, "STUDENT.A@example.test", a_password, a_id, "complete_profile")
+    audit_secrets.append(cookie)
+    verify_student_profile(member, a_id, b_id, advisor_b["id"])
+    audit_secrets.extend(["保密样例一号", "保密样例二号", "更新住址三号"])
+    verify_live_roles(admin, member, student_a, student_b, a_opened["account"])
+    verify_storage(db, a_id, b_id, a_setup["token"], cookie)
+    other_browser = Client(origin)
+    audit_secrets.append(login(other_browser, "student.a@example.test", a_password, a_id, "full"))
+    member.request("DELETE", "session", status=204)
+    assert not list(member.cookies)
+    Client(origin).request("GET", "session", status=401, code="UNAUTHENTICATED",
+                           headers={"Cookie": "labtrack_session=" + cookie})
+    assert other_browser.request("GET", "session")["effective"]["personId"] == a_id
+
+    query(db, f"UPDATE labtrack.person SET in_group=false WHERE id='{b_id}'")
+    check_candidates(advisors[0], student_a)
+    assert namesake.request("GET", "session")["access"] == "departed_read_only"
+    query(db, f"UPDATE labtrack.person SET in_group=false WHERE id='{owner_person}'")
+    assert admin.request("GET", "session")["access"] == "departed_read_only"
+    admin.request("POST", "people", {"name": "离组拒绝", "kind": "staff"}, status=403)
+    existing = advisors[1].request("GET", "session")["effective"]["accountId"]
+    recovery = bootstrap(binary, "--person", advisor_b["id"])
+    assert recovery["account"]["id"] == existing and recovery["personId"] == advisor_b["id"]
+    assert "admin" in advisors[1].request("GET", "session")["effective"]["roles"]
+    create(advisors[1], "恢复后建档", "staff")
+    verify_audit(db, owner_id, a_opened["account"]["id"], audit_secrets)
+
+
+def verify_student_profile(member, a_id, b_id, advisor_id):
+    member.request("GET", "people", status=403, code="PROFILE_REQUIRED")
+    member.request("GET", f"people/{b_id}", status=403, code="PROFILE_REQUIRED")
+    profile = member.request("GET", PROFILE)
+    assert profile["id"] == a_id and "complete_profile" in profile["actions"]
+    mandatory = {"version": profile["version"], "name": "同名学生", "studentNumber": "M26001",
+                 "degree": "master", "enrollmentMonth": "2026-09", "phone": "13900000001",
+                 "homeAddress": "保密样例一号"}
+    member.request("PUT", PROFILE, {**mandatory, "homeAddress": " "}, status=422, code="INVALID_FIELDS")
+    completed = member.request("PUT", PROFILE, mandatory)
+    assert completed["advisorId"] is None and "edit_contact" in completed["actions"]
+    assert member.request("GET", "session")["access"] == "full"
+    member.request("PUT", PROFILE, {**mandatory, "version": completed["version"]},
+                   status=409, code="PROFILE_ALREADY_COMPLETE")
+    for forbidden in ({"studentNumber": "M99999"}, {"advisorId": advisor_id}):
+        member.request("PATCH", CONTACT, {"version": completed["version"], **forbidden},
+                       status=422, code="INVALID_FIELDS")
+    contact = member.request("PATCH", CONTACT, {"version": completed["version"],
+                             "phone": "13900000009", "homeAddress": "更新住址三号"})
+    assert contact["private"] == {"studentNumber": "M26001", "loginEmail": "student.a@example.test",
+                                  "phone": "13900000009", "homeAddress": "更新住址三号"}
+    assert contact["advisorId"] is None
+    member.request("PATCH", CONTACT, {"version": completed["version"], "phone": "old"},
+                   status=409, code="STALE_VERSION")
+
+
+def verify_live_roles(admin, member, student_a, student_b, account):
+    b_id = student_b["id"]
+    member.request("GET", CANDIDATES, status=403)
+
+    account = role(admin, account, "secretary", "PUT")
+    assert member.request("GET", "session")["effective"]["roles"] == ["secretary"]
+    check_clipped(member.request("GET", f"people/{b_id}"))
+    listed = next(p for p in member.request("GET", "people?name=" + quote(student_b["name"])) if p["id"] == b_id)
+    check_clipped(listed)
+    account = role(admin, account, "admin", "PUT")
+    check_candidates(member, student_a, student_b)
+    assert member.request("GET", f"people/{b_id}")["private"]["loginEmail"] == "student.b@example.test"
+    account = role(admin, account, "admin", "DELETE")
+    member.request("GET", CANDIDATES, status=403)
+    check_clipped(member.request("GET", f"people/{b_id}"))
+    role(admin, account, "secretary", "DELETE")
+    assert member.request("GET", "session")["effective"]["roles"] == []
+
+
+def verify_storage(db, a_id, b_id, token, cookie):
+    rows = query(db, f"""SELECT person_id, login_email, password_hash LIKE '$argon2id$%'
+        FROM labtrack.account WHERE person_id IN ('{a_id}', '{b_id}') ORDER BY login_email""").splitlines()
+    assert rows == [a_id + "|student.a@example.test|t", b_id + "|student.b@example.test|t"]
+    unique = query(db, """SELECT a.attname FROM pg_index i JOIN pg_attribute a
+        ON a.attrelid=i.indrelid AND a.attnum=i.indkey[0]
+        WHERE i.indrelid='labtrack.account'::regclass AND i.indisunique AND i.indisvalid
+        AND i.indnkeyatts=1 AND i.indpred IS NULL AND a.attname IN ('person_id','login_email')
+        ORDER BY a.attname""")
+    assert set(unique.splitlines()) == {"login_email", "person_id"}
+    for table, value in (("password_setup", token), ("identity_session", cookie)):
+        digest = sha256(value.encode()).hexdigest()
+        assert query(db, f"""SELECT count(*) FROM labtrack.{table} t JOIN labtrack.account a
+            ON a.id=t.account_id WHERE a.person_id='{a_id}' AND encode(t.token_hash,'hex')='{digest}'""") == "1"
+
+
+def verify_audit(db, owner_id, member_account, secrets_to_exclude):
+    records = [json.loads(row) for row in query(db, "SELECT row_to_json(e) FROM labtrack.audit_event e").splitlines()]
+    text = json.dumps(records, ensure_ascii=False)
+    assert all(value not in text for value in secrets_to_exclude), "sensitive values found in audit"
+    success = [r for r in records if r["result"] == "success"]
+    assert sum(r["action"] == "bootstrap_admin" for r in success) == 2
+    assert any(r["action"] == "login" and r["result"] == "denied" for r in records)
+    for action, actor in [("open_account", owner_id), ("assign_role", owner_id),
+                          ("remove_role", owner_id), ("complete_profile", member_account),
+                          ("update_contact", member_account), ("logout", member_account)]:
+        assert any(r["action"] == action and r["real_account_id"] == actor and
+                   r["effective_account_id"] == actor and r["target_id"] for r in success), action
+
+
+if __name__ == "__main__":
+    if len(sys.argv) > 2 or not __debug__:
+        sys.exit("usage: tools/test-run tools/test-identity [SERVER_BINARY] (Python assertions enabled)")
+    db, origin = lease_config()
+    binary = Path(sys.argv[1] if len(sys.argv) == 2 else "bin/labtrack-server").resolve(strict=True)
+    with running(binary, origin) as sha:
+        check_accounts(binary, db, origin)
+    print("verified identity", sha, origin)
