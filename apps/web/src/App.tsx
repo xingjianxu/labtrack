@@ -11,6 +11,9 @@ import { MeetingStatsPage } from "./features/meetings/MeetingStatsPage";
 import { PresentationDetailPage } from "./features/meetings/PresentationDetailPage";
 import { MyProfilePage } from "./features/people/MyProfilePage";
 import { PeoplePage } from "./features/people/PeoplePage";
+import { NotificationsPage } from "./features/tasks/NotificationsPage";
+import { TaskDetailPage } from "./features/tasks/TaskDetailPage";
+import { TasksPage } from "./features/tasks/TasksPage";
 import { navigate, useRoute } from "./router";
 
 export function App() {
@@ -65,8 +68,15 @@ export function App() {
   let page: React.ReactNode = <PeoplePage />;
   const meetingMatch = /^\/meetings\/([0-9a-f-]{36})$/i.exec(pathname);
   const presentationMatch = /^\/presentations\/([0-9a-f-]{36})$/i.exec(pathname);
+  const taskMatch = /^\/tasks\/([0-9a-f-]{36})$/i.exec(pathname);
   if (session.access === "departed_read_only" || pathname === "/profile") {
     page = <MyProfilePage />;
+  } else if (taskMatch) {
+    page = <TaskDetailPage key={taskMatch[1]} taskId={taskMatch[1]} />;
+  } else if (pathname === "/tasks") {
+    page = <TasksPage />;
+  } else if (pathname === "/notifications") {
+    page = <NotificationsPage />;
   } else if (presentationMatch) {
     page = <PresentationDetailPage presentationId={presentationMatch[1]} />;
   } else if (meetingMatch) {

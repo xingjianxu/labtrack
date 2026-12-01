@@ -1,0 +1,198 @@
+#!/usr/bin/env -S python3 -B
+"""Verify task state, historical events and personal receipts over isolated HTTP."""
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+import runpy
+import subprocess
+import sys
+
+from host_db import query
+
+identity = runpy.run_path(str(Path(__file__).with_name("test-identity")))
+meetings = runpy.run_path(str(Path(__file__).with_name("test-meetings")))
+report = runpy.run_path(str(Path(__file__).with_name("test-meeting-report")))
+Client = identity["Client"]
+lease_config = identity["lease_config"]
+LeaseServer = report["LeaseServer"]
+bootstrap_admin = meetings["bootstrap_admin"]
+setup_account = meetings["setup_account"]
+
+
+def exercise(binary, db, origin, server):
+    admin, _ = bootstrap_admin(binary, origin)
+
+    def create(name, kind="student"):
+        return admin.request("POST", "people", {"name": name, "kind": kind}, status=201)
+
+    def open_account(person, email, complete_student=False):
+        return setup_account(admin, origin, person["id"], person["version"], email,
+                             complete_student=complete_student)
+
+    adv1_p, adv2_p = create("导师甲", "advisor"), create("导师乙", "advisor")
+    stu1_p, stu2_p = create("学生甲"), create("学生乙")
+    unopened = create("尚未开户学生")
+    pending = create("尚未补资料学生")
+    adv1, _ = open_account(adv1_p, "advisor1@example.test")
+    adv2, _ = open_account(adv2_p, "advisor2@example.test")
+    stu1, _ = open_account(stu1_p, "student1@example.test", True)
+    stu2, stu2_account = open_account(stu2_p, "student2@example.test", True)
+    pending_client, pending_account = open_account(pending, "pending@example.test")
+
+    def inbox(client):
+        return client.request("GET", "notifications")
+
+    def assign(assignee, **fields):
+        return adv1.request("POST", "tasks",
+                            {"title": "实验复现", "assigneeId": assignee["id"], **fields},
+                            status=201)
+
+    task = assign(stu1_p, dueDate="2000-01-01")
+    task_id = task["task"]["id"]
+    path = f"tasks/{task_id}"
+    assert task["task"]["status"] == "not_started"
+    assert task["task"]["priority"] == "medium"
+    assert task["task"]["completedAt"] is None and task["task"]["overdue"]
+    assert [e["kind"] for e in task["timeline"]] == ["created"]
+    assert [inbox(c)["unreadCount"] for c in (admin, adv1, adv2, stu1, stu2)] == [0, 0, 1, 1, 0]
+    assert stu2.request("GET", "tasks") == []
+    stu2.request("GET", path, status=404, code="NOT_FOUND")
+    receipt = inbox(stu1)["items"][0]["id"]
+    stu2.request("PUT", f"notifications/{receipt}/read", status=404, code="NOT_FOUND")
+    assert inbox(stu1)["unreadCount"] == 1
+
+    adv1.request("POST", "tasks", {"title": "无账号", "assigneeId": unopened["id"]},
+                 status=422, code="ASSIGNEE_INELIGIBLE")
+    pending_client.request("GET", "tasks", status=403, code="PROFILE_REQUIRED")
+    pending_client.request("GET", "notifications", status=403, code="PROFILE_REQUIRED")
+    pending_task = assign(pending)["task"]
+    assert pending_task["assignee"]["id"] == pending["id"]
+    assert query(db, "SELECT count(*) FROM labtrack.notification "
+                 f"WHERE recipient_account_id='{pending_account}' AND source_id='{pending_task['id']}'") == "1"
+    query(db, f"UPDATE labtrack.account SET enabled=false WHERE id='{pending_account}'")
+    adv1.request("POST", "tasks", {"title": "已禁用", "assigneeId": pending["id"]},
+                 status=422, code="ASSIGNEE_INELIGIBLE")
+
+    def change(client, version, state, **kwargs):
+        return client.request("POST", path + "/status", {"version": version, "status": state,
+                                                       **kwargs.pop("fields", {})}, **kwargs)
+
+    def state_counts():
+        return (adv1.request("GET", path), [inbox(c) for c in (admin, adv1, adv2, stu1, stu2)])
+
+    unchanged = state_counts()
+    stu1.request("PATCH", path, {"version": 1, "title": "试图编辑"}, status=403, code="FORBIDDEN")
+    change(stu1, 1, "completed", status=403, code="FORBIDDEN")
+    stu1.request("POST", path + "/status", {"version": 1, "status": "in_progress"},
+                 status=403, code="ORIGIN_DENIED", headers={"Origin": "http://other.test"})
+    assert state_counts() == unchanged
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        submitted = list(pool.map(lambda _: change(stu1, 1, "pending_review"), range(2)))
+    assert submitted[0] == submitted[1] and len(submitted[0]["timeline"]) == 2
+    change(adv2, 1, "returned", status=409, code="STALE_VERSION")
+    returned = change(adv2, 2, "returned", fields={"note": "请补对照组"})
+    assert returned["timeline"][-1]["note"] == "请补对照组"
+    assert change(stu1, 3, "pending_review")["task"]["version"] == 4
+    completed = change(adv2, 4, "completed")
+    assert completed["task"]["completedAt"] == completed["timeline"][-1]["occurredAt"]
+    assert completed["task"]["overdue"] is False
+    assert change(adv2, 4, "completed") == completed
+    change(stu1, 5, "pending_review", status=409, code="INVALID_TASK_TRANSITION")
+    assert len(completed["timeline"]) == 5
+    assert [e["actor"]["id"] for e in completed["timeline"]] == [
+        adv1_p["id"], stu1_p["id"], adv2_p["id"], stu1_p["id"], adv2_p["id"]
+    ]
+    assert all(e["assignee"]["id"] == stu1_p["id"] for e in completed["timeline"])
+    assert [e["beforeStatus"] for e in completed["timeline"]] == [
+        None, "not_started", "pending_review", "returned", "pending_review"
+    ]
+    assert [inbox(c)["unreadCount"] for c in (admin, adv1, adv2, stu1, stu2)] == [0, 4, 4, 3, 0]
+    reopened = change(admin, 5, "in_progress")
+    assert reopened["task"]["completedAt"] is None and reopened["task"]["overdue"]
+    assert change(admin, 6, "completed")["task"]["version"] == 7
+
+    admin.request("PUT", f"admin/accounts/{stu2_account}/roles/secretary?version=1")
+    stu2.request("POST", "tasks", {"title": "选别人", "assigneeId": stu1_p["id"]},
+                 status=403, code="FORBIDDEN")
+    own = stu2.request("POST", "tasks", {"title": "自建任务"}, status=201)
+    own_path = "tasks/" + own["task"]["id"]
+    student_edit = {"version": 1, "title": "自建任务修订", "priority": "high", "description": "复现记录"}
+    edited = stu2.request("PATCH", own_path, student_edit)
+    assert edited["task"]["title"] == student_edit["title"]
+    assert edited["timeline"][-1]["changedFields"] == ["title", "description", "priority"]
+    assert stu2.request("PATCH", own_path, student_edit) == edited
+    stu2.request("PATCH", own_path, {"version": 2, "dueDate": None}, status=403, code="FORBIDDEN")
+    stu2.request("POST", own_path + "/status", {"version": 2, "status": "completed"},
+                 status=403, code="FORBIDDEN")
+    assert stu2.request("GET", own_path) == edited
+
+    before = inbox(stu1)
+    unread = before["unreadCount"]
+    assert stu1.request("PUT", f"notifications/{receipt}/read")["unreadCount"] == unread - 1
+    after_read = inbox(stu1)
+    assert stu1.request("PUT", f"notifications/{receipt}/read")["unreadCount"] == unread - 1
+    assert inbox(stu1) == after_read
+    adv1_before = inbox(adv1)
+    assert stu1.request("PUT", "notifications/read-all")["unreadCount"] == 0
+    after_all = inbox(stu1)
+    assert len(after_all["items"]) == len(before["items"])
+    assert stu1.request("PUT", "notifications/read-all")["unreadCount"] == 0
+    assert inbox(adv1) == adv1_before
+    server.stop()
+    server.start()
+    assert inbox(stu1) == after_all
+    assert stu1.request("GET", path)["task"]["version"] == 7
+
+    # Check each student transition against a distinct manager-restored starting state.
+    matrix = {
+        "not_started": {"in_progress", "pending_review"},
+        "in_progress": {"pending_review"},
+        "pending_review": {"in_progress"},
+        "returned": {"in_progress", "pending_review"},
+        "completed": set(),
+    }
+    matrix_task = assign(stu2_p)["task"]
+    matrix_path = f"tasks/{matrix_task['id']}"
+    for start, allowed in matrix.items():
+        for end in matrix:
+            current = admin.request("GET", matrix_path)["task"]["version"]
+            admin.request("POST", matrix_path + "/status", {"version": current, "status": start})
+            before = stu2.request("GET", matrix_path)
+            assert set(before["task"]["permissions"]["transitions"]) == allowed
+            request = {"version": before["task"]["version"], "status": end}
+            if end in allowed:
+                after = stu2.request("POST", matrix_path + "/status", request)
+                assert after["task"]["status"] == end and len(after["timeline"]) == len(before["timeline"]) + 1
+            elif end not in {"in_progress", "pending_review"}:
+                stu2.request("POST", matrix_path + "/status", request, status=403, code="FORBIDDEN")
+            elif end == start:
+                assert stu2.request("POST", matrix_path + "/status", request) == before
+            else:
+                stu2.request("POST", matrix_path + "/status", request, status=409, code="INVALID_TASK_TRANSITION")
+
+    # Seed a successor assignee in the leased DB to exercise the visibility boundary used by #35.
+    query(db, f"UPDATE labtrack.task SET assignee_id='{stu2_p['id']}' WHERE id='{task_id}'")
+    stu1.request("GET", path, status=404, code="NOT_FOUND")
+    assert len(inbox(stu1)["items"]) == len(after_all["items"])
+    assert all(item["source"] is None for item in inbox(stu1)["items"])
+    successor = stu2.request("GET", path)
+    assert all(event["assignee"]["id"] == stu1_p["id"] for event in successor["timeline"])
+
+    query(db, f"UPDATE labtrack.person SET in_group=false WHERE id='{stu1_p['id']}'")
+    stu1.request("GET", path, status=403, code="FORBIDDEN")
+    stu1.request("GET", "notifications", status=403, code="FORBIDDEN")
+    stu1.request("PUT", "notifications/read-all", status=403, code="FORBIDDEN")
+
+
+if __name__ == "__main__":
+    binary = Path(sys.argv[1] if len(sys.argv) == 2 else "bin/labtrack-server").resolve(strict=True)
+    db, origin = lease_config()
+    subprocess.run([str(binary), "migrate"], check=True)
+    server = LeaseServer(binary, origin)
+    try:
+        server.start()
+        exercise(binary, db, origin, server)
+        print("verified assignment, self-creation, permissions, timeline, receipts and restart",
+              server.sha, origin)
+    finally:
+        server.stop()

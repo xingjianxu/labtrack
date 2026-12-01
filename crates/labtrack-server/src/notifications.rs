@@ -1,0 +1,212 @@
+use crate::{
+    api::{ApiError, ApiResult, Params},
+    identity::{App, Principal, protected},
+    tasks::Access,
+};
+use axum::{
+    Json, Router,
+    extract::State,
+    http::HeaderMap,
+    routing::{get, put},
+};
+use chrono::{DateTime, Utc};
+use serde::Serialize;
+use sqlx::{PgConnection, Postgres, Transaction};
+use uuid::Uuid;
+
+pub fn routes(app: App) -> Router {
+    protected(
+        Router::new()
+            .route("/notifications", get(list))
+            .route("/notifications/{notificationId}/read", put(read_one))
+            .route("/notifications/read-all", put(read_all))
+            .with_state(app.clone()),
+        app,
+    )
+}
+
+pub(crate) struct Delivery<'a> {
+    pub event_id: Uuid,
+    pub source_kind: &'a str,
+    pub source_id: Uuid,
+    /// Use a message that remains safe to display after source access is lost.
+    pub message: &'a str,
+    pub occurred_at: DateTime<Utc>,
+    pub broadcast_advisors: bool,
+    pub directed_people: &'a [Uuid],
+}
+
+/// Call in the transaction that writes the business event. A direct and broadcast
+/// match for the same enabled member produce one personal receipt.
+pub(crate) async fn dispatch(
+    db: &mut PgConnection,
+    principal: &Principal,
+    delivery: Delivery<'_>,
+) -> ApiResult<()> {
+    sqlx::query(
+        "INSERT INTO labtrack.notification
+            (event_id, recipient_account_id, source_kind, source_id, message, created_at)
+         SELECT $1, a.id, $2, $3, $4, $5
+         FROM labtrack.account a JOIN labtrack.person p ON p.id = a.person_id
+         WHERE a.enabled AND p.in_group
+         AND (p.id = ANY($6) OR ($7 AND p.kind = 'advisor' AND a.id <> $8))
+         ON CONFLICT (event_id, recipient_account_id) DO NOTHING",
+    )
+    .bind(delivery.event_id)
+    .bind(delivery.source_kind)
+    .bind(delivery.source_id)
+    .bind(delivery.message)
+    .bind(delivery.occurred_at)
+    .bind(delivery.directed_people)
+    .bind(delivery.broadcast_advisors)
+    .bind(principal.effective.account_id)
+    .execute(db)
+    .await?;
+    Ok(())
+}
+
+#[derive(sqlx::FromRow)]
+struct Receipt {
+    id: Uuid,
+    source_kind: String,
+    source_id: Uuid,
+    message: String,
+    created_at: DateTime<Utc>,
+    read_at: Option<DateTime<Utc>>,
+    task_assignee_id: Option<Uuid>,
+}
+
+#[derive(Serialize)]
+struct Source {
+    kind: String,
+    id: Uuid,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Notification {
+    id: Uuid,
+    message: String,
+    created_at: DateTime<Utc>,
+    read_at: Option<DateTime<Utc>>,
+    source: Option<Source>,
+}
+
+impl Receipt {
+    fn view(self, access: Option<Access>) -> Notification {
+        let visible = match self.source_kind.as_str() {
+            "task" => self
+                .task_assignee_id
+                .is_some_and(|id| access.is_some_and(|access| access.reader(id))),
+            _ => false,
+        };
+        Notification {
+            id: self.id,
+            message: self.message,
+            created_at: self.created_at,
+            read_at: self.read_at,
+            source: visible.then_some(Source {
+                kind: self.source_kind,
+                id: self.source_id,
+            }),
+        }
+    }
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Inbox {
+    items: Vec<Notification>,
+    unread_count: usize,
+}
+
+async fn principal_in<'a>(
+    app: &'a App,
+    headers: &HeaderMap,
+) -> ApiResult<(Transaction<'a, Postgres>, Principal)> {
+    let mut tx = app.pool.begin().await?;
+    let principal = Principal::load(&mut tx, headers).await?;
+    principal.full()?;
+    Ok((tx, principal))
+}
+
+async fn list(State(app): State<App>, headers: HeaderMap) -> ApiResult<Json<Inbox>> {
+    let (mut tx, principal) = principal_in(&app, &headers).await?;
+    let rows = sqlx::query_as::<_, Receipt>(
+        "SELECT n.*, t.assignee_id AS task_assignee_id FROM labtrack.notification n
+         LEFT JOIN labtrack.task t ON n.source_kind = 'task' AND t.id = n.source_id
+         WHERE n.recipient_account_id = $1 ORDER BY n.created_at DESC, n.id",
+    )
+    .bind(principal.effective.account_id)
+    .fetch_all(&mut *tx)
+    .await?;
+    let unread_count = rows.iter().filter(|row| row.read_at.is_none()).count();
+    let access = Access::for_principal(&principal).ok();
+    Ok(Json(Inbox {
+        items: rows.into_iter().map(|row| row.view(access)).collect(),
+        unread_count,
+    }))
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct UnreadCount {
+    unread_count: i64,
+}
+
+async fn count_unread(db: &mut PgConnection, account: Uuid) -> ApiResult<Json<UnreadCount>> {
+    let unread_count = sqlx::query_scalar(
+        "SELECT count(*) FROM labtrack.notification WHERE recipient_account_id = $1 AND read_at IS NULL",
+    )
+    .bind(account)
+    .fetch_one(db)
+    .await?;
+    Ok(Json(UnreadCount { unread_count }))
+}
+
+async fn read_one(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Params(id): Params<Uuid>,
+) -> ApiResult<Json<UnreadCount>> {
+    let (mut tx, principal) = principal_in(&app, &headers).await?;
+    let account = principal.effective.account_id;
+    let changed = sqlx::query(
+        "UPDATE labtrack.notification SET read_at = clock_timestamp()
+         WHERE id = $1 AND recipient_account_id = $2 AND read_at IS NULL",
+    )
+    .bind(id)
+    .bind(account)
+    .execute(&mut *tx)
+    .await?;
+    if changed.rows_affected() == 0 {
+        let owned: bool = sqlx::query_scalar(
+            "SELECT EXISTS(SELECT 1 FROM labtrack.notification WHERE id = $1 AND recipient_account_id = $2)",
+        )
+        .bind(id)
+        .bind(account)
+        .fetch_one(&mut *tx)
+        .await?;
+        if !owned {
+            return Err(ApiError::missing());
+        }
+    }
+    let result = count_unread(&mut tx, account).await?;
+    tx.commit().await?;
+    Ok(result)
+}
+
+async fn read_all(State(app): State<App>, headers: HeaderMap) -> ApiResult<Json<UnreadCount>> {
+    let (mut tx, principal) = principal_in(&app, &headers).await?;
+    let account = principal.effective.account_id;
+    sqlx::query(
+        "UPDATE labtrack.notification SET read_at = statement_timestamp()
+         WHERE recipient_account_id = $1 AND read_at IS NULL",
+    )
+    .bind(account)
+    .execute(&mut *tx)
+    .await?;
+    let result = count_unread(&mut tx, account).await?;
+    tx.commit().await?;
+    Ok(result)
+}

@@ -65,6 +65,8 @@ LABTRACK_TLS_CERT='/var/lib/acme/wlab.132140.xyz/fullchain.pem'
 LABTRACK_TLS_KEY='/var/lib/acme/wlab.132140.xyz/key.pem'
 ```
 
+任务截止日按 `LABTRACK_TASK_TIME_ZONE` 指定的 PostgreSQL 时区计算，默认 `Asia/Shanghai`。
+
 专用测试角色 `labtrack_rebuild_test` 具有 LOGIN、CREATEDB 权限，无超级用户权限。其维护连接指向同一宿主的 `postgres` 库，由 `/data/labtrack/test.env`（0600）提供 `LABTRACK_TEST_ADMIN_URL`。测试根目录 `/data/labtrack/test/` 归运行用户所有，权限 0700。在检出根目录执行以下门禁。
 
 ```bash

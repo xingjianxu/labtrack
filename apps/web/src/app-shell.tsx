@@ -2,6 +2,7 @@ import * as React from "react";
 import { AppLayout, NavGroup, NavItem, Status, Text, Title } from "@bixlab/mtone";
 import { KIND_LABELS, ROLE_LABELS } from "./api";
 import { useSession } from "./auth";
+import { canManageTasks } from "./features/tasks/TaskFields";
 import { navigate, useRoute } from "./router";
 
 export function AppShell({ children }: { children: React.ReactNode }) {
@@ -30,6 +31,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <>
           {session?.access === "full" && (
             <NavGroup label="工作区">
+              {(canManageTasks(actor) || actor?.kind === "student") && (
+                <NavItem active={pathname === "/tasks" || pathname.startsWith("/tasks/")} onClick={() => navigate("/tasks")}>
+                  任务
+                </NavItem>
+              )}
               <NavItem
                 active={pathname.startsWith("/meetings") || pathname.startsWith("/presentations")}
                 onClick={() => navigate("/meetings")}
@@ -51,6 +57,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </NavGroup>
           )}
           <NavGroup label="账号">
+            {session?.access === "full" && (
+              <NavItem active={pathname === "/notifications"} onClick={() => navigate("/notifications")}>
+                个人通知
+              </NavItem>
+            )}
             <NavItem active={pathname === "/profile"} onClick={() => navigate("/profile")}>
               我的资料
             </NavItem>
