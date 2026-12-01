@@ -314,6 +314,155 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/meetings": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 在组成员查询组会排期列表 */
+        get: operations["listMeetings"];
+        put?: never;
+        /**
+         * 导师或管理员创建组会并指定初始参会名册
+         * @description 每场至少一位在组参会者，外部合作者与已离组成员不可入选。
+         */
+        post: operations["createMeeting"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/meetings/{meetingId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                meetingId: components["parameters"]["MeetingId"];
+            };
+            cookie?: never;
+        };
+        /** 读取组会详情、参会名册与有序汇报议程 */
+        get: operations["getMeeting"];
+        put?: never;
+        post?: never;
+        /** 删除无已保存有效材料且无人工评分修订记录的空组会 */
+        delete: operations["deleteMeeting"];
+        options?: never;
+        head?: never;
+        /** 导师或管理员修改组会日期或主题 */
+        patch: operations["updateMeeting"];
+        trace?: never;
+    };
+    "/api/meetings/{meetingId}/attendees": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                meetingId: components["parameters"]["MeetingId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * 更新本场参会名册，保留已到场标记
+         * @description 至少保留一位在组参会者，且当前已有汇报安排的学生不可移出参会名册。
+         */
+        put: operations["setMeetingAttendees"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/meetings/{meetingId}/attendees/{personId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                meetingId: components["parameters"]["MeetingId"];
+                personId: components["schemas"]["PersonId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** 记录参会成员的实际到场状态 */
+        patch: operations["setAttendance"];
+        trace?: never;
+    };
+    "/api/meetings/{meetingId}/presentations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                meetingId: components["parameters"]["MeetingId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 安排一名在组在读且已开户的学生汇报并追加至议程末尾
+         * @description 同事务自动将该汇报人加入本场参会名册；同场同一学生仅允许一份汇报。
+         */
+        post: operations["addPresentation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/meetings/{meetingId}/presentations/{presentationId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                meetingId: components["parameters"]["MeetingId"];
+                presentationId: components["parameters"]["PresentationId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** 删除无已保存有效材料且无人工评分修订记录的空汇报 */
+        delete: operations["deletePresentation"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/meetings/{meetingId}/presentations/{presentationId}/move": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                meetingId: components["parameters"]["MeetingId"];
+                presentationId: components["parameters"]["PresentationId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 在本场组会内上移或下移汇报顺序
+         * @description 仅影响本场顺序；排在首位时上移或排在末位时下移均保持原序。
+         */
+        post: operations["movePresentation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -434,6 +583,48 @@ export interface components {
              * @description 上传时的有效账号 ID。
              */
             uploaderId: string;
+        };
+        /** @description 组会举行日期（YYYY-MM-DD）。 */
+        MeetingDate: string;
+        MeetingSummary: {
+            /** Format: uuid */
+            id: string;
+            version: components["schemas"]["Revision"];
+            heldDate: components["schemas"]["MeetingDate"];
+            title: string;
+            attendeeCount: number;
+            attendedCount: number;
+            presentationCount: number;
+        };
+        MeetingTitle: string;
+        MeetingAttendee: {
+            personId: components["schemas"]["PersonId"];
+            name: string;
+            kind: components["schemas"]["Kind"];
+            attended: boolean;
+            hasPresentation: boolean;
+        };
+        /** @enum {string} */
+        PresentationKind: "work" | "literature";
+        PresentationItem: {
+            /** Format: uuid */
+            id: string;
+            version: components["schemas"]["Revision"];
+            presenterId: components["schemas"]["PersonId"];
+            presenterName: string;
+            kind: components["schemas"]["PresentationKind"];
+            position: number;
+            actions: ("reorder_presentation" | "delete_presentation")[];
+        };
+        MeetingDetail: {
+            /** Format: uuid */
+            id: string;
+            version: components["schemas"]["Revision"];
+            heldDate: components["schemas"]["MeetingDate"];
+            title: string;
+            attendees: components["schemas"]["MeetingAttendee"][];
+            presentations: components["schemas"]["PresentationItem"][];
+            actions: ("manage_meeting" | "delete_meeting")[];
         };
     };
     responses: {
@@ -665,6 +856,50 @@ export interface components {
                 "application/json": components["schemas"]["ApiError"];
             };
         };
+        /** @description 组会排期、参会与有序汇报详情。 */
+        MeetingDetail: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "id": "94f8f54c-1194-41c8-bd95-84bc75b6f36d",
+                 *       "version": 1,
+                 *       "heldDate": "2026-12-08",
+                 *       "title": "第 12 周组会",
+                 *       "attendees": [
+                 *         {
+                 *           "personId": "7e20680e-e8f4-4a08-a3ba-f3c4d318f721",
+                 *           "name": "林宁",
+                 *           "kind": "student",
+                 *           "attended": false,
+                 *           "hasPresentation": true
+                 *         }
+                 *       ],
+                 *       "presentations": [
+                 *         {
+                 *           "id": "f044e96c-4d00-4bd9-b706-24f4c66317ec",
+                 *           "version": 1,
+                 *           "presenterId": "7e20680e-e8f4-4a08-a3ba-f3c4d318f721",
+                 *           "presenterName": "林宁",
+                 *           "kind": "work",
+                 *           "position": 1,
+                 *           "actions": [
+                 *             "reorder_presentation",
+                 *             "delete_presentation"
+                 *           ]
+                 *         }
+                 *       ],
+                 *       "actions": [
+                 *         "manage_meeting",
+                 *         "delete_meeting"
+                 *       ]
+                 *     }
+                 */
+                "application/json": components["schemas"]["MeetingDetail"];
+            };
+        };
     };
     parameters: {
         /**
@@ -684,6 +919,8 @@ export interface components {
          * @example 汇报.pdf
          */
         Filename: string;
+        MeetingId: string;
+        PresentationId: string;
     };
     requestBodies: {
         /** @description 原始文件字节；Content-Type 声明该文件的具体 MIME 类型，允许的类型和长度上限来自归属、用途的环境配置。浏览器直接发送 File 或 Blob 作为请求体。 */
@@ -1430,6 +1667,370 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["Hidden"];
             409: components["responses"]["Conflict"];
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    listMeetings: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 按举行日期倒序返回的组会摘要。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MeetingSummary"][];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    createMeeting: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "heldDate": "2026-12-08",
+                 *       "title": "第 12 周组会",
+                 *       "attendeeIds": [
+                 *         "7e20680e-e8f4-4a08-a3ba-f3c4d318f721"
+                 *       ]
+                 *     }
+                 */
+                "application/json": {
+                    heldDate: components["schemas"]["MeetingDate"];
+                    title: components["schemas"]["MeetingTitle"];
+                    attendeeIds: components["schemas"]["PersonId"][];
+                };
+            };
+        };
+        responses: {
+            201: components["responses"]["MeetingDetail"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    getMeeting: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                meetingId: components["parameters"]["MeetingId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["MeetingDetail"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    deleteMeeting: {
+        parameters: {
+            query: {
+                version: components["schemas"]["Revision"];
+            };
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path: {
+                meetingId: components["parameters"]["MeetingId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 空组会已删除。 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description 版本冲突或组会已包含有效材料／人工评分／纪要不可删除。 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    updateMeeting: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path: {
+                meetingId: components["parameters"]["MeetingId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "version": 1,
+                 *       "title": "第 12 周专题组会"
+                 *     }
+                 */
+                "application/json": {
+                    version: components["schemas"]["Revision"];
+                    heldDate?: components["schemas"]["MeetingDate"];
+                    title?: components["schemas"]["MeetingTitle"];
+                };
+            };
+        };
+        responses: {
+            200: components["responses"]["MeetingDetail"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["VersionConflict"];
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    setMeetingAttendees: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path: {
+                meetingId: components["parameters"]["MeetingId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "version": 1,
+                 *       "attendeeIds": [
+                 *         "7e20680e-e8f4-4a08-a3ba-f3c4d318f721"
+                 *       ]
+                 *     }
+                 */
+                "application/json": {
+                    version: components["schemas"]["Revision"];
+                    attendeeIds: components["schemas"]["PersonId"][];
+                };
+            };
+        };
+        responses: {
+            200: components["responses"]["MeetingDetail"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description 版本冲突或尝试移出当前汇报人。 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    setAttendance: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path: {
+                meetingId: components["parameters"]["MeetingId"];
+                personId: components["schemas"]["PersonId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "attended": true
+                 *     }
+                 */
+                "application/json": {
+                    attended: boolean;
+                };
+            };
+        };
+        responses: {
+            200: components["responses"]["MeetingDetail"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    addPresentation: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path: {
+                meetingId: components["parameters"]["MeetingId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "presenterId": "7e20680e-e8f4-4a08-a3ba-f3c4d318f721",
+                 *       "kind": "work"
+                 *     }
+                 */
+                "application/json": {
+                    presenterId: components["schemas"]["PersonId"];
+                    kind: components["schemas"]["PresentationKind"];
+                };
+            };
+        };
+        responses: {
+            201: components["responses"]["MeetingDetail"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description 同一学生已在本场安排汇报或汇报人不符合在组在读已开户条件。 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    deletePresentation: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path: {
+                meetingId: components["parameters"]["MeetingId"];
+                presentationId: components["parameters"]["PresentationId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["MeetingDetail"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description 该汇报已有保存材料或人工评分记录，不可删除。 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "PRESENTATION_NOT_EMPTY",
+                     *       "message": "汇报已有保存材料或评分记录，不可删除"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    movePresentation: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path: {
+                meetingId: components["parameters"]["MeetingId"];
+                presentationId: components["parameters"]["PresentationId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "direction": "up"
+                 *     }
+                 */
+                "application/json": {
+                    /** @enum {string} */
+                    direction: "up" | "down";
+                };
+            };
+        };
+        responses: {
+            200: components["responses"]["MeetingDetail"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             422: components["responses"]["InvalidFields"];
         };
     };

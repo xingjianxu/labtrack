@@ -1,0 +1,343 @@
+meetings:
+  get:
+    operationId: listMeetings
+    summary: 在组成员查询组会排期列表
+    responses:
+      '200':
+        description: 按举行日期倒序返回的组会摘要。
+        content:
+          application/json:
+            schema: {type: array, items: {$ref: '#/schemas/MeetingSummary'}}
+      '401': {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
+      '403': {$ref: '../openapi.yaml#/components/responses/Forbidden'}
+  post:
+    operationId: createMeeting
+    summary: 导师或管理员创建组会并指定初始参会名册
+    description: 每场至少一位在组参会者，外部合作者与已离组成员不可入选。
+    parameters:
+      - {$ref: '../openapi.yaml#/components/parameters/Origin'}
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [heldDate, title, attendeeIds]
+            properties:
+              heldDate: {$ref: '#/schemas/MeetingDate'}
+              title: {$ref: '#/schemas/MeetingTitle'}
+              attendeeIds:
+                type: array
+                minItems: 1
+                uniqueItems: true
+                items: {$ref: '../openapi.yaml#/components/schemas/PersonId'}
+          example:
+            heldDate: '2026-12-08'
+            title: 第 12 周组会
+            attendeeIds: [7e20680e-e8f4-4a08-a3ba-f3c4d318f721]
+    responses:
+      '201': {$ref: '#/responses/MeetingDetail'}
+      '401': {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
+      '403': {$ref: '../openapi.yaml#/components/responses/Forbidden'}
+      '422': {$ref: '../openapi.yaml#/components/responses/InvalidFields'}
+meeting:
+  parameters:
+    - {$ref: '#/parameters/MeetingId'}
+  get:
+    operationId: getMeeting
+    summary: 读取组会详情、参会名册与有序汇报议程
+    responses:
+      '200': {$ref: '#/responses/MeetingDetail'}
+      '401': {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
+      '403': {$ref: '../openapi.yaml#/components/responses/Forbidden'}
+      '404': {$ref: '../openapi.yaml#/components/responses/NotFound'}
+  patch:
+    operationId: updateMeeting
+    summary: 导师或管理员修改组会日期或主题
+    parameters:
+      - {$ref: '../openapi.yaml#/components/parameters/Origin'}
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            minProperties: 2
+            required: [version]
+            properties:
+              version: {$ref: '../openapi.yaml#/components/schemas/Revision'}
+              heldDate: {$ref: '#/schemas/MeetingDate'}
+              title: {$ref: '#/schemas/MeetingTitle'}
+          example: {version: 1, title: 第 12 周专题组会}
+    responses:
+      '200': {$ref: '#/responses/MeetingDetail'}
+      '401': {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
+      '403': {$ref: '../openapi.yaml#/components/responses/Forbidden'}
+      '404': {$ref: '../openapi.yaml#/components/responses/NotFound'}
+      '409': {$ref: '../openapi.yaml#/components/responses/VersionConflict'}
+      '422': {$ref: '../openapi.yaml#/components/responses/InvalidFields'}
+  delete:
+    operationId: deleteMeeting
+    summary: 删除无已保存有效材料且无人工评分修订记录的空组会
+    parameters:
+      - {in: query, name: version, required: true, schema: {$ref: '../openapi.yaml#/components/schemas/Revision'}}
+      - {$ref: '../openapi.yaml#/components/parameters/Origin'}
+    responses:
+      '204': {description: 空组会已删除。}
+      '401': {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
+      '403': {$ref: '../openapi.yaml#/components/responses/Forbidden'}
+      '404': {$ref: '../openapi.yaml#/components/responses/NotFound'}
+      '409':
+        description: 版本冲突或组会已包含有效材料／人工评分／纪要不可删除。
+        content:
+          application/json:
+            schema: {$ref: '../openapi.yaml#/components/schemas/ApiError'}
+            examples:
+              notEmpty: {value: {code: MEETING_NOT_EMPTY, message: 组会已有保存材料或评分记录，不可删除}}
+              stale: {value: {code: STALE_VERSION, message: 记录已更新，请刷新}}
+      '422': {$ref: '../openapi.yaml#/components/responses/InvalidFields'}
+attendees:
+  parameters:
+    - {$ref: '#/parameters/MeetingId'}
+  put:
+    operationId: setMeetingAttendees
+    summary: 更新本场参会名册，保留已到场标记
+    description: 至少保留一位在组参会者，且当前已有汇报安排的学生不可移出参会名册。
+    parameters:
+      - {$ref: '../openapi.yaml#/components/parameters/Origin'}
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [version, attendeeIds]
+            properties:
+              version: {$ref: '../openapi.yaml#/components/schemas/Revision'}
+              attendeeIds:
+                type: array
+                minItems: 1
+                uniqueItems: true
+                items: {$ref: '../openapi.yaml#/components/schemas/PersonId'}
+          example: {version: 1, attendeeIds: [7e20680e-e8f4-4a08-a3ba-f3c4d318f721]}
+    responses:
+      '200': {$ref: '#/responses/MeetingDetail'}
+      '401': {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
+      '403': {$ref: '../openapi.yaml#/components/responses/Forbidden'}
+      '404': {$ref: '../openapi.yaml#/components/responses/NotFound'}
+      '409':
+        description: 版本冲突或尝试移出当前汇报人。
+        content:
+          application/json:
+            schema: {$ref: '../openapi.yaml#/components/schemas/ApiError'}
+            examples:
+              presenterRequired: {value: {code: PRESENTER_ATTENDEE_REQUIRED, message: 汇报人在汇报期间不可移出参会名册}}
+              stale: {value: {code: STALE_VERSION, message: 记录已更新，请刷新}}
+      '422': {$ref: '../openapi.yaml#/components/responses/InvalidFields'}
+attendance:
+  parameters:
+    - {$ref: '#/parameters/MeetingId'}
+    - {in: path, name: personId, required: true, schema: {$ref: '../openapi.yaml#/components/schemas/PersonId'}}
+  patch:
+    operationId: setAttendance
+    summary: 记录参会成员的实际到场状态
+    parameters:
+      - {$ref: '../openapi.yaml#/components/parameters/Origin'}
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [attended]
+            properties:
+              attended: {type: boolean}
+          example: {attended: true}
+    responses:
+      '200': {$ref: '#/responses/MeetingDetail'}
+      '401': {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
+      '403': {$ref: '../openapi.yaml#/components/responses/Forbidden'}
+      '404': {$ref: '../openapi.yaml#/components/responses/NotFound'}
+      '422': {$ref: '../openapi.yaml#/components/responses/InvalidFields'}
+presentations:
+  parameters:
+    - {$ref: '#/parameters/MeetingId'}
+  post:
+    operationId: addPresentation
+    summary: 安排一名在组在读且已开户的学生汇报并追加至议程末尾
+    description: 同事务自动将该汇报人加入本场参会名册；同场同一学生仅允许一份汇报。
+    parameters:
+      - {$ref: '../openapi.yaml#/components/parameters/Origin'}
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [presenterId, kind]
+            properties:
+              presenterId: {$ref: '../openapi.yaml#/components/schemas/PersonId'}
+              kind: {$ref: '#/schemas/PresentationKind'}
+          example: {presenterId: 7e20680e-e8f4-4a08-a3ba-f3c4d318f721, kind: work}
+    responses:
+      '201': {$ref: '#/responses/MeetingDetail'}
+      '401': {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
+      '403': {$ref: '../openapi.yaml#/components/responses/Forbidden'}
+      '404': {$ref: '../openapi.yaml#/components/responses/NotFound'}
+      '409':
+        description: 同一学生已在本场安排汇报或汇报人不符合在组在读已开户条件。
+        content:
+          application/json:
+            schema: {$ref: '../openapi.yaml#/components/schemas/ApiError'}
+            examples:
+              duplicate: {value: {code: DUPLICATE_PRESENTER, message: 该学生已安排在本场组会中}}
+              ineligible: {value: {code: PRESENTER_INELIGIBLE, message: 仅可安排在组在读且已开户的学生汇报}}
+      '422': {$ref: '../openapi.yaml#/components/responses/InvalidFields'}
+presentationMove:
+  parameters:
+    - {$ref: '#/parameters/MeetingId'}
+    - {$ref: '#/parameters/PresentationId'}
+  post:
+    operationId: movePresentation
+    summary: 在本场组会内上移或下移汇报顺序
+    description: 仅影响本场顺序；排在首位时上移或排在末位时下移均保持原序。
+    parameters:
+      - {$ref: '../openapi.yaml#/components/parameters/Origin'}
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [direction]
+            properties:
+              direction: {type: string, enum: [up, down]}
+          example: {direction: up}
+    responses:
+      '200': {$ref: '#/responses/MeetingDetail'}
+      '401': {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
+      '403': {$ref: '../openapi.yaml#/components/responses/Forbidden'}
+      '404': {$ref: '../openapi.yaml#/components/responses/NotFound'}
+      '422': {$ref: '../openapi.yaml#/components/responses/InvalidFields'}
+presentationItem:
+  parameters:
+    - {$ref: '#/parameters/MeetingId'}
+    - {$ref: '#/parameters/PresentationId'}
+  delete:
+    operationId: deletePresentation
+    summary: 删除无已保存有效材料且无人工评分修订记录的空汇报
+    parameters:
+      - {$ref: '../openapi.yaml#/components/parameters/Origin'}
+    responses:
+      '200': {$ref: '#/responses/MeetingDetail'}
+      '401': {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
+      '403': {$ref: '../openapi.yaml#/components/responses/Forbidden'}
+      '404': {$ref: '../openapi.yaml#/components/responses/NotFound'}
+      '409':
+        description: 该汇报已有保存材料或人工评分记录，不可删除。
+        content:
+          application/json:
+            schema: {$ref: '../openapi.yaml#/components/schemas/ApiError'}
+            example: {code: PRESENTATION_NOT_EMPTY, message: 汇报已有保存材料或评分记录，不可删除}
+      '422': {$ref: '../openapi.yaml#/components/responses/InvalidFields'}
+parameters:
+  MeetingId:
+    in: path
+    name: meetingId
+    required: true
+    schema: {type: string, format: uuid}
+  PresentationId:
+    in: path
+    name: presentationId
+    required: true
+    schema: {type: string, format: uuid}
+schemas:
+  MeetingDate:
+    type: string
+    pattern: '^[0-9]{4}-(0[1-9]|1[0-2])-(0[1-9]|[12][0-9]|3[01])$'
+    description: 组会举行日期（YYYY-MM-DD）。
+  MeetingTitle:
+    type: string
+    minLength: 1
+    pattern: '\S'
+  PresentationKind:
+    type: string
+    enum: [work, literature]
+  MeetingSummary:
+    type: object
+    additionalProperties: false
+    required: [id, version, heldDate, title, attendeeCount, attendedCount, presentationCount]
+    properties:
+      id: {type: string, format: uuid}
+      version: {$ref: '../openapi.yaml#/components/schemas/Revision'}
+      heldDate: {$ref: '#/schemas/MeetingDate'}
+      title: {type: string}
+      attendeeCount: {type: integer, minimum: 1}
+      attendedCount: {type: integer, minimum: 0}
+      presentationCount: {type: integer, minimum: 0}
+  MeetingAttendee:
+    type: object
+    additionalProperties: false
+    required: [personId, name, kind, attended, hasPresentation]
+    properties:
+      personId: {$ref: '../openapi.yaml#/components/schemas/PersonId'}
+      name: {type: string}
+      kind: {$ref: './people.yaml#/schemas/Kind'}
+      attended: {type: boolean}
+      hasPresentation: {type: boolean}
+  PresentationItem:
+    type: object
+    additionalProperties: false
+    required: [id, version, presenterId, presenterName, kind, position, actions]
+    properties:
+      id: {type: string, format: uuid}
+      version: {$ref: '../openapi.yaml#/components/schemas/Revision'}
+      presenterId: {$ref: '../openapi.yaml#/components/schemas/PersonId'}
+      presenterName: {type: string}
+      kind: {$ref: '#/schemas/PresentationKind'}
+      position: {type: integer, minimum: 1}
+      actions:
+        type: array
+        uniqueItems: true
+        items: {type: string, enum: [reorder_presentation, delete_presentation]}
+  MeetingDetail:
+    type: object
+    additionalProperties: false
+    required: [id, version, heldDate, title, attendees, presentations, actions]
+    properties:
+      id: {type: string, format: uuid}
+      version: {$ref: '../openapi.yaml#/components/schemas/Revision'}
+      heldDate: {$ref: '#/schemas/MeetingDate'}
+      title: {type: string}
+      attendees:
+        type: array
+        items: {$ref: '#/schemas/MeetingAttendee'}
+      presentations:
+        type: array
+        items: {$ref: '#/schemas/PresentationItem'}
+      actions:
+        type: array
+        uniqueItems: true
+        items: {type: string, enum: [manage_meeting, delete_meeting]}
+responses:
+  MeetingDetail:
+    description: 组会排期、参会与有序汇报详情。
+    content:
+      application/json:
+        schema: {$ref: '#/schemas/MeetingDetail'}
+        example:
+          id: 94f8f54c-1194-41c8-bd95-84bc75b6f36d
+          version: 1
+          heldDate: '2026-12-08'
+          title: 第 12 周组会
+          attendees:
+            - {personId: 7e20680e-e8f4-4a08-a3ba-f3c4d318f721, name: 林宁, kind: student, attended: false, hasPresentation: true}
+          presentations:
+            - {id: f044e96c-4d00-4bd9-b706-24f4c66317ec, version: 1, presenterId: 7e20680e-e8f4-4a08-a3ba-f3c4d318f721, presenterName: 林宁, kind: work, position: 1, actions: [reorder_presentation, delete_presentation]}
+          actions: [manage_meeting, delete_meeting]

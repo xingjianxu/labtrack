@@ -33,6 +33,20 @@ paths:
     $ref: './domains/files.yaml#/attachments'
   /api/file-owners/{domain}/{ownerId}/{purpose}/files/{fileId}:
     $ref: './domains/files.yaml#/attachment'
+  /api/meetings:
+    $ref: './domains/meetings.yaml#/meetings'
+  /api/meetings/{meetingId}:
+    $ref: './domains/meetings.yaml#/meeting'
+  /api/meetings/{meetingId}/attendees:
+    $ref: './domains/meetings.yaml#/attendees'
+  /api/meetings/{meetingId}/attendees/{personId}:
+    $ref: './domains/meetings.yaml#/attendance'
+  /api/meetings/{meetingId}/presentations:
+    $ref: './domains/meetings.yaml#/presentations'
+  /api/meetings/{meetingId}/presentations/{presentationId}:
+    $ref: './domains/meetings.yaml#/presentationItem'
+  /api/meetings/{meetingId}/presentations/{presentationId}/move:
+    $ref: './domains/meetings.yaml#/presentationMove'
 security:
   - sessionCookie: []
 components:
