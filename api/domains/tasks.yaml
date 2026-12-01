@@ -263,7 +263,7 @@ schemas:
       id: {type: string, format: uuid}
       kind:
         type: string
-        enum: [created, updated, status_changed, log_created, log_updated, log_deleted, log_version_deleted, attachment_added, attachment_replaced, attachment_unlinked]
+        enum: [created, updated, status_changed, log_created, log_updated, log_deleted, log_version_deleted, attachment_added, attachment_replaced, attachment_unlinked, deadline_requested, deadline_approved, deadline_rejected, reassigned]
       actor: {$ref: './people.yaml#/schemas/PersonRef'}
       assignee:
         $ref: './people.yaml#/schemas/PersonRef'
@@ -281,6 +281,12 @@ schemas:
         description: 编辑任务资料时实际变更的字段。
         items: {type: string, enum: [title, description, priority, dueDate]}
       note: {type: [string, 'null']}
+      deadline:
+        $ref: './task-handoff.yaml#/schemas/DeadlineEvent'
+        description: 提交及裁决事件必含该记录，意见见事件 note。转派结束申请时由转派事件记录。
+      reassignment:
+        $ref: './task-handoff.yaml#/schemas/Reassignment'
+        description: 转派事件必含交接记录，事件的 assignee 为新执行人。
       material:
         description: 日志或附件变更的目标。其他事件省略该字段。
         oneOf:
@@ -292,4 +298,7 @@ schemas:
     required: [task, timeline]
     properties:
       task: {$ref: '#/schemas/TaskView'}
+      pendingDeadlineRequest:
+        $ref: './task-handoff.yaml#/schemas/PendingRequest'
+        description: 当前待审时提供。已结案申请保留在时间线中。
       timeline: {type: array, items: {$ref: '#/schemas/TaskEvent'}}

@@ -1,0 +1,196 @@
+requests:
+  parameters:
+    - &taskId {$ref: './tasks.yaml#/parameters/TaskId'}
+  post:
+    operationId: requestTaskDeadline
+    summary: 当前执行学生申请更改未完成任务的截止日期
+    description: |
+      在事务内复核有效身份、当前执行人、任务状态、待审申请及任务版本。每任务仅允许一个待审。
+      申请记录提交时截止日、申请日期、意见与有效操作者。申请、任务版本、事件、导师收件同步写入。
+      所有实际操作广播给账号启用的在组导师，排除有效操作者，纯管理员不接收广播。
+      所有写操作均按事件和收件账号去重，审计记录真实与有效操作者。拒绝不产生变更。
+    parameters:
+      - &origin {$ref: '../openapi.yaml#/components/parameters/Origin'}
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [version, requestedDueDate]
+            properties:
+              version: &revision {$ref: '../openapi.yaml#/components/schemas/Revision'}
+              requestedDueDate: &date {type: string, format: date}
+              note: {type: string}
+          example: {version: 2, requestedDueDate: '2026-12-18', note: 等待仪器恢复}
+    responses:
+      '201': &detail {$ref: './tasks.yaml#/responses/TaskDetail'}
+      '401': &unauthorized {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
+      '403': &forbidden {$ref: '../openapi.yaml#/components/responses/Forbidden'}
+      '404': &notFound {$ref: '../openapi.yaml#/components/responses/NotFound'}
+      '409':
+        description: 不能为完成任务或已有待审申请的任务提交，或任务版本已变更。
+        content:
+          application/json:
+            schema: &error {$ref: '../openapi.yaml#/components/schemas/ApiError'}
+            examples:
+              closed: {value: {code: TASK_COMPLETED, message: 已完成任务不能申请改期}}
+              pending: {value: {code: DEADLINE_REQUEST_PENDING, message: 此任务已有待审改期申请}}
+              stale: &stale {value: {code: STALE_VERSION, message: 记录已更新，请刷新}}
+      '422':
+        description: 日期与现行值相同、缺少日期或其他字段无效。
+        content:
+          application/json:
+            schema: *error
+            example: {code: INVALID_FIELDS, message: 请选择不同于当前截止日的日期}
+decision:
+  parameters:
+    - *taskId
+    - in: path
+      name: requestId
+      required: true
+      schema: &uuid {type: string, format: uuid}
+  post:
+    operationId: decideTaskDeadline
+    summary: 在组导师或管理员批准或驳回任务改期
+    description: |
+      只处理本任务的待审申请。申请人离组、任务结项或直接编辑截止日均保留待审资格。
+      检查申请仍待审后校验任务版本。批准使用裁决时现行期限作为变更前值，驳回保留现行期限。
+      状态和完成时间保持原值。裁决仅生效一次，任务版本、申请结果、时间线、待办消除及收件同事务生效。
+      除导师广播，通知申请人；同一事件每账号仅一条。其他任务的申请 ID 返回 404。
+    parameters:
+      - *origin
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [version, outcome]
+            properties:
+              version: *revision
+              outcome: {type: string, enum: [approved, rejected]}
+              note: {type: string}
+          examples:
+            approve: {value: {version: 4, outcome: approved, note: 仪器已排期}}
+            reject: {value: {version: 5, outcome: rejected, note: 已完成验收}}
+    responses:
+      '200': *detail
+      '401': *unauthorized
+      '403': *forbidden
+      '404': *notFound
+      '409':
+        description: 已裁决或因转派结束的申请优先返回结案冲突，待审申请的任务版本过旧时需刷新。
+        content:
+          application/json:
+            schema: *error
+            examples:
+              closed: {value: {code: DEADLINE_REQUEST_CLOSED, message: 改期申请已结束}}
+              stale: *stale
+      '422': {$ref: '../openapi.yaml#/components/responses/InvalidFields'}
+reassign:
+  parameters:
+    - *taskId
+  post:
+    operationId: reassignTask
+    summary: 在组导师或管理员转派未结任务
+    description: |
+      复核任务版本及新执行人的在组学生、已开户和账号启用资格。新执行人必须与原执行人不同。
+      转派事件记录双方及因转派结束的待审申请。截止日、任务状态、完成时间和材料作者保持原值。
+      事务提交后，前任失去任务和文件访问权，新执行人可读前任材料，仍受原有材料写权限约束。
+      交接、待审终结、任务版本、时间线及收件同事务生效。导师广播和旧新执行人提醒按同一转派事件去重。
+    parameters:
+      - *origin
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [version, assigneeId]
+            properties:
+              version: *revision
+              assigneeId: {$ref: '../openapi.yaml#/components/schemas/PersonId'}
+          example: {version: 4, assigneeId: cd880242-29c4-4009-a835-e0854ceef612}
+    responses:
+      '200': *detail
+      '401': *unauthorized
+      '403': *forbidden
+      '404': *notFound
+      '409':
+        description: 任务已完成或版本已变更。
+        content:
+          application/json:
+            schema: *error
+            examples:
+              closed: {value: {code: TASK_COMPLETED, message: 只能转派未结任务}}
+              stale: *stale
+      '422':
+        description: 目标执行人不存在、无资格、与原执行人相同或字段无效。
+        content:
+          application/json:
+            schema: *error
+            examples:
+              assignee: {value: {code: ASSIGNEE_INELIGIBLE, message: 请选择另一位已开户且账号启用的在组学生}}
+              fields: {value: {code: INVALID_FIELDS, message: 请核对填写的字段}}
+schemas:
+  PendingRequest:
+    type: object
+    additionalProperties: false
+    required: [id, applicant, createdAt, originalDueDate, requestedDueDate, note]
+    properties:
+      id: *uuid
+      applicant: &person {$ref: './people.yaml#/schemas/PersonRef'}
+      createdAt: &instant {type: string, format: date-time}
+      originalDueDate: &due {$ref: './tasks.yaml#/schemas/TaskDueDate'}
+      requestedDueDate: *date
+      note: {type: [string, 'null']}
+    example:
+      id: 8af332ca-1dc8-4e85-abaf-f8463d84aa60
+      applicant: {id: 7e20680e-e8f4-4a08-a3ba-f3c4d318f721, name: 林宁}
+      createdAt: '2026-12-02T10:00:00Z'
+      originalDueDate: '2026-12-08'
+      requestedDueDate: '2026-12-18'
+      note: 等待仪器恢复
+  DeadlineEvent:
+    type: object
+    additionalProperties: false
+    required: [requestId, requestedDueDate, beforeDueDate, afterDueDate]
+    properties:
+      requestId: *uuid
+      requestedDueDate: *date
+      beforeDueDate: *due
+      afterDueDate: *due
+    description: 事件发生时的申请日期目标与实际期限前后值。提交与驳回时前后值相同。
+    example: {requestId: 8af332ca-1dc8-4e85-abaf-f8463d84aa60, requestedDueDate: '2026-12-18', beforeDueDate: '2026-12-10', afterDueDate: '2026-12-18'}
+  Reassignment:
+    type: object
+    additionalProperties: false
+    required: [previousAssignee, newAssignee, closedRequestId]
+    properties:
+      previousAssignee: *person
+      newAssignee: *person
+      closedRequestId:
+        type: [string, 'null']
+        format: uuid
+        description: 因本次转派结束的改期申请。没有待审申请时为 null。
+    example:
+      previousAssignee: {id: 7e20680e-e8f4-4a08-a3ba-f3c4d318f721, name: 林宁}
+      newAssignee: {id: cd880242-29c4-4009-a835-e0854ceef612, name: 陈晨}
+      closedRequestId: 8af332ca-1dc8-4e85-abaf-f8463d84aa60
+  DeadlineTodo:
+    type: object
+    additionalProperties: false
+    required: [kind, taskId, requestId, title, student, currentDueDate, requestedDueDate, createdAt]
+    properties:
+      kind: {type: string, const: task_deadline_request}
+      taskId: *uuid
+      requestId: *uuid
+      title: {$ref: './tasks.yaml#/schemas/TaskTitle'}
+      student: *person
+      currentDueDate: *due
+      requestedDueDate: *date
+      createdAt: *instant

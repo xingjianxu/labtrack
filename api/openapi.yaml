@@ -131,6 +131,12 @@ paths:
     $ref: './domains/tasks.yaml#/task'
   /api/tasks/{taskId}/status:
     $ref: './domains/tasks.yaml#/status'
+  /api/tasks/{taskId}/deadline-requests:
+    $ref: './domains/task-handoff.yaml#/requests'
+  /api/tasks/{taskId}/deadline-requests/{requestId}/decision:
+    $ref: './domains/task-handoff.yaml#/decision'
+  /api/tasks/{taskId}/reassign:
+    $ref: './domains/task-handoff.yaml#/reassign'
   /api/tasks/{taskId}/materials:
     $ref: './domains/task-materials.yaml#/materials'
   /api/tasks/{taskId}/logs:

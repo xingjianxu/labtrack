@@ -116,6 +116,7 @@ todos:
     description: |
       仅在组且有完整业务权限的账号可读。当前指导导师和管理员按当前待审事实看到可裁决题目。
       换导师时同事务移交待办和通知接收人。原指导关系产生的访问权立即失效，新导师收到定向提醒，原申请时间和历史保留。没有可处理项时返回空列表。
+      在组导师和管理员可处理全组待审任务改期；返回现行截止日期。裁决或转派一旦成功，所有人的该项待办同时消失。
       未读数和已读状态独立在通知接口，标已读后待审事项仍可查。
     responses:
       '200':
@@ -124,12 +125,23 @@ todos:
           application/json:
             schema:
               type: array
-              items: {$ref: '#/schemas/ThesisTodo'}
+              items:
+                oneOf:
+                  - {$ref: '#/schemas/ThesisTodo'}
+                  - {$ref: './task-handoff.yaml#/schemas/DeadlineTodo'}
             example:
               - kind: thesis_request
                 requestId: a9cf8870-4378-49d4-981f-fa3726152991
                 student: {id: 7e20680e-e8f4-4a08-a3ba-f3c4d318f721, name: 林宁}
                 title: 中文学术文本检索
+                createdAt: '2026-12-02T10:00:00Z'
+              - kind: task_deadline_request
+                taskId: 532b7e93-af36-48f3-b0be-397b2dbd514b
+                title: 整理实验记录
+                requestId: 8af332ca-1dc8-4e85-abaf-f8463d84aa60
+                student: {id: 7e20680e-e8f4-4a08-a3ba-f3c4d318f721, name: 林宁}
+                currentDueDate: '2026-12-10'
+                requestedDueDate: '2026-12-18'
                 createdAt: '2026-12-02T10:00:00Z'
       '401': *unauthorized
       '403': *forbidden
