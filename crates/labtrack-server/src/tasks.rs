@@ -1,3 +1,6 @@
+mod materials;
+pub use materials::register_files;
+
 use crate::{
     api::{ApiError, ApiResult, Body, Params},
     audit,
@@ -12,7 +15,7 @@ use axum::{
 };
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Deserializer, Serialize};
-use serde_json::json;
+use serde_json::{Value, json};
 use sqlx::{PgConnection, Postgres, Transaction};
 use uuid::Uuid;
 
@@ -22,6 +25,7 @@ pub fn routes(app: App) -> Router {
             .route("/tasks", get(list_tasks).post(create_task))
             .route("/tasks/{taskId}", get(get_task).patch(update_task))
             .route("/tasks/{taskId}/status", post(change_status))
+            .merge(materials::routes())
             .with_state(app.clone()),
         app,
     )
@@ -222,6 +226,8 @@ struct TaskEvent {
     after_status: TaskStatus,
     changed_fields: Vec<String>,
     note: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    material: Option<Value>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -237,6 +243,7 @@ struct EventRow {
     after_status: TaskStatus,
     changed_fields: Vec<String>,
     note: Option<String>,
+    material: Option<Value>,
 }
 
 impl From<EventRow> for TaskEvent {
@@ -257,6 +264,7 @@ impl From<EventRow> for TaskEvent {
             after_status: row.after_status,
             changed_fields: row.changed_fields,
             note: row.note,
+            material: row.material,
         }
     }
 }
@@ -311,16 +319,12 @@ async fn get_task(
     Params(id): Params<Uuid>,
 ) -> ApiResult<Json<TaskDetail>> {
     let (mut tx, _, access) = principal_in(&app, &headers).await?;
-    let sql =
-        format!("{TASK_COLUMNS} WHERE t.id = $1 AND ($2 OR t.assignee_id = $3) FOR SHARE OF t");
-    let row = sqlx::query_as(&sql)
-        .bind(id)
-        .bind(access.manager)
-        .bind(access.person_id)
-        .fetch_optional(&mut *tx)
-        .await?
-        .ok_or_else(ApiError::missing)?;
+    let row = read_task(&mut tx, id, access).await?;
     Ok(Json(detail(&mut tx, row, access).await?))
+}
+
+async fn read_task(db: &mut PgConnection, id: Uuid, access: Access) -> ApiResult<TaskRow> {
+    select_task(db, id, access, "FOR SHARE OF t").await
 }
 
 pub(crate) async fn lock_task(
@@ -328,8 +332,16 @@ pub(crate) async fn lock_task(
     id: Uuid,
     access: Access,
 ) -> ApiResult<TaskRow> {
-    let sql =
-        format!("{TASK_COLUMNS} WHERE t.id = $1 AND ($2 OR t.assignee_id = $3) FOR UPDATE OF t");
+    select_task(db, id, access, "FOR UPDATE OF t").await
+}
+
+async fn select_task(
+    db: &mut PgConnection,
+    id: Uuid,
+    access: Access,
+    lock: &str,
+) -> ApiResult<TaskRow> {
+    let sql = format!("{TASK_COLUMNS} WHERE t.id = $1 AND ($2 OR t.assignee_id = $3) {lock}");
     sqlx::query_as(&sql)
         .bind(id)
         .bind(access.manager)
@@ -342,7 +354,7 @@ pub(crate) async fn lock_task(
 async fn detail(db: &mut PgConnection, row: TaskRow, access: Access) -> ApiResult<TaskDetail> {
     let timeline = sqlx::query_as::<_, EventRow>(
         "SELECT e.id, e.kind, e.actor_id, actor.name AS actor_name, e.assignee_id,
-              assignee.name AS assignee_name, e.occurred_at, e.before_status, e.after_status, e.changed_fields, e.note
+              assignee.name AS assignee_name, e.occurred_at, e.before_status, e.after_status, e.changed_fields, e.note, e.material
          FROM labtrack.task_event e JOIN labtrack.person actor ON actor.id = e.actor_id
          JOIN labtrack.person assignee ON assignee.id = e.assignee_id
          WHERE e.task_id = $1 ORDER BY e.position",
@@ -375,10 +387,20 @@ pub(crate) async fn record_event(
     task: &TaskRow,
     change: EventChange<'_>,
 ) -> ApiResult<()> {
+    record_event_with_material(db, principal, task, change, None).await
+}
+
+async fn record_event_with_material(
+    db: &mut PgConnection,
+    principal: &Principal,
+    task: &TaskRow,
+    change: EventChange<'_>,
+    material: Option<Value>,
+) -> ApiResult<()> {
     let event_id: Uuid = sqlx::query_scalar(
         "INSERT INTO labtrack.task_event
-            (task_id, kind, actor_id, assignee_id, occurred_at, before_status, after_status, changed_fields, note)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id",
+            (task_id, kind, actor_id, assignee_id, occurred_at, before_status, after_status, changed_fields, note, material)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id",
     )
     .bind(task.id)
     .bind(change.kind)
@@ -389,6 +411,7 @@ pub(crate) async fn record_event(
     .bind(task.status)
     .bind(change.fields)
     .bind(change.note)
+    .bind(&material)
     .fetch_one(&mut *db)
     .await?;
     dispatch(
@@ -405,18 +428,22 @@ pub(crate) async fn record_event(
         },
     )
     .await?;
+    let mut details = json!({
+        "eventId": event_id,
+        "beforeStatus": change.before,
+        "afterStatus": task.status,
+        "changedFields": change.fields
+    });
+    if let Some(target) = material {
+        details["material"] = target;
+    }
     audit::record(
         db,
         Some(principal.actors()),
         &format!("task.{}", change.kind),
         Some(task.id),
         "success",
-        json!({
-            "eventId": event_id,
-            "beforeStatus": change.before,
-            "afterStatus": task.status,
-            "changedFields": change.fields
-        }),
+        details,
     )
     .await
 }

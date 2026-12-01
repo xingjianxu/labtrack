@@ -198,7 +198,9 @@ async fn write_file(
         VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10)")
         .bind(id).bind(staged.key).bind(&owner.domain).bind(owner.id).bind(&owner.purpose).bind(&filename)
         .bind(&mime).bind(staged.byte_length).bind(&staged.sha256).bind(p.effective.account_id).execute(&mut *tx).await?;
-    adapter.change(&mut tx, &owner, previous, Some(id)).await?;
+    adapter
+        .change(&mut tx, &p, &owner, previous, Some(id))
+        .await?;
     let action = if previous.is_some() {
         "file_replace"
     } else {
@@ -240,7 +242,9 @@ async fn unlink(
     let p = writer(&mut tx, &headers).await?;
     let adapter = authorized(&state.store, &mut tx, &p, &owner, Access::Unlink(file)).await?;
     state.store.verify(&mut tx).await?;
-    adapter.change(&mut tx, &owner, Some(file), None).await?;
+    adapter
+        .change(&mut tx, &p, &owner, Some(file), None)
+        .await?;
     audit::record(
         &mut tx,
         Some(p.actors()),

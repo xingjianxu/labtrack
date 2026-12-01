@@ -70,6 +70,7 @@ impl FileDomain for Resources {
     async fn change(
         &self,
         db: &mut PgConnection,
+        _actor: &Principal,
         owner: &Owner,
         previous: Option<Uuid>,
         next: Option<Uuid>,

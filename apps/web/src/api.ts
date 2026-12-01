@@ -213,16 +213,41 @@ function resolveFileMime(file: File): string {
   return EXTENSION_MIME[ext] ?? "application/octet-stream";
 }
 
-export async function uploadOwnedFile(
+export function uploadOwnedFile(
   domain: string,
   ownerId: string,
   purpose: string,
   file: File,
   signal?: AbortSignal,
 ): Promise<UploadedFileMetadata> {
-  const url = `/api/file-owners/${encodeURIComponent(domain)}/${encodeURIComponent(ownerId)}/${encodeURIComponent(purpose)}/files?filename=${encodeURIComponent(file.name)}`;
-  const resp = await fetch(url, {
-    method: "POST",
+  return writeOwnedFile(
+    "POST", `/api/file-owners/${encodeURIComponent(domain)}/${encodeURIComponent(ownerId)}/${encodeURIComponent(purpose)}/files`,
+    file, signal,
+  );
+}
+
+export function replaceOwnedFile(
+  domain: string,
+  ownerId: string,
+  purpose: string,
+  fileId: string,
+  file: File,
+  signal?: AbortSignal,
+): Promise<UploadedFileMetadata> {
+  return writeOwnedFile(
+    "PUT", `/api/file-owners/${encodeURIComponent(domain)}/${encodeURIComponent(ownerId)}/${encodeURIComponent(purpose)}/files/${encodeURIComponent(fileId)}`,
+    file, signal,
+  );
+}
+
+async function writeOwnedFile(
+  method: "POST" | "PUT",
+  path: string,
+  file: File,
+  signal?: AbortSignal,
+): Promise<UploadedFileMetadata> {
+  const resp = await fetch(`${path}?filename=${encodeURIComponent(file.name)}`, {
+    method,
     credentials: "same-origin",
     headers: {
       "Content-Type": resolveFileMime(file),
@@ -232,7 +257,7 @@ export async function uploadOwnedFile(
   });
   if (!resp.ok) {
     const body = await resp.json().catch(() => null);
-    throw new Error(errorMessage(body, "上传文件失败"));
+    throw new Error(errorMessage(body, method === "POST" ? "上传文件失败" : "替换文件失败"));
   }
   return (await resp.json()) as UploadedFileMetadata;
 }

@@ -1,17 +1,43 @@
-import { useEffect, useId, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useState } from "react";
 import {
-  Alert, Button, Dialog, Form, Input, PageLayout, PropertyItem, PropertyList,
+  Alert, Button, Form, Input, PageLayout, PropertyItem, PropertyList,
   Select, Spinner, Text, Timeline, Title, useToast,
 } from "@bixlab/mtone";
 import { api, errorMessage, originHeader } from "../../api";
 import { useSession } from "../../auth";
 import { navigate } from "../../router";
+import { TaskDialog } from "./TaskDialog";
+import { TaskMaterialsPanel } from "./TaskMaterialsPanel";
 import {
   canManageTasks, priorityLabels, statusLabels, TaskFields, TaskState,
   type Task, type TaskDetail, type TaskDraft, type TaskStatus,
 } from "./TaskFields";
 
 const fieldLabels = { title: "标题", description: "说明", priority: "优先级", dueDate: "截止日期" };
+const materialEventLabels = {
+  log_created: "新增日志",
+  log_updated: "更新日志",
+  log_deleted: "删除日志",
+  log_version_deleted: "删除日志快照",
+  attachment_added: "添加附件",
+  attachment_replaced: "替换附件",
+  attachment_unlinked: "撤下附件",
+};
+
+function eventTitle(event: TaskDetail["timeline"][number]) {
+  switch (event.kind) {
+    case "created":
+      return "创建任务";
+    case "updated":
+      return `更新${event.changedFields.map((field) => fieldLabels[field]).join("、")}`;
+    case "status_changed":
+      return `${event.beforeStatus ? statusLabels[event.beforeStatus] + " → " : ""}${statusLabels[event.afterStatus]}`;
+    default: {
+      const title = materialEventLabels[event.kind];
+      return event.material && "version" in event.material ? `${title} v${event.material.version}` : title;
+    }
+  }
+}
 
 function studentAction(current: TaskStatus, next: TaskStatus) {
   if (next === "pending_review") return "提交验收";
@@ -28,14 +54,17 @@ export function TaskDetailPage({ taskId }: { taskId: string }) {
   const [dialog, setDialog] = useState<"edit" | "status">();
   const [saving, setSaving] = useState(false);
   const [reload, setReload] = useState(0);
+  const refresh = useCallback(() => setReload((value) => value + 1), []);
 
   useEffect(() => {
     const controller = new AbortController();
     async function load() {
       try {
         const result = await api.GET("/api/tasks/{taskId}", { params: { path: { taskId } }, signal: controller.signal });
-        if (result.data) {
-          setDetail(result.data);
+        if (controller.signal.aborted) return;
+        const loaded = result.data;
+        if (loaded) {
+          setDetail((current) => current && current.task.version > loaded.task.version ? current : loaded);
           setError("");
         } else {
           setDetail(undefined);
@@ -55,7 +84,7 @@ export function TaskDetailPage({ taskId }: { taskId: string }) {
       body: { version: task.version, status, ...(note?.trim() && { note }) },
     });
     if (!result.data) {
-      if (!manager && result.response.status === 409) setReload((value) => value + 1);
+      if (result.response.status === 409) refresh();
       throw new Error(errorMessage(result.error, "无法更新状态"));
     }
     setDetail(result.data);
@@ -108,14 +137,13 @@ export function TaskDetailPage({ taskId }: { taskId: string }) {
                 <PropertyItem label="说明"><Text style={{ whiteSpace: "pre-wrap" }}>{detail.task.description}</Text></PropertyItem>
               )}
             </PropertyList>
+            <TaskMaterialsPanel taskId={taskId} taskVersion={detail.task.version} refreshTask={refresh} />
             <section aria-label="时间线">
               <Title level={3}>时间线</Title>
               <Timeline timeWidth="10em" items={detail.timeline.map((event) => ({
                 key: event.id,
                 time: new Date(event.occurredAt).toLocaleString("zh-CN"),
-                title: event.kind === "created" ? "创建任务" : event.kind === "updated"
-                  ? `更新${event.changedFields.map((field) => fieldLabels[field]).join("、")}`
-                  : `${event.beforeStatus ? statusLabels[event.beforeStatus] + " → " : ""}${statusLabels[event.afterStatus]}`,
+                title: eventTitle(event),
                 content: (
                   <div className="lt-stack lt-stack--sm">
                     <Text muted>{event.actor.name}{event.assignee.id !== detail.task.assignee.id && ` · 执行人 ${event.assignee.name}`}</Text>
@@ -134,6 +162,7 @@ export function TaskDetailPage({ taskId }: { taskId: string }) {
           body: { ...editable, version: task.version, ...(task.permissions.editDueDate && { dueDate }) },
         });
         if (!result.data) {
+          if (result.response.status === 409) refresh();
           throw new Error(errorMessage(result.error, "无法保存任务"));
         }
         setDetail(result.data);
@@ -143,49 +172,6 @@ export function TaskDetailPage({ taskId }: { taskId: string }) {
         <StatusDialog task={task} close={() => setDialog(undefined)} save={(status, note) => changeStatus(task, status, note)} />
       )}
     </PageLayout>
-  );
-}
-
-function TaskDialog({
-  title, submitLabel, close, save, children,
-}: {
-  title: string;
-  submitLabel: string;
-  close: () => void;
-  save: () => Promise<void>;
-  children: ReactNode;
-}) {
-  const formId = useId();
-  const [error, setError] = useState("");
-  const [saving, setSaving] = useState(false);
-
-  async function submit(event: FormEvent) {
-    event.preventDefault();
-    if (saving) return;
-    setSaving(true);
-    setError("");
-    try {
-      await save();
-      close();
-    } catch (failure) {
-      setError(errorMessage(failure, "操作失败，请稍后重试"));
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  return (
-    <Dialog open title={title} onOpenChange={(open) => { if (!open && !saving) close(); }} footer={
-      <div className="lt-row">
-        <Button disabled={saving} variant="ghost" onClick={close}>取消</Button>
-        <Button form={formId} type="submit" tone="accent" variant="solid" loading={saving}>{submitLabel}</Button>
-      </div>
-    }>
-      <Form id={formId} className="lt-stack" onSubmit={submit}>
-        {error && <Alert tone="error" title={error} />}
-        {children}
-      </Form>
-    </Dialog>
   );
 }
 

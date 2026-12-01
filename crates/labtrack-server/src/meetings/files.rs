@@ -85,6 +85,7 @@ impl FileDomain for PresentationFiles {
     async fn change(
         &self,
         db: &mut PgConnection,
+        _actor: &Principal,
         owner: &Owner,
         previous: Option<Uuid>,
         next: Option<Uuid>,
@@ -268,6 +269,7 @@ impl FileDomain for MeetingFiles {
     async fn change(
         &self,
         db: &mut PgConnection,
+        _actor: &Principal,
         owner: &Owner,
         previous: Option<Uuid>,
         next: Option<Uuid>,

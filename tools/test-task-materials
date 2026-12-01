@@ -1,0 +1,316 @@
+#!/usr/bin/env -S python3 -B
+"""Exercise task log history, protected attachments and submission races over leased HTTP."""
+from concurrent.futures import ThreadPoolExecutor
+from hashlib import sha256
+from http.client import HTTPConnection
+import json
+import os
+from pathlib import Path
+import runpy
+import sys
+import time
+from urllib.parse import quote, urlsplit
+
+from host_db import query
+
+identity = runpy.run_path(str(Path(__file__).with_name("test-identity")))
+meetings = runpy.run_path(str(Path(__file__).with_name("test-meetings")))
+report = runpy.run_path(str(Path(__file__).with_name("test-meeting-report")))
+Client = identity["Client"]
+fixture_pdf = report["make_pdf"]
+raw_request = report["raw_request"]
+
+
+def document(text):
+    return [{"type": "paragraph", "content": [{"type": "text", "text": text}]}]
+
+
+def exercise(binary, db, origin):
+    admin, _ = meetings["bootstrap_admin"](binary, origin)
+
+    def member(name, kind, tag):
+        person = admin.request("POST", "people", {"name": name, "kind": kind}, status=201)
+        client, account_id = meetings["setup_account"](
+            admin, origin, person["id"], person["version"], f"{tag}@example.test",
+            complete_student=kind == "student",
+        )
+        return client, person["id"], account_id
+
+    student, student_id, student_account = member("学生甲", "student", "task-student")
+    successor, successor_id, _ = member("学生乙", "student", "task-successor")
+    mentor, mentor_id, mentor_account = member("导师甲", "advisor", "task-mentor")
+    peer, _, _ = member("导师乙", "advisor", "task-peer")
+    outsider, _, _ = member("组内专职人员", "staff", "task-outsider")
+    clients = [student, successor, mentor, peer, admin]
+
+    def task_path(title):
+        task = mentor.request("POST", "tasks", {"title": title, "assigneeId": student_id}, status=201)
+        return f"tasks/{task['task']['id']}"
+
+    def change(path, state, actor=mentor):
+        version = actor.request("GET", path)["task"]["version"]
+        return actor.request("POST", path + "/status", {"version": version, "status": state})
+
+    path = task_path("任务材料")
+    task_id = path.split("/")[1]
+    student_files = f"/api/file-owners/task/{task_id}/student_material/files"
+    mentor_files = f"/api/file-owners/task/{task_id}/advisor_reference/files"
+    logs = path + "/logs"
+    materials = path + "/materials"
+
+    def snapshot():
+        return (mentor.request("GET", path), mentor.request("GET", materials),
+                [actor.request("GET", "notifications")["unreadCount"] for actor in clients])
+
+    def upload(actor, endpoint, label, status=201, method="POST", code=None):
+        body, _ = raw_request(
+            actor, method, f"{endpoint}?filename={quote(label + '.pdf')}",
+            status, fixture_pdf(label), code=code,
+        )
+        return json.loads(body) if body else None
+
+    def download(actor, file, label=None):
+        uri = f"/api/files/{file['id']}"
+        if label is None:
+            raw_request(actor, "GET", uri, 404, code="NOT_FOUND")
+            return
+        data, headers = raw_request(actor, "GET", uri, 200)
+        assert data == fixture_pdf(label)
+        assert file["sha256"] == headers["X-Content-SHA256"] == sha256(data).hexdigest()
+
+    initial = snapshot()
+    assert initial[1]["logs"] == initial[1]["attachments"] == []
+    assert initial[1]["taskVersion"] == initial[0]["task"]["version"]
+    student.request("POST", logs, {"blocks": document("冻结")}, status=409, code="TASK_MATERIALS_LOCKED")
+    upload(student, student_files, "blocked", 409, code="TASK_MATERIALS_LOCKED")
+    assert snapshot() == initial
+
+    change(path, "in_progress", student)
+    started = snapshot()
+    mentor.request("POST", logs, {"blocks": document("导入")}, status=403, code="FORBIDDEN")
+    admin.request("POST", logs, {"blocks": document("代写")}, status=403, code="FORBIDDEN")
+    assert snapshot() == started
+
+    first_blocks = document("初次记录")
+    second_blocks = document("补充记录")
+    log = student.request("POST", logs, {"blocks": first_blocks}, status=201)
+    log_path = f"{logs}/{log['id']}"
+    history = log_path + "/versions"
+    assert log["author"]["id"] == student_id and log["version"] == 1
+    after_create = snapshot()
+    assert after_create[0]["task"]["version"] == started[0]["task"]["version"] + 1
+    assert [n - old for n, old in zip(after_create[2], started[2])] == [0, 0, 1, 1, 0]
+    assert after_create[1]["logs"][0]["blocks"] == first_blocks
+    assert not after_create[1]["logs"][0]["permissions"]["edit"]
+    peer.request("PATCH", log_path, {"version": 1, "blocks": second_blocks}, status=403, code="FORBIDDEN")
+
+    second = student.request("PATCH", log_path, {"version": 1, "blocks": second_blocks})
+    assert second["version"] == 2 and second["blocks"] == second_blocks
+    versions = student.request("GET", history)
+    assert [v["version"] for v in versions] == [1, 2]
+    assert [v["blocks"] for v in versions] == [first_blocks, second_blocks]
+    assert all(v["author"]["id"] == student_id and v["savedAt"] for v in versions)
+    assert versions[0]["savedAt"] == log["createdAt"]
+
+    current = snapshot()
+    assert student.request("PATCH", log_path, {"version": 1, "blocks": second_blocks}) == second
+    student.request("PATCH", log_path, {"version": 1, "blocks": first_blocks}, status=409, code="STALE_VERSION")
+    student.request("POST", logs, {"blocks": [{"type": "paragraph", "children": [{}]}]},
+                    status=422, code="INVALID_FIELDS")
+    student.request("POST", logs, {"blocks": [{"type": "paragraph", "props": []}]},
+                    status=422, code="INVALID_FIELDS")
+    student.request("DELETE", history + "/2", status=403, code="FORBIDDEN")
+    student.request("DELETE", log_path + "?version=2", status=403, code="FORBIDDEN")
+    assert snapshot() == current
+
+    mentor.request("DELETE", history + "/2", status=204)
+    after_delete = snapshot()
+    event = after_delete[0]["timeline"][-1]
+    assert event["kind"] == "log_version_deleted" and event["actor"]["id"] == mentor_id
+    assert event["material"] == {"logId": log["id"], "version": 2}
+    assert event["beforeStatus"] == event["afterStatus"] == "in_progress"
+    assert [n - old for n, old in zip(after_delete[2], current[2])] == [1, 0, 0, 1, 0]
+    assert after_delete[1]["logs"][0]["blocks"] == second_blocks
+    assert after_delete[1]["logs"][0]["version"] == 2
+    assert mentor.request("GET", history) == versions[:1]
+    mentor.request("DELETE", history + "/2", status=404, code="NOT_FOUND")
+
+    independent = upload(student, student_files, "independent")
+    old = upload(student, student_files, "student-old")
+    assert old["owner"] == {"domain": "task", "id": task_id, "purpose": "student_material"}
+    assert old["uploaderId"] == student_account
+    other_task = task_path("他人归属")
+    other = upload(mentor, f"/api/file-owners/task/{other_task.split('/')[1]}/advisor_reference/files", "other")
+    cross_task_blocks = [{"type": "file", "props": {"url": f"/api/files/{other['id']}"}}]
+    student.request("POST", logs, {"blocks": cross_task_blocks}, status=422, code="INVALID_FIELDS")
+    file_blocks = [{"type": "file", "props": {"url": f"/api/files/{old['id']}"}}]
+    third = student.request("PATCH", log_path, {"version": 2, "blocks": file_blocks})
+    assert third["version"] == 3
+    assert [v["version"] for v in mentor.request("GET", history)] == [1, 3]
+
+    replacement = upload(student, f"{student_files}/{old['id']}", "student-new", 200, "PUT")
+    assert replacement["id"] != old["id"]
+    listed = {entry["file"]["id"]: entry for entry in student.request("GET", materials)["attachments"]}
+    assert old["id"] not in listed and listed[replacement["id"]]["manage"]
+    assert listed[replacement["id"]]["uploadedBy"]["id"] == student_id
+    mentor.request("DELETE", history + "/3", status=204)
+    download(student, old, "student-old")  # Only the current log retains the file now.
+    unchanged_reference = file_blocks + second_blocks
+    student.request("PATCH", log_path, {"version": 3, "blocks": unchanged_reference})
+    student.request("PATCH", log_path, {"version": 4, "blocks": second_blocks})
+    download(student, old, "student-old")  # Only snapshot v4 retains the file now.
+    mentor.request("DELETE", history + "/4", status=204)
+    download(student, old)
+    upload(student, f"{student_files}/{old['id']}", "stale", 409, "PUT", "FILE_REFERENCE_CONFLICT")
+
+    for state in ("not_started", "in_progress", "returned", "pending_review", "completed"):
+        state_before = change(path, state)["task"]
+        if state != "in_progress":
+            frozen = snapshot()
+            student.request("POST", logs, {"blocks": first_blocks}, status=409, code="TASK_MATERIALS_LOCKED")
+            student.request("PATCH", log_path, {"version": 5, "blocks": first_blocks},
+                            status=409, code="TASK_MATERIALS_LOCKED")
+            upload(student, student_files, "frozen", 409, code="TASK_MATERIALS_LOCKED")
+            upload(student, f"{student_files}/{replacement['id']}", "frozen", 409, "PUT", "TASK_MATERIALS_LOCKED")
+            raw_request(student, "DELETE", f"{student_files}/{replacement['id']}",
+                        409, code="TASK_MATERIALS_LOCKED")
+            assert snapshot() == frozen
+        reference = upload(mentor, mentor_files, state)
+        assert reference["uploaderId"] == mentor_account
+        assert mentor.request("GET", path)["task"]["completedAt"] == state_before["completedAt"]
+        assert mentor.request("GET", path)["task"]["status"] == state
+        download(student, reference, state)
+        if state == "pending_review":
+            change(path, "in_progress", student)
+            assert student.request("PATCH", log_path, {"version": 5, "blocks": second_blocks})["version"] == 5
+    upload(student, mentor_files, "wrong-purpose", 403, code="FORBIDDEN")
+    upload(admin, mentor_files, "wrong-role", 403, code="FORBIDDEN")
+    upload(peer, f"{mentor_files}/{reference['id']}", "wrong-owner", 403, "PUT", "FORBIDDEN")
+    raw_request(peer, "DELETE", f"{mentor_files}/{reference['id']}", 403, code="FORBIDDEN")
+
+    # The role bound to the impersonation supplies the author; audit records both identities.
+    admin_account = admin.request("GET", "session")["real"]["accountId"]
+    admin.request("POST", "session/impersonation", {"targetAccountId": mentor_account})
+    impersonated = upload(admin, f"{mentor_files}/{reference['id']}", "as-mentor", 200, "PUT")
+    assert impersonated["uploaderId"] == mentor_account
+    admin.request("DELETE", "session/impersonation")
+    audit = admin.request("GET", f"admin/audit?realAccountId={admin_account}&effectiveAccountId={mentor_account}")
+    assert any(event["action"] == "task.attachment_replaced" and event["targetId"] == task_id
+               for event in audit["items"])
+    download(student, reference)
+    download(student, impersonated, "as-mentor")
+    raw_request(mentor, "DELETE", f"{mentor_files}/{impersonated['id']}", 204)
+    download(student, impersonated)
+
+    # Competing replacements must leave exactly one new current reference.
+    race_file = upload(mentor, mentor_files, "race-old")
+    race_uri = f"{mentor_files}/{race_file['id']}"
+    with ThreadPoolExecutor(max_workers=2) as workers:
+        def replace(label):
+            try:
+                return upload(mentor, race_uri, label, 200, "PUT")
+            except AssertionError as error:
+                assert "got 409" in str(error) and "FILE_REFERENCE_CONFLICT" in str(error), error
+                return None
+        results = list(workers.map(replace, ("race-one", "race-two")))
+    assert sum(result is not None for result in results) == 1
+
+    change(path, "in_progress")
+    raw_request(student, "DELETE", f"{student_files}/{replacement['id']}", 204)
+    download(student, replacement)
+    for suffix in (materials, history):
+        successor.request("GET", suffix, status=404, code="NOT_FOUND")
+    download(successor, independent)
+    download(outsider, independent)
+    upload(outsider, student_files, "outside-reader", 404, code="NOT_FOUND")
+    upload(outsider, f"{student_files}/{independent['id']}", "outside-replace", 404, "PUT", "NOT_FOUND")
+    query(db, f"UPDATE labtrack.task SET assignee_id='{successor_id}' WHERE id='{task_id}'")
+    download(student, independent)
+    download(successor, independent, "independent")
+    student.request("GET", history, status=404, code="NOT_FOUND")
+    student.request("POST", logs, {"blocks": first_blocks}, status=404, code="NOT_FOUND")
+    upload(student, student_files, "old-assignee", 404, code="NOT_FOUND")
+    assert successor.request("GET", materials)["logs"][0]["author"]["id"] == student_id
+    successor.request("PATCH", log_path, {"version": 5, "blocks": first_blocks}, status=403, code="FORBIDDEN")
+    upload(successor, f"{student_files}/{independent['id']}", "successor", 403, "PUT", "FORBIDDEN")
+    raw_request(successor, "DELETE", f"{student_files}/{independent['id']}", 403, code="FORBIDDEN")
+
+    admin.request("DELETE", log_path + "?version=4", status=409, code="STALE_VERSION")
+    before_removal = snapshot()
+    admin.request("DELETE", log_path + "?version=5", status=204)
+    after_removal = snapshot()
+    assert [n - old for n, old in zip(after_removal[2], before_removal[2])] == [0, 1, 1, 1, 0]
+    assert after_removal[0]["timeline"][-1]["kind"] == "log_deleted"
+    assert after_removal[1]["logs"] == []
+    mentor.request("GET", history, status=404, code="NOT_FOUND")
+    download(successor, independent, "independent")
+
+    # Use another task to exercise the real task/status row lock and the final upload check.
+    race = task_path("材料提交并发")
+    race_id = race.split("/")[1]
+    version = change(race, "in_progress", student)["task"]["version"]
+    with ThreadPoolExecutor(max_workers=2) as workers:
+        def paired(method, url, body, statuses):
+            connection = Client(origin)
+            for cookie in student.cookies:
+                connection.cookies.set_cookie(cookie)
+            result = connection.request(method, url, body, status=statuses)
+            return connection.status, result
+
+        submission = workers.submit(paired, "POST", race + "/status",
+                                    {"version": version, "status": "pending_review"}, (200, 409))
+        writing = workers.submit(paired, "POST", race + "/logs", {"blocks": first_blocks}, (201, 409))
+        (submit_status, submitted), (write_status, written) = submission.result(), writing.result()
+    if submit_status == 200:
+        assert write_status == 409 and written["code"] == "TASK_MATERIALS_LOCKED"
+        assert student.request("GET", race + "/materials")["logs"] == []
+        version = change(race, "in_progress", student)["task"]["version"]
+    else:
+        assert submit_status == 409 and submitted["code"] == "STALE_VERSION" and write_status == 201
+        version = student.request("GET", race)["task"]["version"]
+
+    root = Path(os.environ["LABTRACK_UPLOAD_DIR"])
+    objects_before = set((root / "objects").iterdir())
+    file_count = query(db, "SELECT count(*) FROM labtrack.file")
+    body = fixture_pdf("streamed")
+    client = HTTPConnection(urlsplit(origin).netloc, timeout=8)
+    try:
+        client.putrequest("POST", f"/api/file-owners/task/{race_id}/student_material/files?filename=streamed.pdf")
+        client.putheader("Origin", origin)
+        client.putheader("Content-Type", "application/pdf")
+        client.putheader("Content-Length", str(len(body)))
+        client.putheader("Cookie", "; ".join(f"{cookie.name}={cookie.value}" for cookie in student.cookies))
+        client.endheaders()
+        client.send(body[:32])
+        deadline = time.monotonic() + 5
+        while not any((root / "staging").iterdir()):
+            assert time.monotonic() < deadline, "partial upload did not reach staging"
+            time.sleep(0.01)
+        status = student.request("POST", race + "/status", {"version": version, "status": "pending_review"})
+        client.send(body[32:])
+        response = client.getresponse()
+        assert response.status == 409 and json.loads(response.read())["code"] == "TASK_MATERIALS_LOCKED"
+    finally:
+        client.close()
+    assert student.request("GET", race) == status
+    assert student.request("GET", race + "/materials")["attachments"] == []
+    assert set((root / "objects").iterdir()) == objects_before
+    assert query(db, "SELECT count(*) FROM labtrack.file") == file_count
+    assert not list((root / "staging").iterdir())
+
+    # A completed task does not need to reopen for the reader, but departed readers lose the old file URL.
+    query(db, f"UPDATE labtrack.person SET in_group=false WHERE id='{successor_id}'")
+    download(successor, independent)
+    student.request("GET", path, status=404, code="NOT_FOUND")
+
+
+if __name__ == "__main__":
+    binary = Path(sys.argv[1] if len(sys.argv) == 2 else "bin/labtrack-server").resolve(strict=True)
+    db, origin = identity["lease_config"]()
+    os.environ["LABTRACK_FILE_POLICIES"] = json.dumps({
+        key: {"maxBytes": 1024 * 1024, "mediaTypes": ["application/pdf"]}
+        for key in ("task.student_material", "task.advisor_reference")
+    })
+    with identity["running"](binary, origin) as sha:
+        exercise(binary, db, origin)
+        print("verified task log history, file ACL and immutable bytes, dual audit, and material/submission races", sha)

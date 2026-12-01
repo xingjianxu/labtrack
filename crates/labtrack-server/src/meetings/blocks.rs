@@ -24,10 +24,18 @@ impl Inspection {
 }
 
 pub fn inspect_document(blocks: &Value) -> ApiResult<Inspection> {
+    inspect_blocks(blocks, false)
+}
+
+pub(crate) fn inspect_task_document(blocks: &Value) -> ApiResult<Inspection> {
+    inspect_blocks(blocks, true)
+}
+
+fn inspect_blocks(blocks: &Value, validate_props: bool) -> ApiResult<Inspection> {
     let items = blocks.as_array().ok_or_else(ApiError::invalid)?;
     let mut info = Inspection::default();
     for item in items {
-        inspect_block(item, 0, &mut info)?;
+        inspect_block(item, 0, &mut info, validate_props)?;
     }
     Ok(info)
 }
@@ -48,7 +56,12 @@ fn is_external_http_url(url: &str) -> bool {
     (trimmed.starts_with("https://") || trimmed.starts_with("http://")) && trimmed.len() > 8
 }
 
-fn inspect_block(block: &Value, depth: usize, info: &mut Inspection) -> ApiResult<()> {
+fn inspect_block(
+    block: &Value,
+    depth: usize,
+    info: &mut Inspection,
+    validate_props: bool,
+) -> ApiResult<()> {
     if depth > MAX_DEPTH {
         return Err(ApiError::invalid());
     }
@@ -57,6 +70,9 @@ fn inspect_block(block: &Value, depth: usize, info: &mut Inspection) -> ApiResul
         return Err(ApiError::invalid());
     }
     let obj = block.as_object().ok_or_else(ApiError::invalid)?;
+    if validate_props && obj.get("props").is_some_and(|props| !props.is_object()) {
+        return Err(ApiError::invalid());
+    }
     let block_type = obj
         .get("type")
         .and_then(Value::as_str)
@@ -88,7 +104,7 @@ fn inspect_block(block: &Value, depth: usize, info: &mut Inspection) -> ApiResul
     if let Some(children) = obj.get("children") {
         let arr = children.as_array().ok_or_else(ApiError::invalid)?;
         for child in arr {
-            inspect_block(child, depth + 1, info)?;
+            inspect_block(child, depth + 1, info, validate_props)?;
         }
     }
 
