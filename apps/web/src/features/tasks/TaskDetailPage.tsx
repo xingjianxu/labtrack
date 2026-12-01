@@ -1,11 +1,11 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Alert, Button, Form, Input, PageLayout, PropertyItem, PropertyList,
   Select, Spinner, Text, Timeline, Title, useToast,
 } from "@bixlab/mtone";
 import { api, errorMessage, originHeader } from "../../api";
 import { useSession } from "../../auth";
-import { navigate } from "../../router";
+import { navigate, useRoute } from "../../router";
 import { TaskHandoff } from "./TaskHandoff";
 import { TaskDialog } from "./TaskDialog";
 import { TaskMaterialsPanel } from "./TaskMaterialsPanel";
@@ -52,6 +52,8 @@ function studentAction(current: TaskStatus, next: TaskStatus) {
 
 export function TaskDetailPage({ taskId }: { taskId: string }) {
   const { session } = useSession();
+  const { hash } = useRoute();
+  const recordAnchor = hash.slice(1);
   const manager = canManageTasks(session?.effective);
   const toast = useToast();
   const [detail, setDetail] = useState<TaskDetail>();
@@ -59,7 +61,26 @@ export function TaskDetailPage({ taskId }: { taskId: string }) {
   const [dialog, setDialog] = useState<"edit" | "status">();
   const [saving, setSaving] = useState(false);
   const [reload, setReload] = useState(0);
+  const content = useRef<HTMLDivElement>(null);
   const refresh = useCallback(() => setReload((value) => value + 1), []);
+  useEffect(() => {
+    if (!content.current || !/^(event|log)-/.test(recordAnchor)) return;
+
+    // Keep the record in view while materials and their editors expand above it.
+    const observer = new ResizeObserver(() => {
+      document.getElementById(recordAnchor)?.scrollIntoView({ block: "center" });
+    });
+    observer.observe(content.current);
+    const controller = new AbortController();
+    function stop() {
+      observer.disconnect();
+      controller.abort();
+    }
+    for (const event of ["pointerdown", "wheel", "keydown"]) {
+      window.addEventListener(event, stop, { signal: controller.signal });
+    }
+    return stop;
+  }, [recordAnchor]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -125,7 +146,7 @@ export function TaskDetailPage({ taskId }: { taskId: string }) {
         ))}
       </div>
     }>
-      <div className="lt-stack">
+      <div className="lt-stack" ref={content}>
         {error && <Alert tone="error" title={error} />}
         {!detail ? !error && <Spinner label="加载任务" /> : (
           <>
@@ -151,6 +172,7 @@ export function TaskDetailPage({ taskId }: { taskId: string }) {
               <Title level={3}>时间线</Title>
               <Timeline timeWidth="10em" items={detail.timeline.map((event) => ({
                 key: event.id,
+                id: `event-${event.id}`,
                 time: new Date(event.occurredAt).toLocaleString("zh-CN"),
                 title: eventTitle(event),
                 content: (

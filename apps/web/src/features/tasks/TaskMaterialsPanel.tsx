@@ -79,7 +79,7 @@ export function TaskMaterialsPanel({ taskId, taskVersion, refreshTask }: {
         {materials.logs.length === 0 ? <Empty title="暂无进度日志" /> : (
           <div className="lt-stack">
             {materials.logs.map((log) => (
-              <Card key={log.id} type="inner" title={`${log.author.name} · ${dateLabel(log.createdAt)}`} extra={
+              <Card key={log.id} id={`log-${log.id}`} type="inner" title={`${log.author.name} · ${dateLabel(log.createdAt)}`} extra={
                 <div className="lt-row">
                   <Button size="sm" variant="ghost" onClick={() => setHistoryId(log.id)}>历史版本</Button>
                   {mayWrite && log.permissions.edit && (

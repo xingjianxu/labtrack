@@ -1,3 +1,4 @@
+mod activity;
 mod directions;
 mod membership;
 
@@ -26,6 +27,7 @@ pub fn routes() -> Router<App> {
             "/people/{personId}",
             get(detail).patch(update).delete(remove),
         )
+        .route("/people/{personId}/activity", get(activity::list))
         .merge(directions::routes())
         .merge(membership::routes())
         .route("/me/student-profile", get(profile).put(complete))
