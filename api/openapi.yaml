@@ -85,6 +85,14 @@ paths:
     $ref: './domains/meetings.yaml#/myAdvisorNote'
   /api/meeting-stats:
     $ref: './domains/meetings.yaml#/meetingStats'
+  /api/venues:
+    $ref: './domains/venues.yaml#/venues'
+  /api/venues/{venueId}:
+    $ref: './domains/venues.yaml#/venue'
+  /api/venues/{venueId}/editions:
+    $ref: './domains/venues.yaml#/editions'
+  /api/venues/{venueId}/editions/{editionId}:
+    $ref: './domains/venues.yaml#/edition'
   /api/tasks:
     $ref: './domains/tasks.yaml#/tasks'
   /api/tasks/{taskId}:

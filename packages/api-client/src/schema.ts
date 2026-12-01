@@ -902,6 +902,103 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/venues": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 在组成员检索期刊与会议系列 */
+        get: operations["listVenues"];
+        put?: never;
+        /**
+         * 导师、秘书或管理员建立期刊或会议系列
+         * @description 同类载体名称去除首尾空白后须唯一，比较时忽略大小写。
+         */
+        post: operations["createVenue"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/venues/{venueId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                venueId: components["schemas"]["VenueId"];
+            };
+            cookie?: never;
+        };
+        /** 在组成员查看载体及可选择的会议届次 */
+        get: operations["getVenue"];
+        put?: never;
+        post?: never;
+        /**
+         * 导师、秘书或管理员删除无引用载体
+         * @description 期刊被论文引用或会议系列尚有届次时拒绝删除，不级联删除论文或届次。
+         */
+        delete: operations["deleteVenue"];
+        options?: never;
+        head?: never;
+        /**
+         * 导师、秘书或管理员修改载体名称
+         * @description 保留载体类别、记录 ID 与原引用。
+         */
+        patch: operations["updateVenue"];
+        trace?: never;
+    };
+    "/api/venues/{venueId}/editions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                venueId: components["schemas"]["VenueId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 导师、秘书或管理员登记会议届次
+         * @description 仅会议系列可登记届次。同一系列、同一年份的届次名称去除首尾空白后须唯一，比较时忽略大小写。
+         */
+        post: operations["createConferenceEdition"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/venues/{venueId}/editions/{editionId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                venueId: components["schemas"]["VenueId"];
+                editionId: components["schemas"]["EditionId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * 导师、秘书或管理员删除无论文引用的届次
+         * @description 有论文引用时仍保留原记录。其他会议系列的届次返回 404。
+         */
+        delete: operations["deleteConferenceEdition"];
+        options?: never;
+        head?: never;
+        /**
+         * 导师、秘书或管理员修改届次标签和年份
+         * @description 保留届次 ID、原会议系列和既有论文引用。其他会议系列的届次返回 404。
+         */
+        patch: operations["updateConferenceEdition"];
+        trace?: never;
+    };
     "/api/tasks": {
         parameters: {
             query?: never;
@@ -1374,6 +1471,34 @@ export interface components {
             to: components["schemas"]["MeetingDate"] | null;
             members: components["schemas"]["MemberMeetingStats"][];
         };
+        /** @enum {string} */
+        "schemas-Kind": "journal" | "conference";
+        /** Format: uuid */
+        VenueId: string;
+        Name: string;
+        Venue: {
+            id: components["schemas"]["VenueId"];
+            kind: components["schemas"]["schemas-Kind"];
+            name: components["schemas"]["Name"];
+            version: components["schemas"]["Revision"];
+        };
+        Year: number;
+        /** Format: uuid */
+        EditionId: string;
+        Edition: {
+            name: components["schemas"]["Name"];
+            year: components["schemas"]["Year"];
+            id: components["schemas"]["EditionId"];
+            conferenceId: components["schemas"]["VenueId"];
+            version: components["schemas"]["Revision"];
+        };
+        VenueDetail: {
+            id: components["schemas"]["VenueId"];
+            kind: components["schemas"]["schemas-Kind"];
+            name: components["schemas"]["Name"];
+            version: components["schemas"]["Revision"];
+            editions: components["schemas"]["Edition"][];
+        };
         /** @description 去除首尾空白后须非空。 */
         TaskTitle: string;
         /** @enum {string} */
@@ -1796,6 +1921,68 @@ export interface components {
                  *     }
                  */
                 "application/json": components["schemas"]["PresentationDetail"];
+            };
+        };
+        /** @description 载体类别、名称、ID 与版本。 */
+        Venue: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "id": "7aa52cc0-27b1-44b1-a063-620630686536",
+                 *       "kind": "conference",
+                 *       "name": "语言技术会议",
+                 *       "version": 1
+                 *     }
+                 */
+                "application/json": components["schemas"]["Venue"];
+            };
+        };
+        /** @description 规范化后同类载体名称重复，或版本已经变化。 */
+        VenueConflict: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["ApiError"];
+            };
+        };
+        /** @description 记录仍被引用，或版本已经变化。 */
+        DeleteConflict: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["ApiError"];
+            };
+        };
+        /** @description 会议届次名称、年份、所属系列、ID 与版本。 */
+        Edition: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "id": "93eb1a0d-e42e-4d79-a089-2a926b435078",
+                 *       "conferenceId": "7aa52cc0-27b1-44b1-a063-620630686536",
+                 *       "year": 2027,
+                 *       "name": "第三届",
+                 *       "version": 1
+                 *     }
+                 */
+                "application/json": components["schemas"]["Edition"];
+            };
+        };
+        /** @description 会议届次重复，或版本已经变化。 */
+        EditionConflict: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["ApiError"];
             };
         };
         /** @description 当前任务与按事件写入先后排列的时间线。 */
@@ -4091,6 +4278,312 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    listVenues: {
+        parameters: {
+            query?: {
+                kind?: components["schemas"]["schemas-Kind"];
+                /** @description 按名称子串匹配，不区分大小写。 */
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 符合条件的载体，按名称和 ID 排序。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example [
+                     *       {
+                     *         "id": "7aa52cc0-27b1-44b1-a063-620630686536",
+                     *         "kind": "conference",
+                     *         "name": "语言技术会议",
+                     *         "version": 1
+                     *       }
+                     *     ]
+                     */
+                    "application/json": components["schemas"]["Venue"][];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    createVenue: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "kind": "conference",
+                 *       "name": "语言技术会议"
+                 *     }
+                 */
+                "application/json": {
+                    kind: components["schemas"]["schemas-Kind"];
+                    name: components["schemas"]["Name"];
+                };
+            };
+        };
+        responses: {
+            201: components["responses"]["Venue"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["VenueConflict"];
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    getVenue: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                venueId: components["schemas"]["VenueId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 期刊的届次列表为空，会议届次按年份、名称和 ID 排序。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "id": "7aa52cc0-27b1-44b1-a063-620630686536",
+                     *       "kind": "conference",
+                     *       "name": "语言技术会议",
+                     *       "version": 1,
+                     *       "editions": [
+                     *         {
+                     *           "id": "5c0a1e18-38f1-4022-a486-88c9e8659503",
+                     *           "conferenceId": "7aa52cc0-27b1-44b1-a063-620630686536",
+                     *           "year": 2026,
+                     *           "name": "第二届",
+                     *           "version": 1
+                     *         },
+                     *         {
+                     *           "id": "93eb1a0d-e42e-4d79-a089-2a926b435078",
+                     *           "conferenceId": "7aa52cc0-27b1-44b1-a063-620630686536",
+                     *           "year": 2027,
+                     *           "name": "第三届",
+                     *           "version": 1
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["VenueDetail"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    deleteVenue: {
+        parameters: {
+            query: {
+                version: components["schemas"]["Revision"];
+            };
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path: {
+                venueId: components["schemas"]["VenueId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 载体已删除。 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["DeleteConflict"];
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    updateVenue: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path: {
+                venueId: components["schemas"]["VenueId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "name": "自然语言技术会议",
+                 *       "version": 1
+                 *     }
+                 */
+                "application/json": {
+                    name: components["schemas"]["Name"];
+                    version: components["schemas"]["Revision"];
+                };
+            };
+        };
+        responses: {
+            200: components["responses"]["Venue"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["VenueConflict"];
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    createConferenceEdition: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path: {
+                venueId: components["schemas"]["VenueId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "year": 2027,
+                 *       "name": "第三届"
+                 *     }
+                 */
+                "application/json": {
+                    name: components["schemas"]["Name"];
+                    year: components["schemas"]["Year"];
+                };
+            };
+        };
+        responses: {
+            201: components["responses"]["Edition"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["EditionConflict"];
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    deleteConferenceEdition: {
+        parameters: {
+            query: {
+                version: components["schemas"]["Revision"];
+            };
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path: {
+                venueId: components["schemas"]["VenueId"];
+                editionId: components["schemas"]["EditionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 会议届次已删除。 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["DeleteConflict"];
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    updateConferenceEdition: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path: {
+                venueId: components["schemas"]["VenueId"];
+                editionId: components["schemas"]["EditionId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "year": 2027,
+                 *       "name": "第三届年会",
+                 *       "version": 1
+                 *     }
+                 */
+                "application/json": {
+                    name: components["schemas"]["Name"];
+                    year: components["schemas"]["Year"];
+                    version: components["schemas"]["Revision"];
+                };
+            };
+        };
+        responses: {
+            200: components["responses"]["Edition"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["EditionConflict"];
             422: components["responses"]["InvalidFields"];
         };
     };
