@@ -98,6 +98,10 @@ ss -ltnp '( sport >= :15100 and sport <= :15109 )'
 
 2026-12-01 的隔离实测中，两个独立 Worktree 同时写读各自的 SQL 表和文件标记，使用 15103、15104 两个回环端口，退出后两库、两目录均已回收。误配开发库时清理被拒绝。构建失败、陈旧候选、健康失败和切换中断的场景已通过 `tools/tests/test_host.py`。应用提交 `2bc2a818e492d6cf2f5ec93351f6f8d99286ffb7` 在 15103 通过 SQLx 迁移 1、重启、资源字节和健康／版本核验。共享部署的最终合并 SHA 与 HTTP 结果回写 [Issue #1](https://github.com/xingjianxu/labtrack/issues/1)。
 
+### 首位管理员与宿主恢复
+
+在当前部署目录运行 `tools/run-dev bootstrap-admin --new "姓名" "登录邮箱"` 可建专职人员档案、开户并授予管理员角色。已有档案使用 `tools/run-dev bootstrap-admin --person "人员UUID"`，尚未开户时追加登录邮箱。命令在同一事务核实当前没有可用的在组管理员，记录宿主操作审计并输出 JSON。对需设密的账号，操作者将输出中的 `setupUrl` 线下交给本人；已设密账号沿用原凭据。共享配置可通过正整数秒数 `LABTRACK_SETUP_TTL_SECONDS` 和 `LABTRACK_SESSION_TTL_SECONDS` 设置设密链接与会话有效期，默认分别为 86400 和 604800 秒。
+
 ## 提交、PR 和普通合并
 
 显式暂存本卡路径，核对差异、未跟踪文件和敏感值。提交标题用 `<type>(<scope>): <中文摘要>`，正文末尾用 `Refs: #<编号>` 关联 Issue。Agent 参与提交时，使用真实的 Git 作者，在同一尾注块中依次填写以下三行，尾注之间不留空行。以 Codex 为例，其他代理填写自己的署名，模型名取自实际执行会话。仓库已有提交钩子时检查生成结果，避免重复署名。

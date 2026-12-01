@@ -35,9 +35,10 @@ python3 -B tools/dev-database.py check
 case "${1:-}" in
     check) test -s "$LABTRACK_WEB_DIR/index.html" ;;
     serve) exec bin/labtrack-server serve ;;
+    bootstrap-admin) exec bin/labtrack-server "$@" ;;
     migrate)
         bin/labtrack-server migrate
         python3 -B tools/dev-database.py migrations
         ;;
-    *) echo 'usage: tools/run-dev {check|serve|migrate}' >&2; exit 2 ;;
+    *) echo 'usage: tools/run-dev {check|serve|migrate|bootstrap-admin}' >&2; exit 2 ;;
 esac
