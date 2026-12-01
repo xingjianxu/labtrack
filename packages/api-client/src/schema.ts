@@ -141,7 +141,9 @@ export interface paths {
         put?: never;
         /**
          * 导师或管理员建档，秘书可补建外部作者
-         * @description 最小信息为姓名和类别。组内人员默认在组，外部合作者不在组。学生学籍、指导导师、方向及联系资料可暂缺。指导导师须为在组导师，方向须已存在。仅外部合作者可填写署名单位；秘书仅可提交外部合作者的姓名、类别和署名单位。
+         * @description 最小信息为姓名和类别。组内人员默认在组，外部合作者不在组。联系资料可暂缺。
+         *     只有学生档案可填写指导导师、研究方向、学号、学位和入学年月，均可暂缺。指导导师须为在组导师，方向须已存在。
+         *     仅外部合作者可填写署名单位；秘书仅可提交外部合作者的姓名、类别和署名单位。
          */
         post: operations["createPerson"];
         delete?: never;
@@ -176,7 +178,7 @@ export interface paths {
         /**
          * 导师或管理员修订档案，秘书可修订外部作者署名信息
          * @description 省略的字段沿用原值。学号、学位、入学年月、指导导师和方向限学生档案。
-         *     用 null 解除指导关系或方向归属，用非空 ID 分配在组导师或已有方向。
+         *     仅在组导师或管理员可修改指导导师及研究方向。用 null 解除对应关系，用非空 ID 分配在组导师或已有方向。
          *     仅外部合作者可填写或清空署名单位；秘书仅可修改外部合作者的姓名和署名单位。
          *     普通学生尝试为自己分配导师或方向时返回 403，原归属保持不变。
          */
@@ -2089,7 +2091,21 @@ export interface operations {
             201: components["responses"]["Person"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
-            422: components["responses"]["InvalidFields"];
+            /** @description 字段无效，例如在非学生档案上填写指导导师、研究方向、学号、学位或入学年月。 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "INVALID_FIELDS",
+                     *       "message": "请核对填写的字段"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
         };
     };
     getPerson: {
@@ -2171,6 +2187,10 @@ export interface operations {
                 "application/json": {
                     version: components["schemas"]["Revision"];
                     name?: components["schemas"]["Text"];
+                    /**
+                     * @description 学位论文模块接入后，待审题目的处理权限与待办交接随指导关系在同一事务生效。
+                     *     原导师立即失去裁决权。有新导师时由其接手，原申请时间和流转历史保留。
+                     */
                     advisorId?: components["schemas"]["PersonId"] | null;
                     directionId?: components["schemas"]["DirectionId"] | null;
                     affiliation?: components["schemas"]["Text"] | null;
@@ -2188,7 +2208,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["VersionConflict"];
-            /** @description 字段无效，例如不存在的方向、非在组导师、非学生档案上的学籍字段或未知字段。 */
+            /** @description 字段无效，例如不存在的方向、非在组导师、非学生档案上的指导导师、研究方向或学籍字段，以及未知字段。 */
             422: {
                 headers: {
                     [name: string]: unknown;
