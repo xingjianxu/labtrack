@@ -1,4 +1,7 @@
-use super::{Service, lease::Lease};
+use super::{
+    Service,
+    lease::{ClaimPolicy, Lease},
+};
 use crate::{
     api::{ApiError, ApiResult},
     results::evidence,
@@ -35,7 +38,7 @@ pub(super) async fn run(svc: Service) {
 }
 
 async fn step(svc: &Service) -> ApiResult<()> {
-    let Some(lease) = Lease::claim(svc, "evidence").await? else {
+    let Some(lease) = Lease::claim(svc, "evidence", ClaimPolicy::RetryExpired).await? else {
         return Ok(());
     };
     if let Err(error) = execute(svc, &lease).await {

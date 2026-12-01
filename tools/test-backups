@@ -1,6 +1,7 @@
 #!/usr/bin/env -S python3 -B
 """Exercise full instance restore only within an allocated LabTrack test lease."""
 from contextlib import contextmanager
+import fcntl
 import json
 import os
 from pathlib import Path
@@ -10,7 +11,7 @@ import subprocess
 import sys
 import time
 from urllib.error import URLError
-from urllib.parse import urlsplit
+from urllib.parse import parse_qsl, urlencode, urlsplit
 from uuid import uuid4
 
 from host_db import database_name, query
@@ -89,6 +90,66 @@ def invalid_configuration(binary):
             assert result.returncode != 0 and diagnostic in result.stderr.decode(), result.stderr
 
 
+def expired_restore(binary, db, origin, admin, restore, confirm, monday):
+    # Delay the commit acknowledgment for a published pre-restore archive until the
+    # renewed lease has expired. Only the subsequent maintenance connection is refused.
+    config = os.environ["LABTRACK_RESTORE_ADMIN_URL"]
+    parsed = urlsplit(config)
+    options = parse_qsl(parsed.query) + [("options", "-c lock_timeout=invalid_duration")]
+    unavailable = parsed._replace(query=urlencode(options)).geturl()
+    counter = "SELECT count(*) FROM labtrack.backup_archive WHERE kind='pre_restore'"
+    baseline = int(query(db, counter))
+    original_db = query(db, "SELECT oid FROM pg_database WHERE datname=current_database()")
+    uploads = Path(os.environ["LABTRACK_UPLOAD_DIR"])
+    original_root = uploads.stat().st_ino
+    journal = Path(os.environ["LABTRACK_BACKUP_DIR"]) / "switch.json"
+    query(db, """CREATE FUNCTION labtrack.delay_published_restore() RETURNS trigger LANGUAGE plpgsql
+        AS $$BEGIN PERFORM pg_sleep(2); RETURN NEW; END$$;
+        CREATE TRIGGER delay_published_restore AFTER UPDATE OF lease_until ON labtrack.job FOR EACH ROW
+        WHEN (NEW.kind='restore' AND NEW.input->'restore'->>'preRestoreBackupId' IS NOT NULL)
+        EXECUTE FUNCTION labtrack.delay_published_restore()""")
+    os.environ["LABTRACK_JOB_LEASE_SECONDS"] = "1"
+    os.environ["LABTRACK_RESTORE_ADMIN_URL"] = unavailable
+    try:
+        with server(binary, origin) as child:
+            job = admin.request("POST", restore, confirm, status=202)
+
+            def done():
+                row = query(db, f"SELECT status || ':' || attempts FROM labtrack.job WHERE id='{job['id']}'")
+                assert row in ("queued:0", "running:1", "failed:1"), row
+                return row == "failed:1"
+            evidence["wait_for"](done)
+            failed = admin.request("GET", "jobs/" + job["id"])
+            assert failed["error"]["code"] == "RESTORE_INTERRUPTED", failed
+            assert failed["restore"]["preRestoreBackupId"] and int(query(db, counter)) == baseline + 1
+            assert not journal.exists()
+            # The current timeline remains writable after the terminal failure.
+            person = admin.request("GET", "session")["effective"]["personId"]
+            later = evidence["add_book"](admin, person, "中断后登记", None)
+
+            # Crash a separately confirmed restore after claim, before its pre-archive or journal.
+            with (uploads / ".files.lock").open("rb") as guard:
+                fcntl.flock(guard, fcntl.LOCK_EX)
+                crashed = admin.request("POST", restore, confirm, status=202)
+                evidence["wait_for"](lambda: query(db, f"SELECT status FROM labtrack.job WHERE id='{crashed['id']}'") == "running")
+                child.kill()
+                child.wait(timeout=5)
+            assert not journal.exists()
+    finally:
+        os.environ["LABTRACK_RESTORE_ADMIN_URL"] = config
+        os.environ.pop("LABTRACK_JOB_LEASE_SECONDS", None)
+        query(db, "DROP TRIGGER delay_published_restore ON labtrack.job")
+    with server(binary, origin):
+        assert failed_restore(admin, crashed) == "RESTORE_INTERRUPTED"
+        recovered = admin.request("GET", "jobs/" + crashed["id"])
+        assert recovered["attempts"] == 1 and recovered["restore"]["preRestoreBackupId"] is None
+        assert admin.request("GET", "jobs/" + job["id"]) == failed
+        assert int(query(db, counter)) == baseline + 1
+        assert query(db, "SELECT oid FROM pg_database WHERE datname=current_database()") == original_db
+        assert uploads.stat().st_ino == original_root
+        assert query(db, f"SELECT count(*) FROM labtrack.book WHERE id IN ('{monday}','{later}')") == "2"
+
+
 def integration(binary, db, origin):
     subprocess.run([binary, "migrate"], check=True)
     invalid_configuration(binary)
@@ -156,6 +217,8 @@ def integration(binary, db, origin):
         assert failed_restore(admin, pre) == "RESTORE_PREBACKUP_FAILED"
         obj.write_bytes(payload)
         request_file(admin, "PUT", source + "/" + metadata["id"] + "?filename=monday.pdf", 200, files["pdf"]("monday"))
+
+    expired_restore(binary, db, origin, admin, restore, confirm, monday)
 
     # Reserve the exact candidate path before starting the worker. No restore owns
     # this directory. A conflict must preserve the existing owner's contents.

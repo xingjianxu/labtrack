@@ -612,12 +612,12 @@ pub(super) async fn execute(b: &Backup, lease: &Lease) -> ApiResult<()> {
         Ok((lock, pre, stage, at))
     };
     let Some((_maintenance, pre, stage, at)) = lease.work(&b.svc, setup).await? else {
-        return Ok(());
+        return Err(interrupted());
     };
     // Lease::work renews on another connection. A publication transaction must run
     // to completion without that heartbeat trying to acquire its own row lock.
     let Some(mut tx) = lease.publication(&b.svc).await? else {
-        return Ok(());
+        return Err(interrupted());
     };
     worker::publish(&mut tx, c, &stage.0, pre, "pre_restore", at)
         .await
@@ -628,7 +628,9 @@ pub(super) async fn execute(b: &Backup, lease: &Lease) -> ApiResult<()> {
         .continue_after_publication(&b.svc, tx)
         .await
         .map_err(|_| prebackup_failed())?;
-    let mut admin = PgConnection::connect(c.admin.as_deref().ok_or_else(interrupted)?).await?;
+    let mut admin = PgConnection::connect(c.admin.as_deref().ok_or_else(interrupted)?)
+        .await
+        .map_err(|_| interrupted())?;
     let (active, old_oid): (String, i64) = sqlx::query_as(
         "SELECT datname,oid::bigint FROM pg_database WHERE datname=current_database()",
     )
