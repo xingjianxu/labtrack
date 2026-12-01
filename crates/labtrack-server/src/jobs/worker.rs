@@ -72,7 +72,7 @@ async fn render_and_publish(
     let Some(mut tx) = lease.publication(svc).await? else {
         return Ok(());
     };
-    evidence::verified_input(svc, &mut tx, job, false).await?;
+    evidence::verify_before_publish(svc, &mut tx, job).await?;
     let dir = stage.parent().ok_or_else(ApiError::internal)?;
     fs::rename(stage, dir.join(format!("{}.pdf", job.id))).map_err(|_| ApiError::internal())?;
     File::open(dir)

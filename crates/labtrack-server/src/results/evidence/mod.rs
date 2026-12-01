@@ -224,8 +224,7 @@ async fn create(
 }
 
 // Recompute against live ownership, current references and independently opened bytes.
-// At publication the caller holds both these locks and the fenced job row through commit.
-pub(crate) async fn verified_input(
+async fn verified_input(
     svc: &Service,
     db: &mut Transaction<'_, Postgres>,
     job: &Job,
@@ -251,6 +250,15 @@ pub(crate) async fn verified_input(
         return Err(changed());
     }
     Ok((name, snap.files))
+}
+
+// Keep the live source locks and fenced job row until the caller publishes.
+pub(crate) async fn verify_before_publish(
+    svc: &Service,
+    db: &mut Transaction<'_, Postgres>,
+    job: &Job,
+) -> ApiResult<()> {
+    verified_input(svc, db, job, false).await.map(drop)
 }
 
 pub(crate) async fn generate(svc: &Service, job: &Job, mut output: File) -> ApiResult<()> {
