@@ -1,0 +1,179 @@
+#!/usr/bin/env -S python3 -B
+"""Exercise thesis approvals, advisor handover, and protected final PDFs."""
+
+from concurrent.futures import ThreadPoolExecutor
+import json
+from pathlib import Path
+import runpy
+import subprocess
+import sys
+
+from host_db import query
+
+fixtures = runpy.run_path(str(Path(__file__).with_name("test-meeting-report")))
+raw = fixtures["raw_request"]
+
+
+def exercise(binary, db, origin):
+    admin, _ = fixtures["bootstrap_admin"](binary, origin)
+
+    def member(name, kind):
+        row = admin.request("POST", "people", {"name": name, "kind": kind}, status=201)
+        actor, account = fixtures["setup_account"](
+            admin,
+            origin,
+            row["id"],
+            row["version"],
+            name + "@example.test",
+            complete_student=kind == "student",
+        )
+        return row["id"], actor, account
+
+    sid, student, student_account = member("student", "student")
+    aid, first, _ = member("first", "advisor")
+    bid, second, _ = member("second", "advisor")
+    _, other, account = member("other", "student")
+    admin.request("PUT", f"admin/accounts/{account}/roles/secretary?version=1")
+    person = f"people/{sid}"
+    record = person + "/thesis"
+    requests = record + "-requests"
+    direct = record + "-title"
+
+    def assign(target):
+        version = admin.request("GET", person)["version"]
+        admin.request("PATCH", person, {"advisorId": target, "version": version})
+
+    assert student.request("GET", record)["currentTitle"] is None
+    student.request("POST", requests, {"title": "abc"}, status=409, code="THESIS_ADVISOR_REQUIRED")
+    assign(aid)
+    initial = first.request("PUT", direct, {"title": " 原有   题目 ", "version": 1})
+    assert student.request("GET", "notifications")["items"][0]["source"] == {
+        "kind": "thesis_record",
+        "id": initial["history"][0]["id"],
+        "personId": sid,
+    }
+    other.request("PUT", direct, {"title": "越权", "version": 2}, status=403)
+    student.request(
+        "POST", requests, {"title": "原有\t题目 "}, status=409, code="THESIS_TITLE_UNCHANGED"
+    )
+    student.request("POST", requests, {"title": "   "}, status=422)
+    created = student.request("POST", requests, {"title": "待撤回"}, status=201)
+    rid = created["history"][0]["id"]
+    student.request("POST", requests + "/" + rid + "/withdraw")
+    assert student.request("GET", record)["history"][0]["outcome"] == "withdrawn"
+    rejected = student.request("POST", requests, {"title": "驳回题"}, status=201)["history"][0]["id"]
+    decision = requests + "/" + rejected + "/decision"
+    assert (
+        first.request("POST", decision, {"outcome": "rejected", "note": "需修订"})["currentTitle"]
+        == "原有 题目"
+    )
+    pending = student.request("POST", requests, {"title": "新题目"}, status=201)["history"][0]
+    student.request("POST", requests, {"title": "重复申请"}, status=409, code="THESIS_PENDING_EXISTS")
+    todo = first.request("GET", "todos")[0]
+    assert todo["requestId"] == pending["id"]
+    first.request("PUT", "notifications/read-all")
+    assert first.request("GET", "todos") == [todo]
+    assign(bid)
+    assert first.request("GET", "todos") == [] and second.request("GET", "todos") == [todo]
+    assert all(
+        (n["source"] or {}).get("id") != pending["id"]
+        for n in first.request("GET", "notifications")["items"]
+    )
+    assert second.request("GET", "notifications")["items"][0]["source"] == {
+        "kind": "thesis_request",
+        "id": pending["id"],
+        "personId": sid,
+    }
+    decision = requests + "/" + pending["id"] + "/decision"
+    for client in (first, other):
+        client.request("POST", decision, {"outcome": "approved"}, status=403)
+    with ThreadPoolExecutor(2) as workers:
+        replies = list(
+            workers.map(
+                lambda c: c.request("POST", decision, {"outcome": "approved"}, status=(200, 409)),
+                (second, admin),
+            )
+        )
+    assert sum(r.get("currentTitle") == "新题目" for r in replies) == 1
+    assert sum(r.get("code") == "THESIS_ALREADY_HANDLED" for r in replies) == 1
+    assert admin.request("GET", "todos") == []
+    current = student.request("GET", record)
+    assert current["version"] == 3 and len(current["history"]) == 4
+    assert current["history"][0]["previousTitle"] == "原有 题目"
+    assert "history" not in first.request("GET", record)
+    other.request("GET", record, status=403)
+    admin.request("PUT", direct, {"title": "过时修改", "version": 1}, status=409, code="STALE_VERSION")
+    receipts = student.request("GET", "notifications")["items"]
+    assert sum(n["source"] is not None and n["source"]["id"] == pending["id"] for n in receipts) == 1
+    assert (
+        query(
+            db,
+            f"SELECT count(*) FROM labtrack.thesis_event WHERE kind='transferred' AND change_id='{pending['id']}' AND previous_advisor='{aid}' AND current_advisor='{bid}'",
+        )
+        == "1"
+    )
+    assert (
+        query(
+            db,
+            "SELECT indisunique AND indpred IS NOT NULL FROM pg_index WHERE indexrelid='labtrack.thesis_one_pending'::regclass",
+        )
+        == "t"
+    )
+
+    # An administrator acting as the student must keep both identities in the event.
+    switched = admin.request("POST", "session/impersonation", {"targetAccountId": student_account})
+    draft = admin.request("POST", requests, {"title": "离组后裁决"}, status=201)["history"][0]
+    assert draft["requestedBy"]["id"] == switched["real"]["personId"]
+    admin.request("DELETE", "session/impersonation")
+    assert (
+        query(
+            db,
+            f"SELECT count(*) FROM labtrack.thesis_event WHERE change_id='{draft['id']}' AND real_account_id='{switched['real']['accountId']}' AND effective_account_id='{student_account}'",
+        )
+        == "1"
+    )
+    amended = admin.request("PUT", direct, {"title": "待审期间修改", "version": 3})
+    assert any(item["id"] == draft["id"] and item["outcome"] == "pending" for item in amended["history"])
+    query(db, f"UPDATE labtrack.person SET in_group=false WHERE id='{sid}'")
+    assert second.request("GET", "todos")[0]["requestId"] == draft["id"]
+    student.request("POST", requests + "/" + draft["id"] + "/withdraw", status=403)
+    completed = second.request(
+        "POST", requests + "/" + draft["id"] + "/decision", {"outcome": "approved"}
+    )
+    assert completed["currentTitle"] == draft["proposedTitle"]
+    assert completed["history"][1]["previousTitle"] == "待审期间修改"
+    files = f"/api/file-owners/thesis/{sid}/final/files"
+    pdf = fixtures["make_pdf"]("after-graduation")
+    meta = json.loads(raw(second, "POST", files + "?filename=final.pdf", 201, pdf)[0])
+    download = "/api/files/" + meta["id"]
+    for client in (student, first, second, admin):
+        assert raw(client, "GET", download, 200)[0] == pdf
+    raw(other, "GET", download, 404)
+    raw(student, "PUT", files + "/" + meta["id"] + "?filename=new.pdf", 403, pdf)
+    assert student.request("GET", record)["actions"] == []
+    assert student.request("GET", record)["finalFile"] == meta
+    raw(first, "PUT", files + "/" + meta["id"] + "?filename=new.pdf", 404, pdf)
+    raw(admin, "POST", files + "?filename=duplicate.pdf", 409, pdf, code="FILE_REFERENCE_CONFLICT")
+    second_pdf = fixtures["make_pdf"]("revised")
+    replacement = json.loads(
+        raw(admin, "PUT", files + "/" + meta["id"] + "?filename=new.pdf", 200, second_pdf)[0]
+    )
+    raw(student, "GET", download, 404)
+    assert raw(student, "GET", "/api/files/" + replacement["id"], 200)[0] == second_pdf
+    assert admin.request("GET", record)["version"] == completed["version"]
+
+
+if __name__ == "__main__":
+    binary = Path(sys.argv[1] if len(sys.argv) == 2 else "bin/labtrack-server").resolve(strict=True)
+    db, origin = fixtures["lease_config"]()
+    subprocess.run([str(binary), "migrate"], check=True)
+    server = fixtures["LeaseServer"](binary, origin)
+    try:
+        server.start({"thesis.final": {"mediaTypes": ["application/pdf"], "maxBytes": 20971520}})
+        exercise(binary, db, origin)
+        print(
+            "verified thesis requests, history, transfer, decisions, notifications, and final PDFs",
+            server.sha,
+        )
+    finally:
+        server.stop()

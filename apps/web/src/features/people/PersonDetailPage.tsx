@@ -24,6 +24,7 @@ import {
 } from "../../api";
 import { useSession } from "../../auth";
 import { navigate } from "../../router";
+import { ThesisRecord } from "./ThesisRecord";
 import { PersonEditorDialog } from "./PersonEditorDialog";
 
 export function PersonDetailPage({ personId }: { personId: string }) {
@@ -145,6 +146,9 @@ export function PersonDetailPage({ personId }: { personId: string }) {
               )}
             </PropertyList>
           </Card>
+        )}
+        {showActions && person?.kind === "student" && (canManageGroup || person.id === actor?.personId) && (
+          <ThesisRecord personId={personId} revision={revision} />
         )}
       </div>
       {edit && person && (

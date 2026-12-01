@@ -437,6 +437,14 @@ async fn update(
         input.direction_id.flatten(),
     )
     .await?;
+    if let Some(new_advisor) = input.advisor_id {
+        let previous: Option<Uuid> =
+            sqlx::query_scalar("SELECT advisor_id FROM labtrack.person WHERE id=$1")
+                .bind(id)
+                .fetch_one(&mut *tx)
+                .await?;
+        crate::thesis::transfer(&mut tx, &p, id, previous, new_advisor).await?;
+    }
     sqlx::query(
         "UPDATE labtrack.person SET name=COALESCE($1,name),
         advisor_id=CASE WHEN $2 THEN $3 ELSE advisor_id END,

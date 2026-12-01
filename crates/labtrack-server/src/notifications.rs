@@ -74,10 +74,15 @@ struct Receipt {
     created_at: DateTime<Utc>,
     read_at: Option<DateTime<Utc>>,
     task_assignee_id: Option<Uuid>,
+    thesis_student: Option<Uuid>,
+    thesis_advisor: Option<Uuid>,
 }
 
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 struct Source {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    person_id: Option<Uuid>,
     kind: String,
     id: Uuid,
 }
@@ -93,11 +98,17 @@ struct Notification {
 }
 
 impl Receipt {
-    fn view(self, access: Option<Access>) -> Notification {
+    fn view(self, access: Option<Access>, p: &Principal) -> Notification {
         let visible = match self.source_kind.as_str() {
             "task" => self
                 .task_assignee_id
                 .is_some_and(|id| access.is_some_and(|access| access.reader(id))),
+            "thesis_request" | "thesis_record" => self.thesis_student.is_some_and(|student| {
+                student == p.effective.person_id
+                    || p.is_admin()
+                    || (p.effective.kind == "advisor"
+                        && self.thesis_advisor == Some(p.effective.person_id))
+            }),
             _ => false,
         };
         Notification {
@@ -106,6 +117,7 @@ impl Receipt {
             created_at: self.created_at,
             read_at: self.read_at,
             source: visible.then_some(Source {
+                person_id: self.thesis_student,
                 kind: self.source_kind,
                 id: self.source_id,
             }),
@@ -133,8 +145,10 @@ async fn principal_in<'a>(
 async fn list(State(app): State<App>, headers: HeaderMap) -> ApiResult<Json<Inbox>> {
     let (mut tx, principal) = principal_in(&app, &headers).await?;
     let rows = sqlx::query_as::<_, Receipt>(
-        "SELECT n.*, t.assignee_id AS task_assignee_id FROM labtrack.notification n
+        "SELECT n.*, t.assignee_id AS task_assignee_id, c.student_id AS thesis_student, s.advisor_id AS thesis_advisor FROM labtrack.notification n
          LEFT JOIN labtrack.task t ON n.source_kind = 'task' AND t.id = n.source_id
+         LEFT JOIN labtrack.thesis_change c ON n.source_kind IN ('thesis_request','thesis_record') AND c.id=n.source_id
+         LEFT JOIN labtrack.person s ON s.id=c.student_id
          WHERE n.recipient_account_id = $1 ORDER BY n.created_at DESC, n.id",
     )
     .bind(principal.effective.account_id)
@@ -143,7 +157,10 @@ async fn list(State(app): State<App>, headers: HeaderMap) -> ApiResult<Json<Inbo
     let unread_count = rows.iter().filter(|row| row.read_at.is_none()).count();
     let access = Access::for_principal(&principal).ok();
     Ok(Json(Inbox {
-        items: rows.into_iter().map(|row| row.view(access)).collect(),
+        items: rows
+            .into_iter()
+            .map(|row| row.view(access, &principal))
+            .collect(),
         unread_count,
     }))
 }
