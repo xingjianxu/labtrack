@@ -9,10 +9,16 @@ job:
       秘书撤权或离组后不能凭原链接取回代办结果。被代办者及其他管理员也不能凭作业 ID 领取他人发起的作业。
       生成前身份失效或所选成果、材料变化时以失败结束；成功产物保留至到期，后续成果撤下按产物原有效期处理。
       持久状态由 queued 进入 running，再进入 succeeded 或 failed；服务重启可回收过期租约重新领取，attempts 累计实际领取次数。
+      backup、restore 属于整个实例，具有完整权限的在组管理员均可查询，其他有效身份查询这两类作业返回 404。
+      维护期间返回 503 RESTORE_MAINTENANCE；恢复后按原作业 ID 查询，已作废的会话须重新登录。
+      backup 和 restore 的 subjectId、resultExpiresAt 均为 null。已发布备份通过管理备份下载接口获取。
+      对这两类作业，归档格式或迁移版本不受支持时返回失败码 BACKUP_FORMAT_UNSUPPORTED；包损坏、清单不全、文件缺失或摘要不符为 BACKUP_INTEGRITY_FAILED。
+      校验出归档与选定 ID、时间或库与文件根不配套为 RESTORE_TARGET_MISMATCH；恢复前备份失败为 RESTORE_PREBACKUP_FAILED。
+      切换失败或在提交切换之前中断，恢复旧配对后为 RESTORE_INTERRUPTED；持久切换已提交时重启重建新配对并记为成功。
       失败原因以可展示的错误码和中文消息返回。租约及输入快照保存在服务端。
     responses:
       '200':
-        description: 作业当前状态。终态成功时可按本作业的下载接口取回 PDF，过期后需按最新成果重新生成。
+        description: 作业当前状态。成功的 evidence 作业可在有效期内按作业下载接口取回 PDF。
         content:
           application/json:
             schema: {$ref: '#/schemas/Job'}
@@ -39,6 +45,17 @@ job:
                   updatedAt: *finished
                   resultExpiresAt: null
                   error: {code: EVIDENCE_PREVIEW_CHANGED, message: 所选成果或材料已变化，请重新核对}
+              rolledBack:
+                value:
+                  id: ba066be7-888a-455e-9405-9f252a6c6f7b
+                  kind: restore
+                  subjectId: null
+                  status: failed
+                  attempts: 1
+                  createdAt: *created
+                  updatedAt: *finished
+                  resultExpiresAt: null
+                  error: {code: RESTORE_INTERRUPTED, message: 恢复切换中断，已恢复原数据库与文件}
       '401': &unauthorized {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
       '403': &forbidden {$ref: '../openapi.yaml#/components/responses/Forbidden'}
       '404': &hidden
@@ -47,6 +64,12 @@ job:
           application/json:
             schema: &error {$ref: '../openapi.yaml#/components/schemas/ApiError'}
             example: {code: NOT_FOUND, message: 记录不存在}
+      '503':
+        description: 实例正在回退，稍后可用同一 ID 重试。
+        content:
+          application/json:
+            schema: *error
+            example: {code: RESTORE_MAINTENANCE, message: 实例正在恢复，请稍后重试}
       '422': &invalid {$ref: '../openapi.yaml#/components/responses/InvalidFields'}
 download:
   parameters:
@@ -55,7 +78,7 @@ download:
     operationId: downloadJobResult
     summary: 在结果有效期内取回已生成的文件
     description: |
-      下载按查询作业的规则再次鉴权，仅提供本作业已原子发布且仍在期限内的受控产物。
+      仅适用于 evidence。backup 和 restore 使用此下载地址均返回 404。按 evidence 作业的查询规则再次鉴权。
       到期即失去下载资格，即使物理回收尚未执行。客户端以 Blob 或 ArrayBuffer 读取。
     responses:
       '200':
@@ -97,7 +120,7 @@ schemas:
     required: [id, kind, subjectId, status, attempts, createdAt, updatedAt, resultExpiresAt, error]
     properties:
       id: *id
-      kind: {type: string, minLength: 1, description: 作业领域标识，个人佐证为 evidence。}
+      kind: {type: string, minLength: 1, description: 作业领域标识，个人佐证为 evidence，实例备份为 backup，实例整体回退为 restore。}
       subjectId: {type: [string, 'null'], format: uuid, description: 佐证目标人员 ID。实例级作业可为空。}
       status: {type: string, enum: [queued, running, succeeded, failed]}
       attempts: {type: integer, minimum: 0}

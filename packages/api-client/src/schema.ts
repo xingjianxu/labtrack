@@ -256,6 +256,75 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/backups": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 查看可取回的实例备份与最近作业
+         * @description 每次请求按当前有效身份检查在组管理员资格。只列出已完整发布、仍保留的归档，以快照时刻从新到旧排列。
+         *     jobs 列出全部未结束的 backup、restore 作业及最近结束的 50 项，按创建时间倒序。归档轮换后作业仍可按 ID 查询。
+         *     整体回退完成后，管理员重新登录可查到该次恢复结果、目标备份和恢复前备份。
+         */
+        get: operations["listAdminBackups"];
+        put?: never;
+        /** 管理员启动一次手动全量备份 */
+        post: operations["createAdminBackup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/backups/{backupId}/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                backupId: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * 管理员取回指定的已发布归档
+         * @description 会话和有效管理员资格逐次校验。客户端以 Blob、ArrayBuffer 或浏览器直接下载。
+         */
+        get: operations["downloadAdminBackup"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/backups/{backupId}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                backupId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 确认所选快照时刻并将当前实例整体回退
+         * @description 管理员在单独的确认步骤中核对所选备份及其实例回退影响。只有 confirmed 为 true 且 snapshotAt 等于此 ID 的真实快照时刻才可排队。
+         *     工作者验证目标格式、归档内容及配对关系，排空写入和运行中作业，完成并验证恢复前备份，再切换候选库和上传根。
+         *     执行时发生的失败通过同一作业的 error 返回。恢复成功后旧会话失效，用恢复后的管理员账号重新登录查看终态。
+         */
+        post: operations["restoreAdminBackup"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/admin/audit": {
         parameters: {
             query?: never;
@@ -2066,6 +2135,12 @@ export interface paths {
          *     秘书撤权或离组后不能凭原链接取回代办结果。被代办者及其他管理员也不能凭作业 ID 领取他人发起的作业。
          *     生成前身份失效或所选成果、材料变化时以失败结束；成功产物保留至到期，后续成果撤下按产物原有效期处理。
          *     持久状态由 queued 进入 running，再进入 succeeded 或 failed；服务重启可回收过期租约重新领取，attempts 累计实际领取次数。
+         *     backup、restore 属于整个实例，具有完整权限的在组管理员均可查询，其他有效身份查询这两类作业返回 404。
+         *     维护期间返回 503 RESTORE_MAINTENANCE；恢复后按原作业 ID 查询，已作废的会话须重新登录。
+         *     backup 和 restore 的 subjectId、resultExpiresAt 均为 null。已发布备份通过管理备份下载接口获取。
+         *     对这两类作业，归档格式或迁移版本不受支持时返回失败码 BACKUP_FORMAT_UNSUPPORTED；包损坏、清单不全、文件缺失或摘要不符为 BACKUP_INTEGRITY_FAILED。
+         *     校验出归档与选定 ID、时间或库与文件根不配套为 RESTORE_TARGET_MISMATCH；恢复前备份失败为 RESTORE_PREBACKUP_FAILED。
+         *     切换失败或在提交切换之前中断，恢复旧配对后为 RESTORE_INTERRUPTED；持久切换已提交时重启重建新配对并记为成功。
          *     失败原因以可展示的错误码和中文消息返回。租约及输入快照保存在服务端。
          */
         get: operations["getJob"];
@@ -2088,7 +2163,7 @@ export interface paths {
         };
         /**
          * 在结果有效期内取回已生成的文件
-         * @description 下载按查询作业的规则再次鉴权，仅提供本作业已原子发布且仍在期限内的受控产物。
+         * @description 仅适用于 evidence。backup 和 restore 使用此下载地址均返回 404。按 evidence 作业的查询规则再次鉴权。
          *     到期即失去下载资格，即使物理回收尚未执行。客户端以 Blob 或 ArrayBuffer 读取。
          */
         get: operations["downloadJobResult"];
@@ -2369,6 +2444,44 @@ export interface components {
         };
         /** Format: password */
         NewPassword: string;
+        Backup: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            kind: "scheduled" | "manual" | "pre_restore";
+            /** Format: date-time */
+            snapshotAt: string;
+            sizeBytes: number;
+        };
+        Job: {
+            /** Format: uuid */
+            id: string;
+            /** @description 作业领域标识，个人佐证为 evidence，实例备份为 backup，实例整体回退为 restore。 */
+            kind: string;
+            /**
+             * Format: uuid
+             * @description 佐证目标人员 ID。实例级作业可为空。
+             */
+            subjectId: string | null;
+            /** @enum {string} */
+            status: "queued" | "running" | "succeeded" | "failed";
+            attempts: number;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+            /**
+             * Format: date-time
+             * @description 成功的临时产物到期时刻；其他作业此字段可为空。
+             */
+            resultExpiresAt: string | null;
+            /** @description 失败作业返回可展示的错误，其他状态为 null。 */
+            error: components["schemas"]["ApiError"] | null;
+        };
+        BackupList: {
+            backups: components["schemas"]["Backup"][];
+            jobs: components["schemas"]["Job"][];
+        };
         /** @enum {string} */
         Result: "success" | "denied";
         EventId: string;
@@ -3223,31 +3336,6 @@ export interface components {
             /** @enum {string} */
             readiness: "ready" | "partial" | "all_missing";
             materials: components["schemas"]["EvidenceMaterial"][];
-        };
-        Job: {
-            /** Format: uuid */
-            id: string;
-            /** @description 作业领域标识，个人佐证为 evidence。 */
-            kind: string;
-            /**
-             * Format: uuid
-             * @description 佐证目标人员 ID。实例级作业可为空。
-             */
-            subjectId: string | null;
-            /** @enum {string} */
-            status: "queued" | "running" | "succeeded" | "failed";
-            attempts: number;
-            /** Format: date-time */
-            createdAt: string;
-            /** Format: date-time */
-            updatedAt: string;
-            /**
-             * Format: date-time
-             * @description 成功的临时产物到期时刻；其他作业此字段可为空。
-             */
-            resultExpiresAt: string | null;
-            /** @description 失败作业返回可展示的错误，其他状态为 null。 */
-            error: components["schemas"]["ApiError"] | null;
         };
         /** Format: uuid */
         Id: string;
@@ -4726,6 +4814,289 @@ export interface operations {
             200: components["responses"]["Session"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["OriginDenied"];
+        };
+    };
+    listAdminBackups: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 归档中的 snapshotAt 为数据库一致性快照时刻。恢复确认须使用所选归档的此值。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "backups": [
+                     *         {
+                     *           "id": "0b23d10d-8f00-4e25-b886-216fc4aaeea0",
+                     *           "kind": "scheduled",
+                     *           "snapshotAt": "2026-11-29T19:00:02.123456Z",
+                     *           "sizeBytes": 635412
+                     *         }
+                     *       ],
+                     *       "jobs": [
+                     *         {
+                     *           "id": "0b23d10d-8f00-4e25-b886-216fc4aaeea0",
+                     *           "kind": "backup",
+                     *           "subjectId": null,
+                     *           "status": "succeeded",
+                     *           "attempts": 2,
+                     *           "createdAt": "2026-11-29T19:00:00Z",
+                     *           "updatedAt": "2026-11-29T19:04:12Z",
+                     *           "resultExpiresAt": null,
+                     *           "error": null
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["BackupList"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description 实例正在维护。切换期间数据库与文件暂不对外提供服务。 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "RESTORE_MAINTENANCE",
+                     *       "message": "实例正在恢复，请稍后重试"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    createAdminBackup: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 已持久排队。手动或定时备份成功后，以该作业 ID 定位同名归档记录。 */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "id": "a3b79024-3674-47c6-a057-b2731b9bfb12",
+                     *       "kind": "backup",
+                     *       "subjectId": null,
+                     *       "status": "queued",
+                     *       "attempts": 0,
+                     *       "createdAt": "2026-11-30T01:10:00Z",
+                     *       "updatedAt": "2026-11-30T01:10:00Z",
+                     *       "resultExpiresAt": null,
+                     *       "error": null
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Job"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description 已有备份或恢复排队或执行，本次没有新作业入队。 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "BACKUP_BUSY",
+                     *       "message": "已有备份或恢复作业，请稍后重试"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description 实例正在维护。切换期间数据库与文件暂不对外提供服务。 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "RESTORE_MAINTENANCE",
+                     *       "message": "实例正在恢复，请稍后重试"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    downloadAdminBackup: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                backupId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 完整的 LabTrack 实例备份包。 */
+            200: {
+                headers: {
+                    /** @example attachment; filename="labtrack-0b23d10d-8f00-4e25-b886-216fc4aaeea0.zip" */
+                    "Content-Disposition": string;
+                    "Cache-Control": "no-store";
+                    "X-Content-Type-Options": "nosniff";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/zip": string;
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description 此 ID 没有可取回的已发布归档，或已按定时保留策略回收。 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "NOT_FOUND",
+                     *       "message": "记录不存在"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: components["responses"]["InvalidFields"];
+            /** @description 实例正在维护。切换期间数据库与文件暂不对外提供服务。 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "RESTORE_MAINTENANCE",
+                     *       "message": "实例正在恢复，请稍后重试"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    restoreAdminBackup: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path: {
+                backupId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "snapshotAt": "2026-11-29T19:00:02.123456Z",
+                 *       "confirmed": true
+                 *     }
+                 */
+                "application/json": {
+                    /** Format: date-time */
+                    snapshotAt: string;
+                    confirmed: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description 恢复作业已持久排队，可按原作业 ID 查询终态。 */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "id": "ba066be7-888a-455e-9405-9f252a6c6f7b",
+                     *       "kind": "restore",
+                     *       "subjectId": null,
+                     *       "status": "queued",
+                     *       "attempts": 0,
+                     *       "createdAt": "2026-11-30T01:15:00Z",
+                     *       "updatedAt": "2026-11-30T01:15:00Z",
+                     *       "resultExpiresAt": null,
+                     *       "error": null
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Job"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description 此 ID 没有可取回的已发布归档，或已按定时保留策略回收。 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "NOT_FOUND",
+                     *       "message": "记录不存在"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description 显式确认缺失、目标时刻已不匹配或已有作业占用。本次不入队。 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: components["responses"]["InvalidFields"];
+            /** @description 服务尚未配置独立维护连接，或实例正在维护。 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
         };
     };
     listAuditEvents: {
@@ -8959,7 +9330,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 作业当前状态。终态成功时可按本作业的下载接口取回 PDF，过期后需按最新成果重新生成。 */
+            /** @description 作业当前状态。成功的 evidence 作业可在有效期内按作业下载接口取回 PDF。 */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -8986,6 +9357,21 @@ export interface operations {
                 };
             };
             422: components["responses"]["InvalidFields"];
+            /** @description 实例正在回退，稍后可用同一 ID 重试。 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "RESTORE_MAINTENANCE",
+                     *       "message": "实例正在恢复，请稍后重试"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
         };
     };
     downloadJobResult: {
