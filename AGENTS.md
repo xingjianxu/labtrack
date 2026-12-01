@@ -6,7 +6,7 @@
 
 Avoid unnecessary secondary labels and descriptions. Let the layout do the explaining.
 
-使用 React 与 mtone 构建任务界面。在确需编辑结构化正文的位置使用 mtone-blockeditor。保留完成操作所需的字段名、错误、权限反馈和状态变化提示。按角色的实际工作组织导航和表单。
+使用 React 与 `@bixlab/mtone` 构建任务界面，在确需编辑结构化正文的位置使用 `@bixlab/mtone-blockeditor`。尽量不要在本仓库自建通用类型的 UI 组件；若确实缺少所需通用组件或通用能力，应先向 [mtone 仓库](https://github.com/xingjianxu/mtone/issues) 提 GitHub Issue 由组件库侧补齐，本仓库仅聚焦业务编排与页面组装。保留完成操作所需的字段名、错误、权限反馈和状态变化提示。按角色的实际工作组织导航和表单。
 
 ## 开工与交付
 
