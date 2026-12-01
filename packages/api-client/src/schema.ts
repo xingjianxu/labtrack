@@ -1918,6 +1918,19 @@ export interface components {
             task: components["schemas"]["TaskView"];
             timeline: components["schemas"]["TaskEvent"][];
         };
+        TaskLogBlock: {
+            type: string;
+            props?: {
+                [key: string]: unknown;
+            };
+            /** @description 文本、行内内容或表格等块内容，具体形态由块类型决定。 */
+            content?: unknown;
+            children?: components["schemas"]["TaskLogBlock"][];
+        } & {
+            [key: string]: unknown;
+        };
+        /** @description mtone-blockeditor 进度日志块数组。 */
+        TaskLogDocument: components["schemas"]["TaskLogBlock"][];
         TaskLog: {
             /** Format: uuid */
             id: string;
@@ -1928,7 +1941,7 @@ export interface components {
             updatedAt: string;
             /** @description 现行正文的版本号，删除快照时保留。 */
             version: components["schemas"]["Revision"];
-            blocks: components["schemas"]["BlockDocument"];
+            blocks: components["schemas"]["TaskLogDocument"];
             permissions: {
                 edit: boolean;
                 /** @description 可删除整条日志或单个快照。 */
@@ -1960,7 +1973,7 @@ export interface components {
             author: components["schemas"]["PersonRef"];
             /** Format: date-time */
             savedAt: string;
-            blocks: components["schemas"]["BlockDocument"];
+            blocks: components["schemas"]["TaskLogDocument"];
         };
         NotificationSource: {
             /** @enum {string} */
@@ -5395,7 +5408,7 @@ export interface operations {
                  *     }
                  */
                 "application/json": {
-                    blocks: components["schemas"]["BlockDocument"];
+                    blocks: components["schemas"]["TaskLogDocument"];
                 };
             };
         };
@@ -5480,7 +5493,7 @@ export interface operations {
                 "application/json": {
                     /** @description 页面所载的现行日志版本。 */
                     version: components["schemas"]["Revision"];
-                    blocks: components["schemas"]["BlockDocument"];
+                    blocks: components["schemas"]["TaskLogDocument"];
                 };
             };
         };
