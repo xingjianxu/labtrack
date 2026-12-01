@@ -1,0 +1,164 @@
+projects:
+  get:
+    operationId: listProjects
+    summary: 按权限查看项目台账
+    description: 导师、秘书和管理员可看全部项目。其他在组成员仅能查看本人主持或参与的项目。列表不返回归档附件。
+    parameters:
+      - {in: query, name: q, schema: {type: string, maxLength: 200}, description: 按标题或资助编号子串检索。}
+    responses:
+      '200':
+        description: 具有访问权的项目。
+        content:
+          application/json:
+            schema: {type: array, items: {$ref: '#/schemas/Project'}}
+      '401': &unauthorized {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
+      '403': &forbidden {$ref: '../openapi.yaml#/components/responses/Forbidden'}
+      '422': &invalid {$ref: '../openapi.yaml#/components/responses/InvalidFields'}
+  post:
+    operationId: createProject
+    summary: 导师、秘书或管理员登记项目
+    description: 负责人和参与人须使用已存在的人员档案，可选择外部合作者。重复参与人按首次出现顺序保留一次，负责人不重复列作参与人。
+    parameters:
+      - &origin {$ref: '../openapi.yaml#/components/parameters/Origin'}
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [title, leaderId, memberIds]
+            properties: &projectInputFields
+              title: &title {type: string, minLength: 1, maxLength: 200}
+              leaderId: &personId {$ref: '../openapi.yaml#/components/schemas/PersonId'}
+              memberIds: {type: array, items: *personId}
+              fundingSource: &optionalText {type: [string, 'null'], maxLength: 200}
+              fundingNumber: *optionalText
+              startMonth: &optionalMonth
+                oneOf: [{$ref: './people.yaml#/schemas/Month'}, {type: 'null'}]
+              endMonth: *optionalMonth
+          example:
+            title: 中文科研文献检索
+            leaderId: dbeaeddb-80eb-4221-b305-3b7ca898e042
+            memberIds: [7e20680e-e8f4-4a08-a3ba-f3c4d318f721]
+            fundingSource: 研究基金
+            fundingNumber: LT-2026
+            startMonth: '2026-09'
+            endMonth: '2028-08'
+    responses:
+      '201': &projectResponse {$ref: '#/responses/ProjectDetail'}
+      '401': *unauthorized
+      '403': *forbidden
+      '422': *invalid
+project:
+  parameters:
+    - {in: path, name: projectId, required: true, schema: {type: string, format: uuid}}
+  get:
+    operationId: getProject
+    summary: 查看项目基本信息、成员和论文
+    description: |
+      归档材料元数据与写操作仅提供给导师、秘书和管理员。主持或参与不扩大下载权限。
+      项目材料使用通用文件接口的 project 域，支持 approval_notice、completion_certificate、task_statement、contract。
+      每个用途各保留一份当前 PDF，替换仅切换预期文件的引用。直接下载按当前有效身份授权。
+      关联论文来自同一资助关联，只返回进入台账的已录用或已发表论文。
+    responses:
+      '200': *projectResponse
+      '401': *unauthorized
+      '403': *forbidden
+      '404': &missing {$ref: '../openapi.yaml#/components/responses/NotFound'}
+      '422': *invalid
+  put:
+    operationId: updateProject
+    summary: 导师、秘书或管理员修订项目与成员
+    description: |
+      一次提交当前版本、项目信息与完整的有序参与人列表。
+      对省略或为空的资助和年月字段清空值。起止均有值时，开始月不得晚于结束月。
+      成员变更立即决定下一请求的项目读取权限，材料及资助论文关联保持原归属。
+    parameters:
+      - *origin
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [version, title, leaderId, memberIds]
+            properties:
+              <<: *projectInputFields
+              version: &revision {$ref: '../openapi.yaml#/components/schemas/Revision'}
+          example:
+            version: 1
+            title: 中文科研文献检索
+            leaderId: dbeaeddb-80eb-4221-b305-3b7ca898e042
+            memberIds: [7e20680e-e8f4-4a08-a3ba-f3c4d318f721]
+    responses:
+      '200': *projectResponse
+      '401': *unauthorized
+      '403': *forbidden
+      '404': *missing
+      '409': {$ref: '../openapi.yaml#/components/responses/VersionConflict'}
+      '422': *invalid
+schemas:
+  PersonRef:
+    type: object
+    additionalProperties: false
+    required: [id, name, kind]
+    properties:
+      id: *personId
+      name: {type: string}
+      kind: {$ref: './people.yaml#/schemas/Kind'}
+  Project:
+    type: object
+    additionalProperties: false
+    required: [id, title, leader, fundingSource, fundingNumber, startMonth, endMonth, version, canManage]
+    properties: &projectFields
+      id: {type: string, format: uuid}
+      title: *title
+      leader: {$ref: '#/schemas/PersonRef'}
+      fundingSource: *optionalText
+      fundingNumber: *optionalText
+      startMonth: *optionalMonth
+      endMonth: *optionalMonth
+      version: *revision
+      canManage: {type: boolean}
+  FundedPublication:
+    type: object
+    additionalProperties: false
+    required: [id, title, status]
+    properties:
+      id: {type: string, format: uuid}
+      title: {type: string}
+      status: {type: string, enum: [accepted, published]}
+  ProjectDetail:
+    type: object
+    additionalProperties: false
+    required: [id, title, leader, fundingSource, fundingNumber, startMonth, endMonth, version, canManage, members, publications]
+    properties:
+      <<: *projectFields
+      members: {type: array, items: {$ref: '#/schemas/PersonRef'}}
+      publications: {type: array, items: {$ref: '#/schemas/FundedPublication'}}
+      materials:
+        type: array
+        description: 只有维护者返回当前文件列表。
+        items: {$ref: './files.yaml#/schemas/FileMetadata'}
+responses:
+  ProjectDetail:
+    description: 眼下有效的项目视图。普通成员的响应不含 materials。
+    content:
+      application/json:
+        schema: {$ref: '#/schemas/ProjectDetail'}
+        example:
+          id: fd2b03d8-00da-4bfb-af2b-f4052fa1ff06
+          title: 中文科研文献检索
+          leader: {id: dbeaeddb-80eb-4221-b305-3b7ca898e042, name: 周文, kind: external}
+          fundingSource: 研究基金
+          fundingNumber: LT-2026
+          startMonth: '2026-09'
+          endMonth: '2028-08'
+          version: 1
+          canManage: true
+          materials: []
+          members:
+            - {id: 7e20680e-e8f4-4a08-a3ba-f3c4d318f721, name: 林宁, kind: student}
+          publications: []

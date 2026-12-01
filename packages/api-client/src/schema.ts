@@ -906,6 +906,61 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/projects": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 按权限查看项目台账
+         * @description 导师、秘书和管理员可看全部项目。其他在组成员仅能查看本人主持或参与的项目。列表不返回归档附件。
+         */
+        get: operations["listProjects"];
+        put?: never;
+        /**
+         * 导师、秘书或管理员登记项目
+         * @description 负责人和参与人须使用已存在的人员档案，可选择外部合作者。重复参与人按首次出现顺序保留一次，负责人不重复列作参与人。
+         */
+        post: operations["createProject"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/{projectId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * 查看项目基本信息、成员和论文
+         * @description 归档材料元数据与写操作仅提供给导师、秘书和管理员。主持或参与不扩大下载权限。
+         *     项目材料使用通用文件接口的 project 域，支持 approval_notice、completion_certificate、task_statement、contract。
+         *     每个用途各保留一份当前 PDF，替换仅切换预期文件的引用。直接下载按当前有效身份授权。
+         *     关联论文来自同一资助关联，只返回进入台账的已录用或已发表论文。
+         */
+        get: operations["getProject"];
+        /**
+         * 导师、秘书或管理员修订项目与成员
+         * @description 一次提交当前版本、项目信息与完整的有序参与人列表。
+         *     对省略或为空的资助和年月字段清空值。起止均有值时，开始月不得晚于结束月。
+         *     成员变更立即决定下一请求的项目读取权限，材料及资助论文关联保持原归属。
+         */
+        put: operations["updateProject"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/venues": {
         parameters: {
             query?: never;
@@ -1813,6 +1868,46 @@ export interface components {
             to: components["schemas"]["MeetingDate"] | null;
             members: components["schemas"]["MemberMeetingStats"][];
         };
+        "schemas-PersonRef": {
+            id: components["schemas"]["PersonId"];
+            name: string;
+            kind: components["schemas"]["Kind"];
+        };
+        Project: {
+            /** Format: uuid */
+            id: string;
+            title: string;
+            leader: components["schemas"]["schemas-PersonRef"];
+            fundingSource: string | null;
+            fundingNumber: string | null;
+            startMonth: components["schemas"]["Month"] | null;
+            endMonth: components["schemas"]["Month"] | null;
+            version: components["schemas"]["Revision"];
+            canManage: boolean;
+        };
+        FundedPublication: {
+            /** Format: uuid */
+            id: string;
+            title: string;
+            /** @enum {string} */
+            status: "accepted" | "published";
+        };
+        ProjectDetail: {
+            /** Format: uuid */
+            id: string;
+            title: string;
+            leader: components["schemas"]["schemas-PersonRef"];
+            fundingSource: string | null;
+            fundingNumber: string | null;
+            startMonth: components["schemas"]["Month"] | null;
+            endMonth: components["schemas"]["Month"] | null;
+            version: components["schemas"]["Revision"];
+            canManage: boolean;
+            members: components["schemas"]["schemas-PersonRef"][];
+            publications: components["schemas"]["FundedPublication"][];
+            /** @description 只有维护者返回当前文件列表。 */
+            materials?: components["schemas"]["FileMetadata"][];
+        };
         /** @enum {string} */
         "schemas-Kind": "journal" | "conference";
         /** Format: uuid */
@@ -2387,6 +2482,41 @@ export interface components {
                  *     }
                  */
                 "application/json": components["schemas"]["PresentationDetail"];
+            };
+        };
+        /** @description 眼下有效的项目视图。普通成员的响应不含 materials。 */
+        ProjectDetail: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "id": "fd2b03d8-00da-4bfb-af2b-f4052fa1ff06",
+                 *       "title": "中文科研文献检索",
+                 *       "leader": {
+                 *         "id": "dbeaeddb-80eb-4221-b305-3b7ca898e042",
+                 *         "name": "周文",
+                 *         "kind": "external"
+                 *       },
+                 *       "fundingSource": "研究基金",
+                 *       "fundingNumber": "LT-2026",
+                 *       "startMonth": "2026-09",
+                 *       "endMonth": "2028-08",
+                 *       "version": 1,
+                 *       "canManage": true,
+                 *       "materials": [],
+                 *       "members": [
+                 *         {
+                 *           "id": "7e20680e-e8f4-4a08-a3ba-f3c4d318f721",
+                 *           "name": "林宁",
+                 *           "kind": "student"
+                 *         }
+                 *       ],
+                 *       "publications": []
+                 *     }
+                 */
+                "application/json": components["schemas"]["ProjectDetail"];
             };
         };
         /** @description 载体类别、名称、ID 与版本。 */
@@ -4814,6 +4944,144 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    listProjects: {
+        parameters: {
+            query?: {
+                /** @description 按标题或资助编号子串检索。 */
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 具有访问权的项目。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Project"][];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    createProject: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "title": "中文科研文献检索",
+                 *       "leaderId": "dbeaeddb-80eb-4221-b305-3b7ca898e042",
+                 *       "memberIds": [
+                 *         "7e20680e-e8f4-4a08-a3ba-f3c4d318f721"
+                 *       ],
+                 *       "fundingSource": "研究基金",
+                 *       "fundingNumber": "LT-2026",
+                 *       "startMonth": "2026-09",
+                 *       "endMonth": "2028-08"
+                 *     }
+                 */
+                "application/json": {
+                    title: string;
+                    leaderId: components["schemas"]["PersonId"];
+                    memberIds: components["schemas"]["PersonId"][];
+                    fundingSource?: string | null;
+                    fundingNumber?: string | null;
+                    startMonth?: components["schemas"]["Month"] | null;
+                    endMonth?: components["schemas"]["Month"] | null;
+                };
+            };
+        };
+        responses: {
+            201: components["responses"]["ProjectDetail"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    getProject: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                projectId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["ProjectDetail"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    updateProject: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path: {
+                projectId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "version": 1,
+                 *       "title": "中文科研文献检索",
+                 *       "leaderId": "dbeaeddb-80eb-4221-b305-3b7ca898e042",
+                 *       "memberIds": [
+                 *         "7e20680e-e8f4-4a08-a3ba-f3c4d318f721"
+                 *       ]
+                 *     }
+                 */
+                "application/json": {
+                    title: string;
+                    leaderId: components["schemas"]["PersonId"];
+                    memberIds: components["schemas"]["PersonId"][];
+                    fundingSource?: string | null;
+                    fundingNumber?: string | null;
+                    startMonth?: components["schemas"]["Month"] | null;
+                    endMonth?: components["schemas"]["Month"] | null;
+                    version: components["schemas"]["Revision"];
+                };
+            };
+        };
+        responses: {
+            200: components["responses"]["ProjectDetail"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["VersionConflict"];
             422: components["responses"]["InvalidFields"];
         };
     };

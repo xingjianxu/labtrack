@@ -85,6 +85,10 @@ paths:
     $ref: './domains/meetings.yaml#/myAdvisorNote'
   /api/meeting-stats:
     $ref: './domains/meetings.yaml#/meetingStats'
+  /api/projects:
+    $ref: './domains/projects.yaml#/projects'
+  /api/projects/{projectId}:
+    $ref: './domains/projects.yaml#/project'
   /api/venues:
     $ref: './domains/venues.yaml#/venues'
   /api/venues/{venueId}:
