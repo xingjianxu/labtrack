@@ -51,6 +51,7 @@ pub trait FileDomain: Send + Sync {
     async fn change(
         &self,
         db: &mut PgConnection,
+        actor: &Principal,
         owner: &Owner,
         previous: Option<Uuid>,
         next: Option<Uuid>,
@@ -104,14 +105,14 @@ struct Policy {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct Metadata {
-    id: Uuid,
-    owner: Owner,
-    filename: String,
-    media_type: String,
-    byte_length: i64,
-    sha256: String,
-    uploader_id: Uuid,
+pub(crate) struct Metadata {
+    pub id: Uuid,
+    pub owner: Owner,
+    pub filename: String,
+    pub media_type: String,
+    pub byte_length: i64,
+    pub sha256: String,
+    pub uploader_id: Uuid,
 }
 
 fn too_large() -> ApiError {

@@ -46,6 +46,7 @@ impl FileDomain for Fixture {
     async fn change(
         &self,
         db: &mut PgConnection,
+        _actor: &Principal,
         owner: &Owner,
         previous: Option<Uuid>,
         next: Option<Uuid>,

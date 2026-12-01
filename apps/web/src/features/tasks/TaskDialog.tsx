@@ -1,0 +1,46 @@
+import { useId, useState, type FormEvent, type ReactNode } from "react";
+import { Alert, Button, Dialog, Form } from "@bixlab/mtone";
+import { errorMessage } from "../../api";
+
+export function TaskDialog({
+  title, submitLabel, close, save, children,
+}: {
+  title: string;
+  submitLabel: string;
+  close: () => void;
+  save: () => Promise<void>;
+  children: ReactNode | ((saving: boolean) => ReactNode);
+}) {
+  const formId = useId();
+  const [error, setError] = useState("");
+  const [saving, setSaving] = useState(false);
+
+  async function submit(event: FormEvent) {
+    event.preventDefault();
+    if (saving) return;
+    setSaving(true);
+    setError("");
+    try {
+      await save();
+      close();
+    } catch (failure) {
+      setError(errorMessage(failure, "操作失败，请稍后重试"));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Dialog open title={title} onOpenChange={(open) => { if (!open && !saving) close(); }} footer={
+      <div className="lt-row">
+        <Button disabled={saving} variant="ghost" onClick={close}>取消</Button>
+        <Button form={formId} type="submit" tone="accent" variant="solid" loading={saving}>{submitLabel}</Button>
+      </div>
+    }>
+      <Form id={formId} className="lt-stack" onSubmit={submit}>
+        {error && <Alert tone="error" title={error} />}
+        {typeof children === "function" ? children(saving) : children}
+      </Form>
+    </Dialog>
+  );
+}
