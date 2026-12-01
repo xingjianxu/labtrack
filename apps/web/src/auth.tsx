@@ -1,5 +1,5 @@
 import * as React from "react";
-import { api, originHeader, type SessionInfo } from "./api";
+import { api, originHeader, type ActorInfo, type SessionInfo } from "./api";
 
 export interface RuntimeStatus {
   sha: string | null;
@@ -19,6 +19,19 @@ interface SessionContextValue {
 
 const SessionContext = React.createContext<SessionContextValue | null>(null);
 
+function sameActor(current: ActorInfo, next: ActorInfo) {
+  return current.accountId === next.accountId && current.personId === next.personId &&
+    current.name === next.name && current.kind === next.kind && current.inGroup === next.inGroup &&
+    current.roles.length === next.roles.length && current.roles.every((role) => next.roles.includes(role));
+}
+
+function updateSession(current: SessionInfo | null, next: SessionInfo) {
+  if (current?.access === next.access && sameActor(current.real, next.real) && sameActor(current.effective, next.effective)) {
+    return current;
+  }
+  return next;
+}
+
 export function SessionProvider({ children }: { children: React.ReactNode }) {
   const [session, setSession] = React.useState<SessionInfo | null>(null);
   const [invalidSwitch, setInvalidSwitch] = React.useState(false);
@@ -30,7 +43,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     setInvalidSwitch(res.error?.code === "IMPERSONATION_INVALID");
     if (res.data) {
       const next = res.data as SessionInfo;
-      setSession(next);
+      setSession((current) => updateSession(current, next));
       return next;
     }
     setSession(null);
@@ -60,16 +73,16 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
 
   React.useEffect(() => {
     const middleware = {
-      async onResponse({ response }: { response: Response }) {
+      async onResponse({ response, schemaPath }: { response: Response; schemaPath: string }) {
         if (response.status === 401 || response.status === 403) {
           const error = await response.clone().json().catch(() => null);
           if (error?.code === "UNAUTHENTICATED" || error?.code === "IMPERSONATION_INVALID") {
             setSession(null);
             setInvalidSwitch(error.code === "IMPERSONATION_INVALID");
-          } else if (error?.code === "FORBIDDEN") {
-            // A form opened before departure must drop its full-access view on the next denial.
-            const current = await api.GET("/api/session");
-            if (current.data?.access === "departed_read_only") setSession(current.data);
+          } else if (response.status === 403 && schemaPath !== "/api/session") {
+            const refreshed = await api.GET("/api/session").catch(() => undefined);
+            const next = refreshed?.data;
+            if (next) setSession((current) => updateSession(current, next));
           }
         }
       },

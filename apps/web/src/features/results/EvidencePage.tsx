@@ -165,6 +165,14 @@ function EvidenceEditor({ selfId, memberOptions, memberError, queued }: {
     setRevision((current) => current + 1);
   }
 
+  function clearDeniedSelection() {
+    clearPreview();
+    if (subjectId !== selfId) {
+      resetCandidates();
+      setSelection((current) => ({ ...current, subjectId: selfId, publicationIds: [], bookIds: [], projectIds: [] }));
+    }
+  }
+
   async function review(event: FormEvent) {
     event.preventDefault();
     if (!candidates || !hasMaterials || action) return;
@@ -188,6 +196,7 @@ function EvidenceEditor({ selfId, memberOptions, memberError, queued }: {
       if (result.data) setPreview(result.data);
       else {
         setError(errorMessage(result.error, "无法核对材料"));
+        if (result.response.status === 403) clearDeniedSelection();
         if (result.response.status === 404) reloadCandidates();
       }
     } catch {
@@ -215,7 +224,8 @@ function EvidenceEditor({ selfId, memberOptions, memberError, queued }: {
         queued(result.data.id);
       } else {
         setError(errorMessage(result.error, "无法提交佐证作业"));
-        if (result.response.status === 409 || result.response.status === 404) {
+        if (result.response.status === 403) clearDeniedSelection();
+        else if (result.response.status === 409 || result.response.status === 404) {
           clearPreview();
           reloadCandidates();
         }
