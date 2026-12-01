@@ -475,7 +475,7 @@ export interface paths {
         };
         /**
          * 按当前会话和业务归属下载文件
-         * @description 每次读取均检查有效身份和当前可读引用。上传者、文件 ID 或曾经有效的链接本身不授予读取权限。 生成客户端用 `parseAs: 'blob'` 或 `parseAs: 'arrayBuffer'` 读取响应字节。
+         * @description 每次读取均检查有效身份和当前可读引用。上传者、文件 ID 或曾经有效的链接本身不授予读取权限。 任务文件须有当前附件引用或仍被现行日志、保留快照引用，而且有效身份有当前任务访问权。 生成客户端用 `parseAs: 'blob'` 或 `parseAs: 'arrayBuffer'` 读取响应字节。
          */
         get: operations["downloadFile"];
         put?: never;
@@ -495,7 +495,7 @@ export interface paths {
                 domain: components["parameters"]["Domain"];
                 /** @description 业务记录的稳定 ID。 */
                 ownerId: components["parameters"]["OwnerId"];
-                /** @description 由该归属类型注册的附件用途。 */
+                /** @description 由该归属类型注册的附件用途。task 注册 student_material 与 advisor_reference。 */
                 purpose: components["parameters"]["Purpose"];
             };
             cookie?: never;
@@ -504,7 +504,9 @@ export interface paths {
         put?: never;
         /**
          * 向有写权限的业务记录添加一个文件引用
-         * @description 使用登记的归属和用途检查当前权限及上传策略，在提交前复核。各业务域通过对应的归属适配器管理自己的引用。 通过生成客户端上传时，传入 `body: file`、`headers: {'Content-Type': file.type}` 和本次请求的 `bodySerializer: () => file`，直接发送原始字节。
+         * @description 使用登记的归属和用途检查当前权限及上传策略，在提交前复核。各业务域通过对应的归属适配器管理自己的引用。
+         *     任务记录的 domain 为 task，ownerId 为任务 ID。student_material 仅由进行中的当前执行学生上传； advisor_reference 由在组导师在任意任务状态上传。 实际任务附件变更递增任务版本、记录时间线和通知，任务状态与完成时间保持原值。
+         *     通过生成客户端上传时，传入 `body: file`、`headers: {'Content-Type': file.type}` 和本次请求的 `bodySerializer: () => file`，直接发送原始字节。
          */
         post: operations["uploadAttachment"];
         delete?: never;
@@ -528,7 +530,7 @@ export interface paths {
                 domain: components["parameters"]["Domain"];
                 /** @description 业务记录的稳定 ID。 */
                 ownerId: components["parameters"]["OwnerId"];
-                /** @description 由该归属类型注册的附件用途。 */
+                /** @description 由该归属类型注册的附件用途。task 注册 student_material 与 advisor_reference。 */
                 purpose: components["parameters"]["Purpose"];
                 fileId: components["parameters"]["FileId"];
             };
@@ -537,13 +539,15 @@ export interface paths {
         get?: never;
         /**
          * 用新的不可变文件替换指定业务引用
-         * @description 路径中的 fileId 标识预期被替换的文件。切换引用成功后返回新文件，当旧文件已无可读引用时旧下载链接失效。 通过生成客户端替换时，传入 `body: file`、`headers: {'Content-Type': file.type}` 和本次请求的 `bodySerializer: () => file`，直接发送新文件字节。
+         * @description 路径中的 fileId 标识预期被替换的文件。切换引用成功后返回新文件，当旧文件已无可读引用时旧下载链接失效。 任务附件只有原上传者可替换，且须与当前用途的写入权限匹配。 预期引用对应的任务文件仍存在但已不再是当前附件时返回 409 FILE_REFERENCE_CONFLICT。 通过生成客户端替换时，传入 `body: file`、`headers: {'Content-Type': file.type}` 和本次请求的 `bodySerializer: () => file`，直接发送新文件字节。
          */
         put: operations["replaceAttachment"];
         post?: never;
         /**
          * 解除业务记录对指定文件的引用
-         * @description 逐次核对归属及文件。历史版本、导出和备份保留的对象继续按各自的授权和留存范围处理。
+         * @description 逐次核对归属及文件。任务附件只有原上传者可解除当前引用，且须与当前用途的写入权限匹配。
+         *     预期引用对应的任务文件仍存在但已不再是当前附件时返回 409 FILE_REFERENCE_CONFLICT。
+         *     历史版本、导出和备份保留的对象继续按各自的授权和留存范围处理。
          */
         delete: operations["unlinkAttachment"];
         options?: never;
@@ -1084,10 +1088,144 @@ export interface paths {
          *     与当前状态不匹配时返回 409 INVALID_TASK_TRANSITION。
          *     操作获权且目标已是当前状态时直接返回详情，重试不更改备注、完成时间或版本，也不追加事件或通知。
          *     有实际变更时检查版本，进入完成态写入完成时间，离开完成态清空完成时间。
+         *     日志及附件实际变更也递增任务版本。过期页面发起的实际流转返回 409 STALE_VERSION。
          *     状态、时间线和收件记录同事务提交。任何拒绝均不改变这些记录。
          */
         post: operations["changeTaskStatus"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tasks/{taskId}/materials": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                taskId: components["parameters"]["TaskId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * 读取任务当前日志和附件
+         * @description 仅当前执行学生、在组导师或管理员可读取。其他学生请求返回 404。
+         *     日志按创建时间从新到旧返回，历史快照通过版本接口读取。
+         *     附件包含当前学生材料和导师参考文件，均通过受保护的下载接口读取。
+         */
+        get: operations["getTaskMaterials"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tasks/{taskId}/logs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                taskId: components["parameters"]["TaskId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 当前执行学生写进度日志
+         * @description 任务须处于进行中。校验块结构及正文中受保护的文件引用，引用须为当前任务附件。
+         *     首次保存同时写入现行正文和 v1 快照。实际材料变更递增任务版本，并与时间线、通知同事务提交。
+         */
+        post: operations["createTaskLog"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tasks/{taskId}/logs/{logId}": {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path: {
+                taskId: components["parameters"]["TaskId"];
+                logId: components["parameters"]["LogId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * 导师或管理员删除日志及其全部快照
+         * @description 仅有验收权的在组导师或管理员可在任意状态删除。须匹配现行日志版本。
+         *     删除日志及其历史，保留任务附件关系，并同事务写操作事件与通知。
+         */
+        delete: operations["deleteTaskLog"];
+        options?: never;
+        head?: never;
+        /**
+         * 当前执行学生修改自己撰写的日志
+         * @description 当前任务须处于进行中。保护任务状态与日志写入的事务使用同一任务锁。
+         *     实际修改检查日志版本，写入下一编号的快照并更新现行正文、任务版本、时间线与通知。
+         *     已删除的快照编号不再使用。权限、状态与正文校验通过且内容相同时返回现行日志，无额外版本、事件或通知。
+         *     新增的受保护文件引用须为本任务当前附件，仍在现行正文引用的本任务文件可继续保留。
+         */
+        patch: operations["updateTaskLog"];
+        trace?: never;
+    };
+    "/api/tasks/{taskId}/logs/{logId}/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                taskId: components["parameters"]["TaskId"];
+                logId: components["parameters"]["LogId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * 按任务当前权限查阅保存的快照
+         * @description 按版本从小到大返回仍保留的快照。删除快照可能留下缺号，也可能没有快照。
+         */
+        get: operations["listTaskLogVersions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tasks/{taskId}/logs/{logId}/versions/{version}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                taskId: components["parameters"]["TaskId"];
+                logId: components["parameters"]["LogId"];
+                version: components["schemas"]["Revision"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * 导师或管理员删除单个历史快照
+         * @description 只删除指定快照，保留现行正文、现行日志的版本号与其他快照。
+         *     当前版本对应的快照也可删除。快照删除不会改变下一次保存所用的版本号。
+         *     与任务版本递增、删除事件与通知同事务提交。
+         */
+        delete: operations["deleteTaskLogVersion"];
         options?: never;
         head?: never;
         patch?: never;
@@ -1736,11 +1874,32 @@ export interface components {
             version: components["schemas"]["Revision"];
             permissions: components["schemas"]["TaskPermissions"];
         };
+        TaskLogEventTarget: {
+            /** Format: uuid */
+            logId: string;
+            /** @description 被保存或删除的快照编号，整条日志删除时为最后一次保存的编号。 */
+            version: components["schemas"]["Revision"];
+        };
+        /** @enum {string} */
+        TaskAttachmentPurpose: "student_material" | "advisor_reference";
+        TaskAttachmentEventTarget: {
+            purpose: components["schemas"]["TaskAttachmentPurpose"];
+            /**
+             * Format: uuid
+             * @description 新引用文件，解除时为 null。
+             */
+            fileId: string | null;
+            /**
+             * Format: uuid
+             * @description 原引用文件，初次上传时为 null。
+             */
+            previousFileId: string | null;
+        };
         TaskEvent: {
             /** Format: uuid */
             id: string;
             /** @enum {string} */
-            kind: "created" | "updated" | "status_changed";
+            kind: "created" | "updated" | "status_changed" | "log_created" | "log_updated" | "log_deleted" | "log_version_deleted" | "attachment_added" | "attachment_replaced" | "attachment_unlinked";
             actor: components["schemas"]["PersonRef"];
             /** @description 事件发生时的执行人，用于追溯和活动归属。 */
             assignee: components["schemas"]["PersonRef"];
@@ -1752,10 +1911,69 @@ export interface components {
             /** @description 编辑任务资料时实际变更的字段。 */
             changedFields: ("title" | "description" | "priority" | "dueDate")[];
             note: string | null;
+            /** @description 日志或附件变更的目标。其他事件省略该字段。 */
+            material?: components["schemas"]["TaskLogEventTarget"] | components["schemas"]["TaskAttachmentEventTarget"];
         };
         TaskDetail: {
             task: components["schemas"]["TaskView"];
             timeline: components["schemas"]["TaskEvent"][];
+        };
+        TaskLogBlock: {
+            type: string;
+            props?: {
+                [key: string]: unknown;
+            };
+            /** @description 文本、行内内容或表格等块内容，具体形态由块类型决定。 */
+            content?: unknown;
+            children?: components["schemas"]["TaskLogBlock"][];
+        } & {
+            [key: string]: unknown;
+        };
+        /** @description mtone-blockeditor 进度日志块数组。 */
+        TaskLogDocument: components["schemas"]["TaskLogBlock"][];
+        TaskLog: {
+            /** Format: uuid */
+            id: string;
+            author: components["schemas"]["PersonRef"];
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+            /** @description 现行正文的版本号，删除快照时保留。 */
+            version: components["schemas"]["Revision"];
+            blocks: components["schemas"]["TaskLogDocument"];
+            permissions: {
+                edit: boolean;
+                /** @description 可删除整条日志或单个快照。 */
+                delete: boolean;
+            };
+        };
+        TaskAttachment: {
+            /** @description owner.domain 为 task，owner.id 为任务 ID，owner.purpose 为学生材料或导师参考文件。 */
+            file: components["schemas"]["FileMetadata"];
+            uploadedBy: components["schemas"]["PersonRef"];
+            /** Format: date-time */
+            uploadedAt: string;
+            /** @description 当前有效上传者可替换或解除引用，学生材料还须满足当前执行人和任务状态约束。 */
+            manage: boolean;
+        };
+        TaskMaterials: {
+            taskVersion: components["schemas"]["Revision"];
+            permissions: {
+                /** @description 当前执行学生可新增日志和上传学生材料。 */
+                writeStudentMaterials: boolean;
+                /** @description 在组导师可上传参考文件。 */
+                addAdvisorReference: boolean;
+            };
+            logs: components["schemas"]["TaskLog"][];
+            attachments: components["schemas"]["TaskAttachment"][];
+        };
+        TaskLogVersion: {
+            version: components["schemas"]["Revision"];
+            author: components["schemas"]["PersonRef"];
+            /** Format: date-time */
+            savedAt: string;
+            blocks: components["schemas"]["TaskLogDocument"];
         };
         NotificationSource: {
             /** @enum {string} */
@@ -2043,12 +2261,6 @@ export interface components {
                 [name: string]: unknown;
             };
             content: {
-                /**
-                 * @example {
-                 *       "code": "FILE_REFERENCE_CONFLICT",
-                 *       "message": "文件引用已改变，请刷新"
-                 *     }
-                 */
                 "application/json": components["schemas"]["ApiError"];
             };
         };
@@ -2248,6 +2460,57 @@ export interface components {
                 "application/json": components["schemas"]["TaskDetail"];
             };
         };
+        /** @description 保存后的现行日志与当前有效身份可用的操作。 */
+        TaskLog: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "id": "208ace46-4dba-476f-ad7c-d0b4577916f0",
+                 *       "author": {
+                 *         "id": "7e20680e-e8f4-4a08-a3ba-f3c4d318f721",
+                 *         "name": "林宁"
+                 *       },
+                 *       "createdAt": "2026-12-01T10:00:00Z",
+                 *       "updatedAt": "2026-12-01T10:00:00Z",
+                 *       "version": 1,
+                 *       "blocks": [
+                 *         {
+                 *           "type": "paragraph",
+                 *           "content": [
+                 *             {
+                 *               "type": "text",
+                 *               "text": "已完成第一轮复现实验。"
+                 *             }
+                 *           ]
+                 *         }
+                 *       ],
+                 *       "permissions": {
+                 *         "edit": true,
+                 *         "delete": false
+                 *       }
+                 *     }
+                 */
+                "application/json": components["schemas"]["TaskLog"];
+            };
+        };
+        /** @description 当前执行学生只能在进行中状态修改材料。 */
+        MaterialsLocked: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "code": "TASK_MATERIALS_LOCKED",
+                 *       "message": "任务处于进行中时才能修改学生材料"
+                 *     }
+                 */
+                "application/json": components["schemas"]["ApiError"];
+            };
+        };
         /** @description 写入后本人的未读条数。 */
         UnreadCount: {
             headers: {
@@ -2295,7 +2558,7 @@ export interface components {
         Domain: components["schemas"]["DomainKey"];
         /** @description 业务记录的稳定 ID。 */
         OwnerId: string;
-        /** @description 由该归属类型注册的附件用途。 */
+        /** @description 由该归属类型注册的附件用途。task 注册 student_material 与 advisor_reference。 */
         Purpose: components["schemas"]["DomainKey"];
         /**
          * @description UTF-8 显示名，按查询参数编码。空白名、路径分隔符、点目录及控制字符返回 422。
@@ -2306,6 +2569,7 @@ export interface components {
         PresentationId: string;
         QaId: string;
         TaskId: string;
+        LogId: string;
     };
     requestBodies: {
         /** @description 原始文件字节；Content-Type 声明该文件的具体 MIME 类型，允许的类型和长度上限来自归属、用途的环境配置。浏览器直接发送 File 或 Blob 作为请求体。 */
@@ -3722,7 +3986,7 @@ export interface operations {
                 domain: components["parameters"]["Domain"];
                 /** @description 业务记录的稳定 ID。 */
                 ownerId: components["parameters"]["OwnerId"];
-                /** @description 由该归属类型注册的附件用途。 */
+                /** @description 由该归属类型注册的附件用途。task 注册 student_material 与 advisor_reference。 */
                 purpose: components["parameters"]["Purpose"];
             };
             cookie?: never;
@@ -3760,7 +4024,7 @@ export interface operations {
                 domain: components["parameters"]["Domain"];
                 /** @description 业务记录的稳定 ID。 */
                 ownerId: components["parameters"]["OwnerId"];
-                /** @description 由该归属类型注册的附件用途。 */
+                /** @description 由该归属类型注册的附件用途。task 注册 student_material 与 advisor_reference。 */
                 purpose: components["parameters"]["Purpose"];
                 fileId: components["parameters"]["FileId"];
             };
@@ -3793,7 +4057,7 @@ export interface operations {
                 domain: components["parameters"]["Domain"];
                 /** @description 业务记录的稳定 ID。 */
                 ownerId: components["parameters"]["OwnerId"];
-                /** @description 由该归属类型注册的附件用途。 */
+                /** @description 由该归属类型注册的附件用途。task 注册 student_material 与 advisor_reference。 */
                 purpose: components["parameters"]["Purpose"];
                 fileId: components["parameters"]["FileId"];
             };
@@ -5082,6 +5346,272 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    getTaskMaterials: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                taskId: components["parameters"]["TaskId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 任务当前版本、可用操作、现行日志与当前附件引用。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskMaterials"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    createTaskLog: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path: {
+                taskId: components["parameters"]["TaskId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "blocks": [
+                 *         {
+                 *           "type": "paragraph",
+                 *           "content": [
+                 *             {
+                 *               "type": "text",
+                 *               "text": "已完成第一轮复现实验。"
+                 *             }
+                 *           ]
+                 *         }
+                 *       ]
+                 *     }
+                 */
+                "application/json": {
+                    blocks: components["schemas"]["TaskLogDocument"];
+                };
+            };
+        };
+        responses: {
+            201: components["responses"]["TaskLog"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["MaterialsLocked"];
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    deleteTaskLog: {
+        parameters: {
+            query: {
+                /** @description 页面所载的现行日志版本。 */
+                version: components["schemas"]["Revision"];
+            };
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path: {
+                taskId: components["parameters"]["TaskId"];
+                logId: components["parameters"]["LogId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 日志及其历史快照已删除。 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["VersionConflict"];
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    updateTaskLog: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path: {
+                taskId: components["parameters"]["TaskId"];
+                logId: components["parameters"]["LogId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "version": 1,
+                 *       "blocks": [
+                 *         {
+                 *           "type": "paragraph",
+                 *           "content": [
+                 *             {
+                 *               "type": "text",
+                 *               "text": "已补齐第二轮实验数据。"
+                 *             }
+                 *           ]
+                 *         }
+                 *       ]
+                 *     }
+                 */
+                "application/json": {
+                    /** @description 页面所载的现行日志版本。 */
+                    version: components["schemas"]["Revision"];
+                    blocks: components["schemas"]["TaskLogDocument"];
+                };
+            };
+        };
+        responses: {
+            200: components["responses"]["TaskLog"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description 学生材料当前锁定，或提交的日志版本已过期。 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    listTaskLogVersions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                taskId: components["parameters"]["TaskId"];
+                logId: components["parameters"]["LogId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 已保存且仍保留的日志历史，包含各版正文、作者和时间。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example [
+                     *       {
+                     *         "version": 1,
+                     *         "author": {
+                     *           "id": "7e20680e-e8f4-4a08-a3ba-f3c4d318f721",
+                     *           "name": "林宁"
+                     *         },
+                     *         "savedAt": "2026-12-01T10:00:00Z",
+                     *         "blocks": [
+                     *           {
+                     *             "type": "paragraph",
+                     *             "content": [
+                     *               {
+                     *                 "type": "text",
+                     *                 "text": "已完成第一轮复现实验。"
+                     *               }
+                     *             ]
+                     *           }
+                     *         ]
+                     *       },
+                     *       {
+                     *         "version": 3,
+                     *         "author": {
+                     *           "id": "7e20680e-e8f4-4a08-a3ba-f3c4d318f721",
+                     *           "name": "林宁"
+                     *         },
+                     *         "savedAt": "2026-12-02T10:00:00Z",
+                     *         "blocks": [
+                     *           {
+                     *             "type": "paragraph",
+                     *             "content": [
+                     *               {
+                     *                 "type": "text",
+                     *                 "text": "已汇总实验结果。"
+                     *               }
+                     *             ]
+                     *           }
+                     *         ]
+                     *       }
+                     *     ]
+                     */
+                    "application/json": components["schemas"]["TaskLogVersion"][];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    deleteTaskLogVersion: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path: {
+                taskId: components["parameters"]["TaskId"];
+                logId: components["parameters"]["LogId"];
+                version: components["schemas"]["Revision"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 指定快照已删除。 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             422: components["responses"]["InvalidFields"];
         };
     };

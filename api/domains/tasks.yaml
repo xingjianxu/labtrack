@@ -153,6 +153,7 @@ status:
       与当前状态不匹配时返回 409 INVALID_TASK_TRANSITION。
       操作获权且目标已是当前状态时直接返回详情，重试不更改备注、完成时间或版本，也不追加事件或通知。
       有实际变更时检查版本，进入完成态写入完成时间，离开完成态清空完成时间。
+      日志及附件实际变更也递增任务版本。过期页面发起的实际流转返回 409 STALE_VERSION。
       状态、时间线和收件记录同事务提交。任何拒绝均不改变这些记录。
     parameters:
       - {$ref: '../openapi.yaml#/components/parameters/Origin'}
@@ -260,7 +261,9 @@ schemas:
     required: [id, kind, actor, assignee, occurredAt, beforeStatus, afterStatus, changedFields, note]
     properties:
       id: {type: string, format: uuid}
-      kind: {type: string, enum: [created, updated, status_changed]}
+      kind:
+        type: string
+        enum: [created, updated, status_changed, log_created, log_updated, log_deleted, log_version_deleted, attachment_added, attachment_replaced, attachment_unlinked]
       actor: {$ref: './people.yaml#/schemas/PersonRef'}
       assignee:
         $ref: './people.yaml#/schemas/PersonRef'
@@ -278,6 +281,11 @@ schemas:
         description: 编辑任务资料时实际变更的字段。
         items: {type: string, enum: [title, description, priority, dueDate]}
       note: {type: [string, 'null']}
+      material:
+        description: 日志或附件变更的目标。其他事件省略该字段。
+        oneOf:
+          - {$ref: './task-materials.yaml#/schemas/TaskLogEventTarget'}
+          - {$ref: './task-materials.yaml#/schemas/TaskAttachmentEventTarget'}
   TaskDetail:
     type: object
     additionalProperties: false
