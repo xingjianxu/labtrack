@@ -2,9 +2,16 @@ session:
   get:
     operationId: getSession
     summary: 读取真实与有效身份及当前访问范围
+    description: 切换失效时返回 403 IMPERSONATION_INVALID，须显式退出切换。真实会话本身无效时返回 401，须重新登录。
     responses:
       '200': {$ref: '#/responses/Session'}
       '401': {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
+      '403':
+        description: 当前切换已失效。
+        content:
+          application/json:
+            schema: {$ref: '../openapi.yaml#/components/schemas/ApiError'}
+            example: {code: IMPERSONATION_INVALID, message: 当前代办身份已失效，请退出切换}
   post:
     operationId: login
     summary: 使用邮箱和密码建立会话
@@ -124,7 +131,7 @@ accounts:
                 expiresAt: {type: string, format: date-time}
             example:
               personId: 7e20680e-e8f4-4a08-a3ba-f3c4d318f721
-              account: {id: 9ebb8cac-01aa-46a3-bdec-19a151b11341, version: 1, roles: [], enabled: true}
+              account: {id: 9ebb8cac-01aa-46a3-bdec-19a151b11341, version: 1, roles: []}
               setupUrl: 'https://wlab.132140.xyz:15101/set-password#personId=7e20680e-e8f4-4a08-a3ba-f3c4d318f721&token=sample-only'
               expiresAt: '2026-12-02T08:00:00Z'
       '401': {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
@@ -183,7 +190,7 @@ schemas:
   Account:
     type: object
     additionalProperties: false
-    required: [id, version, roles, enabled]
+    required: [id, version, roles]
     properties:
       id: {type: string, format: uuid}
       version: {$ref: '../openapi.yaml#/components/schemas/Revision'}

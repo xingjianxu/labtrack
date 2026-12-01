@@ -105,7 +105,7 @@ components:
       type: apiKey
       in: cookie
       name: labtrack_session
-      description: 服务端不透明会话。每次请求重新检查账号、人员及当前角色。
+      description: 服务端不透明会话。每次请求重新检查账号、人员及当前角色。切换失效时，受保护的业务请求返回 403 IMPERSONATION_INVALID，须显式退出切换以恢复本人身份。真实会话无效时返回 401。
   parameters:
     Origin:
       in: header
@@ -128,6 +128,7 @@ components:
           schema: {$ref: '#/components/schemas/ApiError'}
           examples:
             permission: {value: {code: FORBIDDEN, message: 无权执行此操作}}
+            invalidSwitch: {value: {code: IMPERSONATION_INVALID, message: 当前代办身份已失效，请退出切换}}
             firstLogin: {value: {code: PROFILE_REQUIRED, message: 请先补齐本人资料}}
             origin: {value: {code: ORIGIN_DENIED, message: 请求来源无效}}
     NotFound:

@@ -45,7 +45,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 读取真实与有效身份及当前访问范围 */
+        /**
+         * 读取真实与有效身份及当前访问范围
+         * @description 切换失效时返回 403 IMPERSONATION_INVALID，须显式退出切换。真实会话本身无效时返回 401，须重新登录。
+         */
         get: operations["getSession"];
         put?: never;
         /** 使用邮箱和密码建立会话 */
@@ -136,7 +139,7 @@ export interface paths {
         get?: never;
         /**
          * 已登录成员凭旧密码自主改密
-         * @description 仅限真实与有效身份相同的会话。成功后立即撤销本人其他旧会话。
+         * @description 须使用本人会话。在组学生需先完成首登资料。已离组成员可凭旧密码改密，并保留离组只读业务范围。成功后立即撤销本人其他旧会话。
          */
         put: operations["changeOwnPassword"];
         post?: never;
@@ -240,12 +243,12 @@ export interface paths {
         put?: never;
         /**
          * 管理员在当前真实会话内切换有效身份
-         * @description 仅服务端会话决定真实身份，切换绑定该会话。每次访问按目标当前资格授权，已离组目标只读。每次请求复核真实管理员权限和目标有效性。
+         * @description 仅服务端会话决定真实身份，切换绑定该会话。每次访问按目标当前资格授权，已离组目标只读。真实账号失去在组管理员资格，或目标被强制下线、禁用或获管理员角色，均使该切换失效。业务接口与 GET /api/session 返回 403 IMPERSONATION_INVALID，拒绝原请求，直到显式退出切换。真实会话本身过期、被撤销或禁用时返回 401。
          */
         post: operations["startImpersonation"];
         /**
          * 结束当前会话的身份切换并恢复本人
-         * @description 凭当前真实会话退出，目标为离组成员或待补资料学生时也可操作。
+         * @description 仅校验真实会话和来源。即使切换已失效、目标受首登门槛限制或本人已离组，仍可退出并取得本人当前权限。真实会话无效须重新登录。
          */
         delete: operations["endImpersonation"];
         options?: never;
@@ -1118,7 +1121,7 @@ export interface components {
             id: string;
             version: components["schemas"]["Revision"];
             roles: components["schemas"]["Roles"];
-            enabled: boolean;
+            enabled?: boolean;
         };
         /** Format: password */
         NewPassword: string;
@@ -1935,6 +1938,21 @@ export interface operations {
         responses: {
             200: components["responses"]["Session"];
             401: components["responses"]["Unauthorized"];
+            /** @description 当前切换已失效。 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "IMPERSONATION_INVALID",
+                     *       "message": "当前代办身份已失效，请退出切换"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
         };
     };
     login: {
@@ -2123,8 +2141,7 @@ export interface operations {
                      *       "account": {
                      *         "id": "9ebb8cac-01aa-46a3-bdec-19a151b11341",
                      *         "version": 1,
-                     *         "roles": [],
-                     *         "enabled": true
+                     *         "roles": []
                      *       },
                      *       "setupUrl": "https://wlab.132140.xyz:15101/set-password#personId=7e20680e-e8f4-4a08-a3ba-f3c4d318f721&token=sample-only",
                      *       "expiresAt": "2026-12-02T08:00:00Z"
@@ -2248,7 +2265,7 @@ export interface operations {
                 content?: never;
             };
             401: components["responses"]["Unauthorized"];
-            /** @description 旧密码错误、正在切换身份或来源无效。 */
+            /** @description 旧密码错误、首登资料待补、正在切换身份或来源无效。 */
             403: {
                 headers: {
                     [name: string]: unknown;
@@ -2290,7 +2307,25 @@ export interface operations {
             };
         };
         responses: {
-            200: components["responses"]["Account"];
+            /** @description 返回账号最新的启用状态与版本。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "id": "9ebb8cac-01aa-46a3-bdec-19a151b11341",
+                     *       "version": 3,
+                     *       "roles": [],
+                     *       "enabled": false
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Account"] & {
+                        enabled: boolean;
+                    };
+                };
+            };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
