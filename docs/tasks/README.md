@@ -22,10 +22,10 @@
 
 | 内部 ID | 任务卡 | Type | UI |
 |---|---|---|---|
-| `LT-04` | <a id="member-access"></a>[管理员建档开户，学生补齐资料后进入系统](pending/member-access.md) | Feature | 开发 |
-| `LT-05` | <a id="meeting-schedule"></a>[导师排组会并安排在读学生汇报](pending/meeting-schedule.md) | Feature | 开发 |
-| `LT-06` | <a id="meeting-report"></a>[学生提交汇报课件，成员查阅问答与纪要](pending/meeting-report.md) | Feature | 开发 |
-| `LT-07` | <a id="meeting-review"></a>[导师评价汇报并按角色查看统计](pending/meeting-review.md) | Feature | 开发 |
+| `LT-04` | <a id="member-access"></a>[管理员建档开户，学生补齐资料后进入系统](12.md) | Feature | 开发 |
+| `LT-05` | <a id="meeting-schedule"></a>[导师排组会并安排在读学生汇报](13.md) | Feature | 开发 |
+| `LT-06` | <a id="meeting-report"></a>[学生提交汇报课件，成员查阅问答与纪要](14.md) | Feature | 开发 |
+| `LT-07` | <a id="meeting-review"></a>[导师评价汇报并按角色查看统计](15.md) | Feature | 开发 |
 
 ## 成员、任务与培养
 
