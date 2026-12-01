@@ -1,0 +1,307 @@
+mod materials;
+mod writes;
+
+use super::{bounded_text, can_manage, projects::PROJECT_VISIBLE};
+use crate::{
+    api::{ApiError, ApiResult, Params, Search},
+    files::Metadata,
+    identity::{App, Principal, protected},
+};
+use axum::{
+    Json, Router,
+    extract::State,
+    http::HeaderMap,
+    routing::{get, post},
+};
+pub(crate) use materials::register as register_files;
+use serde::{Deserialize, Serialize};
+use sqlx::PgConnection;
+use uuid::Uuid;
+
+pub(super) fn routes(app: App) -> Router {
+    protected(
+        Router::new()
+            .route("/publications", get(list).post(writes::create))
+            .route(
+                "/publications/{publicationId}",
+                get(get_paper).put(writes::update).delete(writes::delete),
+            )
+            .route(
+                "/publications/{publicationId}/status",
+                post(writes::transition),
+            )
+            .with_state(app.clone()),
+        app,
+    )
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Author {
+    person_id: Uuid,
+    name: String,
+    kind: String,
+    corresponding: bool,
+}
+
+#[derive(Serialize, sqlx::FromRow)]
+#[serde(rename_all = "camelCase")]
+struct Summary {
+    id: Uuid,
+    title: String,
+    status: String,
+    publication_month: Option<String>,
+    #[sqlx(json)]
+    authors: Vec<Author>,
+}
+
+const SUMMARY: &str = "p.id,p.title,p.status,p.publication_month,
+    (SELECT jsonb_agg(jsonb_build_object('personId',a.person_id,'name',person.name,'kind',person.kind,
+        'corresponding',a.corresponding) ORDER BY a.position)
+     FROM labtrack.publication_author a JOIN labtrack.person ON person.id=a.person_id
+     WHERE a.publication_id=p.id) authors FROM labtrack.publication p";
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Filters {
+    view: Option<String>,
+    author_id: Option<Uuid>,
+    q: Option<String>,
+}
+
+async fn list(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Search(filters): Search<Filters>,
+) -> ApiResult<Json<Vec<Summary>>> {
+    let mut tx = app.pool.begin().await?;
+    let actor = Principal::load(&mut tx, &headers).await?;
+    let view = filters.view.as_deref().unwrap_or("ledger");
+    let manager = can_manage(&actor);
+    let me = actor.effective.person_id;
+    let mut author = filters.author_id;
+    if actor.access() == "departed_read_only" {
+        if view != "ledger" || author.is_some_and(|id| id != me) {
+            return Err(ApiError::forbidden());
+        }
+        author = Some(me);
+    } else {
+        actor.full()?;
+    }
+    let predicate = match view {
+        "ledger" => "p.status IN ('accepted','published')",
+        "drafts" if manager => "p.status='draft'",
+        "drafts" => {
+            "p.status='draft' AND EXISTS(SELECT FROM labtrack.publication_author a WHERE a.publication_id=p.id AND a.person_id=$3 AND a.position=1)"
+        }
+        "withdrawn" if manager => "p.status='withdrawn'",
+        "withdrawn" => return Err(ApiError::forbidden()),
+        _ => return Err(ApiError::invalid()),
+    };
+    let statement=format!("SELECT {SUMMARY} WHERE {predicate} AND strpos(lower(p.title),lower($1))>0
+       AND ($2::uuid IS NULL OR EXISTS(SELECT FROM labtrack.publication_author a WHERE a.publication_id=p.id AND a.person_id=$2))
+       ORDER BY p.title,p.id");
+    let mut query = sqlx::query_as(&statement)
+        .bind(bounded_text(filters.q.as_deref().unwrap_or(""))?)
+        .bind(author);
+    if view == "drafts" && !manager {
+        query = query.bind(me);
+    }
+    let result = query.fetch_all(&mut *tx).await?;
+    tx.commit().await?;
+    Ok(Json(result))
+}
+
+#[derive(sqlx::FromRow)]
+struct Record {
+    status: String,
+    withdrawn_from: Option<String>,
+    journal_id: Option<Uuid>,
+    edition_id: Option<Uuid>,
+    publication_month: Option<String>,
+    version: i64,
+    first_author: Uuid,
+    signed: bool,
+}
+
+impl Record {
+    async fn load(
+        db: &mut PgConnection,
+        id: Uuid,
+        actor: &Principal,
+        write: bool,
+    ) -> ApiResult<Self> {
+        // Acquire the parent lock first, then read authors under a fresh READ COMMITTED snapshot.
+        let lock = if write { "FOR UPDATE" } else { "FOR SHARE" };
+        sqlx::query_scalar::<_, Uuid>(&format!(
+            "SELECT id FROM labtrack.publication WHERE id=$1 {lock}"
+        ))
+        .bind(id)
+        .fetch_optional(&mut *db)
+        .await?
+        .ok_or_else(ApiError::missing)?;
+        Ok(sqlx::query_as("SELECT p.status,p.withdrawn_from,p.journal_id,p.edition_id,p.publication_month,p.version,
+           (SELECT person_id FROM labtrack.publication_author WHERE publication_id=p.id AND position=1) first_author,
+           EXISTS(SELECT FROM labtrack.publication_author WHERE publication_id=p.id AND person_id=$2) signed
+           FROM labtrack.publication p WHERE p.id=$1").bind(id).bind(actor.effective.person_id).fetch_one(db).await?)
+    }
+
+    fn visible(&self, actor: &Principal) -> bool {
+        if actor.access() == "departed_read_only" {
+            return self.signed && matches!(self.status.as_str(), "accepted" | "published");
+        }
+        actor.access() == "full"
+            && match self.status.as_str() {
+                "draft" => self.first_author == actor.effective.person_id || can_manage(actor),
+                "withdrawn" => can_manage(actor),
+                _ => true,
+            }
+    }
+
+    fn editable(&self, actor: &Principal) -> bool {
+        actor.access() == "full"
+            && self.status != "withdrawn"
+            && (can_manage(actor)
+                || (actor.effective.kind == "student"
+                    && actor.effective.person_id == self.first_author))
+    }
+
+    fn actions(&self, actor: &Principal) -> Vec<&'static str> {
+        let mut actions = Vec::new();
+        if actor.access() != "full" {
+            return actions;
+        }
+        if self.editable(actor) {
+            actions.extend(["edit", "manageMaterials"]);
+            if self.status == "draft" {
+                actions.push("accept");
+            }
+            if self.status == "draft" || self.status == "accepted" {
+                actions.push("publish");
+            }
+        }
+        if self.status == "withdrawn" && can_manage(actor) {
+            actions.push("restore");
+        }
+        if self.first_author == actor.effective.person_id {
+            if self.status == "draft" {
+                actions.push("deleteDraft");
+            }
+            if matches!(self.status.as_str(), "accepted" | "published") {
+                actions.push("withdraw");
+            }
+        }
+        actions
+    }
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(tag = "kind", rename_all = "lowercase", deny_unknown_fields)]
+enum Venue {
+    Journal { id: Uuid },
+    Edition { id: Uuid },
+}
+
+#[derive(Serialize, sqlx::FromRow)]
+struct ProjectRef {
+    id: Uuid,
+    title: String,
+}
+
+#[derive(Serialize, sqlx::FromRow)]
+#[serde(rename_all = "camelCase")]
+struct VenueDisplay {
+    name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    conference_id: Option<Uuid>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Detail {
+    #[serde(flatten)]
+    summary: Summary,
+    venue: Option<Venue>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    venue_display: Option<VenueDisplay>,
+    projects: Vec<ProjectRef>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    materials: Option<Vec<Metadata>>,
+    version: i64,
+    actions: Vec<&'static str>,
+}
+
+async fn detail(db: &mut PgConnection, id: Uuid, actor: &Principal) -> ApiResult<Detail> {
+    let record = Record::load(db, id, actor, false).await?;
+    if !record.visible(actor) {
+        return Err(ApiError::missing());
+    }
+    let summary = sqlx::query_as(&format!("SELECT {SUMMARY} WHERE p.id=$1"))
+        .bind(id)
+        .fetch_one(&mut *db)
+        .await?;
+    let (projects, materials) = if actor.access() == "full" {
+        let projects = sqlx::query_as(&format!(
+            "SELECT project.id,project.title FROM labtrack.project
+            JOIN labtrack.publication_project link ON link.project_id=project.id
+            WHERE {PROJECT_VISIBLE} AND link.publication_id=$3 ORDER BY project.title,project.id"
+        ))
+        .bind(can_manage(actor))
+        .bind(actor.effective.person_id)
+        .bind(id)
+        .fetch_all(&mut *db)
+        .await?;
+        (projects, Some(materials::current(db, id).await?))
+    } else {
+        (vec![], None)
+    };
+    let venue = record
+        .journal_id
+        .map(|id| Venue::Journal { id })
+        .or_else(|| record.edition_id.map(|id| Venue::Edition { id }));
+    let venue_display = match venue {
+        Some(Venue::Journal { id }) => {
+            sqlx::query_as(
+                "SELECT name,NULL::uuid AS conference_id FROM labtrack.venue WHERE id=$1",
+            )
+            .bind(id)
+            .fetch_optional(&mut *db)
+            .await?
+        }
+        Some(Venue::Edition { id }) => {
+            sqlx::query_as(
+                "SELECT concat_ws(' · ',v.name,e.year,e.name) AS name,e.conference_id
+                 FROM labtrack.conference_edition e JOIN labtrack.venue v ON v.id=e.conference_id
+                 WHERE e.id=$1",
+            )
+            .bind(id)
+            .fetch_optional(&mut *db)
+            .await?
+        }
+        None => None,
+    };
+    Ok(Detail {
+        venue_display,
+        summary,
+        venue,
+        projects,
+        materials,
+        version: record.version,
+        actions: record.actions(actor),
+    })
+}
+
+async fn get_paper(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Params(id): Params<Uuid>,
+) -> ApiResult<Json<Detail>> {
+    let mut tx = app.pool.begin().await?;
+    let actor = Principal::load(&mut tx, &headers).await?;
+    if actor.access() != "departed_read_only" {
+        actor.full()?;
+    }
+    let paper = detail(&mut tx, id, &actor).await?;
+    tx.commit().await?;
+    Ok(Json(paper))
+}

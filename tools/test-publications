@@ -1,0 +1,213 @@
+#!/usr/bin/env -S python3 -B
+"""Exercise paper registration and current file/project visibility on a host lease."""
+
+from concurrent.futures import ThreadPoolExecutor
+import json
+import os
+from pathlib import Path
+import runpy
+import sys
+
+from host_db import query
+
+fixtures = runpy.run_path(str(Path(__file__).with_name("test-projects")))
+identity, meetings, files = (fixtures[key] for key in ("identity", "meetings", "files"))
+member, request_file = fixtures["member"], files["request"]
+purposes = ("full_text", "front_cover", "back_cover", "copyright_page", "contents")
+
+
+def exercise(binary, db, origin):
+    identity["Client"](origin).request("GET", "publications", status=401)
+    admin, _ = meetings["bootstrap_admin"](binary, origin)
+    first, _, first_person = member(admin, origin, "first", "student")
+    other, _, second = member(admin, origin, "second", "student")
+    reader, _, _ = member(admin, origin, "reader", "student")
+    secretary, account, _ = member(admin, origin, "staff", "staff")
+    admin.request("PUT", f"admin/accounts/{account}/roles/secretary?version=1")
+    project = admin.request(
+        "POST",
+        "projects",
+        {"title": "资助项目", "leaderId": first_person["id"], "memberIds": []},
+        status=201,
+    )
+    secret = admin.request(
+        "POST", "projects", {"title": "其他项目", "leaderId": second["id"], "memberIds": []}, status=201
+    )
+
+    def author(person, corresponding):
+        return {"personId": person["id"], "corresponding": corresponding}
+
+    draft = {
+        "title": "有序署名研究",
+        "authors": [author(first_person, False)],
+        "venue": None,
+        "publicationMonth": None,
+        "projectIds": [project["id"]],
+    }
+    other.request("POST", "publications", draft, status=403)
+    for field in ("venue", "publicationMonth"):
+        first.request(
+            "POST", "publications", {k: v for k, v in draft.items() if k != field}, status=422
+        )
+    first.request("POST", "publications", draft | {"other": True}, status=422)
+    created = first.request("POST", "publications", draft, status=201)
+    pid = created["id"]
+    path = "publications/" + pid
+
+    def change(client, op, version, status=200):
+        return client.request(
+            "POST", path + "/status", {"version": version, "action": op}, status=status
+        )
+
+    assert first.request("GET", "publications?view=drafts")[0]["id"] == pid
+    assert not first.request("GET", "publications")
+    other.request("GET", path, status=404)
+    change(first, "accept", 1, 422)
+    ext = secretary.request("POST", "people", {"kind": "external", "name": "外部作者"}, status=201)
+    conference = admin.request("POST", "venues", {"kind": "conference", "name": "会议"}, status=201)
+    edition = admin.request(
+        "POST", f"venues/{conference['id']}/editions", {"name": "首届", "year": 2026}, status=201
+    )
+    journal = admin.request("POST", "venues", {"kind": "journal", "name": "期刊"}, status=201)
+    draft.update(
+        venue={"kind": "edition", "id": edition["id"]},
+        authors=[author(first_person, False), author(second, True), author(ext, True)],
+    )
+    saved = secretary.request(
+        "PUT", path, draft | {"version": 1, "projectIds": [project["id"], secret["id"]]}
+    )
+    assert saved["venueDisplay"] == {"name": "会议 · 2026 · 首届", "conferenceId": conference["id"]}
+    assert [v["personId"] for v in saved["authors"]] == [a["personId"] for a in draft["authors"]]
+    first.request("PUT", path, draft | {"version": 2, "projectIds": [secret["id"]]}, status=422)
+    first.request("PUT", path, draft | {"version": 2, "authors": [author(second, True)]}, status=403)
+    first.request("PUT", path, draft | {"version": 2, "authors": draft["authors"] * 2}, status=422)
+    evidence_query = f"SELECT person_id FROM labtrack.published_publication_author WHERE publication_id='{pid}' ORDER BY position"
+    accepted = change(first, "accept", 2)
+    assert query(db, evidence_query) == ""
+    assert accepted["status"] == "accepted" and [p["id"] for p in accepted["projects"]] == [
+        project["id"]
+    ]
+    change(first, "accept", 2, 409)
+    funding = "projects/" + project["id"]
+    assert first.request("GET", funding)["publications"] == [
+        {"id": pid, "title": draft["title"], "status": "accepted"}
+    ]
+    assert other.request("GET", path)["projects"] == [{"id": secret["id"], "title": "其他项目"}]
+    assert reader.request("GET", path)["projects"] == []
+    other.request("PUT", path, draft | {"version": 3}, status=403)
+    change(other, "withdraw", 3, 403)
+    change(first, "publish", 3, 422)
+    saved = first.request("PUT", path, draft | {"version": 3, "publicationMonth": "2026-11"})
+    assert len(secretary.request("GET", path)["projects"]) == 2
+    published = change(first, "publish", saved["version"])
+    assert query(db, evidence_query).splitlines() == [a["personId"] for a in draft["authors"]]
+    assert [(a["personId"], a["corresponding"]) for a in published["authors"]] == [
+        (a["personId"], a["corresponding"]) for a in draft["authors"]
+    ]
+    route = "/api/file-owners/publication/" + pid + "/full_text/files"
+
+    def upload(client, method, suffix, status, data):
+        return request_file(
+            client, method, route + suffix + "?filename=paper.pdf", status, files["pdf"](data)
+        )[0]
+
+    old = json.loads(upload(first, "POST", "", 201, "paper"))["id"]
+    fresh = json.loads(upload(secretary, "PUT", "/" + old, 200, "new"))["id"]
+    old_url, url = "/api/files/" + old, "/api/files/" + fresh
+    upload(other, "PUT", "/" + fresh, 404, "forbidden")
+    request_file(reader, "GET", old_url, 404)
+    for client in [reader, other]:
+        request_file(client, "GET", url, 200)
+    extra = []
+    for purpose in purposes[1:]:
+        collection = f"/api/file-owners/publication/{pid}/{purpose}/files"
+        item = json.loads(
+            request_file(first, "POST", collection + "?filename=proof.pdf", 201, files["pdf"](purpose))[
+                0
+            ]
+        )
+        extra.append("/api/files/" + item["id"])
+    published = first.request("GET", path)
+    assert len(published["materials"]) == 5
+    for attachment in extra:
+        request_file(reader, "GET", attachment, 200)
+    change(first, "withdraw", published["version"], 204)
+    assert query(db, evidence_query) == ""
+    for attachment in extra:
+        request_file(reader, "GET", attachment, 404)
+    assert not first.request("GET", funding)["publications"]
+    assert not other.request("GET", "publications?authorId=" + second["id"])
+    first.request("GET", path, status=404)
+    request_file(other, "GET", url, 404)
+    request_file(secretary, "GET", url, 200)
+    admin.request("DELETE", f"venues/{conference['id']}/editions/{edition['id']}?version=1", status=409)
+    admin.request("DELETE", f"venues/{conference['id']}?version=1", status=409)
+    restored = change(secretary, "restore", published["version"] + 1)
+    assert query(db, evidence_query).splitlines() == [a["personId"] for a in draft["authors"]]
+    assert restored["status"] == "published" and len(restored["projects"]) == 2
+    request_file(reader, "GET", url, 200)
+    assert first.request("GET", funding)["publications"][0]["status"] == "published"
+    another = first.request(
+        "POST",
+        "publications",
+        draft | {"venue": {"kind": "journal", "id": journal["id"]}, "publicationMonth": "2026-11"},
+        status=201,
+    )
+    admin.request("DELETE", f"venues/{journal['id']}?version=1", status=409)
+    another_path = "publications/" + another["id"]
+    secretary.request("DELETE", another_path + "?version=1", status=403)
+    assert (
+        first.request("POST", another_path + "/status", {"version": 1, "action": "publish"})["status"]
+        == "published"
+    )
+    first.request("DELETE", another_path + "?version=2", status=409)
+    first.request("POST", another_path + "/status", {"version": 2, "action": "withdraw"}, status=204)
+    admin.request("DELETE", f"venues/{journal['id']}?version=1", status=409)
+    temp = first.request("POST", "publications", draft, status=201)
+    temp_path = "publications/" + temp["id"]
+    collection = f"/api/file-owners/publication/{temp['id']}/full_text/files"
+    tmp_file = json.loads(
+        request_file(first, "POST", collection + "?filename=draft.pdf", 201, files["pdf"]("draft"))[0]
+    )["id"]
+    request_file(other, "GET", "/api/files/" + tmp_file, 404)
+    first.request("DELETE", temp_path + "?version=1", status=204)
+    request_file(first, "GET", "/api/files/" + tmp_file, 404)
+    first.request("GET", temp_path, status=404)
+    concurrent = first.request("POST", "publications", draft, status=201)
+    state = "publications/" + concurrent["id"] + "/status"
+
+    def submit(client):
+        client.request("POST", state, {"version": 1, "action": "accept"}, status=(200, 409))
+        return client.status
+
+    with ThreadPoolExecutor(max_workers=2) as executor:
+        assert sorted(executor.map(submit, [first, secretary])) == [200, 409]
+    first.request("POST", state, {"version": 2, "action": "withdraw"}, status=204)
+    assert secretary.request("POST", state, {"version": 3, "action": "restore"})["status"] == "accepted"
+    assert (
+        query(
+            db,
+            f"SELECT count(*) FROM labtrack.publication_author WHERE publication_id='{concurrent['id']}'",
+        )
+        == "3"
+    )
+    query(db, f"UPDATE labtrack.person SET in_group=false WHERE id='{second['id']}'")
+    clipped = other.request("GET", path)
+    assert clipped["venueDisplay"] == saved["venueDisplay"]
+    assert "materials" not in clipped and clipped["projects"] == [] and clipped["actions"] == []
+    other.request("GET", "publications?authorId=" + first_person["id"], status=403)
+    request_file(other, "GET", url, 404)
+    return secretary, path, restored
+
+
+if __name__ == "__main__":
+    binary = Path(sys.argv[1] if len(sys.argv) > 1 else "bin/labtrack-server").resolve(strict=True)
+    db, origin = identity["lease_config"]()
+    os.environ["LABTRACK_FILE_POLICIES"] = json.dumps(
+        {"publication." + p: {"maxBytes": 8192, "mediaTypes": ["application/pdf"]} for p in purposes}
+    )
+    with identity["running"](binary, origin):
+        client, path, saved = exercise(binary, db, origin)
+    with identity["running"](binary, origin) as sha:
+        assert client.request("GET", path) == saved
+    print("verified publication workflow, project clipping, materials and restart", sha, origin)

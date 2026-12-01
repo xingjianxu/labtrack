@@ -54,7 +54,7 @@ struct Project {
     can_manage: bool,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, sqlx::FromRow)]
 struct FundedPublication {
     id: Uuid,
     title: String,
@@ -177,7 +177,7 @@ const PROJECT_FIELDS: &str = "project.id, project.title,
     project.funding_source, project.funding_number, project.start_month, project.end_month,
     project.version, $1::boolean AS can_manage
     FROM labtrack.project JOIN labtrack.person leader ON leader.id=project.leader_id";
-const PROJECT_VISIBLE: &str = "($1 OR project.leader_id=$2 OR EXISTS (
+pub(super) const PROJECT_VISIBLE: &str = "($1 OR project.leader_id=$2 OR EXISTS (
     SELECT FROM labtrack.project_member WHERE project_id=project.id AND person_id=$2))";
 
 async fn list(
@@ -240,8 +240,11 @@ async fn detail(
     Ok(ProjectDetail {
         project,
         members,
-        // Issue #36 connects the canonical funding association when papers are registered.
-        publications: Vec::new(),
+        publications: sqlx::query_as(
+            "SELECT p.id,p.title,p.status FROM labtrack.publication p
+             JOIN labtrack.publication_project link ON link.publication_id=p.id
+             WHERE link.project_id=$1 AND p.status IN ('accepted','published') ORDER BY p.title,p.id"
+        ).bind(id).fetch_all(db).await?,
         materials,
     })
 }

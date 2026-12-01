@@ -1,4 +1,6 @@
+mod materials;
 mod projects;
+mod publications;
 mod venues;
 
 use crate::{
@@ -7,10 +9,14 @@ use crate::{
 };
 use axum::Router;
 
-pub(crate) use projects::register_files;
+pub(crate) fn register_files(registry: crate::files::Registry) -> crate::files::Registry {
+    publications::register_files(projects::register_files(registry))
+}
 
 pub(crate) fn routes(app: App) -> Router {
-    venues::routes(app.clone()).merge(projects::routes(app))
+    venues::routes(app.clone())
+        .merge(publications::routes(app.clone()))
+        .merge(projects::routes(app))
 }
 
 fn can_manage(principal: &Principal) -> bool {

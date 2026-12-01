@@ -6,7 +6,7 @@ import { useSession } from "../../auth";
 import { navigate } from "../../router";
 import { canManageResults } from "./access";
 import { ProjectDialog } from "./ProjectDialog";
-import { ProjectMaterials } from "./ProjectMaterials";
+import { ResultMaterials } from "./ResultMaterials";
 
 type Project = components["schemas"]["Project"];
 type ProjectDetail = components["schemas"]["ProjectDetail"];
@@ -144,14 +144,14 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
                 <thead><tr><th>论文名称</th><th>状态</th></tr></thead>
                 <tbody>
                   {project.publications.map((publication) => (
-                    <tr key={publication.id}><td>{publication.title}</td><td>{publication.status === "published" ? "已发表" : "已录用"}</td></tr>
+                    <tr key={publication.id}><td><Link href={`/publications/${publication.id}`}>{publication.title}</Link></td><td>{publication.status === "published" ? "已发表" : "已录用"}</td></tr>
                   ))}
                 </tbody>
               </Table>
             ) : <Empty title="暂无关联论文" />}
           </Card>
           {project.canManage && project.materials && (
-            <ProjectMaterials projectId={project.id} files={project.materials} refresh={load} />
+            <ResultMaterials domain="project" editable ownerId={project.id} files={project.materials} refresh={load} />
           )}
         </div>
       )}
