@@ -235,7 +235,7 @@ responses:
           duplicate: {value: {code: EDITION_EXISTS, message: 该会议届次已存在}}
           stale: *stale
   DeleteConflict:
-    description: 记录仍被引用，或版本已经变化。
+    description: 草稿、已录用、已发表及撤下论文对期刊或届次的引用均阻止删除，删除会议系列时检查其全部届次。版本变化也返回冲突。
     content:
       application/json:
         schema: *error

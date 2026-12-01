@@ -117,6 +117,12 @@ paths:
     $ref: './domains/books.yaml#/books'
   /api/books/{bookId}:
     $ref: './domains/books.yaml#/book'
+  /api/publications:
+    $ref: './domains/publications.yaml#/publications'
+  /api/publications/{publicationId}:
+    $ref: './domains/publications.yaml#/publication'
+  /api/publications/{publicationId}/status:
+    $ref: './domains/publications.yaml#/status'
   /api/projects:
     $ref: './domains/projects.yaml#/projects'
   /api/projects/{projectId}:

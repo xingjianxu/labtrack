@@ -8,6 +8,8 @@ file:
       每次读取均检查有效身份和当前可读引用。上传者、文件 ID 或曾经有效的链接本身不授予读取权限。
       任务文件须有当前附件引用或仍被现行日志、保留快照引用，而且有效身份有当前任务访问权。
       著作材料下载限当前在组且具备完整业务访问权限的有效身份，并核对当前材料引用。
+      论文文件只允许按当前引用读取。有效论文的全部材料可由业务资料已齐的在组成员下载。离组后包括本人署名论文在内的材料直链均返回 404。
+      草稿限在组第一作者及成果维护者，撤下后仅在组成果维护者可读。旧引用或不可见论文返回 404。
       生成客户端用 `parseAs: 'blob'` 或 `parseAs: 'arrayBuffer'` 读取响应字节。
     responses:
       '200':
@@ -52,6 +54,10 @@ attachments:
       任务记录的 domain 为 task，ownerId 为任务 ID。student_material 仅由进行中的当前执行学生上传；
       advisor_reference 由在组导师在任意任务状态上传。
       实际任务附件变更递增任务版本、记录时间线和通知，任务状态与完成时间保持原值。
+
+      论文使用 publication 域，ownerId 为论文 ID。每种材料保留一份当前 PDF；占用的用途返回 409 FILE_REFERENCE_CONFLICT。
+      在组第一作者学生或在组导师、秘书、管理员可对草稿、已录用或已发表论文上传、更换与移除材料；撤下后只可读取或恢复。
+      上传、替换与解除引用均在提交时复核状态、角色及当前引用。
 
       通过生成客户端上传时，传入 `body: file`、`headers: {'Content-Type': file.type}` 和本次请求的 `bodySerializer: () => file`，直接发送原始字节。
     parameters:
@@ -125,7 +131,7 @@ parameters:
     in: path
     name: purpose
     required: true
-    description: 由该归属类型注册的附件用途。task 注册 student_material 与 advisor_reference。
+    description: 由该归属类型注册的附件用途。task 注册 student_material 与 advisor_reference。publication 注册 full_text、front_cover、back_cover、copyright_page、contents。
     schema: {$ref: '#/schemas/DomainKey'}
   FileId:
     in: path
