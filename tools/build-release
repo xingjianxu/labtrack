@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+LABTRACK_BUILD_SHA=$(git rev-parse HEAD)
+export LABTRACK_BUILD_SHA
+export CARGO_TARGET_DIR="${CARGO_TARGET_DIR:-$PWD/target}"
+pnpm install --frozen-lockfile
+pnpm api:check
+pnpm web:check
+pnpm build
+cargo build --locked -p labtrack-server
+install -Dm755 "$CARGO_TARGET_DIR/debug/labtrack-server" bin/labtrack-server
+test -s apps/web/dist/index.html

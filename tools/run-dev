@@ -1,0 +1,35 @@
+#!/usr/bin/env bash
+set -euo pipefail
+cd "$(dirname "$0")/.."
+state=/data/labtrack/dev
+config=$state/runtime.env
+if [[ ! -f $config || -L $config || ! -O $config || $(stat -c %a "$config") != 600 ]]; then
+    echo "Expected an owner-only runtime.env (0600) at $config" >&2
+    exit 1
+fi
+unset LABTRACK_DATABASE_URL LABTRACK_TLS_CERT LABTRACK_TLS_KEY
+set -a
+source "$config"
+set +a
+: "${LABTRACK_DATABASE_URL:?missing database URL}" "${LABTRACK_TLS_CERT:?missing TLS certificate}" "${LABTRACK_TLS_KEY:?missing TLS key}"
+[[ -r $LABTRACK_TLS_CERT && -r $LABTRACK_TLS_KEY ]]
+export LABTRACK_BIND=0.0.0.0:15101
+export LABTRACK_PUBLIC_URL=https://wlab.132140.xyz:15101/
+export LABTRACK_UPLOAD_DIR=$state/uploads LABTRACK_BACKUP_DIR=$state/backups
+export LABTRACK_WEB_DIR="$PWD/apps/web/dist"
+for folder in "$LABTRACK_UPLOAD_DIR" "$LABTRACK_BACKUP_DIR"; do
+    [[ -d $folder && -w $folder && $(realpath "$folder") == "$folder" ]] || {
+        echo "Expected a writable persistent directory at $folder" >&2
+        exit 1
+    }
+done
+python3 -B tools/dev-database.py check
+case "${1:-}" in
+    check) test -s "$LABTRACK_WEB_DIR/index.html" ;;
+    serve) exec bin/labtrack-server serve ;;
+    migrate)
+        bin/labtrack-server migrate
+        python3 -B tools/dev-database.py migrations
+        ;;
+    *) echo 'usage: tools/run-dev {check|serve|migrate}' >&2; exit 2 ;;
+esac

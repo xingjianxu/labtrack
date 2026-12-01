@@ -1,0 +1,75 @@
+#!/usr/bin/env -S python3 -B
+"""Exercise a built release on the lease supplied by tools/test-run."""
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+import time
+from urllib.error import URLError
+from urllib.request import ProxyHandler, build_opener
+
+from host_db import database_name, query
+from lease import resources
+
+run_id = os.environ["LABTRACK_RUN_ID"]
+directory, db = resources(run_id)
+url = os.environ["LABTRACK_DATABASE_URL"]
+if database_name(url) != db or query(url, "SELECT current_database()") != db:
+    sys.exit("runtime test requires its own leased database")
+if os.environ["LABTRACK_UPLOAD_DIR"] != str(directory / "uploads"):
+    sys.exit("runtime test requires its own leased upload directory")
+server = Path(sys.argv[1] if len(sys.argv) == 2 else "bin/labtrack-server").resolve(strict=True)
+sha = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+web = Path(os.environ["LABTRACK_WEB_DIR"])
+base = os.environ["LABTRACK_PUBLIC_URL"]
+http = build_opener(ProxyHandler({}))
+
+
+def get(path):
+    with http.open(base + path, timeout=4) as response:
+        return response.read()
+
+
+def check_server():
+    child = subprocess.Popen([server, "serve"])
+    try:
+        deadline = time.monotonic() + 12
+        while True:
+            if child.poll() is not None:
+                raise RuntimeError("test service exited before readiness")
+            try:
+                health = json.loads(get("api/health"))
+                break
+            except URLError:
+                if time.monotonic() >= deadline:
+                    raise
+                time.sleep(0.1)
+        assert health == {"status": "ok", "sha": sha}, health
+        assert json.loads(get("api/version")) == {"sha": sha}
+        assert get("") == (web / "index.html").read_bytes()
+        assets = sorted((web / "assets").glob("*.js"))
+        assert assets
+        for asset in assets:
+            assert get("assets/" + asset.name) == asset.read_bytes()
+    finally:
+        child.terminate()
+        try:
+            child.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            child.kill()
+            child.wait()
+
+
+subprocess.run([server, "migrate"], check=True)
+migrations = query(url, "SELECT version FROM _sqlx_migrations WHERE success ORDER BY version")
+assert migrations
+check_server()
+for name in ("uploads", "backups"):
+    (directory / name / "marker").write_text(run_id)
+subprocess.run([server, "migrate"], check=True)
+assert query(url, "SELECT version FROM _sqlx_migrations WHERE success ORDER BY version") == migrations
+check_server()
+for name in ("uploads", "backups"):
+    assert (directory / name / "marker").read_text() == run_id
+print("verified", sha, "at", base, "migrations", ",".join(migrations.splitlines()))

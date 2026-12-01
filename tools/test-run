@@ -1,0 +1,4 @@
+#!/usr/bin/env -S python3 -B
+from lease import main
+
+raise SystemExit(main())

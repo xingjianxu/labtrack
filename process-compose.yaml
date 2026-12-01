@@ -1,0 +1,7 @@
+version: "0.5"
+processes:
+  labtrack:
+    command: exec ./tools/run-dev serve
+    availability:
+      restart: on_failure
+      backoff_seconds: 2
