@@ -2,12 +2,15 @@ import { useCallback, useEffect, useState } from "react";
 import { Alert, Button, Empty, List, ListItem, PageLayout, Spinner, Tag, Text } from "@bixlab/mtone";
 import type { components } from "@labtrack/api-client";
 import { api, errorMessage, originHeader } from "../../api";
+import { ThesisTodos } from "../people/ThesisRecord";
+import { useSession } from "../../auth";
 import { navigate } from "../../router";
 
 type Inbox = components["schemas"]["NotificationInbox"];
 type Notice = components["schemas"]["NotificationView"];
 
 export function NotificationsPage() {
+  const { session } = useSession();
   const [inbox, setInbox] = useState<Inbox>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState<string>();
@@ -61,11 +64,13 @@ export function NotificationsPage() {
         </Button>
       </div>
     )}>
+      {(session?.effective.kind === "advisor" || session?.effective.roles.includes("admin")) && <ThesisTodos />}
       {error && <Alert tone="error" title={error} />}
       {!inbox ? !error && <Spinner label="加载通知" /> : inbox.items.length === 0 ? <Empty title="暂无通知" /> : (
         <List aria-label="通知">
           {inbox.items.map((notice) => {
             const taskId = notice.source?.kind === "task" ? notice.source.id : undefined;
+            const studentId = notice.source && notice.source.kind !== "task" ? notice.source.personId : undefined;
             return (
               <ListItem key={notice.id} description={new Date(notice.createdAt).toLocaleString("zh-CN")} actions={
                 <div className="lt-row">
@@ -74,6 +79,7 @@ export function NotificationsPage() {
                       查看任务
                     </Button>
                   )}
+                  {studentId && <Button variant="ghost" size="sm" onClick={() => navigate(`/people/${studentId}`)}>查看学位论文</Button>}
                   {!notice.readAt && (
                     <Button variant="outline" size="sm" loading={busy === notice.id} disabled={Boolean(busy)}
                       onClick={() => void markRead(notice)}>

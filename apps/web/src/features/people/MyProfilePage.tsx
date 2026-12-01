@@ -22,6 +22,7 @@ import {
   ROLE_LABELS,
   type PersonView,
 } from "../../api";
+import { ThesisRecord } from "./ThesisRecord";
 import { useSession } from "../../auth";
 
 export function MyProfilePage() {
@@ -150,6 +151,7 @@ export function MyProfilePage() {
               </PropertyList>
             </Card>
 
+            {session.effective.kind === "student" && <ThesisRecord personId={session.effective.personId} />}
             {person?.actions.includes("edit_contact") && (
               <Card title="修改联系方式">
                 <Form onSubmit={onSaveContact} className="lt-stack">

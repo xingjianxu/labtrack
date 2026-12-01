@@ -7,6 +7,7 @@ mod notifications;
 mod people;
 mod results;
 mod tasks;
+mod thesis;
 mod wiki;
 
 use std::{env, net::SocketAddr, path::PathBuf, time::Duration};
@@ -65,6 +66,7 @@ fn router(
         .merge(meetings::routes(identity.clone()))
         .merge(wiki::routes(identity.clone()))
         .merge(tasks::routes(identity.clone()))
+        .merge(thesis::routes(identity.clone()))
         .merge(results::routes(identity.clone()))
         .merge(notifications::routes(identity.clone()))
         .merge(files::routes(identity, store))
@@ -121,7 +123,8 @@ async fn serve(pool: PgPool) -> Result<()> {
     let registry = meetings::register_files(files::Registry::default());
     let registry = wiki::register_files(registry);
     let registry = tasks::register_files(registry);
-    let store = files::Store::from_env(results::register_files(registry))?;
+    let registry = results::register_files(registry);
+    let store = files::Store::from_env(thesis::register_files(registry))?;
     store.check_web_root(&web_dir)?;
     let recovery = store.clone();
     let database = pool.clone();
