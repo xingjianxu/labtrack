@@ -647,6 +647,7 @@ export interface paths {
          * 列出本人当前有权处理的未结待办
          * @description 仅在组且有完整业务权限的账号可读。当前指导导师和管理员按当前待审事实看到可裁决题目。
          *     换导师时同事务移交待办和通知接收人。原指导关系产生的访问权立即失效，新导师收到定向提醒，原申请时间和历史保留。没有可处理项时返回空列表。
+         *     在组导师和管理员可处理全组待审任务改期；返回现行截止日期。裁决或转派一旦成功，所有人的该项待办同时消失。
          *     未读数和已读状态独立在通知接口，标已读后待审事项仍可查。
          */
         get: operations["listTodos"];
@@ -1478,6 +1479,82 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/tasks/{taskId}/deadline-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                taskId: components["parameters"]["TaskId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 当前执行学生申请更改未完成任务的截止日期
+         * @description 在事务内复核有效身份、当前执行人、任务状态、待审申请及任务版本。每任务仅允许一个待审。
+         *     申请记录提交时截止日、申请日期、意见与有效操作者。申请、任务版本、事件、导师收件同步写入。
+         *     所有实际操作广播给账号启用的在组导师，排除有效操作者，纯管理员不接收广播。
+         *     所有写操作均按事件和收件账号去重，审计记录真实与有效操作者。拒绝不产生变更。
+         */
+        post: operations["requestTaskDeadline"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tasks/{taskId}/deadline-requests/{requestId}/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                taskId: components["parameters"]["TaskId"];
+                requestId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 在组导师或管理员批准或驳回任务改期
+         * @description 只处理本任务的待审申请。申请人离组、任务结项或直接编辑截止日均保留待审资格。
+         *     检查申请仍待审后校验任务版本。批准使用裁决时现行期限作为变更前值，驳回保留现行期限。
+         *     状态和完成时间保持原值。裁决仅生效一次，任务版本、申请结果、时间线、待办消除及收件同事务生效。
+         *     除导师广播，通知申请人；同一事件每账号仅一条。其他任务的申请 ID 返回 404。
+         */
+        post: operations["decideTaskDeadline"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tasks/{taskId}/reassign": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                taskId: components["parameters"]["TaskId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 在组导师或管理员转派未结任务
+         * @description 复核任务版本及新执行人的在组学生、已开户和账号启用资格。新执行人必须与原执行人不同。
+         *     转派事件记录双方及因转派结束的待审申请。截止日、任务状态、完成时间和材料作者保持原值。
+         *     事务提交后，前任失去任务和文件访问权，新执行人可读前任材料，仍受原有材料写权限约束。
+         *     交接、待审终结、任务版本、时间线及收件同事务生效。导师广播和旧新执行人提醒按同一转派事件去重。
+         */
+        post: operations["reassignTask"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/tasks/{taskId}/materials": {
         parameters: {
             query?: never;
@@ -2090,6 +2167,25 @@ export interface components {
             /** Format: date-time */
             createdAt: string;
         };
+        /** @description 去除首尾空白后须非空。 */
+        TaskTitle: string;
+        /** Format: date */
+        TaskDueDate: string | null;
+        DeadlineTodo: {
+            /** @constant */
+            kind: "task_deadline_request";
+            /** Format: uuid */
+            taskId: string;
+            /** Format: uuid */
+            requestId: string;
+            title: components["schemas"]["TaskTitle"];
+            student: components["schemas"]["PersonRef"];
+            currentDueDate: components["schemas"]["TaskDueDate"];
+            /** Format: date */
+            requestedDueDate: string;
+            /** Format: date-time */
+            createdAt: string;
+        };
         ContributorCandidate: {
             id: components["schemas"]["PersonId"];
             name: string;
@@ -2329,12 +2425,8 @@ export interface components {
             version: components["schemas"]["Revision"];
             editions: components["schemas"]["Edition"][];
         };
-        /** @description 去除首尾空白后须非空。 */
-        TaskTitle: string;
         /** @enum {string} */
         TaskPriority: "low" | "medium" | "high";
-        /** Format: date */
-        TaskDueDate: string | null;
         /** @enum {string} */
         TaskStatus: "not_started" | "in_progress" | "pending_review" | "returned" | "completed";
         TaskPermissions: {
@@ -2362,6 +2454,69 @@ export interface components {
             version: components["schemas"]["Revision"];
             permissions: components["schemas"]["TaskPermissions"];
         };
+        /**
+         * @example {
+         *       "id": "8af332ca-1dc8-4e85-abaf-f8463d84aa60",
+         *       "applicant": {
+         *         "id": "7e20680e-e8f4-4a08-a3ba-f3c4d318f721",
+         *         "name": "林宁"
+         *       },
+         *       "createdAt": "2026-12-02T10:00:00Z",
+         *       "originalDueDate": "2026-12-08",
+         *       "requestedDueDate": "2026-12-18",
+         *       "note": "等待仪器恢复"
+         *     }
+         */
+        PendingRequest: {
+            /** Format: uuid */
+            id: string;
+            applicant: components["schemas"]["PersonRef"];
+            /** Format: date-time */
+            createdAt: string;
+            originalDueDate: components["schemas"]["TaskDueDate"];
+            /** Format: date */
+            requestedDueDate: string;
+            note: string | null;
+        };
+        /**
+         * @description 事件发生时的申请日期目标与实际期限前后值。提交与驳回时前后值相同。
+         * @example {
+         *       "requestId": "8af332ca-1dc8-4e85-abaf-f8463d84aa60",
+         *       "requestedDueDate": "2026-12-18",
+         *       "beforeDueDate": "2026-12-10",
+         *       "afterDueDate": "2026-12-18"
+         *     }
+         */
+        DeadlineEvent: {
+            /** Format: uuid */
+            requestId: string;
+            /** Format: date */
+            requestedDueDate: string;
+            beforeDueDate: components["schemas"]["TaskDueDate"];
+            afterDueDate: components["schemas"]["TaskDueDate"];
+        };
+        /**
+         * @example {
+         *       "previousAssignee": {
+         *         "id": "7e20680e-e8f4-4a08-a3ba-f3c4d318f721",
+         *         "name": "林宁"
+         *       },
+         *       "newAssignee": {
+         *         "id": "cd880242-29c4-4009-a835-e0854ceef612",
+         *         "name": "陈晨"
+         *       },
+         *       "closedRequestId": "8af332ca-1dc8-4e85-abaf-f8463d84aa60"
+         *     }
+         */
+        Reassignment: {
+            previousAssignee: components["schemas"]["PersonRef"];
+            newAssignee: components["schemas"]["PersonRef"];
+            /**
+             * Format: uuid
+             * @description 因本次转派结束的改期申请。没有待审申请时为 null。
+             */
+            closedRequestId: string | null;
+        };
         TaskLogEventTarget: {
             /** Format: uuid */
             logId: string;
@@ -2387,7 +2542,7 @@ export interface components {
             /** Format: uuid */
             id: string;
             /** @enum {string} */
-            kind: "created" | "updated" | "status_changed" | "log_created" | "log_updated" | "log_deleted" | "log_version_deleted" | "attachment_added" | "attachment_replaced" | "attachment_unlinked";
+            kind: "created" | "updated" | "status_changed" | "log_created" | "log_updated" | "log_deleted" | "log_version_deleted" | "attachment_added" | "attachment_replaced" | "attachment_unlinked" | "deadline_requested" | "deadline_approved" | "deadline_rejected" | "reassigned";
             actor: components["schemas"]["PersonRef"];
             /** @description 事件发生时的执行人，用于追溯和活动归属。 */
             assignee: components["schemas"]["PersonRef"];
@@ -2399,11 +2554,17 @@ export interface components {
             /** @description 编辑任务资料时实际变更的字段。 */
             changedFields: ("title" | "description" | "priority" | "dueDate")[];
             note: string | null;
+            /** @description 提交及裁决事件必含该记录，意见见事件 note。转派结束申请时由转派事件记录。 */
+            deadline?: components["schemas"]["DeadlineEvent"];
+            /** @description 转派事件必含交接记录，事件的 assignee 为新执行人。 */
+            reassignment?: components["schemas"]["Reassignment"];
             /** @description 日志或附件变更的目标。其他事件省略该字段。 */
             material?: components["schemas"]["TaskLogEventTarget"] | components["schemas"]["TaskAttachmentEventTarget"];
         };
         TaskDetail: {
             task: components["schemas"]["TaskView"];
+            /** @description 当前待审时提供。已结案申请保留在时间线中。 */
+            pendingDeadlineRequest?: components["schemas"]["PendingRequest"];
             timeline: components["schemas"]["TaskEvent"][];
         };
         TaskLogBlock: {
@@ -4691,10 +4852,23 @@ export interface operations {
                      *         },
                      *         "title": "中文学术文本检索",
                      *         "createdAt": "2026-12-02T10:00:00Z"
+                     *       },
+                     *       {
+                     *         "kind": "task_deadline_request",
+                     *         "taskId": "532b7e93-af36-48f3-b0be-397b2dbd514b",
+                     *         "title": "整理实验记录",
+                     *         "requestId": "8af332ca-1dc8-4e85-abaf-f8463d84aa60",
+                     *         "student": {
+                     *           "id": "7e20680e-e8f4-4a08-a3ba-f3c4d318f721",
+                     *           "name": "林宁"
+                     *         },
+                     *         "currentDueDate": "2026-12-10",
+                     *         "requestedDueDate": "2026-12-18",
+                     *         "createdAt": "2026-12-02T10:00:00Z"
                      *       }
                      *     ]
                      */
-                    "application/json": components["schemas"]["ThesisTodo"][];
+                    "application/json": (components["schemas"]["ThesisTodo"] | components["schemas"]["DeadlineTodo"])[];
                 };
             };
             401: components["responses"]["Unauthorized"];
@@ -6665,6 +6839,166 @@ export interface operations {
                 };
             };
             422: components["responses"]["InvalidFields"];
+        };
+    };
+    requestTaskDeadline: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path: {
+                taskId: components["parameters"]["TaskId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "version": 2,
+                 *       "requestedDueDate": "2026-12-18",
+                 *       "note": "等待仪器恢复"
+                 *     }
+                 */
+                "application/json": {
+                    version: components["schemas"]["Revision"];
+                    /** Format: date */
+                    requestedDueDate: string;
+                    note?: string;
+                };
+            };
+        };
+        responses: {
+            201: components["responses"]["TaskDetail"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description 不能为完成任务或已有待审申请的任务提交，或任务版本已变更。 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description 日期与现行值相同、缺少日期或其他字段无效。 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "INVALID_FIELDS",
+                     *       "message": "请选择不同于当前截止日的日期"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    decideTaskDeadline: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path: {
+                taskId: components["parameters"]["TaskId"];
+                requestId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    version: components["schemas"]["Revision"];
+                    /** @enum {string} */
+                    outcome: "approved" | "rejected";
+                    note?: string;
+                };
+            };
+        };
+        responses: {
+            200: components["responses"]["TaskDetail"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description 已裁决或因转派结束的申请优先返回结案冲突，待审申请的任务版本过旧时需刷新。 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    reassignTask: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path: {
+                taskId: components["parameters"]["TaskId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "version": 4,
+                 *       "assigneeId": "cd880242-29c4-4009-a835-e0854ceef612"
+                 *     }
+                 */
+                "application/json": {
+                    version: components["schemas"]["Revision"];
+                    assigneeId: components["schemas"]["PersonId"];
+                };
+            };
+        };
+        responses: {
+            200: components["responses"]["TaskDetail"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description 任务已完成或版本已变更。 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description 目标执行人不存在、无资格、与原执行人相同或字段无效。 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
         };
     };
     getTaskMaterials: {

@@ -14,7 +14,11 @@ import {
 } from "./TaskFields";
 
 const fieldLabels = { title: "标题", description: "说明", priority: "优先级", dueDate: "截止日期" };
-const materialEventLabels = {
+const eventLabels = {
+  deadline_requested: "申请改期",
+  deadline_approved: "批准改期",
+  deadline_rejected: "驳回改期",
+  reassigned: "转派任务",
   log_created: "新增日志",
   log_updated: "更新日志",
   log_deleted: "删除日志",
@@ -33,7 +37,7 @@ function eventTitle(event: TaskDetail["timeline"][number]) {
     case "status_changed":
       return `${event.beforeStatus ? statusLabels[event.beforeStatus] + " → " : ""}${statusLabels[event.afterStatus]}`;
     default: {
-      const title = materialEventLabels[event.kind];
+      const title = eventLabels[event.kind];
       return event.material && "version" in event.material ? `${title} v${event.material.version}` : title;
     }
   }
