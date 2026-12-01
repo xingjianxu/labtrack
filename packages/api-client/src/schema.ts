@@ -1157,6 +1157,210 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/wiki/pages": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 查阅 Wiki 目录或按可见标题与正文搜索
+         * @description 目录按同级顺序返回。普通读者仅查询当前发表版。维护者查询其草稿及已发布页面，归档内容须显式选择。搜索摘要从同一个可见版本提取，软删除内容不进入本结果。
+         */
+        get: operations["listWikiPages"];
+        put?: never;
+        /** 导师或管理员新建草稿页面 */
+        post: operations["createWikiPage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/wiki/pages/{pageId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pageId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        /**
+         * 按当前角色读取同一 Wiki 链接
+         * @description 普通读者仅获上次发表版本且不返回草稿状态、历史、编辑版本号或草稿文件。维护者默认读取当前编辑稿，可显式预览当前发表版。普通读者请求草稿、归档或软删除页面返回 404，显式获取编辑稿的请求返回 403。
+         */
+        get: operations["getWikiPage"];
+        put?: never;
+        post?: never;
+        /**
+         * 导师或管理员软删除无子页的页面
+         * @description 存在未软删除子页时拒绝，包括归档子页。成功后常规目录与链接不再显示，但保留版本和审计。
+         */
+        delete: operations["deleteWikiPage"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/wiki/pages/{pageId}/draft": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pageId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * 导师或管理员保存草稿
+         * @description 保存独立的不可变快照，当前已发表版本不变。服务端验证块正文及其中的文件归属。用 wiki-page 域和 resource 用途上传本页草稿素材，见通用文件接口。
+         */
+        put: operations["saveWikiDraft"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/wiki/pages/{pageId}/publish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pageId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 导师或管理员将当前编辑稿显式发布
+         * @description 原子切换已发表指针、目录标题、搜索内容与附件资格。归档页须先取消归档，子页发表须有可见的已发表父页。
+         */
+        post: operations["publishWikiDraft"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/wiki/pages/{pageId}/placement": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pageId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * 导师或管理员移动页面并排列同级顺序
+         * @description parentId 为空时移至顶层，beforeId 为空时移至同级末尾。不能将自身或后代设为父页，也不能把已发表页移至对读者不可见的父页之下。
+         */
+        put: operations["moveWikiPage"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/wiki/pages/{pageId}/archive": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pageId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * 导师或管理员归档没有未归档子页的页面
+         * @description 归档使普通读者失去该页及其文件读取资格。版本历史保留。
+         */
+        put: operations["archiveWikiPage"];
+        post?: never;
+        /**
+         * 导师或管理员取消归档并恢复为编辑稿
+         * @description 取消归档保留历史，仅新发布操作才会重新对读者公开。
+         */
+        delete: operations["unarchiveWikiPage"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/wiki/pages/{pageId}/versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pageId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        /**
+         * 导师或管理员查阅页面的版本历史
+         * @description 最新在前。常规目录不含软删除页，已知 ID 的维护者仍可查其历史。
+         */
+        get: operations["listWikiVersions"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/wiki/pages/{pageId}/versions/{versionId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pageId: components["schemas"]["Id"];
+                versionId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        /** 导师或管理员查看指定历史版本 */
+        get: operations["getWikiVersion"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/wiki/pages/{pageId}/versions/{versionId}/restore": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pageId: components["schemas"]["Id"];
+                versionId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 导师或管理员恢复历史版本到编辑稿
+         * @description 复制历史正文与其文件引用并保留历史。已发表指针不变，须另行发布。已软删除的页面不可恢复。
+         */
+        post: operations["restoreWikiVersion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -1574,6 +1778,56 @@ export interface components {
         NotificationInbox: {
             items: components["schemas"]["NotificationView"][];
             unreadCount: components["schemas"]["UnreadCount"];
+        };
+        /** Format: uuid */
+        Id: string;
+        /** @enum {string} */
+        State: "draft" | "published" | "archived";
+        Entry: {
+            id: components["schemas"]["Id"];
+            /** Format: uuid */
+            parentId: string | null;
+            position: number;
+            title: string;
+            state: components["schemas"]["State"];
+            snippet?: string;
+        };
+        Snapshot: {
+            id: components["schemas"]["Id"];
+            title: string;
+            /** Format: date-time */
+            createdAt: string;
+            blocks: components["schemas"]["BlockDocument"];
+            attachments: components["schemas"]["FileMetadata"][];
+        };
+        EditorPage: {
+            id: components["schemas"]["Id"];
+            /** Format: uuid */
+            parentId: string | null;
+            position: number;
+            /** @constant */
+            view: "draft";
+            snapshot: components["schemas"]["Snapshot"];
+            state: components["schemas"]["State"];
+            revision: components["schemas"]["Revision"];
+            /** Format: uuid */
+            publishedVersionId: string | null;
+            draftAttachments: components["schemas"]["FileMetadata"][];
+        };
+        ReaderPage: {
+            id: components["schemas"]["Id"];
+            /** Format: uuid */
+            parentId: string | null;
+            position: number;
+            /** @constant */
+            view: "published";
+            snapshot: components["schemas"]["Snapshot"];
+        };
+        VersionSummary: {
+            id: components["schemas"]["Id"];
+            title: string;
+            /** Format: date-time */
+            createdAt: string;
         };
     };
     responses: {
@@ -2008,6 +2262,24 @@ export interface components {
                 "application/json": {
                     unreadCount: components["schemas"]["UnreadCount"];
                 };
+            };
+        };
+        /** @description 最新编辑视图、修订号、已发表指针及编辑稿可用附件。 */
+        EditorPage: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["EditorPage"];
+            };
+        };
+        /** @description 当前修订已变化或树与发布状态不允许本次操作。 */
+        PageConflict: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["ApiError"];
             };
         };
     };
@@ -4900,6 +5172,432 @@ export interface operations {
             200: components["responses"]["UnreadCount"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+        };
+    };
+    listWikiPages: {
+        parameters: {
+            query?: {
+                q?: string;
+                includeArchived?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 目录条目，搜索时仅返回命中的条目及其摘要。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example [
+                     *       {
+                     *         "id": "23a63a8b-19f4-4e31-b4bb-104a9a41b6f8",
+                     *         "parentId": null,
+                     *         "position": 0,
+                     *         "title": "仪器使用规程",
+                     *         "state": "published"
+                     *       }
+                     *     ]
+                     */
+                    "application/json": components["schemas"]["Entry"][];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    createWikiPage: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "title": "仪器使用规程",
+                 *       "parentId": null
+                 *     }
+                 */
+                "application/json": {
+                    title: string;
+                    /** Format: uuid */
+                    parentId?: string | null;
+                };
+            };
+        };
+        responses: {
+            201: components["responses"]["EditorPage"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["PageConflict"];
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    getWikiPage: {
+        parameters: {
+            query?: {
+                view?: "draft" | "published";
+            };
+            header?: never;
+            path: {
+                pageId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 当前可见版本。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "id": "23a63a8b-19f4-4e31-b4bb-104a9a41b6f8",
+                     *       "parentId": null,
+                     *       "position": 0,
+                     *       "view": "published",
+                     *       "snapshot": {
+                     *         "id": "df668e16-fadf-4389-a592-621d19f6e0c2",
+                     *         "title": "仪器使用规程",
+                     *         "blocks": [],
+                     *         "createdAt": "2026-12-01T15:00:00Z",
+                     *         "attachments": []
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ReaderPage"] | components["schemas"]["EditorPage"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    deleteWikiPage: {
+        parameters: {
+            query: {
+                revision: components["schemas"]["Revision"];
+            };
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path: {
+                pageId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 页面已软删除。 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["PageConflict"];
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    saveWikiDraft: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path: {
+                pageId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "revision": 1,
+                 *       "title": "仪器使用规程",
+                 *       "blocks": [
+                 *         {
+                 *           "type": "paragraph",
+                 *           "content": "先核对仪器使用登记。"
+                 *         }
+                 *       ]
+                 *     }
+                 */
+                "application/json": {
+                    revision: components["schemas"]["Revision"];
+                    title: string;
+                    blocks: components["schemas"]["BlockDocument"];
+                };
+            };
+        };
+        responses: {
+            200: components["responses"]["EditorPage"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["PageConflict"];
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    publishWikiDraft: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path: {
+                pageId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "revision": 2
+                 *     }
+                 */
+                "application/json": {
+                    revision: components["schemas"]["Revision"];
+                };
+            };
+        };
+        responses: {
+            200: components["responses"]["EditorPage"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["PageConflict"];
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    moveWikiPage: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path: {
+                pageId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "revision": 4,
+                 *       "parentId": null,
+                 *       "beforeId": null
+                 *     }
+                 */
+                "application/json": {
+                    revision: components["schemas"]["Revision"];
+                    /** Format: uuid */
+                    parentId: string | null;
+                    /** Format: uuid */
+                    beforeId: string | null;
+                };
+            };
+        };
+        responses: {
+            200: components["responses"]["EditorPage"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["PageConflict"];
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    archiveWikiPage: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path: {
+                pageId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "revision": 2
+                 *     }
+                 */
+                "application/json": {
+                    revision: components["schemas"]["Revision"];
+                };
+            };
+        };
+        responses: {
+            200: components["responses"]["EditorPage"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["PageConflict"];
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    unarchiveWikiPage: {
+        parameters: {
+            query: {
+                revision: components["schemas"]["Revision"];
+            };
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path: {
+                pageId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["EditorPage"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["PageConflict"];
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    listWikiVersions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pageId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 不可变版本摘要。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["VersionSummary"][];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    getWikiVersion: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                pageId: components["schemas"]["Id"];
+                versionId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 不可变块正文及该版本的文件引用。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Snapshot"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    restoreWikiVersion: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path: {
+                pageId: components["schemas"]["Id"];
+                versionId: components["schemas"]["Id"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "revision": 2
+                 *     }
+                 */
+                "application/json": {
+                    revision: components["schemas"]["Revision"];
+                };
+            };
+        };
+        responses: {
+            200: components["responses"]["EditorPage"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["PageConflict"];
+            422: components["responses"]["InvalidFields"];
         };
     };
 }

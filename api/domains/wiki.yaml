@@ -1,0 +1,296 @@
+pages:
+  get:
+    operationId: listWikiPages
+    summary: 查阅 Wiki 目录或按可见标题与正文搜索
+    description: 目录按同级顺序返回。普通读者仅查询当前发表版。维护者查询其草稿及已发布页面，归档内容须显式选择。搜索摘要从同一个可见版本提取，软删除内容不进入本结果。
+    parameters:
+      - {name: q, in: query, schema: {type: string, maxLength: 200}}
+      - {name: includeArchived, in: query, schema: {type: boolean, default: false}}
+    responses:
+      '200':
+        description: 目录条目，搜索时仅返回命中的条目及其摘要。
+        content:
+          application/json:
+            schema: {type: array, items: {$ref: '#/schemas/Entry'}}
+            example:
+              - {id: 23a63a8b-19f4-4e31-b4bb-104a9a41b6f8, parentId: null, position: 0, title: 仪器使用规程, state: published}
+      '401': &unauthorized {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
+      '403': &forbidden {$ref: '../openapi.yaml#/components/responses/Forbidden'}
+      '422': &invalid {$ref: '../openapi.yaml#/components/responses/InvalidFields'}
+  post:
+    operationId: createWikiPage
+    summary: 导师或管理员新建草稿页面
+    parameters:
+      - &origin {$ref: '../openapi.yaml#/components/parameters/Origin'}
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [title]
+            properties:
+              title: &title {type: string, minLength: 1, maxLength: 200}
+              parentId: &parentId {type: [string, 'null'], format: uuid}
+          example: {title: 仪器使用规程, parentId: null}
+    responses:
+      '201': &draftResponse {$ref: '#/responses/EditorPage'}
+      '401': *unauthorized
+      '403': *forbidden
+      '404': &missing {$ref: '../openapi.yaml#/components/responses/NotFound'}
+      '409': &conflict {$ref: '#/responses/PageConflict'}
+      '422': *invalid
+page:
+  parameters:
+    - &pageId {name: pageId, in: path, required: true, schema: {$ref: '#/schemas/Id'}}
+  get:
+    operationId: getWikiPage
+    summary: 按当前角色读取同一 Wiki 链接
+    description: 普通读者仅获上次发表版本且不返回草稿状态、历史、编辑版本号或草稿文件。维护者默认读取当前编辑稿，可显式预览当前发表版。普通读者请求草稿、归档或软删除页面返回 404，显式获取编辑稿的请求返回 403。
+    parameters:
+      - {name: view, in: query, schema: {type: string, enum: [draft, published]}}
+    responses:
+      '200':
+        description: 当前可见版本。
+        content:
+          application/json:
+            schema:
+              oneOf: [{$ref: '#/schemas/ReaderPage'}, {$ref: '#/schemas/EditorPage'}]
+            example:
+              id: 23a63a8b-19f4-4e31-b4bb-104a9a41b6f8
+              parentId: null
+              position: 0
+              view: published
+              snapshot:
+                id: df668e16-fadf-4389-a592-621d19f6e0c2
+                title: 仪器使用规程
+                blocks: []
+                createdAt: '2026-12-01T15:00:00Z'
+                attachments: []
+      '401': *unauthorized
+      '403': *forbidden
+      '404': *missing
+      '422': *invalid
+  delete:
+    operationId: deleteWikiPage
+    summary: 导师或管理员软删除无子页的页面
+    description: 存在未软删除子页时拒绝，包括归档子页。成功后常规目录与链接不再显示，但保留版本和审计。
+    parameters:
+      - &queryRevision {name: revision, in: query, required: true, schema: &revision {$ref: '../openapi.yaml#/components/schemas/Revision'}}
+      - *origin
+    responses:
+      '204': {description: 页面已软删除。}
+      '401': *unauthorized
+      '403': *forbidden
+      '404': *missing
+      '409': *conflict
+      '422': *invalid
+draft:
+  parameters:
+    - *pageId
+  put:
+    operationId: saveWikiDraft
+    summary: 导师或管理员保存草稿
+    description: 保存独立的不可变快照，当前已发表版本不变。服务端验证块正文及其中的文件归属。用 wiki-page 域和 resource 用途上传本页草稿素材，见通用文件接口。
+    parameters:
+      - *origin
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [revision, title, blocks]
+            properties:
+              revision: *revision
+              title: *title
+              blocks: &blocks {$ref: './meetings.yaml#/schemas/BlockDocument'}
+          example:
+            revision: 1
+            title: 仪器使用规程
+            blocks: [{type: paragraph, content: 先核对仪器使用登记。}]
+    responses: &editResponses
+      '200': *draftResponse
+      '401': *unauthorized
+      '403': *forbidden
+      '404': *missing
+      '409': *conflict
+      '422': *invalid
+publish:
+  parameters:
+    - *pageId
+  post:
+    operationId: publishWikiDraft
+    summary: 导师或管理员将当前编辑稿显式发布
+    description: 原子切换已发表指针、目录标题、搜索内容与附件资格。归档页须先取消归档，子页发表须有可见的已发表父页。
+    parameters:
+      - *origin
+    requestBody: &revisionBody
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [revision]
+            properties:
+              revision: *revision
+          example: {revision: 2}
+    responses: *editResponses
+placement:
+  parameters:
+    - *pageId
+  put:
+    operationId: moveWikiPage
+    summary: 导师或管理员移动页面并排列同级顺序
+    description: parentId 为空时移至顶层，beforeId 为空时移至同级末尾。不能将自身或后代设为父页，也不能把已发表页移至对读者不可见的父页之下。
+    parameters:
+      - *origin
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [revision, parentId, beforeId]
+            properties:
+              revision: *revision
+              parentId: *parentId
+              beforeId: {type: [string, 'null'], format: uuid}
+          example: {revision: 4, parentId: null, beforeId: null}
+    responses: *editResponses
+archive:
+  parameters:
+    - *pageId
+  put:
+    operationId: archiveWikiPage
+    summary: 导师或管理员归档没有未归档子页的页面
+    description: 归档使普通读者失去该页及其文件读取资格。版本历史保留。
+    parameters:
+      - *origin
+    requestBody: *revisionBody
+    responses: *editResponses
+  delete:
+    operationId: unarchiveWikiPage
+    summary: 导师或管理员取消归档并恢复为编辑稿
+    description: 取消归档保留历史，仅新发布操作才会重新对读者公开。
+    parameters:
+      - *queryRevision
+      - *origin
+    responses: *editResponses
+versions:
+  parameters:
+    - *pageId
+  get:
+    operationId: listWikiVersions
+    summary: 导师或管理员查阅页面的版本历史
+    description: 最新在前。常规目录不含软删除页，已知 ID 的维护者仍可查其历史。
+    responses:
+      '200':
+        description: 不可变版本摘要。
+        content:
+          application/json:
+            schema: {type: array, items: {$ref: '#/schemas/VersionSummary'}}
+      '401': *unauthorized
+      '403': *forbidden
+      '404': *missing
+      '422': *invalid
+version:
+  parameters:
+    - *pageId
+    - &versionId {name: versionId, in: path, required: true, schema: {$ref: '#/schemas/Id'}}
+  get:
+    operationId: getWikiVersion
+    summary: 导师或管理员查看指定历史版本
+    responses:
+      '200':
+        description: 不可变块正文及该版本的文件引用。
+        content:
+          application/json:
+            schema: {$ref: '#/schemas/Snapshot'}
+      '401': *unauthorized
+      '403': *forbidden
+      '404': *missing
+      '422': *invalid
+restore:
+  parameters:
+    - *pageId
+    - *versionId
+  post:
+    operationId: restoreWikiVersion
+    summary: 导师或管理员恢复历史版本到编辑稿
+    description: 复制历史正文与其文件引用并保留历史。已发表指针不变，须另行发布。已软删除的页面不可恢复。
+    parameters:
+      - *origin
+    requestBody: *revisionBody
+    responses: *editResponses
+schemas:
+  Id: {type: string, format: uuid}
+  State: {type: string, enum: [draft, published, archived]}
+  Entry:
+    type: object
+    additionalProperties: false
+    required: [id, parentId, position, title, state]
+    properties:
+      id: {$ref: '#/schemas/Id'}
+      parentId: *parentId
+      position: {type: integer, minimum: 0}
+      title: *title
+      state: {$ref: '#/schemas/State'}
+      snippet: {type: string}
+  ReaderPage:
+    type: object
+    additionalProperties: false
+    required: [id, parentId, position, view, snapshot]
+    properties: &pageFields
+      id: {$ref: '#/schemas/Id'}
+      parentId: *parentId
+      position: {type: integer, minimum: 0}
+      view: {type: string, const: published}
+      snapshot: {$ref: '#/schemas/Snapshot'}
+  EditorPage:
+    type: object
+    additionalProperties: false
+    required: [id, parentId, position, view, snapshot, state, revision, publishedVersionId, draftAttachments]
+    properties:
+      <<: *pageFields
+      view: {type: string, const: draft}
+      state: {$ref: '#/schemas/State'}
+      revision: *revision
+      publishedVersionId: {type: [string, 'null'], format: uuid}
+      draftAttachments: &attachments {type: array, items: {$ref: './files.yaml#/schemas/FileMetadata'}}
+  VersionSummary:
+    type: object
+    additionalProperties: false
+    required: [id, title, createdAt]
+    properties: &versionFields
+      id: {$ref: '#/schemas/Id'}
+      title: *title
+      createdAt: {type: string, format: date-time}
+  Snapshot:
+    type: object
+    additionalProperties: false
+    required: [id, title, createdAt, blocks, attachments]
+    properties:
+      <<: *versionFields
+      blocks: *blocks
+      attachments: *attachments
+responses:
+  EditorPage:
+    description: 最新编辑视图、修订号、已发表指针及编辑稿可用附件。
+    content:
+      application/json:
+        schema: {$ref: '#/schemas/EditorPage'}
+  PageConflict:
+    description: 当前修订已变化或树与发布状态不允许本次操作。
+    content:
+      application/json:
+        schema: {$ref: '../openapi.yaml#/components/schemas/ApiError'}
+        examples:
+          stale: {value: {code: STALE_VERSION, message: 记录已更新，请刷新}}
+          cycle: {value: {code: WIKI_CYCLE, message: 不能把页面移动到自身或后代下}}
+          children: {value: {code: WIKI_HAS_CHILDREN, message: 请先处理子页}}
+          state: {value: {code: WIKI_STATE_CONFLICT, message: 当前页面状态不允许此操作}}
