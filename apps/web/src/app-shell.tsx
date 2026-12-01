@@ -49,6 +49,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 汇报统计
               </NavItem>
               <NavItem
+                active={pathname === "/venues" || pathname.startsWith("/venues/")}
+                onClick={() => navigate("/venues")}
+              >
+                发表载体
+              </NavItem>
+              <NavItem
                 active={pathname === "/" || pathname.startsWith("/people")}
                 onClick={() => navigate("/people")}
               >
