@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
 
+export const backupsPath = "/backups";
+
 export interface RouteLocation {
   pathname: string;
   search: string;

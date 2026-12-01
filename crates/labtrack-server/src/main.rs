@@ -1,3 +1,4 @@
+mod admin;
 mod api;
 mod audit;
 pub mod files;
@@ -122,6 +123,9 @@ async fn serve(pool: PgPool) -> Result<()> {
             "{setting} 必须指向已有目录"
         );
     }
+    let backups = admin::backup::Config::load()?;
+    let _instance_lock = backups.instance_lock()?;
+    backups.recover().await?;
     let settings = identity::Settings::new(&required("LABTRACK_PUBLIC_URL")?)?;
     let registry = meetings::register_files(files::Registry::default());
     let registry = wiki::register_files(registry);
@@ -129,25 +133,21 @@ async fn serve(pool: PgPool) -> Result<()> {
     let registry = results::register_files(registry);
     let store = files::Store::from_env(thesis::register_files(registry))?;
     store.check_web_root(&web_dir)?;
-    let recovery = store.clone();
-    let database = pool.clone();
-    tokio::spawn(async move {
-        loop {
-            if recovery.recover(&database).await.is_ok() {
-                break;
-            }
-            eprintln!("文件回收暂未完成，稍后重试");
-            tokio::time::sleep(Duration::from_secs(30)).await;
-        }
-    });
     let jobs = jobs::Service::new(
         identity::App::new(pool.clone(), settings.clone()),
         store.clone(),
         &web_dir,
     )?;
-    let job_routes = jobs::routes(jobs.clone()).merge(results::evidence::routes(jobs.clone()));
+    let maintenance = jobs.maintenance.clone();
+    let job_routes = jobs::routes(jobs.clone())
+        .merge(results::evidence::routes(jobs.clone()))
+        .merge(backups.start(jobs.clone())?);
     jobs.start();
-    let app = router(pool, web_dir, settings, store, job_routes).into_make_service();
+    let app = router(pool, web_dir, settings, store, job_routes)
+        .layer(axum::middleware::from_fn(move |req, next| {
+            admin::backup::guard(maintenance.clone(), req, next)
+        }))
+        .into_make_service();
     if let Some((cert, key)) = tls {
         let config = RustlsConfig::from_pem_file(cert, key)
             .await
@@ -163,6 +163,13 @@ async fn serve(pool: PgPool) -> Result<()> {
 async fn main() -> Result<()> {
     let mut args = env::args().skip(1);
     let command = args.next().unwrap_or_else(|| "serve".to_owned());
+    if command == "restore-into" {
+        let archive = args
+            .next()
+            .context("用法：labtrack-server restore-into <归档路径>")?;
+        ensure!(args.next().is_none(), "仅接受一个归档路径");
+        return admin::backup::independent(std::path::Path::new(&archive)).await;
+    }
     ensure!(
         command == "bootstrap-admin"
             || (matches!(command.as_str(), "serve" | "migrate") && args.next().is_none()),

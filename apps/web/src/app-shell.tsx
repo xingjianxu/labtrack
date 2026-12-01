@@ -3,7 +3,7 @@ import { AppLayout, NavGroup, NavItem, Status, Text, Title } from "@bixlab/mtone
 import { KIND_LABELS, ROLE_LABELS } from "./api";
 import { useSession } from "./auth";
 import { canManageTasks } from "./features/tasks/TaskFields";
-import { navigate, useRoute } from "./router";
+import { backupsPath, navigate, useRoute } from "./router";
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const { session, runtime, logout } = useSession();
@@ -96,13 +96,19 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             {session?.real.accountId === actor?.accountId && (
               <NavItem active={pathname === "/password"} onClick={() => navigate("/password")}>修改密码</NavItem>
             )}
-            {session?.access === "full" && actor?.roles.includes("admin") && (
-              <NavItem active={pathname === "/audit"} onClick={() => navigate("/audit")}>登录与操作日志</NavItem>
-            )}
             <NavItem active={pathname === "/profile"} onClick={() => navigate("/profile")}>
               我的资料
             </NavItem>
           </NavGroup>
+          {session?.access === "full" && actor?.inGroup && actor.roles.includes("admin") && (
+            <NavGroup label="系统管理">
+              <NavItem active={pathname === "/audit"} onClick={() => navigate("/audit")}>登录与操作日志</NavItem>
+              <NavItem active={pathname === backupsPath || pathname.startsWith(backupsPath + "/jobs/")}
+                onClick={() => navigate(backupsPath)}>
+                备份与恢复
+              </NavItem>
+            </NavGroup>
+          )}
         </>
       }
       account={
