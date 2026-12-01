@@ -39,6 +39,8 @@ paths:
     $ref: './domains/onboarding.yaml#/reissue'
   /api/invitations/accept:
     $ref: './domains/onboarding.yaml#/accept'
+  /api/admin/accounts/{accountId}/password-setup:
+    $ref: './domains/onboarding.yaml#/accountSetup'
   /api/admin/batch-accounts/template:
     $ref: './domains/onboarding.yaml#/template'
   /api/admin/batch-accounts/preview:
