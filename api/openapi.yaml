@@ -55,6 +55,8 @@ paths:
     $ref: './domains/member-exit.yaml#/departure'
   /api/people/{personId}/reinstatement:
     $ref: './domains/member-exit.yaml#/reinstatement'
+  /api/people/{personId}/activity:
+    $ref: './domains/student-activity.yaml#/activity'
   /api/people/{personId}/thesis:
     $ref: './domains/thesis.yaml#/thesis'
   /api/people/{personId}/thesis-title:

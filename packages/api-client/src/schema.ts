@@ -567,6 +567,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/people/{personId}/activity": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                personId: components["schemas"]["PersonId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * 查看学生在所选期间的任务和组会动态
+         * @description 仅有完整组内权限的有效身份可访问。导师和管理员按日志作者及状态事件发生时的执行人追溯历史。
+         *     学生本人查看这些记录时，仍须是任务的当前执行人。其他成员只获有效组会汇报的公开信息；兼任秘书不扩大权限。
+         *     只有本人、在组导师和管理员可看到该学生的评分。动态不读取导师内部备注、私人档案或任务正文。打开来源时，来源接口再次鉴权。
+         *     任务使用任务时区将发生时点归入日历日；汇报使用实际组会举办日，仅纳入有有效正文或课件的汇报。
+         *     结果按日期降序，同日的任务按发生时点降序并排在汇报之前，余下按种类和记录 ID 固定排序。日期筛选和可见性过滤先于分页。
+         */
+        get: operations["listStudentActivity"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/people/{personId}/thesis": {
         parameters: {
             query?: never;
@@ -2313,6 +2339,56 @@ export interface components {
             /** @description 在组导师或管理员对在组的非外部人员获得 record_departure；仅在组管理员对已离组或毕业的非外部人员获得 reinstate_member。两项均要求完整业务权限。 */
             actions: ("open_account" | "manage_roles" | "complete_profile" | "edit_contact" | "edit_person" | "delete_person" | "record_departure" | "reinstate_member")[];
         };
+        TaskLogActivity: {
+            /** @constant */
+            kind: "task_log";
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            taskId: string;
+            /** Format: date */
+            date: string;
+            /** Format: date-time */
+            occurredAt: string;
+            title: string;
+        };
+        /** @enum {string} */
+        TaskStatus: "not_started" | "in_progress" | "pending_review" | "returned" | "completed";
+        TaskStatusActivity: {
+            /** @constant */
+            kind: "task_status";
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            taskId: string;
+            /** Format: date */
+            date: string;
+            /** Format: date-time */
+            occurredAt: string;
+            title: string;
+            beforeStatus: components["schemas"]["TaskStatus"];
+            afterStatus: components["schemas"]["TaskStatus"];
+        };
+        /** @enum {string} */
+        PresentationKind: "work" | "literature";
+        PresentationActivity: {
+            /** @constant */
+            kind: "presentation";
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            meetingId: string;
+            /** Format: date */
+            date: string;
+            title: string;
+            presentationKind: components["schemas"]["PresentationKind"];
+            /** @description 仅本人、在组导师和管理员获此字段。 */
+            score?: number;
+        };
+        StudentActivityPage: {
+            entries: (components["schemas"]["TaskLogActivity"] | components["schemas"]["TaskStatusActivity"] | components["schemas"]["PresentationActivity"])[];
+            nextOffset: number | null;
+        };
         PersonRef: {
             id: components["schemas"]["PersonId"];
             name: string;
@@ -2450,8 +2526,6 @@ export interface components {
             attended: boolean;
             hasPresentation: boolean;
         };
-        /** @enum {string} */
-        PresentationKind: "work" | "literature";
         PresentationScore: {
             value: number;
             version: components["schemas"]["Revision"];
@@ -2725,8 +2799,6 @@ export interface components {
         };
         /** @enum {string} */
         TaskPriority: "low" | "medium" | "high";
-        /** @enum {string} */
-        TaskStatus: "not_started" | "in_progress" | "pending_review" | "returned" | "completed";
         TaskPermissions: {
             edit: boolean;
             editDueDate: boolean;
@@ -5170,6 +5242,94 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    listStudentActivity: {
+        parameters: {
+            query?: {
+                /**
+                 * @description 期间起日，包含当日。省略表示无下界。
+                 * @example 2026-12-01
+                 */
+                from?: string;
+                /**
+                 * @description 期间末日，包含当日。省略表示无上界。
+                 * @example 2026-12-31
+                 */
+                to?: string;
+                limit?: number;
+                /** @description 从权限过滤后的结果计数。下一页沿用同一日期和页大小，使用 nextOffset。 */
+                offset?: number;
+            };
+            header?: never;
+            path: {
+                personId: components["schemas"]["PersonId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 当前有效身份可见的记录页。没有后续记录时 nextOffset 为 null。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "entries": [
+                     *         {
+                     *           "kind": "task_status",
+                     *           "id": "e6e5f76f-6367-4904-bad0-a78e4ddbae4d",
+                     *           "taskId": "80ec9581-1670-49c7-abd7-d01072f4ff9a",
+                     *           "date": "2026-12-15",
+                     *           "occurredAt": "2026-12-15T08:00:00Z",
+                     *           "title": "测试语料检索",
+                     *           "beforeStatus": "in_progress",
+                     *           "afterStatus": "pending_review"
+                     *         },
+                     *         {
+                     *           "kind": "task_log",
+                     *           "id": "2955f039-2f90-48d4-906e-fa19802244ba",
+                     *           "taskId": "80ec9581-1670-49c7-abd7-d01072f4ff9a",
+                     *           "date": "2026-12-15",
+                     *           "occurredAt": "2026-12-15T07:00:00Z",
+                     *           "title": "测试语料检索"
+                     *         },
+                     *         {
+                     *           "kind": "presentation",
+                     *           "id": "24732349-065b-4bb6-b5fe-3bc9c6e6415d",
+                     *           "meetingId": "11036c6c-0c92-4a7e-837a-d2713e88e671",
+                     *           "date": "2026-12-07",
+                     *           "title": "十二月第一周组会",
+                     *           "presentationKind": "work",
+                     *           "score": 5
+                     *         }
+                     *       ],
+                     *       "nextOffset": null
+                     *     }
+                     */
+                    "application/json": components["schemas"]["StudentActivityPage"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description 学生档案不存在。 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "NOT_FOUND",
+                     *       "message": "未找到记录"
+                     *     }
+                     */
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
