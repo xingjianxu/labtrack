@@ -1,0 +1,101 @@
+activity:
+  parameters:
+    - {in: path, name: personId, required: true, schema: {$ref: '../openapi.yaml#/components/schemas/PersonId'}}
+  get:
+    operationId: listStudentActivity
+    summary: 查看学生在所选期间的任务和组会动态
+    description: |
+      仅有完整组内权限的有效身份可访问。导师和管理员按日志作者及状态事件发生时的执行人追溯历史。
+      学生本人查看这些记录时，仍须是任务的当前执行人。其他成员只获有效组会汇报的公开信息；兼任秘书不扩大权限。
+      只有本人、在组导师和管理员可看到该学生的评分。动态不读取导师内部备注、私人档案或任务正文。打开来源时，来源接口再次鉴权。
+      任务使用任务时区将发生时点归入日历日；汇报使用实际组会举办日，仅纳入有有效正文或课件的汇报。
+      结果按日期降序，同日的任务按发生时点降序并排在汇报之前，余下按种类和记录 ID 固定排序。日期筛选和可见性过滤先于分页。
+    parameters:
+      - in: query
+        name: from
+        description: 期间起日，包含当日。省略表示无下界。
+        schema: &date {type: string, format: date}
+        example: '2026-12-01'
+      - in: query
+        name: to
+        description: 期间末日，包含当日。省略表示无上界。
+        schema: *date
+        example: '2026-12-31'
+      - in: query
+        name: limit
+        schema: {type: integer, minimum: 1, maximum: 100, default: 30}
+      - in: query
+        name: offset
+        description: 从权限过滤后的结果计数。下一页沿用同一日期和页大小，使用 nextOffset。
+        schema: {type: integer, minimum: 0, default: 0}
+    responses:
+      '200':
+        description: 当前有效身份可见的记录页。没有后续记录时 nextOffset 为 null。
+        content:
+          application/json:
+            schema: {$ref: '#/schemas/StudentActivityPage'}
+            example:
+              entries:
+                - {kind: task_status, id: e6e5f76f-6367-4904-bad0-a78e4ddbae4d, taskId: 80ec9581-1670-49c7-abd7-d01072f4ff9a, date: '2026-12-15', occurredAt: '2026-12-15T08:00:00Z', title: 测试语料检索, beforeStatus: in_progress, afterStatus: pending_review}
+                - {kind: task_log, id: 2955f039-2f90-48d4-906e-fa19802244ba, taskId: 80ec9581-1670-49c7-abd7-d01072f4ff9a, date: '2026-12-15', occurredAt: '2026-12-15T07:00:00Z', title: 测试语料检索}
+                - {kind: presentation, id: 24732349-065b-4bb6-b5fe-3bc9c6e6415d, meetingId: 11036c6c-0c92-4a7e-837a-d2713e88e671, date: '2026-12-07', title: 十二月第一周组会, presentationKind: work, score: 5}
+              nextOffset: null
+      '401': {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
+      '403': {$ref: '../openapi.yaml#/components/responses/Forbidden'}
+      '404':
+        description: 学生档案不存在。
+        content:
+          application/json:
+            schema: {$ref: '../openapi.yaml#/components/schemas/ApiError'}
+            example: {code: NOT_FOUND, message: 未找到记录}
+      '422': {$ref: '../openapi.yaml#/components/responses/InvalidFields'}
+schemas:
+  StudentActivityPage:
+    type: object
+    additionalProperties: false
+    required: [entries, nextOffset]
+    properties:
+      entries:
+        type: array
+        items:
+          oneOf:
+            - {$ref: '#/schemas/TaskLogActivity'}
+            - {$ref: '#/schemas/TaskStatusActivity'}
+            - {$ref: '#/schemas/PresentationActivity'}
+      nextOffset: {type: [integer, 'null'], minimum: 0}
+  TaskLogActivity:
+    type: object
+    additionalProperties: false
+    required: [kind, id, taskId, date, occurredAt, title]
+    properties:
+      kind: {type: string, const: task_log}
+      id: &id {type: string, format: uuid}
+      taskId: *id
+      date: *date
+      occurredAt: &instant {type: string, format: date-time}
+      title: &title {type: string}
+  TaskStatusActivity:
+    type: object
+    additionalProperties: false
+    required: [kind, id, taskId, date, occurredAt, title, beforeStatus, afterStatus]
+    properties:
+      kind: {type: string, const: task_status}
+      id: *id
+      taskId: *id
+      date: *date
+      occurredAt: *instant
+      title: *title
+      beforeStatus: {$ref: './tasks.yaml#/schemas/TaskStatus'}
+      afterStatus: {$ref: './tasks.yaml#/schemas/TaskStatus'}
+  PresentationActivity:
+    type: object
+    additionalProperties: false
+    required: [kind, id, meetingId, date, title, presentationKind]
+    properties:
+      kind: {type: string, const: presentation}
+      id: *id
+      meetingId: *id
+      date: *date
+      title: *title
+      presentationKind: {$ref: './meetings.yaml#/schemas/PresentationKind'}
+      score: {type: integer, minimum: 1, maximum: 5, description: 仅本人、在组导师和管理员获此字段。}
