@@ -25,6 +25,7 @@ import {
 import { AuthoredBooks } from "../results/BooksPage";
 import { AuthorPublications } from "../results/PublicationsPage";
 import { ThesisRecord } from "./ThesisRecord";
+import { StudentActivity } from "./StudentActivity";
 import { useSession } from "../../auth";
 
 export function MyProfilePage() {
@@ -156,6 +157,9 @@ export function MyProfilePage() {
             <AuthorPublications authorId={session.effective.personId} />
             <AuthoredBooks personId={session.effective.personId} />
             {session.effective.kind === "student" && <ThesisRecord personId={session.effective.personId} />}
+            {session.access === "full" && session.effective.kind === "student" && (
+              <StudentActivity personId={session.effective.personId} />
+            )}
             {person?.actions.includes("edit_contact") && (
               <Card title="修改联系方式">
                 <Form onSubmit={onSaveContact} className="lt-stack">

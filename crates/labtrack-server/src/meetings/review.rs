@@ -16,9 +16,15 @@ pub fn is_in_group_advisor(p: &Principal) -> bool {
     p.access() == "full" && p.effective.kind == "advisor"
 }
 
-pub fn can_view_score(p: &Principal, presenter_id: Uuid) -> bool {
+pub(crate) fn can_view_score(p: &Principal, presenter_id: Uuid) -> bool {
     p.advisor_or_admin().is_ok() || (p.access() == "full" && p.effective.person_id == presenter_id)
 }
+
+// Stats and activity both use pr as the presentation alias.
+pub(crate) const EFFECTIVE_PRESENTATION: &str = "(pr.has_effective_body OR EXISTS (
+    SELECT 1 FROM labtrack.presentation_file pf
+    WHERE pf.presentation_id = pr.id AND pf.purpose = 'slides'
+))";
 
 fn require_in_group_advisor(p: &Principal) -> ApiResult<()> {
     p.full()?;
@@ -351,7 +357,7 @@ pub async fn get_meeting_stats(
     .fetch_all(&mut *tx)
     .await?;
 
-    let rows: Vec<EffectivePresentationRow> = sqlx::query_as(
+    let sql = format!(
         "SELECT pr.id, pr.meeting_id, m.title AS meeting_title,
                 to_char(m.held_date, 'YYYY-MM-DD') AS held_date,
                 pr.presenter_id, pe.name AS presenter_name,
@@ -361,21 +367,14 @@ pub async fn get_meeting_stats(
          JOIN labtrack.person pe ON pe.id = pr.presenter_id
          WHERE ($1::date IS NULL OR m.held_date >= $1)
            AND ($2::date IS NULL OR m.held_date <= $2)
-           AND (
-               pr.has_effective_body
-               OR EXISTS(
-                   SELECT 1 FROM labtrack.presentation_file pf
-                   WHERE pf.presentation_id = pr.id AND pf.purpose = 'slides'
-               )
-           )
+           AND {EFFECTIVE_PRESENTATION}
          ORDER BY m.held_date DESC, m.created_at DESC, pr.position ASC, pr.id ASC",
-    )
-    .bind(from_date)
-    .bind(to_date)
-    .fetch_all(&mut *tx)
-    .await?;
-
-    let can_view_all_scores = p.advisor_or_admin().is_ok();
+    );
+    let rows: Vec<EffectivePresentationRow> = sqlx::query_as(&sql)
+        .bind(from_date)
+        .bind(to_date)
+        .fetch_all(&mut *tx)
+        .await?;
 
     struct Bucket {
         person_id: Uuid,
@@ -408,7 +407,7 @@ pub async fn get_meeting_stats(
             scores: Vec::new(),
             presentations: Vec::new(),
         });
-        let show_score = can_view_all_scores || bucket.person_id == p.effective.person_id;
+        let show_score = can_view_score(&p, bucket.person_id);
         bucket.dates.push(row.held_date.clone());
         bucket.scores.push(row.score);
         bucket.presentations.push(StatsPresentation {
@@ -425,7 +424,7 @@ pub async fn get_meeting_stats(
         .into_values()
         .map(|bucket| {
             let is_self = bucket.person_id == p.effective.person_id;
-            let show_score = can_view_all_scores || is_self;
+            let show_score = can_view_score(&p, bucket.person_id);
             let effective_count = bucket.presentations.len();
             let average_score = if show_score {
                 if effective_count == 0 {

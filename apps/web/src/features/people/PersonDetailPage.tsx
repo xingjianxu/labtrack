@@ -30,6 +30,7 @@ import { MembershipDialog } from "./MembershipDialog";
 import { InvitationPanel } from "./InvitationPanel";
 import { ThesisRecord } from "./ThesisRecord";
 import { PersonEditorDialog } from "./PersonEditorDialog";
+import { StudentActivity } from "./StudentActivity";
 
 export function PersonDetailPage({ personId }: { personId: string }) {
   const { session, refreshSession } = useSession();
@@ -167,6 +168,7 @@ export function PersonDetailPage({ personId }: { personId: string }) {
         {showActions && person?.kind === "student" && (canManageGroup || person.id === actor?.personId) && (
           <ThesisRecord personId={personId} revision={revision} />
         )}
+        {showActions && person?.kind === "student" && <StudentActivity personId={personId} />}
         {person && !loading && person.kind !== "external" && actor?.roles.includes("admin") && (
           <InvitationPanel person={person} />
         )}

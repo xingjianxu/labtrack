@@ -1,0 +1,155 @@
+#!/usr/bin/env -S python3 -B
+"""Verify student activity dates, source authorization and score projection over leased HTTP."""
+import json
+import os
+from pathlib import Path
+import runpy
+import sys
+
+from host_db import query
+
+fixtures = runpy.run_path(str(Path(__file__).with_name("test-task-materials")))
+identity = fixtures["identity"]
+meetings = fixtures["meetings"]
+document = fixtures["document"]
+raw_request = fixtures["raw_request"]
+fixture_pdf = fixtures["fixture_pdf"]
+period = "from=2026-07-01&to=2026-07-31"
+
+
+def exercise(binary, db, origin):
+    admin, _ = meetings["bootstrap_admin"](binary, origin)
+
+    def member(name, kind, tag):
+        person = admin.request("POST", "people", {"name": name, "kind": kind}, status=201)
+        actor, account = meetings["setup_account"](
+            admin, origin, person["id"], person["version"], f"{tag}@example.test",
+            complete_student=kind == "student",
+        )
+        return actor, person["id"], account
+
+    mentor, mentor_id, _ = member("导师甲", "advisor", "activity-mentor")
+    student, person_id, student_account = member("学生甲", "student", "activity-student")
+    peer, peer_id, peer_account = member("学生乙", "student", "activity-peer")
+    admin.request("PUT", f"admin/accounts/{peer_account}/roles/secretary?version=1")
+
+    endpoint = f"people/{person_id}/activity"
+    identity["Client"](origin).request("GET", endpoint, status=401, code="UNAUTHENTICATED")
+    assert mentor.request("GET", endpoint) == {"entries": [], "nextOffset": None}
+    for text in ("from=2026-07-32", "from=2026-08-01&to=2026-07-31", "limit=0", "limit=101",
+                 "offset=-1", "offset=9223372036854775808"):
+        student.request("GET", endpoint + "?" + text, status=422, code="INVALID_FIELDS")
+    mentor.request("GET", f"people/{mentor_id}/activity", status=404, code="NOT_FOUND")
+
+    def task(title, actor):
+        detail = mentor.request("POST", "tasks", {"title": title, "assigneeId": person_id}, status=201)
+        task_id = detail["task"]["id"]
+        route = f"tasks/{task_id}"
+        moved = actor.request("POST", route + "/status", {"version": detail["task"]["version"], "status": "in_progress"})
+        return task_id, route, moved["timeline"][-1]["id"]
+
+    first_id, first_path, first_event = task("保留任务", mentor)
+    hidden_id, hidden_path, hidden_event = task("转派隐藏标题", student)
+    visible_log = student.request("POST", first_path + "/logs", {"blocks": document("保留日志正文")}, status=201)["id"]
+    earlier_log = student.request("POST", first_path + "/logs", {"blocks": document("上月日志正文")}, status=201)["id"]
+    hidden_log = student.request("POST", hidden_path + "/logs", {"blocks": document("转派隐藏正文")}, status=201)["id"]
+    query(db, f"""
+        UPDATE labtrack.task_event SET occurred_at='2026-06-30 16:00:00+00' WHERE id='{first_event}';
+        UPDATE labtrack.task_event SET occurred_at='2026-07-31 15:59:59+00' WHERE id='{hidden_event}';
+        UPDATE labtrack.task_log SET created_at='2026-06-30 15:59:59+00' WHERE id='{earlier_log}';
+        UPDATE labtrack.task_log SET created_at='2026-07-03 00:00:00+00' WHERE id='{visible_log}';
+        UPDATE labtrack.task_log SET created_at='2026-07-31 15:58:00+00' WHERE id='{hidden_log}';
+    """)
+
+    def presentation(day, title, effective):
+        meeting = mentor.request("POST", "meetings",
+                                 {"heldDate": day, "title": title, "attendeeIds": [mentor_id]}, status=201)
+        result = mentor.request("POST", f"meetings/{meeting['id']}/presentations",
+                                {"presenterId": person_id, "kind": "work"}, status=201)
+        presentation_id = result["presentations"][0]["id"]
+        detail = student.request("GET", f"presentations/{presentation_id}")
+        if effective:
+            student.request("PUT", f"presentations/{presentation_id}/body",
+                            {"version": detail["version"], "blocks": document("有效组会正文")})
+        return meeting["id"], presentation_id, detail["score"]["version"]
+
+    meeting, public, score_version = presentation("2026-07-31", "公开组会", True)
+    _, first_day, _ = presentation("2026-07-01", "首日有效组会", True)
+    _, empty, _ = presentation("2026-07-20", "仅排期不计", False)
+    _, outside, _ = presentation("2026-08-01", "下一期间", True)
+    mentor.request("PUT", f"presentations/{public}/score", {"scoreVersion": score_version, "score": 5})
+    mentor.request("PUT", f"presentations/{public}/advisor-notes/me", {"content": "活动严禁出现的备注"})
+
+    def activities(actor, args=period):
+        return actor.request("GET", endpoint + "?" + args)
+
+    # A PDF on an otherwise empty presentation counts only while attached.
+    slides = f"/api/file-owners/presentation/{empty}/slides/files"
+    response, _ = raw_request(student, "POST", slides + "?filename=activity.pdf", 201,
+                              fixture_pdf("activity"))
+    assert [item["id"] for item in activities(student, "from=2026-07-20&to=2026-07-20")["entries"]] == [empty]
+    raw_request(student, "DELETE", f"{slides}/{json.loads(response)['id']}", 204)
+
+    expected_order = [hidden_event, hidden_log, public, visible_log, first_event, first_day]
+    own = activities(student)
+    assert [item["id"] for item in own["entries"]] == expected_order, own
+    assert own["nextOffset"] is None
+    assert own["entries"][0]["date"] == "2026-07-31" and own["entries"][-2]["date"] == "2026-07-01"
+    assert own["entries"][0]["kind"] == "task_status" and own["entries"][0]["beforeStatus"] == "not_started"
+    assert own["entries"][2]["meetingId"] == meeting and own["entries"][2]["score"] == 5
+    assert "活动严禁出现的备注" not in json.dumps(activities(mentor), ensure_ascii=False)
+    assert "活动严禁出现的备注" not in json.dumps(own, ensure_ascii=False)
+    assert {earlier_log, empty, outside}.isdisjoint(item["id"] for item in own["entries"])
+    all_activity = activities(mentor, "limit=100")["entries"]
+    assert {earlier_log, outside} <= {item["id"] for item in all_activity}
+
+    version = mentor.request("GET", hidden_path)["task"]["version"]
+    mentor.request("POST", hidden_path + "/reassign", {"version": version, "assigneeId": peer_id})
+    mentor_entries = activities(mentor)["entries"]
+    assert [item["id"] for item in mentor_entries] == expected_order
+    assert mentor_entries[0]["taskId"] == hidden_id and mentor_entries[0]["afterStatus"] == "in_progress"
+    assert any(log["id"] == hidden_log for log in mentor.request("GET", hidden_path + "/materials")["logs"])
+    assert mentor.request("GET", f"presentations/{public}")["score"]["value"] == mentor_entries[2]["score"]
+
+    expected_self = [public, visible_log, first_event, first_day]
+    own_now = activities(student)
+    assert [item["id"] for item in own_now["entries"]] == expected_self
+    assert own_now["entries"][1]["taskId"] == first_id
+    text = json.dumps(own_now, ensure_ascii=False)
+    assert all(secret not in text for secret in (hidden_id, "转派隐藏标题", "转派隐藏正文"))
+    student.request("GET", hidden_path, status=404)
+    assert peer.request("GET", hidden_path)["task"]["id"] == hidden_id
+    assert activities(peer, "limit=1")["entries"][0]["id"] == outside
+    peer_view = activities(peer)
+    assert [item["id"] for item in peer_view["entries"]] == [public, first_day]
+    assert all("score" not in item for item in peer_view["entries"])
+    assert "活动严禁出现的备注" not in json.dumps(peer_view, ensure_ascii=False)
+    peer.request("GET", f"presentations/{public}/advisor-notes", status=403)
+
+    paged = []
+    offset = 0
+    while offset is not None:
+        page = activities(student, f"{period}&limit=1&offset={offset}")
+        assert len(page["entries"]) == 1
+        paged.append(page["entries"][0]["id"])
+        offset = page["nextOffset"]
+        assert offset is None or offset == len(paged)
+    assert paged == expected_self
+    assert activities(student, f"{period}&offset=9223372036854775807") == {"entries": [], "nextOffset": None}
+
+    admin.request("POST", "session/impersonation", {"targetAccountId": student_account})
+    assert activities(admin) == own_now
+    admin.request("DELETE", "session/impersonation")
+    assert activities(admin)["entries"] == mentor_entries
+
+
+if __name__ == "__main__":
+    binary = Path(sys.argv[1] if len(sys.argv) == 2 else "bin/labtrack-server").resolve(strict=True)
+    db, origin = identity["lease_config"]()
+    os.environ["LABTRACK_TASK_TIME_ZONE"] = "Asia/Shanghai"
+    os.environ["LABTRACK_FILE_POLICIES"] = json.dumps({
+        "presentation.slides": {"maxBytes": 1024 * 1024, "mediaTypes": ["application/pdf"]},
+    })
+    with identity["running"](binary, origin) as sha:
+        exercise(binary, db, origin)
+        print("verified student activity inclusive dates, post-handoff scope, score projection, source records and paging", sha)

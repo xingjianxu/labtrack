@@ -3,6 +3,7 @@ mod files;
 mod review;
 
 pub use files::register as register_files;
+pub(crate) use review::{EFFECTIVE_PRESENTATION, can_view_score};
 
 use crate::{
     api::{ApiError, ApiResult, Body, Params, Search},

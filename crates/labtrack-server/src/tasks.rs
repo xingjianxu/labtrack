@@ -285,12 +285,15 @@ struct TaskDetail {
     timeline: Vec<TaskEvent>,
 }
 
+pub(crate) fn business_time_zone() -> String {
+    std::env::var("LABTRACK_TASK_TIME_ZONE").unwrap_or_else(|_| "Asia/Shanghai".into())
+}
+
 async fn business_date(db: &mut PgConnection) -> ApiResult<NaiveDate> {
     // PostgreSQL resolves IANA time zones, including local date boundaries and DST.
-    let zone = std::env::var("LABTRACK_TASK_TIME_ZONE").unwrap_or_else(|_| "Asia/Shanghai".into());
     Ok(
         sqlx::query_scalar("SELECT (clock_timestamp() AT TIME ZONE $1)::date")
-            .bind(zone)
+            .bind(business_time_zone())
             .fetch_one(db)
             .await?,
     )
