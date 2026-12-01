@@ -2,7 +2,7 @@ projects:
   get:
     operationId: listProjects
     summary: 按权限查看项目台账
-    description: 导师、秘书和管理员可看全部项目。其他在组成员仅能查看本人主持或参与的项目。列表不返回归档附件。
+    description: 当前有效身份须在组且可进入业务。导师、秘书和管理员可看全部项目。其他在组成员仅能查看本人主持或参与的项目。台账列表省略归档材料，离组成员的本人主持项目由个人成果入口提供。
     parameters:
       - {in: query, name: q, schema: {type: string, maxLength: 200}, description: 按标题或资助编号子串检索。}
     responses:
@@ -17,7 +17,9 @@ projects:
   post:
     operationId: createProject
     summary: 导师、秘书或管理员登记项目
-    description: 负责人和参与人须使用已存在的人员档案，可选择外部合作者。重复参与人按首次出现顺序保留一次，负责人不重复列作参与人。
+    description: |
+      当前有效身份须为在组导师、秘书或管理员。负责人和参与人须使用已存在的人员档案，可选择外部合作者。
+      重复参与人按首次出现顺序保留一次，负责人在名单中仅作为负责人。起止年月都有值时，开始月不得晚于结束月。
     parameters:
       - &origin {$ref: '../openapi.yaml#/components/parameters/Origin'}
     requestBody:
@@ -57,7 +59,8 @@ project:
     operationId: getProject
     summary: 查看项目基本信息、成员和论文
     description: |
-      归档材料元数据与写操作仅提供给导师、秘书和管理员。主持或参与不扩大下载权限。
+      沿用项目列表的读取范围。无主持或参与关系的普通在组成员请求此 ID 返回 404，离组或首登资料待补的台账请求返回 403。
+      只有当前在组、具备完整访问范围的导师、秘书或管理员会收到归档材料元数据，且可归档或下载材料。
       项目材料使用通用文件接口的 project 域，支持 approval_notice、completion_certificate、task_statement、contract。
       每个用途各保留一份当前 PDF，替换仅切换预期文件的引用。直接下载按当前有效身份授权。
       关联论文来自同一资助关联，只返回进入台账的已录用或已发表论文。
@@ -71,7 +74,7 @@ project:
     operationId: updateProject
     summary: 导师、秘书或管理员修订项目与成员
     description: |
-      一次提交当前版本、项目信息与完整的有序参与人列表。
+      当前有效身份须为在组导师、秘书或管理员。一次提交当前版本、项目信息与完整的有序参与人列表。人员资格和去重顺序沿用创建规则。
       对省略或为空的资助和年月字段清空值。起止均有值时，开始月不得晚于结束月。
       成员变更立即决定下一请求的项目读取权限，材料及资助论文关联保持原归属。
     parameters:
