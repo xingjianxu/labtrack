@@ -99,5 +99,11 @@ export function App() {
     page = <MeetingsPage />;
   }
 
-  return <AppShell key={session.effective.accountId}><SwitchBanner />{page}</AppShell>;
+  const accessKey = [
+    session.effective.accountId,
+    session.effective.kind,
+    session.access,
+    ...session.effective.roles,
+  ].join(":");
+  return <AppShell key={accessKey}><SwitchBanner />{page}</AppShell>;
 }
