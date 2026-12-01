@@ -217,7 +217,7 @@ schemas:
       access:
         type: string
         enum: [full, complete_profile, departed_read_only]
-        description: 离组优先；在组学生资料未齐时仅可读取会话、退出和读取或提交本人首登资料。
+        description: 逐请求按有效身份计算。离组优先于兼任角色和首登门槛，业务范围仅限本人成果、本人定稿下载和本人佐证导出。在组学生资料未齐时仅可读取会话、退出和读取或提交本人首登资料。
 examples:
   pendingSession:
     value:
@@ -232,6 +232,12 @@ responses:
         schema: {$ref: '#/schemas/Session'}
         examples:
           pending: {$ref: '#/examples/pendingSession'}
+          departed:
+            summary: 毕业后以旧会话读取身份，原有秘书角色保留
+            value:
+              real: &former {accountId: 9ebb8cac-01aa-46a3-bdec-19a151b11341, personId: 7e20680e-e8f4-4a08-a3ba-f3c4d318f721, name: 林宁, kind: student, inGroup: false, roles: [secretary]}
+              effective: *former
+              access: departed_read_only
   OriginDenied:
     description: 写请求来源无效。
     content:

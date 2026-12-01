@@ -1,0 +1,96 @@
+departure:
+  parameters: &person
+    - {in: path, name: personId, required: true, schema: {$ref: '../openapi.yaml#/components/schemas/PersonId'}}
+  post:
+    operationId: recordMemberDeparture
+    summary: 在组导师或管理员办理离组或学生毕业
+    description: |
+      在同一事务核对有效身份的完整业务权限、人员档案版本与在组状态。学生、导师和专职人员均可离组；仅学生可毕业。目标可尚未开户。
+      记录办理类型、可选说明、时间和审计，档案版本递增。提交后按当前人员状态重新计算会话、文件与业务资格，旧会话和兼任角色同样受限。
+      保留账号、指导关系、任务、待审改期和题目申请。已安排的汇报与历史署名保留。
+    parameters:
+      - &origin {$ref: '../openapi.yaml#/components/parameters/Origin'}
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [version, kind]
+            properties:
+              version: &version {$ref: '../openapi.yaml#/components/schemas/Revision'}
+              kind: {$ref: '#/schemas/DepartureKind'}
+              note: {$ref: './people.yaml#/schemas/Text'}
+          examples:
+            student: {value: {version: 3, kind: graduated, note: 已办理毕业手续}}
+            staff: {value: {version: 1, kind: departed}}
+    responses:
+      '204': {description: 离组或毕业已生效。}
+      '401': &unauthorized {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
+      '403': &forbidden {$ref: '../openapi.yaml#/components/responses/Forbidden'}
+      '404': &missing {$ref: '../openapi.yaml#/components/responses/NotFound'}
+      '409': &conflict
+        description: 档案版本已改变或当前在组状态与命令不符；并发提交只成功一次。
+        content:
+          application/json:
+            schema: {$ref: '../openapi.yaml#/components/schemas/ApiError'}
+            examples:
+              stale: {value: {code: STALE_VERSION, message: 记录已更新，请刷新}}
+              state: {value: {code: MEMBERSHIP_CONFLICT, message: 当前在组状态不允许此操作}}
+      '422':
+        description: 外部作者无法办理在组变更，导师或专职人员无法登记毕业，或请求字段无效。
+        content:
+          application/json:
+            schema: {$ref: '../openapi.yaml#/components/schemas/ApiError'}
+            example: {code: INVALID_FIELDS, message: 请核对人员类别和办理字段}
+reinstatement:
+  parameters: *person
+  post:
+    operationId: reinstateMember
+    summary: 在组管理员恢复成员的在组资格
+    description: |
+      接受已离组或毕业的学生、导师和专职人员，包括早期未记录办理详情的档案。核对有效管理员权限、档案版本与离组状态。
+      在同一事务恢复在组、递增档案版本并记录审计。依当前账号、资料和角色重新计算资格。已转派任务、已结改期及裁决历史保持原样。
+    parameters:
+      - *origin
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [version]
+            properties:
+              version: *version
+          example: {version: 4}
+    responses:
+      '204': {description: 已恢复在组。}
+      '401': *unauthorized
+      '403': *forbidden
+      '404': *missing
+      '409': *conflict
+      '422': {$ref: '../openapi.yaml#/components/responses/InvalidFields'}
+schemas:
+  DepartureKind:
+    type: string
+    enum: [departed, graduated]
+  Departure:
+    type: object
+    additionalProperties: false
+    required: [kind, recordedAt]
+    properties:
+      kind: {$ref: '#/schemas/DepartureKind'}
+      recordedAt: {type: string, format: date-time}
+      note: {$ref: './people.yaml#/schemas/Text'}
+  DepartedAssigneeTodo:
+    type: object
+    additionalProperties: false
+    required: [kind, taskId, title, student, status]
+    properties:
+      kind: {type: string, const: departed_assignee_task}
+      taskId: {type: string, format: uuid}
+      title: {$ref: './tasks.yaml#/schemas/TaskTitle'}
+      student: {$ref: './people.yaml#/schemas/PersonRef'}
+      status: {type: string, enum: [not_started, in_progress, pending_review, returned]}

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useState } from "react";
 import { Alert, Button, Card, Link, Empty, List, ListItem, PageLayout, Spinner, Tag, Text } from "@bixlab/mtone";
-import type { components } from "@labtrack/api-client";
+import type { components, operations } from "@labtrack/api-client";
 import { api, errorMessage, originHeader } from "../../api";
 import { useSession } from "../../auth";
 import { navigate } from "../../router";
@@ -98,7 +98,7 @@ export function NotificationsPage() {
 }
 
 function ApprovalTodos() {
-  const [items, setItems] = useState<(components["schemas"]["ThesisTodo"] | components["schemas"]["DeadlineTodo"])[]>([]);
+  const [items, setItems] = useState<operations["listTodos"]["responses"][200]["content"]["application/json"]>([]);
   const [error, setError] = useState("");
   useEffect(() => {
     const controller = new AbortController();
