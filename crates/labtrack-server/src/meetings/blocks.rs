@@ -8,7 +8,7 @@ const MAX_BLOCKS: usize = 2000;
 
 #[derive(Debug, Default)]
 pub struct Inspection {
-    pub has_effective_text: bool,
+    pub text: String,
     pub has_external_media: bool,
     pub referenced_files: HashSet<Uuid>,
     pub media_files: HashSet<Uuid>,
@@ -17,7 +17,7 @@ pub struct Inspection {
 
 impl Inspection {
     pub fn is_effective(&self, owned_files: &HashSet<Uuid>) -> bool {
-        self.has_effective_text
+        !self.text.trim().is_empty()
             || self.has_external_media
             || self.media_files.iter().any(|id| owned_files.contains(id))
     }
@@ -80,6 +80,7 @@ fn inspect_block(block: &Value, depth: usize, info: &mut Inspection) -> ApiResul
         }
     }
 
+    info.text.push('\n');
     if let Some(content) = obj.get("content") {
         inspect_content(content, depth + 1, info)?;
     }
@@ -101,9 +102,7 @@ fn inspect_content(content: &Value, depth: usize, info: &mut Inspection) -> ApiR
     match content {
         Value::Null => Ok(()),
         Value::String(s) => {
-            if !s.trim().is_empty() {
-                info.has_effective_text = true;
-            }
+            info.text.push_str(s);
             Ok(())
         }
         Value::Array(items) => {
@@ -118,6 +117,7 @@ fn inspect_content(content: &Value, depth: usize, info: &mut Inspection) -> ApiR
                 for row in rows {
                     if let Some(cells) = row.get("cells").and_then(Value::as_array) {
                         for cell in cells {
+                            info.text.push('\t');
                             inspect_table_cell(cell, depth + 1, info)?;
                         }
                     }
@@ -145,9 +145,7 @@ fn inspect_table_cell(cell: &Value, depth: usize, info: &mut Inspection) -> ApiR
             Ok(())
         }
         Value::String(s) => {
-            if !s.trim().is_empty() {
-                info.has_effective_text = true;
-            }
+            info.text.push_str(s);
             Ok(())
         }
         Value::Null => Ok(()),
@@ -161,9 +159,7 @@ fn inspect_inline(item: &Value, depth: usize, info: &mut Inspection) -> ApiResul
     }
     match item {
         Value::String(s) => {
-            if !s.trim().is_empty() {
-                info.has_effective_text = true;
-            }
+            info.text.push_str(s);
             Ok(())
         }
         Value::Object(map) => {
@@ -172,10 +168,8 @@ fn inspect_inline(item: &Value, depth: usize, info: &mut Inspection) -> ApiResul
             {
                 info.referenced_files.insert(file_id);
             }
-            if let Some(text) = map.get("text").and_then(Value::as_str)
-                && !text.trim().is_empty()
-            {
-                info.has_effective_text = true;
+            if let Some(s) = map.get("text").and_then(Value::as_str) {
+                info.text.push_str(s);
             }
             if let Some(inner) = map.get("content") {
                 inspect_content(inner, depth + 1, info)?;

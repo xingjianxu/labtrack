@@ -1,0 +1,207 @@
+#!/usr/bin/env -S python3 -B
+"""Exercise independently authenticated Wiki editors and readers in a leased database."""
+
+from concurrent.futures import ThreadPoolExecutor
+import json
+from pathlib import Path
+import runpy
+import subprocess
+import sys
+from host_db import query
+
+report = runpy.run_path(str(Path(__file__).with_name("test-meeting-report")))
+raw = report["raw_request"]
+policy = {"wiki-page.resource": {"mediaTypes": ["application/pdf"], "maxBytes": 1048576}}
+
+
+def exercise(binary, db, origin, server):
+    admin, _ = report["bootstrap_admin"](binary, origin)
+
+    def account(kind):
+        person = admin.request("POST", "people", {"name": kind, "kind": kind}, status=201)
+        actor, _ = report["setup_account"](
+            admin,
+            origin,
+            person["id"],
+            person["version"],
+            kind + "@example.test",
+            complete_student=kind == "student",
+        )
+        return person["id"], actor
+
+    _, editor = account("advisor")
+    student, reader = account("student")
+    pages = "wiki/pages"
+
+    def create(title, parent=None):
+        return editor.request("POST", pages, {"title": title, "parentId": parent}, status=201)
+
+    page = create("original")
+    pid = page["id"]
+    path = pages + "/" + pid
+
+    def change(method, suffix, **fields):
+        nonlocal page
+        page = editor.request(method, path + suffix, {"revision": page["revision"], **fields})
+        return page
+
+    def upload(name):
+        data = report["make_pdf"](name)
+        body, _ = raw(
+            editor,
+            "POST",
+            f"/api/file-owners/wiki-page/{pid}/resource/files?filename={name}.pdf",
+            201,
+            data,
+        )
+        return json.loads(body)["id"], data
+
+    def doc(word, file):
+        return [
+            {"type": "paragraph", "content": word},
+            {"type": "file", "props": {"url": "/api/files/" + file}},
+        ]
+
+    reader.request("GET", path, status=404, code="NOT_FOUND")
+    reader.request("GET", path + "?view=draft", status=403)
+    first, data = upload("original")
+    first_doc = doc("initial", first)
+    initial = change("PUT", "/draft", title="original", blocks=first_doc)["snapshot"]["id"]
+    change("POST", "/publish")
+    reader.request("GET", path + "/versions", status=403)
+    reader.request(
+        "PUT",
+        path + "/draft",
+        {"revision": page["revision"], "blocks": [], "title": "reader"},
+        status=403,
+    )
+    file_path = f"/api/file-owners/wiki-page/{pid}/resource/files"
+    data2 = report["make_pdf"]("revision")
+    body, _ = raw(editor, "PUT", file_path + "/" + first + "?filename=new.pdf", 200, data2)
+    second = json.loads(body)["id"]
+    revised = doc("unpublished", second)
+    change("PUT", "/draft", title="new title", blocks=revised)
+    assert reader.request("GET", path)["snapshot"]["blocks"] == first_doc
+    assert editor.request("GET", path)["snapshot"]["blocks"] == revised
+    assert reader.request("GET", pages + "?q=unpublished") == []
+    assert reader.request("GET", pages + "?q=initial")[0]["title"] == "original"
+    assert raw(reader, "GET", "/api/files/" + first, 200)[0] == data
+    raw(reader, "GET", "/api/files/" + second, 404)
+    change("POST", "/publish")
+    raw(reader, "GET", "/api/files/" + first, 404)
+    assert reader.request("GET", pages + "?q=unpublished")[0]["title"] == "new title"
+    change("POST", "/versions/" + initial + "/restore")
+    assert page["snapshot"]["blocks"] == first_doc
+    assert reader.request("GET", path)["snapshot"]["blocks"] == revised
+    editor.request("POST", path + "/publish", {"revision": 1}, status=409, code="STALE_VERSION")
+    stranger = create("other")
+    other_path = pages + "/" + stranger["id"]
+    editor.request(
+        "PUT",
+        other_path + "/draft",
+        {"revision": stranger["revision"], "title": "foreign", "blocks": first_doc},
+        status=422,
+    )
+    editor.request(
+        "PUT",
+        path + "/placement",
+        {"revision": page["revision"], "parentId": stranger["id"], "beforeId": None},
+        status=409,
+        code="WIKI_STATE_CONFLICT",
+    )
+    with ThreadPoolExecutor(max_workers=2) as pool:
+
+        def competing(actor):
+            return actor.request(
+                "PUT",
+                other_path + "/draft",
+                {"revision": stranger["revision"], "title": "concurrent", "blocks": []},
+                status=(200, 409),
+            )
+
+        results = list(pool.map(competing, [admin, editor]))
+    assert sum(r.get("code") == "STALE_VERSION" for r in results) == 1
+    stranger = editor.request("GET", other_path)
+
+    fragmented = [
+        {
+            "type": "paragraph",
+            "content": [
+                {"type": "text", "text": "micro"},
+                {"type": "text", "text": "scope", "styles": {"bold": True}},
+            ],
+        }
+    ]
+    stranger = editor.request(
+        "PUT",
+        other_path + "/draft",
+        {"revision": stranger["revision"], "title": "other", "blocks": fragmented},
+    )
+    assert editor.request("GET", pages + "?q=microscope")[0]["id"] == stranger["id"]
+    change("PUT", "/placement", parentId=None, beforeId=stranger["id"])
+    moved = editor.request(
+        "PUT",
+        other_path + "/placement",
+        {"parentId": None, "beforeId": pid, "revision": stranger["revision"]},
+    )
+    assert [e["id"] for e in editor.request("GET", pages)][:2] == [moved["id"], pid]
+    page = editor.request("GET", path)
+    editor.request("DELETE", other_path + "?revision=" + str(moved["revision"]), status=204)
+    child = create("child", pid)
+    grand = create("grand", child["id"])
+    before = editor.request("GET", pages)
+    editor.request(
+        "PUT",
+        path + "/placement",
+        {"parentId": grand["id"], "beforeId": None, "revision": page["revision"]},
+        status=409,
+        code="WIKI_CYCLE",
+    )
+    assert before == editor.request("GET", pages)
+    editor.request(
+        "PUT", path + "/archive", {"revision": page["revision"]}, status=409, code="WIKI_HAS_CHILDREN"
+    )
+    for item in [grand, child]:
+        ed = editor.request(
+            "PUT", pages + "/" + item["id"] + "/archive", {"revision": item["revision"]}
+        )
+        editor.request(
+            "DELETE", path + "?revision=" + str(page["revision"]), status=409, code="WIKI_HAS_CHILDREN"
+        )
+        editor.request(
+            "DELETE", pages + "/" + item["id"] + "?revision=" + str(ed["revision"]), status=204
+        )
+    change("PUT", "/archive")
+    reader.request("GET", path, status=404)
+    raw(reader, "GET", "/api/files/" + second, 404)
+    page = admin.request("DELETE", path + "/archive?revision=" + str(page["revision"]))
+    reader.request("GET", path, status=404)
+    change("POST", "/publish")
+    query(db, f"UPDATE labtrack.person SET in_group=false WHERE id='{student}'")
+    reader.request("GET", path, status=403)
+    raw(reader, "GET", "/api/files/" + first, 404)
+    history = editor.request("GET", path + "/versions")
+    editor.request("DELETE", path + "?revision=" + str(page["revision"]), status=204)
+    assert editor.request("GET", pages + "?includeArchived=true") == []
+    assert editor.request("GET", path + "/versions") == history
+    assert editor.request("GET", path + "/versions/" + initial)["blocks"] == first_doc
+    assert (
+        query(
+            db,
+            f"SELECT count(*) FROM labtrack.audit_event WHERE target_id='{pid}' AND action='wiki_delete' AND real_account_id=effective_account_id",
+        )
+        == "1"
+    )
+
+
+if __name__ == "__main__":
+    binary = Path(sys.argv[1] if len(sys.argv) == 2 else "bin/labtrack-server").resolve(strict=True)
+    db, origin = report["lease_config"]()
+    subprocess.run([str(binary), "migrate"], check=True)
+    server = report["LeaseServer"](binary, origin)
+    try:
+        server.start(policy)
+        exercise(binary, db, origin, server)
+        print("verified Wiki publication, tree, files, history and departed membership", server.sha)
+    finally:
+        server.stop()
