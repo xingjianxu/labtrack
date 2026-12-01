@@ -61,7 +61,7 @@ passwordSetup:
   post:
     operationId: setInitialPassword
     summary: 使用绑定指定人员的一次性链接设密
-    description: 页面从链接片段读取 personId 和 token。仅绑定匹配、未过期且未消费的令牌可以设密。成功后使用邮箱密码登录。
+    description: 页面从链接片段读取 personId 和 token。仅绑定匹配、未过期且未消费的令牌可以设密。成功后使用邮箱密码登录。请求携带正在切换身份的会话时拒绝设密。
     security: []
     parameters:
       - {$ref: '../openapi.yaml#/components/parameters/Origin'}
@@ -80,7 +80,7 @@ passwordSetup:
           example: {personId: 7e20680e-e8f4-4a08-a3ba-f3c4d318f721, token: sample-only, password: example-only-password}
     responses:
       '204': {description: 凭据已设置，链接已消费。}
-      '403': {$ref: '#/responses/OriginDenied'}
+      '403': {$ref: '../openapi.yaml#/components/responses/Forbidden'}
       '409':
         description: 令牌无效、已消费、过期或人员不匹配。原档案和账号保持原绑定。
         content:
@@ -124,7 +124,7 @@ accounts:
                 expiresAt: {type: string, format: date-time}
             example:
               personId: 7e20680e-e8f4-4a08-a3ba-f3c4d318f721
-              account: {id: 9ebb8cac-01aa-46a3-bdec-19a151b11341, version: 1, roles: []}
+              account: {id: 9ebb8cac-01aa-46a3-bdec-19a151b11341, version: 1, roles: [], enabled: true}
               setupUrl: 'https://wlab.132140.xyz:15101/set-password#personId=7e20680e-e8f4-4a08-a3ba-f3c4d318f721&token=sample-only'
               expiresAt: '2026-12-02T08:00:00Z'
       '401': {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
@@ -183,11 +183,12 @@ schemas:
   Account:
     type: object
     additionalProperties: false
-    required: [id, version, roles]
+    required: [id, version, roles, enabled]
     properties:
       id: {type: string, format: uuid}
       version: {$ref: '../openapi.yaml#/components/schemas/Revision'}
       roles: {$ref: '#/schemas/Roles'}
+      enabled: {type: boolean}
   Actor:
     type: object
     additionalProperties: false
@@ -235,4 +236,4 @@ responses:
     content:
       application/json:
         schema: {$ref: '#/schemas/Account'}
-        example: {id: 9ebb8cac-01aa-46a3-bdec-19a151b11341, version: 2, roles: [secretary]}
+        example: {id: 9ebb8cac-01aa-46a3-bdec-19a151b11341, version: 2, roles: [secretary], enabled: true}

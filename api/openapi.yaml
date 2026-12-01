@@ -17,6 +17,20 @@ paths:
     $ref: './domains/identity.yaml#/accounts'
   /api/admin/accounts/{accountId}/roles/{role}:
     $ref: './domains/identity.yaml#/role'
+  /api/me/password:
+    $ref: './domains/account-security.yaml#/ownPassword'
+  /api/admin/accounts/{accountId}/status:
+    $ref: './domains/account-security.yaml#/status'
+  /api/admin/accounts/{accountId}/sessions:
+    $ref: './domains/account-security.yaml#/sessions'
+  /api/admin/accounts/{accountId}/password-resets:
+    $ref: './domains/account-security.yaml#/issueReset'
+  /api/password-resets:
+    $ref: './domains/account-security.yaml#/consumeReset'
+  /api/session/impersonation:
+    $ref: './domains/account-security.yaml#/impersonation'
+  /api/admin/audit:
+    $ref: './domains/account-security.yaml#/audit'
   /api/people:
     $ref: './domains/people.yaml#/people'
   /api/people/{personId}:
