@@ -65,7 +65,7 @@ class LeaseServer:
         self.origin = origin
         self.child = None
 
-    def start(self):
+    def start(self, extra_policies=None):
         policies = {
             "presentation.slides": {
                 "maxBytes": 10 * 1024 * 1024,
@@ -84,7 +84,7 @@ class LeaseServer:
                 "mediaTypes": ["image/png", "application/pdf"],
             },
         }
-        env = {**os.environ, "LABTRACK_FILE_POLICIES": json.dumps(policies)}
+        env = {**os.environ, "LABTRACK_FILE_POLICIES": json.dumps({**policies, **(extra_policies or {})})}
         self.child = subprocess.Popen([str(self.binary), "serve"], env=env)
         deadline = time.monotonic() + 20
         observer = Client(self.origin)

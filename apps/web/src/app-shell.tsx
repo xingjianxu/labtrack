@@ -31,6 +31,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <>
           {session?.access === "full" && (
             <NavGroup label="工作区">
+              <NavItem active={pathname.startsWith("/wiki")} onClick={() => navigate("/wiki")}>团队 Wiki</NavItem>
               {(canManageTasks(actor) || actor?.kind === "student") && (
                 <NavItem active={pathname === "/tasks" || pathname.startsWith("/tasks/")} onClick={() => navigate("/tasks")}>
                   任务

@@ -1,0 +1,407 @@
+import { useEffect, useState } from "react";
+import {
+  Alert,
+  Button,
+  Dialog,
+  Form,
+  Input,
+  PageLayout,
+  Select,
+  Spinner,
+} from "@bixlab/mtone";
+import {
+  BlockEditor,
+  type BlockEditorBlock,
+  type BlockEditorInput,
+} from "@bixlab/mtone-blockeditor";
+import "@bixlab/mtone-blockeditor/styles.css";
+import type { components } from "@labtrack/api-client";
+import { api, errorMessage, originHeader, uploadOwnedFile } from "../../api";
+import { navigate } from "../../router";
+import { states, type Entry } from "./WikiDirectory";
+
+type S = components["schemas"];
+type Page = S["EditorPage"] | S["ReaderPage"];
+type Panel = "published" | "history" | "placement" | "delete";
+
+export function WikiPage({ pageId }: { pageId: string }) {
+  const [page, setPage] = useState<Page>();
+  const [title, setTitle] = useState("");
+  const [blocks, setBlocks] = useState<BlockEditorBlock[] | null>(null);
+  const [error, setError] = useState("");
+  const [notice, setNotice] = useState("");
+  const [busy, setBusy] = useState(false);
+  const [panel, setPanel] = useState<Panel | null>(null);
+  const [snapshot, setSnapshot] = useState<S["Snapshot"]>();
+  const [history, setHistory] = useState<S["VersionSummary"][]>([]);
+  const [entries, setEntries] = useState<Entry[]>([]);
+  const [parent, setParent] = useState<string | null>(null);
+  const [before, setBefore] = useState<string | null>(null);
+  const params = { path: { pageId }, header: originHeader() };
+
+  function apply(next: Page) {
+    setPage(next);
+    setTitle(next.snapshot.title);
+    setBlocks(null);
+    setPanel(null);
+    setSnapshot(undefined);
+  }
+  useEffect(() => {
+    const controller = new AbortController();
+    api
+      .GET("/api/wiki/pages/{pageId}", {
+        params: { path: { pageId } },
+        signal: controller.signal,
+      })
+      .then((result) => {
+        if (controller.signal.aborted) return;
+        if (result.data) apply(result.data);
+        else setError(errorMessage(result.error, "无法打开页面"));
+      })
+      .catch(() => {
+        if (!controller.signal.aborted) setError("无法打开页面");
+      });
+    return () => controller.abort();
+  }, [pageId]);
+
+  const draft = page?.view === "draft" ? page : undefined;
+  const editable = !!draft && draft.state !== "archived";
+  async function run(action: () => Promise<void>) {
+    setBusy(true);
+    setError("");
+    setNotice("");
+    try {
+      await action();
+    } catch (e) {
+      setError((e as Error).message);
+    } finally {
+      setBusy(false);
+    }
+  }
+  function updated(
+    result: { data?: S["EditorPage"]; error?: unknown },
+    message: string,
+  ) {
+    if (!result.data)
+      throw new Error(errorMessage(result.error, "页面更新失败"));
+    apply(result.data);
+    setNotice(message);
+  }
+  async function mutate(
+    action:
+      | "save"
+      | "publish"
+      | "archive"
+      | "unarchive"
+      | "restore"
+      | "move"
+      | "delete",
+  ) {
+    if (!draft) return;
+    const body = { revision: draft.revision };
+    await run(async () => {
+      switch (action) {
+        case "save":
+          updated(
+            await api.PUT("/api/wiki/pages/{pageId}/draft", {
+              params,
+              body: { ...body, title, blocks: blocks ?? draft.snapshot.blocks },
+            }),
+            "草稿已保存",
+          );
+          break;
+        case "publish":
+          updated(
+            await api.POST("/api/wiki/pages/{pageId}/publish", {
+              params,
+              body,
+            }),
+            "页面已发布",
+          );
+          break;
+        case "archive":
+          updated(
+            await api.PUT("/api/wiki/pages/{pageId}/archive", { params, body }),
+            "页面已归档",
+          );
+          break;
+        case "unarchive":
+          updated(
+            await api.DELETE("/api/wiki/pages/{pageId}/archive", {
+              params: { ...params, query: body },
+            }),
+            "已恢复为草稿",
+          );
+          break;
+        case "restore":
+          if (snapshot)
+            updated(
+              await api.POST(
+                "/api/wiki/pages/{pageId}/versions/{versionId}/restore",
+                {
+                  params: {
+                    ...params,
+                    path: { pageId, versionId: snapshot.id },
+                  },
+                  body,
+                },
+              ),
+              "历史版本已恢复到草稿",
+            );
+          break;
+        case "move":
+          updated(
+            await api.PUT("/api/wiki/pages/{pageId}/placement", {
+              params,
+              body: { ...body, parentId: parent, beforeId: before },
+            }),
+            "目录位置已更新",
+          );
+          break;
+        case "delete": {
+          const result = await api.DELETE("/api/wiki/pages/{pageId}", {
+            params: { ...params, query: body },
+          });
+          if (!result.response.ok)
+            throw new Error(errorMessage(result.error, "删除失败"));
+          navigate("/wiki");
+          break;
+        }
+      }
+    });
+  }
+  async function open(next: Panel) {
+    await run(async () => {
+      setSnapshot(undefined);
+      if (next === "published") {
+        const r = await api.GET("/api/wiki/pages/{pageId}", {
+          params: { path: { pageId }, query: { view: "published" } },
+        });
+        if (!r.data) throw new Error(errorMessage(r.error, "无法预览"));
+        setSnapshot(r.data.snapshot);
+      } else if (next === "history") {
+        const r = await api.GET("/api/wiki/pages/{pageId}/versions", {
+          params: { path: { pageId } },
+        });
+        if (!r.data) throw new Error(errorMessage(r.error, "无法读取版本"));
+        setHistory(r.data);
+      } else if (next === "placement") {
+        const r = await api.GET("/api/wiki/pages", {
+          params: { query: { includeArchived: true } },
+        });
+        if (!r.data) throw new Error(errorMessage(r.error, "无法读取目录"));
+        setEntries(r.data);
+        setParent(page?.parentId ?? null);
+        setBefore(null);
+      }
+      setPanel(next);
+    });
+  }
+  function inspect(versionId: string) {
+    return run(async () => {
+      const r = await api.GET("/api/wiki/pages/{pageId}/versions/{versionId}", {
+        params: { path: { pageId, versionId } },
+      });
+      if (!r.data) throw new Error(errorMessage(r.error, "无法读取历史版本"));
+      setSnapshot(r.data);
+    });
+  }
+  if (!page)
+    return error ? (
+      <Alert tone="error" title={error} />
+    ) : (
+      <Spinner label="加载 Wiki 页面" />
+    );
+  const dirty = !!draft && (title !== draft.snapshot.title || blocks !== null);
+  const formError = error && <Alert tone="error" title={error} />;
+  return (
+    <PageLayout
+      title={page.snapshot.title}
+      actions={<Button onClick={() => navigate("/wiki")}>返回目录</Button>}
+    >
+      <div className="lt-stack">
+        {!panel && formError}
+        {notice && <div role="status">{notice}</div>}
+        {draft && (
+          <div className="lt-row">
+            <span>
+              {states[draft.state]}
+              {draft.publishedVersionId &&
+              draft.publishedVersionId !== draft.snapshot.id
+                ? " · 有未发布修订"
+                : ""}
+            </span>
+            {editable && (
+              <Button
+                disabled={busy || !title.trim()}
+                onClick={() => mutate("save")}
+              >
+                保存草稿
+              </Button>
+            )}
+            {editable && (
+              <Button
+                disabled={busy || dirty}
+                onClick={() => mutate("publish")}
+              >
+                发布
+              </Button>
+            )}
+            {draft.publishedVersionId && (
+              <Button disabled={busy} onClick={() => open("published")}>
+                预览已发布版本
+              </Button>
+            )}
+            <Button disabled={busy} onClick={() => open("history")}>
+              版本历史
+            </Button>
+            <Button disabled={busy || dirty} onClick={() => open("placement")}>
+              移动页面
+            </Button>
+            <Button
+              disabled={busy || dirty}
+              onClick={() => mutate(editable ? "archive" : "unarchive")}
+            >
+              {editable ? "归档" : "取消归档"}
+            </Button>
+            <Button disabled={busy || dirty} onClick={() => open("delete")}>
+              删除页面
+            </Button>
+          </div>
+        )}
+        {editable && (
+          <Form.Item label="标题">
+            <Input
+              aria-label="标题"
+              maxLength={200}
+              value={title}
+              onChange={(e) => setTitle(e.target.value)}
+            />
+          </Form.Item>
+        )}
+        <BlockEditor
+          documentKey={page.snapshot.id}
+          initialContent={page.snapshot.blocks as BlockEditorInput[]}
+          label="Wiki 正文"
+          locale="zh"
+          readOnly={!editable}
+          onChange={editable ? setBlocks : undefined}
+          uploadFile={
+            editable
+              ? async (file) =>
+                  "/api/files/" +
+                  (await uploadOwnedFile("wiki-page", pageId, "resource", file))
+                    .id
+              : undefined
+          }
+        />
+        {page.snapshot.attachments.map((file) => (
+          <a key={file.id} href={"/api/files/" + file.id}>
+            {file.filename}
+          </a>
+        ))}
+      </div>
+      {panel && (
+        <Dialog
+          open
+          title={
+            {
+              published: "已发布版本",
+              history: "版本历史",
+              placement: "移动页面",
+              delete: "删除页面",
+            }[panel]
+          }
+          onOpenChange={(value) => {
+            if (!value && !busy) setPanel(null);
+          }}
+        >
+          <div className="lt-stack">
+            {formError}
+            {panel === "delete" && (
+              <>
+                <p>从目录移除“{page.snapshot.title}”？历史版本将保留。</p>
+                <Button disabled={busy} onClick={() => mutate("delete")}>
+                  确认删除
+                </Button>
+              </>
+            )}
+            {panel === "history" &&
+              history.map((v) => (
+                <Button
+                  key={v.id}
+                  disabled={busy}
+                  onClick={() => inspect(v.id)}
+                >
+                  {v.title} · {new Date(v.createdAt).toLocaleString()}
+                </Button>
+              ))}
+            {(panel === "history" || panel === "published") && snapshot && (
+              <>
+                <h3>{snapshot.title}</h3>
+                <BlockEditor
+                  documentKey={snapshot.id}
+                  initialContent={snapshot.blocks as BlockEditorInput[]}
+                  readOnly
+                  label="预览正文"
+                  locale="zh"
+                />
+                {snapshot.attachments.map((f) => (
+                  <a key={f.id} href={"/api/files/" + f.id}>
+                    {f.filename}
+                  </a>
+                ))}
+                {panel === "history" && editable && (
+                  <Button
+                    disabled={busy || dirty}
+                    onClick={() => mutate("restore")}
+                  >
+                    恢复到草稿
+                  </Button>
+                )}
+              </>
+            )}
+            {panel === "placement" && (
+              <>
+                <Form.Item label="父页面">
+                  <Select
+                    aria-label="父页面"
+                    value={parent ?? ""}
+                    options={[
+                      { value: "", label: "顶层" },
+                      ...entries
+                        .filter(
+                          (e) => e.id !== pageId && e.state !== "archived",
+                        )
+                        .map((e) => ({ value: e.id, label: e.title })),
+                    ]}
+                    onValueChange={(v) => {
+                      setParent(v || null);
+                      setBefore(null);
+                    }}
+                  />
+                </Form.Item>
+                <Form.Item label="排在此页之前">
+                  <Select
+                    aria-label="排在此页之前"
+                    value={before ?? ""}
+                    options={[
+                      { value: "", label: "同级末尾" },
+                      ...entries
+                        .filter((e) => e.parentId === parent && e.id !== pageId)
+                        .map((e) => ({ value: e.id, label: e.title })),
+                    ]}
+                    onValueChange={(v) => setBefore(v || null)}
+                  />
+                </Form.Item>
+                <Button disabled={busy} onClick={() => mutate("move")}>
+                  保存位置
+                </Button>
+              </>
+            )}
+          </div>
+        </Dialog>
+      )}
+    </PageLayout>
+  );
+}

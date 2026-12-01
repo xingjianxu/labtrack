@@ -7,6 +7,7 @@ mod notifications;
 mod people;
 mod results;
 mod tasks;
+mod wiki;
 
 use std::{env, net::SocketAddr, path::PathBuf, time::Duration};
 
@@ -62,6 +63,7 @@ fn router(
         .with_state(pool)
         .merge(identity::routes(identity.clone()))
         .merge(meetings::routes(identity.clone()))
+        .merge(wiki::routes(identity.clone()))
         .merge(tasks::routes(identity.clone()))
         .merge(results::routes(identity.clone()))
         .merge(notifications::routes(identity.clone()))
@@ -116,7 +118,9 @@ async fn serve(pool: PgPool) -> Result<()> {
         );
     }
     let settings = identity::Settings::new(&required("LABTRACK_PUBLIC_URL")?)?;
-    let store = files::Store::from_env(meetings::register_files(files::Registry::default()))?;
+    let store = files::Store::from_env(wiki::register_files(meetings::register_files(
+        files::Registry::default(),
+    )))?;
     store.check_web_root(&web_dir)?;
     let recovery = store.clone();
     let database = pool.clone();

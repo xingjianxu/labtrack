@@ -1,5 +1,7 @@
 import * as React from "react";
 import { Spinner } from "@bixlab/mtone";
+import { WikiPage } from "./features/wiki/WikiPage";
+import { WikiDirectory } from "./features/wiki/WikiDirectory";
 import { AppShell } from "./app-shell";
 import { useSession } from "./auth";
 import { CompleteProfilePage } from "./features/auth/CompleteProfilePage";
@@ -77,6 +79,7 @@ export function App() {
   const meetingMatch = /^\/meetings\/([0-9a-f-]{36})$/i.exec(pathname);
   const presentationMatch = /^\/presentations\/([0-9a-f-]{36})$/i.exec(pathname);
   const venueMatch = /^\/venues\/([0-9a-f-]{36})$/i.exec(pathname);
+  const wikiMatch = /^\/wiki\/pages\/([0-9a-f-]{36})$/i.exec(pathname);
   const taskMatch = /^\/tasks\/([0-9a-f-]{36})$/i.exec(pathname);
   const accountMatch = /^\/people\/([0-9a-f-]{36})\/account$/i.exec(pathname);
   const own = session.real.accountId === session.effective.accountId;
@@ -97,6 +100,10 @@ export function App() {
     page = <VenueDetailPage key={venueMatch[1]} venueId={venueMatch[1]} />;
   } else if (pathname === "/venues") {
     page = <VenuesPage />;
+  } else if (wikiMatch) {
+    page = <WikiPage key={wikiMatch[1]} pageId={wikiMatch[1]} />;
+  } else if (pathname === "/wiki" || pathname === "/wiki/pages") {
+    page = <WikiDirectory />;
   } else if (taskMatch) {
     page = <TaskDetailPage key={taskMatch[1]} taskId={taskMatch[1]} />;
   } else if (pathname === "/tasks") {
