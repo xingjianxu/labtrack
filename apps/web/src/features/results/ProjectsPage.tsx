@@ -7,16 +7,10 @@ import { navigate } from "../../router";
 import { canManageResults } from "./access";
 import { ProjectDialog } from "./ProjectDialog";
 import { ResultMaterials } from "./ResultMaterials";
+import { projectPurposes } from "./material-purposes";
 
 type Project = components["schemas"]["Project"];
 type ProjectDetail = components["schemas"]["ProjectDetail"];
-
-const projectPurposes = [
-  ["approval_notice", "立项通知"],
-  ["completion_certificate", "结题证明"],
-  ["task_statement", "任务书"],
-  ["contract", "合同"],
-] as const;
 
 export function ProjectsPage() {
   const { session } = useSession();

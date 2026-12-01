@@ -17,6 +17,7 @@ import { PersonDetailPage } from "./features/people/PersonDetailPage";
 import { MyProfilePage } from "./features/people/MyProfilePage";
 import { PeoplePage } from "./features/people/PeoplePage";
 import { BookDetailPage, BooksPage } from "./features/results/BooksPage";
+import { EvidencePage } from "./features/results/EvidencePage";
 import { PublicationDetailPage, PublicationsPage } from "./features/results/PublicationsPage";
 import { ProjectDetailPage, ProjectsPage } from "./features/results/ProjectsPage";
 import { VenueDetailPage, VenuesPage } from "./features/results/VenuesPage";
@@ -48,7 +49,7 @@ export function App() {
       return;
     }
     if (session.access === "departed_read_only") {
-      if (pathname !== "/profile" && pathname !== "/password" && !publicationId && !bookId) {
+      if (pathname !== "/profile" && pathname !== "/password" && pathname !== "/evidence" && !publicationId && !bookId) {
         navigate("/profile", { replace: true });
       }
       return;
@@ -103,6 +104,8 @@ export function App() {
     page = <PublicationDetailPage key={publicationId} publicationId={publicationId} />;
   } else if (bookId) {
     page = <BookDetailPage key={bookId} bookId={bookId} />;
+  } else if (pathname === "/evidence") {
+    page = <EvidencePage />;
   } else if (session.access === "departed_read_only" || pathname === "/profile") {
     page = <MyProfilePage />;
   } else if (personMatch) {
