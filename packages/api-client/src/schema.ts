@@ -238,7 +238,7 @@ export interface paths {
         };
         /**
          * 按当前会话和业务归属下载文件
-         * @description 每次读取均检查有效身份和当前可读引用。上传者、文件 ID 或曾经有效的链接本身不授予读取权限。
+         * @description 每次读取均检查有效身份和当前可读引用。上传者、文件 ID 或曾经有效的链接本身不授予读取权限。 生成客户端用 `parseAs: 'blob'` 或 `parseAs: 'arrayBuffer'` 读取响应字节。
          */
         get: operations["downloadFile"];
         put?: never;
@@ -267,7 +267,7 @@ export interface paths {
         put?: never;
         /**
          * 向有写权限的业务记录添加一个文件引用
-         * @description 使用登记的归属和用途检查当前权限及上传策略，在提交前复核。各业务域通过对应的归属适配器管理自己的引用。
+         * @description 使用登记的归属和用途检查当前权限及上传策略，在提交前复核。各业务域通过对应的归属适配器管理自己的引用。 通过生成客户端上传时，传入 `body: file`、`headers: {'Content-Type': file.type}` 和本次请求的 `bodySerializer: () => file`，直接发送原始字节。
          */
         post: operations["uploadAttachment"];
         delete?: never;
@@ -300,7 +300,7 @@ export interface paths {
         get?: never;
         /**
          * 用新的不可变文件替换指定业务引用
-         * @description 路径中的 fileId 标识预期被替换的文件。切换引用成功后返回新文件，当旧文件已无可读引用时旧下载链接失效。
+         * @description 路径中的 fileId 标识预期被替换的文件。切换引用成功后返回新文件，当旧文件已无可读引用时旧下载链接失效。 通过生成客户端替换时，传入 `body: file`、`headers: {'Content-Type': file.type}` 和本次请求的 `bodySerializer: () => file`，直接发送新文件字节。
          */
         put: operations["replaceAttachment"];
         post?: never;
