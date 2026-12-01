@@ -400,6 +400,108 @@ presentationQaItem:
       '401': {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
       '403': {$ref: '../openapi.yaml#/components/responses/Forbidden'}
       '404': {$ref: '../openapi.yaml#/components/responses/NotFound'}
+presentationScore:
+  parameters:
+    - {$ref: '#/parameters/PresentationId'}
+  put:
+    operationId: updatePresentationScore
+    summary: 导师或管理员修订汇报组内共享评分（整数 1～5）
+    description: 使用评分版本进行并发检查；小数或越界值返回 422 且保留原评分与最后修改人。
+    parameters:
+      - {$ref: '../openapi.yaml#/components/parameters/Origin'}
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [scoreVersion, score]
+            properties:
+              scoreVersion: {$ref: '../openapi.yaml#/components/schemas/Revision'}
+              score: {type: integer, minimum: 1, maximum: 5}
+          example: {scoreVersion: 1, score: 5}
+    responses:
+      '200': {$ref: '#/responses/PresentationDetail'}
+      '401': {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
+      '403': {$ref: '../openapi.yaml#/components/responses/Forbidden'}
+      '404': {$ref: '../openapi.yaml#/components/responses/NotFound'}
+      '409': {$ref: '../openapi.yaml#/components/responses/VersionConflict'}
+      '422': {$ref: '../openapi.yaml#/components/responses/InvalidFields'}
+advisorNotes:
+  parameters:
+    - {$ref: '#/parameters/PresentationId'}
+  get:
+    operationId: listAdvisorNotes
+    summary: 在组导师读取本汇报的全部导师内部备注
+    description: 仅限实际在组导师访问；学生、秘书及非导师管理员均返回 403，且备注正文不混入公开接口或审计日志。
+    responses:
+      '200':
+        description: 按导师唯一的内部备注列表。
+        content:
+          application/json:
+            schema: {type: array, items: {$ref: '#/schemas/AdvisorNote'}}
+      '401': {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
+      '403': {$ref: '../openapi.yaml#/components/responses/Forbidden'}
+      '404': {$ref: '../openapi.yaml#/components/responses/NotFound'}
+myAdvisorNote:
+  parameters:
+    - {$ref: '#/parameters/PresentationId'}
+    - {$ref: '../openapi.yaml#/components/parameters/Origin'}
+  put:
+    operationId: saveMyAdvisorNote
+    summary: 在组导师新增、更新或清空本人的内部备注
+    description: 每位导师仅可修改或清空自己的备注；提交空白内容等价于清空本人备注，不影响其他导师备注。
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [content]
+            properties:
+              content: {type: string}
+          example: {content: 实验设计扎实，建议补充误差分析。}
+    responses:
+      '200':
+        description: 更新后的全部导师内部备注。
+        content:
+          application/json:
+            schema: {type: array, items: {$ref: '#/schemas/AdvisorNote'}}
+      '401': {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
+      '403': {$ref: '../openapi.yaml#/components/responses/Forbidden'}
+      '404': {$ref: '../openapi.yaml#/components/responses/NotFound'}
+      '422': {$ref: '../openapi.yaml#/components/responses/InvalidFields'}
+  delete:
+    operationId: clearMyAdvisorNote
+    summary: 在组导师清空本人的内部备注，不影响其他导师备注
+    responses:
+      '200':
+        description: 清空本人备注后的剩余导师备注列表。
+        content:
+          application/json:
+            schema: {type: array, items: {$ref: '#/schemas/AdvisorNote'}}
+      '401': {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
+      '403': {$ref: '../openapi.yaml#/components/responses/Forbidden'}
+      '404': {$ref: '../openapi.yaml#/components/responses/NotFound'}
+meetingStats:
+  get:
+    operationId: getMeetingStats
+    summary: 按组会举行日与有效汇报材料统计次数、日期与按角色裁剪的评分
+    description: 仅统计含已保存有效正文或课件的汇报（工作与文献合并计数，每场去重）。导师与管理员查看全组均分与单场分；学生及其他成员响应中仅本人含评分字段，他人仅含次数与日期。
+    parameters:
+      - {in: query, name: from, required: false, schema: {$ref: '#/schemas/MeetingDate'}}
+      - {in: query, name: to, required: false, schema: {$ref: '#/schemas/MeetingDate'}}
+    responses:
+      '200':
+        description: 按角色裁剪后的组会统计结果。
+        content:
+          application/json:
+            schema: {$ref: '#/schemas/MeetingStats'}
+      '401': {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
+      '403': {$ref: '../openapi.yaml#/components/responses/Forbidden'}
+      '422': {$ref: '../openapi.yaml#/components/responses/InvalidFields'}
 schemas:
   MeetingDate:
     type: string
@@ -465,6 +567,68 @@ schemas:
       kind: {$ref: './people.yaml#/schemas/Kind'}
       attended: {type: boolean}
       hasPresentation: {type: boolean}
+  PresentationScore:
+    type: object
+    additionalProperties: false
+    required: [value, version, updatedByName, updatedAt]
+    properties:
+      value: {type: integer, minimum: 1, maximum: 5}
+      version: {$ref: '../openapi.yaml#/components/schemas/Revision'}
+      updatedByName: {type: [string, 'null']}
+      updatedAt: {type: [string, 'null'], format: date-time}
+  AdvisorNote:
+    type: object
+    additionalProperties: false
+    required: [authorAccountId, authorName, content, updatedAt, isOwn]
+    properties:
+      authorAccountId: {type: string, format: uuid}
+      authorName: {type: string}
+      content: {type: string}
+      updatedAt: {type: string, format: date-time}
+      isOwn: {type: boolean}
+  StatsPresentation:
+    type: object
+    additionalProperties: false
+    required: [id, meetingId, meetingTitle, heldDate, kind]
+    properties:
+      id: {type: string, format: uuid}
+      meetingId: {type: string, format: uuid}
+      meetingTitle: {type: string}
+      heldDate: {$ref: '#/schemas/MeetingDate'}
+      kind: {$ref: '#/schemas/PresentationKind'}
+      score:
+        type: integer
+        minimum: 1
+        maximum: 5
+        description: 仅对导师、管理员或汇报人本人返回；对他人省略。
+  MemberMeetingStats:
+    type: object
+    additionalProperties: false
+    required: [personId, name, isSelf, effectiveCount, dates, presentations]
+    properties:
+      personId: {$ref: '../openapi.yaml#/components/schemas/PersonId'}
+      name: {type: string}
+      isSelf: {type: boolean}
+      effectiveCount: {type: integer, minimum: 0}
+      dates:
+        type: array
+        items: {$ref: '#/schemas/MeetingDate'}
+      averageScore:
+        type: [number, 'null']
+        description: 仅对导师、管理员或本人返回；无有效汇报时为 null；对他人省略。
+      presentations:
+        type: array
+        items: {$ref: '#/schemas/StatsPresentation'}
+  MeetingStats:
+    type: object
+    additionalProperties: false
+    required: [from, to, members]
+    properties:
+      from: {oneOf: [{$ref: '#/schemas/MeetingDate'}, {type: 'null'}]}
+      to: {oneOf: [{$ref: '#/schemas/MeetingDate'}, {type: 'null'}]}
+      members:
+        type: array
+        items: {$ref: '#/schemas/MemberMeetingStats'}
   PresentationItem:
     type: object
     additionalProperties: false
@@ -480,10 +644,13 @@ schemas:
       slideCount: {type: integer, minimum: 0}
       hasEffectiveMaterial: {type: boolean}
       qaCount: {type: integer, minimum: 0}
+      score:
+        $ref: '#/schemas/PresentationScore'
+        description: 仅对导师、管理员或汇报人本人返回；对他人省略。
       actions:
         type: array
         uniqueItems: true
-        items: {type: string, enum: [edit_material, reorder_presentation, delete_presentation]}
+        items: {type: string, enum: [edit_material, edit_score, reorder_presentation, delete_presentation]}
   PresentationDetail:
     type: object
     additionalProperties: false
@@ -518,6 +685,9 @@ schemas:
       bodyBlocks: {$ref: '#/schemas/BlockDocument'}
       hasEffectiveBody: {type: boolean}
       hasEffectiveMaterial: {type: boolean}
+      score:
+        $ref: '#/schemas/PresentationScore'
+        description: 仅对导师、管理员或汇报人本人返回；对他人省略。
       slides:
         type: array
         items: {$ref: '#/schemas/PresentationSlide'}
@@ -529,7 +699,7 @@ schemas:
       actions:
         type: array
         uniqueItems: true
-        items: {type: string, enum: [edit_material, delete_presentation]}
+        items: {type: string, enum: [edit_material, edit_score, view_advisor_notes, delete_presentation]}
   MeetingDetail:
     type: object
     additionalProperties: false

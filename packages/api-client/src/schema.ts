@@ -572,6 +572,99 @@ export interface paths {
         patch: operations["updatePresentationQa"];
         trace?: never;
     };
+    "/api/presentations/{presentationId}/score": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                presentationId: components["parameters"]["PresentationId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * 导师或管理员修订汇报组内共享评分（整数 1～5）
+         * @description 使用评分版本进行并发检查；小数或越界值返回 422 且保留原评分与最后修改人。
+         */
+        put: operations["updatePresentationScore"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/presentations/{presentationId}/advisor-notes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                presentationId: components["parameters"]["PresentationId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * 在组导师读取本汇报的全部导师内部备注
+         * @description 仅限实际在组导师访问；学生、秘书及非导师管理员均返回 403，且备注正文不混入公开接口或审计日志。
+         */
+        get: operations["listAdvisorNotes"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/presentations/{presentationId}/advisor-notes/me": {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path: {
+                presentationId: components["parameters"]["PresentationId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * 在组导师新增、更新或清空本人的内部备注
+         * @description 每位导师仅可修改或清空自己的备注；提交空白内容等价于清空本人备注，不影响其他导师备注。
+         */
+        put: operations["saveMyAdvisorNote"];
+        post?: never;
+        /** 在组导师清空本人的内部备注，不影响其他导师备注 */
+        delete: operations["clearMyAdvisorNote"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/meeting-stats": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 按组会举行日与有效汇报材料统计次数、日期与按角色裁剪的评分
+         * @description 仅统计含已保存有效正文或课件的汇报（工作与文献合并计数，每场去重）。导师与管理员查看全组均分与单场分；学生及其他成员响应中仅本人含评分字段，他人仅含次数与日期。
+         */
+        get: operations["getMeetingStats"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -719,6 +812,13 @@ export interface components {
         };
         /** @enum {string} */
         PresentationKind: "work" | "literature";
+        PresentationScore: {
+            value: number;
+            version: components["schemas"]["Revision"];
+            updatedByName: string | null;
+            /** Format: date-time */
+            updatedAt: string | null;
+        };
         PresentationItem: {
             /** Format: uuid */
             id: string;
@@ -731,7 +831,9 @@ export interface components {
             slideCount: number;
             hasEffectiveMaterial: boolean;
             qaCount: number;
-            actions: ("edit_material" | "reorder_presentation" | "delete_presentation")[];
+            /** @description 仅对导师、管理员或汇报人本人返回；对他人省略。 */
+            score?: components["schemas"]["PresentationScore"];
+            actions: ("edit_material" | "edit_score" | "reorder_presentation" | "delete_presentation")[];
         };
         MeetingDetail: {
             /** Format: uuid */
@@ -789,12 +891,49 @@ export interface components {
             bodyBlocks: components["schemas"]["BlockDocument"];
             hasEffectiveBody: boolean;
             hasEffectiveMaterial: boolean;
+            /** @description 仅对导师、管理员或汇报人本人返回；对他人省略。 */
+            score?: components["schemas"]["PresentationScore"];
             slides: components["schemas"]["PresentationSlide"][];
             qaItems: components["schemas"]["PresentationQa"][];
             materialUpdatedByName: string | null;
             /** Format: date-time */
             materialUpdatedAt: string | null;
-            actions: ("edit_material" | "delete_presentation")[];
+            actions: ("edit_material" | "edit_score" | "view_advisor_notes" | "delete_presentation")[];
+        };
+        AdvisorNote: {
+            /** Format: uuid */
+            authorAccountId: string;
+            authorName: string;
+            content: string;
+            /** Format: date-time */
+            updatedAt: string;
+            isOwn: boolean;
+        };
+        StatsPresentation: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            meetingId: string;
+            meetingTitle: string;
+            heldDate: components["schemas"]["MeetingDate"];
+            kind: components["schemas"]["PresentationKind"];
+            /** @description 仅对导师、管理员或汇报人本人返回；对他人省略。 */
+            score?: number;
+        };
+        MemberMeetingStats: {
+            personId: components["schemas"]["PersonId"];
+            name: string;
+            isSelf: boolean;
+            effectiveCount: number;
+            dates: components["schemas"]["MeetingDate"][];
+            /** @description 仅对导师、管理员或本人返回；无有效汇报时为 null；对他人省略。 */
+            averageScore?: number | null;
+            presentations: components["schemas"]["StatsPresentation"][];
+        };
+        MeetingStats: {
+            from: components["schemas"]["MeetingDate"] | null;
+            to: components["schemas"]["MeetingDate"] | null;
+            members: components["schemas"]["MemberMeetingStats"][];
         };
     };
     responses: {
@@ -2455,6 +2594,169 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    updatePresentationScore: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path: {
+                presentationId: components["parameters"]["PresentationId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "scoreVersion": 1,
+                 *       "score": 5
+                 *     }
+                 */
+                "application/json": {
+                    scoreVersion: components["schemas"]["Revision"];
+                    score: number;
+                };
+            };
+        };
+        responses: {
+            200: components["responses"]["PresentationDetail"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["VersionConflict"];
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    listAdvisorNotes: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                presentationId: components["parameters"]["PresentationId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 按导师唯一的内部备注列表。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdvisorNote"][];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    saveMyAdvisorNote: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path: {
+                presentationId: components["parameters"]["PresentationId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "content": "实验设计扎实，建议补充误差分析。"
+                 *     }
+                 */
+                "application/json": {
+                    content: string;
+                };
+            };
+        };
+        responses: {
+            /** @description 更新后的全部导师内部备注。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdvisorNote"][];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    clearMyAdvisorNote: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path: {
+                presentationId: components["parameters"]["PresentationId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 清空本人备注后的剩余导师备注列表。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AdvisorNote"][];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    getMeetingStats: {
+        parameters: {
+            query?: {
+                from?: components["schemas"]["MeetingDate"];
+                to?: components["schemas"]["MeetingDate"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 按角色裁剪后的组会统计结果。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["MeetingStats"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             422: components["responses"]["InvalidFields"];
         };
     };
