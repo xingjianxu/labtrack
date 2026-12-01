@@ -267,7 +267,7 @@ export interface paths {
          * 查看可取回的实例备份与最近作业
          * @description 每次请求按当前有效身份检查在组管理员资格。只列出已完整发布、仍保留的归档，以快照时刻从新到旧排列。
          *     jobs 列出全部未结束的 backup、restore 作业及最近结束的 50 项，按创建时间倒序。归档轮换后作业仍可按 ID 查询。
-         *     整体回退完成后，管理员重新登录可查到该次恢复结果、目标备份和恢复前备份。
+         *     整体回退完成后，管理员重新登录可从 jobs 中每个 restore 作业的 restore 详情查到所选目标 ID、快照时刻和已发布的恢复前归档 ID。
          */
         get: operations["listAdminBackups"];
         put?: never;
@@ -2138,6 +2138,8 @@ export interface paths {
          *     backup、restore 属于整个实例，具有完整权限的在组管理员均可查询，其他有效身份查询这两类作业返回 404。
          *     维护期间返回 503 RESTORE_MAINTENANCE；恢复后按原作业 ID 查询，已作废的会话须重新登录。
          *     backup 和 restore 的 subjectId、resultExpiresAt 均为 null。已发布备份通过管理备份下载接口获取。
+         *     所有 restore 作业从入队起即返回 restore 详情，目标 ID 与快照时刻固定；恢复前归档验证并发布后记录其 ID。
+         *     详情随作业持久保存，目标归档轮换或实例换库后仍按原作业 ID 可查。
          *     对这两类作业，归档格式或迁移版本不受支持时返回失败码 BACKUP_FORMAT_UNSUPPORTED；包损坏、清单不全、文件缺失或摘要不符为 BACKUP_INTEGRITY_FAILED。
          *     校验出归档与选定 ID、时间或库与文件根不配套为 RESTORE_TARGET_MISMATCH；恢复前备份失败为 RESTORE_PREBACKUP_FAILED。
          *     切换失败或在提交切换之前中断，恢复旧配对后为 RESTORE_INTERRUPTED；持久切换已提交时重启重建新配对并记为成功。
@@ -2475,6 +2477,18 @@ export interface components {
              * @description 成功的临时产物到期时刻；其他作业此字段可为空。
              */
             resultExpiresAt: string | null;
+            /** @description kind 为 restore 的所有状态均须返回。evidence 和 backup 作业省略该字段。 */
+            restore?: {
+                /** Format: uuid */
+                targetBackupId: string;
+                /** Format: date-time */
+                targetSnapshotAt: string;
+                /**
+                 * Format: uuid
+                 * @description 本次回退的恢复前归档 ID，尚未完成验证与发布时为 null。
+                 */
+                preRestoreBackupId: string | null;
+            };
             /** @description 失败作业返回可展示的错误，其他状态为 null。 */
             error: components["schemas"]["ApiError"] | null;
         };
@@ -4835,6 +4849,12 @@ export interface operations {
                      * @example {
                      *       "backups": [
                      *         {
+                     *           "id": "ea0bad7c-c830-4dde-abac-072e7032b391",
+                     *           "kind": "pre_restore",
+                     *           "snapshotAt": "2026-11-30T01:15:03Z",
+                     *           "sizeBytes": 641280
+                     *         },
+                     *         {
                      *           "id": "0b23d10d-8f00-4e25-b886-216fc4aaeea0",
                      *           "kind": "scheduled",
                      *           "snapshotAt": "2026-11-29T19:00:02.123456Z",
@@ -4842,6 +4862,22 @@ export interface operations {
                      *         }
                      *       ],
                      *       "jobs": [
+                     *         {
+                     *           "id": "ba066be7-888a-455e-9405-9f252a6c6f7b",
+                     *           "kind": "restore",
+                     *           "subjectId": null,
+                     *           "status": "succeeded",
+                     *           "attempts": 1,
+                     *           "createdAt": "2026-11-30T01:15:00Z",
+                     *           "updatedAt": "2026-11-30T01:19:12Z",
+                     *           "resultExpiresAt": null,
+                     *           "error": null,
+                     *           "restore": {
+                     *             "targetBackupId": "0b23d10d-8f00-4e25-b886-216fc4aaeea0",
+                     *             "targetSnapshotAt": "2026-11-29T19:00:02.123456Z",
+                     *             "preRestoreBackupId": "ea0bad7c-c830-4dde-abac-072e7032b391"
+                     *           }
+                     *         },
                      *         {
                      *           "id": "0b23d10d-8f00-4e25-b886-216fc4aaeea0",
                      *           "kind": "backup",
@@ -5048,6 +5084,11 @@ export interface operations {
                     /**
                      * @example {
                      *       "id": "ba066be7-888a-455e-9405-9f252a6c6f7b",
+                     *       "restore": {
+                     *         "targetBackupId": "0b23d10d-8f00-4e25-b886-216fc4aaeea0",
+                     *         "targetSnapshotAt": "2026-11-29T19:00:02.123456Z",
+                     *         "preRestoreBackupId": null
+                     *       },
                      *       "kind": "restore",
                      *       "subjectId": null,
                      *       "status": "queued",
@@ -5078,7 +5119,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description 显式确认缺失、目标时刻已不匹配或已有作业占用。本次不入队。 */
+            /** @description 请求字段合法，但 confirmed 为 false、目标时刻不符或已有作业占用。本次不入队。 */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -5087,7 +5128,21 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            422: components["responses"]["InvalidFields"];
+            /** @description 缺少 confirmed 或 snapshotAt、字段类型或日期时间格式错误、含未知字段或路径 ID 无效。 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "INVALID_FIELDS",
+                     *       "message": "请核对填写的字段"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
             /** @description 服务尚未配置独立维护连接，或实例正在维护。 */
             503: {
                 headers: {
@@ -9446,6 +9501,21 @@ export interface operations {
                 };
             };
             422: components["responses"]["InvalidFields"];
+            /** @description 实例正在回退，稍后可用同一 ID 重试。 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "RESTORE_MAINTENANCE",
+                     *       "message": "实例正在恢复，请稍后重试"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
         };
     };
     listWikiPages: {

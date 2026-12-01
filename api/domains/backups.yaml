@@ -5,7 +5,7 @@ backups:
     description: |
       每次请求按当前有效身份检查在组管理员资格。只列出已完整发布、仍保留的归档，以快照时刻从新到旧排列。
       jobs 列出全部未结束的 backup、restore 作业及最近结束的 50 项，按创建时间倒序。归档轮换后作业仍可按 ID 查询。
-      整体回退完成后，管理员重新登录可查到该次恢复结果、目标备份和恢复前备份。
+      整体回退完成后，管理员重新登录可从 jobs 中每个 restore 作业的 restore 详情查到所选目标 ID、快照时刻和已发布的恢复前归档 ID。
     responses:
       '200':
         description: 归档中的 snapshotAt 为数据库一致性快照时刻。恢复确认须使用所选归档的此值。
@@ -14,11 +14,25 @@ backups:
             schema: {$ref: '#/schemas/BackupList'}
             example:
               backups:
+                - id: &preRestore ea0bad7c-c830-4dde-abac-072e7032b391
+                  kind: pre_restore
+                  snapshotAt: '2026-11-30T01:15:03Z'
+                  sizeBytes: 641280
                 - id: &backupId 0b23d10d-8f00-4e25-b886-216fc4aaeea0
                   kind: scheduled
                   snapshotAt: &snapshot '2026-11-29T19:00:02.123456Z'
                   sizeBytes: 635412
               jobs:
+                - id: &restoreId ba066be7-888a-455e-9405-9f252a6c6f7b
+                  kind: restore
+                  subjectId: null
+                  status: succeeded
+                  attempts: 1
+                  createdAt: '2026-11-30T01:15:00Z'
+                  updatedAt: '2026-11-30T01:19:12Z'
+                  resultExpiresAt: null
+                  error: null
+                  restore: {targetBackupId: *backupId, targetSnapshotAt: *snapshot, preRestoreBackupId: *preRestore}
                 - id: *backupId
                   kind: backup
                   subjectId: null
@@ -131,7 +145,8 @@ restore:
           application/json:
             schema: *job
             example:
-              id: ba066be7-888a-455e-9405-9f252a6c6f7b
+              id: *restoreId
+              restore: {targetBackupId: *backupId, targetSnapshotAt: *snapshot, preRestoreBackupId: null}
               kind: restore
               subjectId: null
               status: queued
@@ -144,7 +159,7 @@ restore:
       '403': *forbidden
       '404': *missing
       '409':
-        description: 显式确认缺失、目标时刻已不匹配或已有作业占用。本次不入队。
+        description: 请求字段合法，但 confirmed 为 false、目标时刻不符或已有作业占用。本次不入队。
         content:
           application/json:
             schema: *error
@@ -152,7 +167,12 @@ restore:
               confirm: {value: {code: RESTORE_CONFIRM_REQUIRED, message: 请确认将当前实例回退至所选备份}}
               mismatch: {value: {code: RESTORE_TARGET_MISMATCH, message: 目标时刻与所选备份不符，请重新选择}}
               busy: {value: *busyError}
-      '422': *invalid
+      '422':
+        description: 缺少 confirmed 或 snapshotAt、字段类型或日期时间格式错误、含未知字段或路径 ID 无效。
+        content:
+          application/json:
+            schema: *error
+            example: {code: INVALID_FIELDS, message: 请核对填写的字段}
       '503':
         description: 服务尚未配置独立维护连接，或实例正在维护。
         content:
