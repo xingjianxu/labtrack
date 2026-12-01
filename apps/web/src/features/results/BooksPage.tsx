@@ -7,16 +7,9 @@ import { navigate } from "../../router";
 import { canManageResults } from "./access";
 import { BookDialog } from "./BookDialog";
 import { ResultMaterials } from "./ResultMaterials";
+import { bookPurposes } from "./material-purposes";
 
 type Book = components["schemas"]["Book"];
-
-const materialPurposes = [
-  ["cover", "封面"],
-  ["back_cover", "封底"],
-  ["copyright_page", "版权页"],
-  ["contents", "目录"],
-  ["first_page", "正文第一页"],
-] as const;
 
 function kindLabel(kind: Book["kind"]) {
   return kind === "textbook" ? "教材" : "著作";
@@ -142,7 +135,7 @@ export function BookDetailPage({ bookId }: { bookId: string }) {
             </PropertyList>
           </Card>
           {book.materials && (
-            <ResultMaterials domain="book" ownerId={book.id} purposes={materialPurposes}
+            <ResultMaterials domain="book" ownerId={book.id} purposes={bookPurposes}
               files={book.materials} editable={book.canManage} refresh={load} />
           )}
         </div>

@@ -6,6 +6,9 @@ publish = false
 
 [dependencies]
 anyhow = "1"
+krilla = { version = "0.8.2", default-features = false, features = ["simple-text"] }
+lopdf = { version = "0.47", default-features = false }
+ttf-parser = "0.25"
 async-trait = "0.1"
 tempfile = "3"
 futures-util = {version = "0.3", default-features = false, features = ["std"]}

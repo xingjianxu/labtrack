@@ -135,7 +135,13 @@ async fn lease_server() -> Result<()> {
         store.recover(&pool).await?;
     }
     let web = PathBuf::from(env::var("LABTRACK_WEB_DIR")?);
-    let app = crate::router(pool, web, Settings::new(&public)?, store);
+    let app = crate::router(
+        pool,
+        web,
+        Settings::new(&public)?,
+        store,
+        axum::Router::new(),
+    );
     axum::serve(tokio::net::TcpListener::bind(bind).await?, app).await?;
     Ok(())
 }

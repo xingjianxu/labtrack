@@ -220,7 +220,7 @@ impl Store {
             .bind(marker.database_id).bind(marker.root_id).fetch_one(db).await?)
     }
 
-    pub(super) async fn verify(&self, db: &mut PgConnection) -> ApiResult<()> {
+    pub(crate) async fn verify(&self, db: &mut PgConnection) -> ApiResult<()> {
         if self
             .matches_database(db)
             .await
@@ -349,6 +349,16 @@ impl Store {
             return Err(ApiError::internal());
         }
         Ok(file)
+    }
+
+    /// Caller holds the current material relation, verifies the DB binding and compares the
+    /// SHA-256 before parsing. This bounded read rejects non-regular objects and size changes.
+    pub(crate) async fn evidence_bytes(&self, key: Uuid, len: i64) -> Option<Vec<u8>> {
+        use tokio::io::AsyncReadExt;
+        let mut file = self.open(key, len).await.ok()?.take(len as u64 + 1);
+        let mut bytes = Vec::new();
+        file.read_to_end(&mut bytes).await.ok()?;
+        (bytes.len() as i64 == len).then_some(bytes)
     }
 
     /// A disconnected COMMIT can complete after its request is dropped. Any reaper must

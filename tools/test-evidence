@@ -1,0 +1,194 @@
+#!/usr/bin/env -S python3 -B
+"""Verify evidence scope, snapshots, crash recovery and expiry inside a host lease."""
+import json
+import os
+from pathlib import Path
+import runpy
+import subprocess
+import sys
+import time
+
+from host_db import query
+
+tools = Path(__file__).parent
+books = runpy.run_path(str(tools / "test-books"))
+identity, meetings, files = (books[key] for key in ("identity", "meetings", "files"))
+member, request_file = books["member"], files["request"]
+
+
+def wait_for(check):
+    deadline = time.monotonic() + 30
+    while time.monotonic() < deadline:
+        result = check()
+        if result:
+            return result
+        time.sleep(0.1)
+    raise AssertionError("timed out waiting for job transition")
+
+
+def terminal(client, job, expected):
+    def finished():
+        state = client.request("GET", "jobs/" + job["id"])
+        return state if state["status"] in ("failed", "succeeded") else None
+    state = wait_for(finished)
+    assert state["status"] == expected, state
+    return state
+
+
+def confirm(client, preview, explicit=True, **kwargs):
+    return client.request("POST", "evidence/jobs", {"previewId": preview["previewId"], "confirmMissing": explicit},
+                          **({"status": 202} | kwargs))
+
+
+def add_book(admin, author, title, month):
+    return admin.request("POST", "books", {"title": title, "publisher": "观测出版社", "kind": "book",
+                         "publicationMonth": month, "authorIds": [author]}, status=201)["id"]
+
+
+def project_and_paper_scope(admin, secretary, student, db, selection, month, other):
+    pid = selection["subjectId"]
+    student.request("GET", "evidence/candidates?subjectId=" + other, status=403)
+    journal = query(db, "INSERT INTO labtrack.venue(kind,name) VALUES('journal','观测学报') RETURNING id")
+    paper = query(db, f"""INSERT INTO labtrack.publication(title,status,journal_id,publication_month)
+                          VALUES ('共同署名','published','{journal}','{month}') RETURNING id""")
+    query(db, f"""INSERT INTO labtrack.publication_author VALUES
+                 ('{paper}','{other}',1,false),('{paper}','{pid}',2,true)""")
+    def project(title, leader, members):
+        return admin.request("POST", "projects", {"title": title, "leaderId": leader, "memberIds": members,
+                             "startMonth": month}, status=201)["id"]
+    active = project("在研项目", pid, [])
+    completed = project("结题项目", pid, [])
+    participant = project("参与项目", other, [pid])
+    candidate = student.request("GET", "evidence/candidates?subjectId=" + pid)
+    assert [r["id"] for r in candidate["publications"]] == [paper]
+    assert {r["id"] for r in candidate["projects"]} == {active, completed}
+    certificate = files["pdf"]("certificate")
+    route = f"/api/file-owners/project/{completed}/completion_certificate/files?filename=certificate.pdf"
+    raw, _ = request_file(admin, "POST", route, 201, certificate)
+    key = query(db, f"SELECT storage_key FROM labtrack.file WHERE id='{json.loads(raw)['id']}'")
+    (Path(os.environ["LABTRACK_UPLOAD_DIR"]) / "objects" / key).unlink()
+    both = selection | {"projectIds": [active, completed], "includeProjects": True,
+                        "publicationIds": [paper], "publicationMaterials": ["full_text"]}
+    preview = secretary.request("POST", "evidence/previews", both)
+    rows = preview["materials"]
+    assert [(r["purpose"], r["pages"]) for r in rows if r["itemId"] == active] == [
+        ("approval_notice", "all"), ("task_statement", "first"), ("contract", "first")]
+    assert [(r["purpose"], r["availability"]) for r in rows if r["itemId"] == completed] == [
+        ("approval_notice", "not_uploaded"), ("completion_certificate", "unreadable")]
+    secretary.request("POST", "evidence/previews", both | {"projectIds": [participant]}, status=404)
+    query(db, f"UPDATE labtrack.publication SET status='withdrawn',withdrawn_from='published' WHERE id='{paper}'")
+    confirm(secretary, preview, status=409, code="EVIDENCE_PREVIEW_CHANGED")
+    secretary.request("POST", "evidence/previews", both, status=404)
+
+
+def fixture(binary, db, origin):
+    admin, admin_person = meetings["bootstrap_admin"](binary, origin)
+    secretary, account, _ = member(admin, origin, "secretary", "staff")
+    admin.request("PUT", f"admin/accounts/{account}/roles/secretary?version=1")
+    student, _, person = member(admin, origin, "second", "student")
+    pid = person["id"]
+    query(db, f"UPDATE labtrack.person SET in_group=false WHERE id='{pid}'")
+    month = query(db, "SELECT to_char(current_date - interval '3 years','YYYY-MM')")
+    previous = query(db, "SELECT to_char(current_date - interval '3 years 1 month','YYYY-MM')")
+    selected = add_book(admin, pid, "河流观测", month)
+    older = add_book(admin, pid, "观测初稿", previous)
+    unknown = add_book(admin, pid, "出版待定", None)
+    candidate_path = "evidence/candidates?subjectId=" + pid
+    for client in (student, secretary):
+        assert [book["id"] for book in client.request("GET", candidate_path)["books"]] == [selected]
+        assert {book["id"] for book in client.request("GET", candidate_path + "&period=all")["books"]} == {selected, older, unknown}
+    selection = {"subjectId": pid, "period": "three_years", "publicationIds": [], "publicationMaterials": [],
+                 "bookIds": [selected], "bookMaterials": ["cover", "back_cover"], "projectIds": [], "includeProjects": False}
+    project_and_paper_scope(admin, secretary, student, db, selection, month, admin_person)
+    preview = lambda: secretary.request("POST", "evidence/previews", selection)
+    only_missing = preview()
+    assert only_missing["readiness"] == "all_missing"
+    confirm(secretary, only_missing, status=409, code="EVIDENCE_ALL_MISSING")
+    secretary.request("POST", "evidence/previews", selection | {"bookIds": [older]}, status=404)
+    secretary.request("POST", "evidence/previews", selection | {"projectMaterials": ["contract"]}, status=422)
+    source = f"/api/file-owners/book/{selected}/cover/files"
+    raw, _ = request_file(admin, "POST", source + "?filename=cover.pdf", 201, files["pdf"]("cover"))
+    file_id = json.loads(raw)["id"]
+    check = preview()
+    assert [row["availability"] for row in check["materials"]] == ["available", "not_uploaded"]
+    confirm(secretary, check, False, status=409, code="EVIDENCE_CONFIRM_MISSING")
+    confirm(student, check, status=404)
+    request_file(admin, "PUT", source + "/" + file_id + "?filename=replaced.pdf", 200, files["pdf"]("replacement"))
+    confirm(secretary, check, status=409, code="EVIDENCE_PREVIEW_CHANGED")
+    key = query(db, f"SELECT f.storage_key FROM labtrack.book_material m JOIN labtrack.file f ON f.id=m.file_id WHERE book_id='{selected}'")
+    source_object = Path(os.environ["LABTRACK_UPLOAD_DIR"]) / "objects" / key
+    original_bytes = source_object.read_bytes()
+    preview_before_damage = preview()
+    source_object.write_bytes(b"X" * len(original_bytes))
+    damaged = preview()
+    assert damaged["materials"][0]["availability"] == "unreadable"
+    source_object.write_bytes(b"Y" * len(original_bytes))
+    confirm(secretary, damaged, status=409, code="EVIDENCE_PREVIEW_CHANGED")
+    confirm(secretary, preview_before_damage, status=409, code="EVIDENCE_PREVIEW_CHANGED")
+    source_object.write_bytes(original_bytes)
+    expired = preview()
+    query(db, f"UPDATE labtrack.evidence_preview SET expires_at=clock_timestamp() WHERE id='{expired['previewId']}'")
+    confirm(secretary, expired, status=409, code="EVIDENCE_PREVIEW_EXPIRED")
+    return admin, secretary, student, account, selection
+
+
+if __name__ == "__main__":
+    binary = Path(sys.argv[1] if len(sys.argv) == 2 else "bin/labtrack-server").resolve(strict=True)
+    db, origin = identity["lease_config"]()
+    os.environ["LABTRACK_EVIDENCE_FONT_PATH"] = os.environ.get("LABTRACK_EVIDENCE_FONT_PATH") or subprocess.check_output(
+        ["fc-match", "-f", "%{file}", "Unifont"], text=True)
+    os.environ["LABTRACK_JOB_LEASE_SECONDS"] = "2"
+    os.environ["LABTRACK_FILE_POLICIES"] = json.dumps({key: {"maxBytes": 8192, "mediaTypes": ["application/pdf"]}
+                                                       for key in ("book.cover", "project.completion_certificate")})
+    with identity["running"](binary, origin):
+        admin, secretary, student, account, selection = fixture(binary, db, origin)
+        # Stop the service inside final publication, after rename and before COMMIT.
+        query(db, """CREATE FUNCTION labtrack.hold_test_publication() RETURNS trigger LANGUAGE plpgsql
+                     AS $$BEGIN PERFORM pg_sleep(5); RETURN NEW; END$$;
+                     CREATE TRIGGER hold_publication BEFORE UPDATE OF status ON labtrack.job FOR EACH ROW
+                     WHEN (NEW.status='succeeded') EXECUTE FUNCTION labtrack.hold_test_publication()""")
+        preview = secretary.request("POST", "evidence/previews", selection)
+        job = confirm(secretary, preview)
+        assert confirm(secretary, preview)["id"] == job["id"]
+        path = "jobs/" + job["id"]
+        for client in (admin, student):
+            client.request("GET", path, status=404)
+        wait_for(lambda: query(db, """SELECT 1 FROM pg_stat_activity WHERE datname=current_database()
+                         AND wait_event='PgSleep' AND query LIKE 'UPDATE labtrack.job SET status=%'""") == "1")
+        assert secretary.request("GET", path)["status"] == "running"
+        request_file(secretary, "GET", "/api/" + path + "/download", 409, error="JOB_RESULT_UNAVAILABLE")
+    query(db, "DROP TRIGGER hold_publication ON labtrack.job")
+    assert query(db, f"SELECT status FROM labtrack.job WHERE id='{job['id']}'") == "running"
+    with identity["running"](binary, origin):
+        done = terminal(secretary, job, "succeeded")
+        assert done["attempts"] == 2 and done["error"] is None
+        link = "/api/" + path + "/download"
+        payload, headers = request_file(secretary, "GET", link, 200)
+        assert payload.startswith(b"%PDF-") and headers["Cache-Control"] == "no-store"
+        request_file(student, "GET", link, 404)
+        admin.request("POST", "session/impersonation", {"targetAccountId": account})
+        assert request_file(admin, "GET", link, 200)[0] == payload
+        admin.request("DELETE", "session/impersonation")
+        query(db, f"UPDATE labtrack.job SET result_expires_at=clock_timestamp() WHERE id='{job['id']}'")
+        request_file(secretary, "GET", link, 410, error="JOB_RESULT_EXPIRED")
+        wait_for(lambda: not list(Path(os.environ["LABTRACK_OUTPUT_DIR"]).glob("*/*.pdf")))
+        query(db, f"DELETE FROM labtrack.account_role WHERE account_id='{account}' AND role='secretary'")
+        secretary.request("GET", path, status=404)
+        request_file(secretary, "GET", link, 404)
+        confirm(secretary, preview, status=403)
+        # Hold the short claim transaction long enough to mutate a previously verified input.
+        # No production sleep hooks or worker toggles are involved.
+        query(db, """CREATE FUNCTION labtrack.delay_test_claim() RETURNS trigger LANGUAGE plpgsql
+                     AS $$BEGIN PERFORM pg_sleep(1); RETURN NEW; END$$;
+                     CREATE TRIGGER delay_claim BEFORE UPDATE OF status ON labtrack.job FOR EACH ROW
+                     WHEN (OLD.status='queued' AND NEW.status='running') EXECUTE FUNCTION labtrack.delay_test_claim()""")
+        old = student.request("POST", "evidence/previews", selection)
+        stale_job = confirm(student, old)
+        book_id = selection["bookIds"][0]
+        query(db, f"UPDATE labtrack.book SET title='复核时已更名' WHERE id='{book_id}'")
+        assert terminal(student, stale_job, "failed")["error"]["code"] == "EVIDENCE_PREVIEW_CHANGED"
+        request_file(student, "GET", "/api/jobs/" + stale_job["id"] + "/download", 409)
+        query(db, "DROP TRIGGER delay_claim ON labtrack.job")
+        own = student.request("POST", "evidence/previews", selection)
+        terminal(student, confirm(student, own), "succeeded")
+    print("verified source/month scope, stale and partial previews, requester fencing, crash replay and expiry", origin)

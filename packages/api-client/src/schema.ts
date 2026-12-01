@@ -8849,6 +8849,21 @@ export interface operations {
                 };
             };
             422: components["responses"]["InvalidFields"];
+            /** @description 本次所选来源字节超出当前部署的处理容量。客户端应保留选择并显示服务反馈。 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "EVIDENCE_RESOURCE_LIMIT",
+                     *       "message": "所选材料超过当前服务处理容量"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
         };
     };
     createEvidenceJob: {
@@ -8916,6 +8931,21 @@ export interface operations {
                 };
             };
             422: components["responses"]["InvalidFields"];
+            /** @description 本次所选来源字节超出当前部署的处理容量。客户端应保留选择并显示服务反馈。 */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "EVIDENCE_RESOURCE_LIMIT",
+                     *       "message": "所选材料超过当前服务处理容量"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
         };
     };
     getJob: {
