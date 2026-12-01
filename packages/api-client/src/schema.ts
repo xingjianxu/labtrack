@@ -799,7 +799,7 @@ export interface paths {
         };
         /**
          * 按当前会话和业务归属下载文件
-         * @description 每次读取均检查有效身份和当前可读引用。上传者、文件 ID 或曾经有效的链接本身不授予读取权限。 任务文件须有当前附件引用或仍被现行日志、保留快照引用，而且有效身份有当前任务访问权。 生成客户端用 `parseAs: 'blob'` 或 `parseAs: 'arrayBuffer'` 读取响应字节。
+         * @description 每次读取均检查有效身份和当前可读引用。上传者、文件 ID 或曾经有效的链接本身不授予读取权限。 任务文件须有当前附件引用或仍被现行日志、保留快照引用，而且有效身份有当前任务访问权。 著作材料下载限当前在组且具备完整业务访问权限的有效身份，并核对当前材料引用。 生成客户端用 `parseAs: 'blob'` 或 `parseAs: 'arrayBuffer'` 读取响应字节。
          */
         get: operations["downloadFile"];
         put?: never;
@@ -1239,7 +1239,7 @@ export interface paths {
         };
         /**
          * 查询著作台账与个人有序署名成果
-         * @description 具备完整业务权限的在组成员可查询全部有效记录，按 authorId 查看指定作者的著作。离组账号仅获本人署名的只读记录，不受旧有兼任角色影响。
+         * @description 具备完整业务权限的在组成员可查询全部有效记录，按 authorId 查看指定作者的著作。离组账号仅获本人署名的只读记录，不受旧有兼任角色影响。离组账号指定他人 authorId 时返回 403。
          */
         get: operations["listBooks"];
         put?: never;
@@ -1268,7 +1268,8 @@ export interface paths {
          * 查阅单条著作的有序署名和佐证
          * @description 具备完整业务权限的在组成员均可查看和下载该书当前材料。离组成员仅可查看本人署名记录，直接请求无关著作返回 404，只读视图省略材料。
          *     通过通用文件接口用 book 域关联一个当前 PDF 至各用途 cover、back_cover、copyright_page、contents、first_page。
-         *     写入及解绑归档材料限当前在组的导师、秘书或管理员，修改一个用途保留其他用途材料。
+         *     直接下载逐次核对有效账号、当前在组且具备完整业务权限，以及该文件仍是本著作此用途的当前引用。
+         *     写入及解绑归档材料限当前在组的导师、秘书或管理员。已有当前件时再次 POST 返回 409，替换提交携带预期当前文件 ID 的 PUT。其他用途保持原引用。
          */
         get: operations["getBook"];
         /**
