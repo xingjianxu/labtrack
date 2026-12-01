@@ -26,7 +26,11 @@ async fn database_failure_is_bounded_and_version_stays_available() {
         .connect_lazy("postgresql://localhost/labtrack_test")
         .unwrap();
     pool.close().await;
-    let app = router(pool, PathBuf::from("missing-test-assets"));
+    let app = router(
+        pool,
+        PathBuf::from("missing-test-assets"),
+        identity::Settings::new(PUBLIC_URL).unwrap(),
+    );
     for (path, status, expected) in [
         (
             "/api/health",

@@ -1,3 +1,8 @@
+mod api;
+mod audit;
+mod identity;
+mod people;
+
 use std::{env, net::SocketAddr, path::PathBuf, time::Duration};
 
 use anyhow::{Context, Result, anyhow, bail, ensure};
@@ -22,41 +27,34 @@ struct Health {
     sha: &'static str,
 }
 
-#[derive(Serialize)]
-struct ApiError {
-    code: &'static str,
-    message: &'static str,
-}
-
-async fn health(State(pool): State<PgPool>) -> Result<Json<Health>, (StatusCode, Json<ApiError>)> {
+async fn health(State(pool): State<PgPool>) -> api::ApiResult<Json<Health>> {
     match tokio::time::timeout(DB_TIMEOUT, sqlx::query("SELECT 1").execute(&pool)).await {
         Ok(Ok(_)) => Ok(Json(Health {
             status: "ok",
             sha: BUILD_SHA,
         })),
-        _ => Err((
+        _ => Err(api::ApiError::new(
             StatusCode::SERVICE_UNAVAILABLE,
-            Json(ApiError {
-                code: "DATABASE_UNAVAILABLE",
-                message: "数据库暂不可用",
-            }),
+            "DATABASE_UNAVAILABLE",
+            "数据库暂不可用",
         )),
     }
 }
 
-fn router(pool: PgPool, web_dir: PathBuf) -> Router {
+fn router(pool: PgPool, web_dir: PathBuf, settings: identity::Settings) -> Router {
     let api = Router::new()
         .route("/health", get(health))
         .route(
             "/version",
             get(|| async { Json(Version { sha: BUILD_SHA }) }),
         )
+        .with_state(pool.clone())
+        .merge(identity::routes(identity::App::new(pool, settings)))
         .fallback(|| async { StatusCode::NOT_FOUND });
 
     Router::new()
         .nest("/api", api)
         .fallback_service(ServeDir::new(web_dir))
-        .with_state(pool)
 }
 
 fn required(name: &str) -> Result<String> {
@@ -101,7 +99,8 @@ async fn serve(pool: PgPool) -> Result<()> {
             "{setting} 必须指向已有目录"
         );
     }
-    let app = router(pool, web_dir).into_make_service();
+    let settings = identity::Settings::new(&required("LABTRACK_PUBLIC_URL")?)?;
+    let app = router(pool, web_dir, settings).into_make_service();
     if let Some((cert, key)) = tls {
         let config = RustlsConfig::from_pem_file(cert, key)
             .await
@@ -118,14 +117,19 @@ async fn main() -> Result<()> {
     let mut args = env::args().skip(1);
     let command = args.next().unwrap_or_else(|| "serve".to_owned());
     ensure!(
-        matches!(command.as_str(), "serve" | "migrate") && args.next().is_none(),
-        "用法：labtrack-server [serve|migrate]"
+        command == "bootstrap-admin"
+            || (matches!(command.as_str(), "serve" | "migrate") && args.next().is_none()),
+        "用法：labtrack-server [serve|migrate|bootstrap-admin]"
     );
     let pool = PgPoolOptions::new()
         .max_connections(8)
         .acquire_timeout(DB_TIMEOUT)
         .connect_lazy(&required("LABTRACK_DATABASE_URL")?)
         .map_err(|_| anyhow!("LABTRACK_DATABASE_URL 无效"))?;
+    if command == "bootstrap-admin" {
+        let settings = identity::Settings::new(&required("LABTRACK_PUBLIC_URL")?)?;
+        return identity::bootstrap_admin(identity::App::new(pool, settings), args.collect()).await;
+    }
     if command == "migrate" {
         sqlx::migrate!("../../migrations")
             .run(&pool)
