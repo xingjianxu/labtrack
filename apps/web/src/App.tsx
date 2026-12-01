@@ -16,6 +16,7 @@ import { DirectionsPage } from "./features/people/DirectionsPage";
 import { PersonDetailPage } from "./features/people/PersonDetailPage";
 import { MyProfilePage } from "./features/people/MyProfilePage";
 import { PeoplePage } from "./features/people/PeoplePage";
+import { BookDetailPage, BooksPage } from "./features/results/BooksPage";
 import { PublicationDetailPage, PublicationsPage } from "./features/results/PublicationsPage";
 import { ProjectDetailPage, ProjectsPage } from "./features/results/ProjectsPage";
 import { VenueDetailPage, VenuesPage } from "./features/results/VenuesPage";
@@ -29,6 +30,8 @@ import { navigate, useRoute } from "./router";
 export function App() {
   const { session, loading, invalidSwitch } = useSession();
   const { pathname } = useRoute();
+  const bookId = /^\/books\/([0-9a-f-]{36})$/i.exec(pathname)?.[1];
+  const publicationId = /^\/publications\/([0-9a-f-]{36})$/i.exec(pathname)?.[1];
 
   React.useEffect(() => {
     if (loading || invalidSwitch || pathname === "/set-password" || pathname === "/reset-password" || pathname === "/accept-invitation") return;
@@ -45,7 +48,7 @@ export function App() {
       return;
     }
     if (session.access === "departed_read_only") {
-      if (pathname !== "/profile" && pathname !== "/password" && !/^\/publications\/[0-9a-f-]{36}$/i.test(pathname)) {
+      if (pathname !== "/profile" && pathname !== "/password" && !publicationId && !bookId) {
         navigate("/profile", { replace: true });
       }
       return;
@@ -53,7 +56,7 @@ export function App() {
     if (pathname === "/" || pathname === "/login" || pathname === "/complete-profile") {
       navigate("/people", { replace: true });
     }
-  }, [loading, pathname, session, invalidSwitch]);
+  }, [loading, pathname, session, invalidSwitch, publicationId, bookId]);
 
   if (invalidSwitch) return <main className="lt-auth-page"><SwitchBanner /></main>;
   if (pathname === "/set-password" || pathname === "/reset-password" || pathname === "/accept-invitation") {
@@ -81,7 +84,6 @@ export function App() {
   const directionMatch = /^\/directions\/([0-9a-f-]{36})$/i.exec(pathname);
   const meetingMatch = /^\/meetings\/([0-9a-f-]{36})$/i.exec(pathname);
   const presentationMatch = /^\/presentations\/([0-9a-f-]{36})$/i.exec(pathname);
-  const paperMatch = /^\/publications\/([0-9a-f-]{36})$/i.exec(pathname);
   const projectMatch = /^\/projects\/([0-9a-f-]{36})$/i.exec(pathname);
   const venueMatch = /^\/venues\/([0-9a-f-]{36})$/i.exec(pathname);
   const wikiMatch = /^\/wiki\/pages\/([0-9a-f-]{36})$/i.exec(pathname);
@@ -97,14 +99,18 @@ export function App() {
     page = <BatchAccountsPage />;
   } else if (admin && pathname === "/audit") {
     page = <AuditPage />;
-  } else if (paperMatch) {
-    page = <PublicationDetailPage key={paperMatch[1]} publicationId={paperMatch[1]} />;
+  } else if (publicationId) {
+    page = <PublicationDetailPage key={publicationId} publicationId={publicationId} />;
+  } else if (bookId) {
+    page = <BookDetailPage key={bookId} bookId={bookId} />;
   } else if (session.access === "departed_read_only" || pathname === "/profile") {
     page = <MyProfilePage />;
   } else if (personMatch) {
     page = <PersonDetailPage key={personMatch[1]} personId={personMatch[1]} />;
   } else if (directionMatch || pathname === "/directions") {
     page = <DirectionsPage key={directionMatch?.[1] ?? "list"} directionId={directionMatch?.[1]} />;
+  } else if (pathname === "/books") {
+    page = <BooksPage />;
   } else if (pathname === "/publications") {
     page = <PublicationsPage />;
   } else if (projectMatch) {

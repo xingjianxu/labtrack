@@ -7,18 +7,21 @@ use uuid::Uuid;
 
 #[derive(Clone, Copy)]
 pub(super) enum MaterialDomain {
+    Book,
     Project,
     Publication,
 }
 impl MaterialDomain {
     fn table(self) -> &'static str {
         match self {
+            Self::Book => "labtrack.book_material",
             Self::Project => "labtrack.project_material",
             Self::Publication => "labtrack.publication_material",
         }
     }
     fn key(self) -> &'static str {
         match self {
+            Self::Book => "book_id",
             Self::Project => "project_id",
             Self::Publication => "publication_id",
         }

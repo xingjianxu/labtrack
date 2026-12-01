@@ -22,6 +22,7 @@ import {
   ROLE_LABELS,
   type PersonView,
 } from "../../api";
+import { AuthoredBooks } from "../results/BooksPage";
 import { AuthorPublications } from "../results/PublicationsPage";
 import { ThesisRecord } from "./ThesisRecord";
 import { useSession } from "../../auth";
@@ -153,6 +154,7 @@ export function MyProfilePage() {
             </Card>
 
             <AuthorPublications authorId={session.effective.personId} />
+            <AuthoredBooks personId={session.effective.personId} />
             {session.effective.kind === "student" && <ThesisRecord personId={session.effective.personId} />}
             {person?.actions.includes("edit_contact") && (
               <Card title="修改联系方式">

@@ -28,6 +28,12 @@ const labels = { draft: "草稿", accepted: "已录用", published: "已发表",
 type View = "ledger" | "drafts" | "withdrawn";
 type Summary = components["schemas"]["PublicationSummary"];
 
+const publicationPurposes = [
+  ["full_text", "论文全文"], ["front_cover", "刊物封面"], ["back_cover", "封底"],
+  ["copyright_page", "版权页"], ["contents", "目录"],
+] as const;
+
+
 function PaperList({ view = "ledger", authorId, q }: { view?: View; authorId?: string; q?: string }) {
   const [rows, setRows] = useState<Summary[]>();
   const [error, setError] = useState("");
@@ -311,6 +317,7 @@ export function PublicationDetailPage({ publicationId }: { publicationId: string
               <ResultMaterials
                 domain="publication"
                 ownerId={paper.id}
+                purposes={publicationPurposes}
                 files={paper.materials}
                 editable={!!allowed("manageMaterials")}
                 refresh={load}
