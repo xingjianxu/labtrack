@@ -1,2 +1,6 @@
 /.worktrees/
 node_modules/
+/target/
+/apps/web/dist/
+.env
+.env.*
