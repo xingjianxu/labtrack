@@ -27,6 +27,7 @@ publications:
       在组学生只能以当前有效人员为第一作者。在组成果维护者可为指定第一作者建草稿。
       首位署名确定草稿归属。外部档案缺失时可先仅保存已有署名，待补建后再添加其人员 ID。
       使用 /api/people/contributor-candidates 选署名、/api/venues 和载体详情选期刊或届次、/api/projects 选可见项目。
+      服务端在写入前校验项目的存在与当前可见性、每位作者的唯一人员 ID。未知或无权查看的项目、同一人员重复署名均返回 422，整笔草稿及关联保持未写入。
     parameters:
       - &origin {$ref: '../openapi.yaml#/components/parameters/Origin'}
     requestBody:
