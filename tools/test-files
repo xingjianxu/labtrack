@@ -1,0 +1,377 @@
+#!/usr/bin/env -S python3 -B
+"""Exercise the cfg(test) file-domain adapter over HTTP inside a tools/test-run lease."""
+from base64 import b64decode, b64encode
+from concurrent.futures import ThreadPoolExecutor
+from hashlib import sha256
+from http.client import HTTPConnection
+import json
+import os
+from pathlib import Path
+import runpy
+import secrets
+import shutil
+import subprocess
+import sys
+import time
+from urllib.error import HTTPError, URLError
+from urllib.parse import quote, urlsplit
+from urllib.request import Request
+from uuid import UUID, uuid4
+
+from host_db import query
+
+# Share the lease checks, real cookie jars and login assertions with the identity gate.
+identity = runpy.run_path(str(Path(__file__).with_name("test-identity")))
+Client = identity["Client"]
+TEST = "files::tests::lease_server"
+LIMIT = 8192
+
+
+def test_executable():
+    if len(sys.argv) == 2:
+        return Path(sys.argv[1]).resolve(strict=True)
+    result = subprocess.run(["cargo", "test", "--locked", "--no-run", "-p", "labtrack-server",
+                             "--bin", "labtrack-server", "--message-format=json-render-diagnostics"],
+                            stdout=subprocess.PIPE, text=True, check=True)
+    for line in result.stdout.splitlines():
+        item = json.loads(line)
+        if item.get("executable") and item["profile"]["test"] and item["target"]["name"] == "labtrack-server":
+            return item["executable"]
+    raise RuntimeError("cargo did not report the labtrack-server test executable")
+
+
+class Server:
+    def __init__(self, binary, origin):
+        self.binary, self.origin, self.child = binary, origin, None
+
+    def start(self, mismatched_root=None):
+        policy = {"fixture.material": {"maxBytes": LIMIT, "mediaTypes": ["application/pdf", "image/png"]}}
+        env = {**os.environ, "LABTRACK_FILE_POLICIES": json.dumps(policy)}
+        if mismatched_root is not None:
+            env.update(LABTRACK_TEST_MISMATCHED_STORE="1", LABTRACK_UPLOAD_DIR=str(mismatched_root))
+        self.child = subprocess.Popen([self.binary, "--exact", TEST, "--ignored", "--nocapture"], env=env)
+        deadline = time.monotonic() + 15
+        while time.monotonic() < deadline:
+            if self.child.poll() is not None:
+                raise RuntimeError("file fixture exited before readiness")
+            try:
+                self.sha = Client(self.origin).request("GET", "health")["sha"]
+                return
+            except URLError:
+                time.sleep(0.05)
+        raise RuntimeError("file fixture did not become ready")
+
+    def stop(self):
+        if self.child is not None:
+            self.child.kill()
+            self.child.wait(timeout=5)
+            self.child = None
+
+
+def account(db, origin, label, kind="staff"):
+    person, account_id, owner = (str(uuid4()) for _ in range(3))
+    token, password = secrets.token_urlsafe(32), secrets.token_urlsafe(24)
+    email = label + "@example.test"
+    digest = sha256(token.encode()).hexdigest()
+    query(db, f"""BEGIN;
+        INSERT INTO labtrack.person (id,name,kind,in_group) VALUES ('{person}','{label}','{kind}',true);
+        INSERT INTO labtrack.account(id,person_id,login_email) VALUES ('{account_id}','{person}','{email}');
+        INSERT INTO labtrack.password_setup(token_hash,account_id,expires_at)
+          VALUES(decode('{digest}','hex'),'{account_id}',now()+interval '5 minutes');
+        INSERT INTO file_fixture.owner VALUES ('{owner}','{account_id}');
+        COMMIT;""")
+    client = Client(origin)
+    client.request("POST", "password-setup", {"personId": person, "token": token, "password": password}, status=204)
+    access = "complete_profile" if kind == "student" else "full"
+    identity["login"](client, email, password, person, access)
+    return client, account_id, person, owner
+
+
+def pdf(label):
+    # One-page PDF with a valid cross-reference table and a unique document title.
+    objects = [b"<< /Type /Catalog /Pages 2 0 R >>", b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+               b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 72 72] /Resources << >> >>",
+               b"<< /Title (" + label.encode("ascii") + b") >>"]
+    data = bytearray(b"%PDF-1.4\n")
+    offsets = [b"0000000000 65535 f \n"]
+    for index, obj in enumerate(objects, 1):
+        offsets.append(f"{len(data):010d} 00000 n \n".encode())
+        data.extend(f"{index} 0 obj\n".encode() + obj + b"\nendobj\n")
+    xref = len(data)
+    data.extend(f"xref\n0 {len(offsets)}\n".encode() + b"".join(offsets))
+    data.extend(f"trailer\n<< /Size {len(offsets)} /Root 1 0 R /Info 4 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode())
+    return bytes(data)
+
+
+def request(client, method, path, status, data=None, media="application/pdf", error=None):
+    headers = {"Origin": client.origin, "Content-Type": media}
+    req = Request(client.origin + path, data=data, headers=headers, method=method)
+    try:
+        resp = client.opener.open(req, timeout=15)
+    except HTTPError as failure:
+        resp = failure
+    with resp:
+        body = resp.read()
+        assert resp.status == status, f"{method} {path} expected {status}, received {resp.status}"
+        if error:
+            assert json.loads(body)["code"] == error, f"expected {error} on {method} {path}"
+        return body, resp.headers
+
+
+def collection(owner):
+    return f"/api/file-owners/fixture/{owner}/material/files"
+
+
+def upload(client, owner, account_id, data, replace=None):
+    name = "汇报.pdf"
+    route = collection(owner) + ("/" + replace if replace else "") + "?filename=" + quote(name)
+    raw, _ = request(client, "PUT" if replace else "POST", route, 200 if replace else 201, data)
+    result = json.loads(raw)
+    fid = str(UUID(result["id"]))
+    assert result == {"id": fid, "owner": {"domain": "fixture", "id": owner, "purpose": "material"},
+                      "filename": name, "byteLength": len(data), "mediaType": "application/pdf",
+                      "sha256": sha256(data).hexdigest(), "uploaderId": account_id}
+    return fid
+
+
+def download(client, fid, expected):
+    data, headers = request(client, "GET", "/api/files/" + fid, 200)
+    assert data == expected and int(headers["Content-Length"]) == len(data)
+    assert headers["Content-Type"] == "application/pdf"
+    assert headers["X-Content-Type-Options"] == "nosniff" and headers["Cache-Control"] == "no-store"
+    assert headers["X-Content-SHA256"] == sha256(data).hexdigest()
+    disposition = headers["Content-Disposition"]
+    assert disposition.startswith("attachment;") and "filename=" in disposition
+    assert "filename*=UTF-8''" + quote("汇报.pdf") in disposition
+
+
+def artifacts(root):
+    return {p for p in root.iterdir() if p.is_file()}
+
+
+def wait_for(description, probe):
+    deadline = time.monotonic() + 7
+    while time.monotonic() < deadline:
+        value = probe()
+        if value:
+            return value
+        time.sleep(0.025)
+    raise AssertionError("timed out waiting for " + description)
+
+
+def assign(db, owner, account_id):
+    query(db, f"SET lock_timeout='3s'; UPDATE file_fixture.owner SET account_id='{account_id}' WHERE id='{owner}'")
+
+
+def revoke_during_upload(db, root, client, owner, account_a, account_b):
+    contents = pdf("slow upload")
+    route = collection(owner) + "?filename=slow.pdf"
+    host = urlsplit(client.origin)
+    conn = HTTPConnection(host.hostname, host.port, timeout=8)
+    try:
+        conn.putrequest("POST", route)
+        conn.putheader("Origin", client.origin)
+        conn.putheader("Cookie", "labtrack_session=" + next(iter(client.cookies)).value)
+        conn.putheader("Content-Type", "application/pdf")
+        conn.putheader("Content-Length", str(len(contents)))
+        conn.endheaders(contents[:32])
+        wait_for("private staging file while the body is incomplete", lambda: artifacts(root / "staging"))
+        assign(db, owner, account_b)
+        conn.send(contents[32:])
+        with conn.getresponse() as resp:
+            assert resp.status == 404, f"revoked partial upload returned {resp.status}"
+    finally:
+        conn.close()
+        assign(db, owner, account_a)
+    assert not artifacts(root / "staging")
+
+
+def transaction_fault(db, root, server, client, owner, survivor, survivor_data):
+    # This trigger runs only in the fixture schema, after immutable-file publication.
+    # Its advisory lock identifies exactly the reference writer to interrupt.
+    key = secrets.randbelow(2**30) + 1
+    query(db, f"""CREATE FUNCTION file_fixture.delay_reference() RETURNS trigger AS $$
+        BEGIN
+          PERFORM pg_advisory_xact_lock({key}::bigint);
+          PERFORM pg_sleep(30);
+          RAISE EXCEPTION 'fixture reference insertion failed';
+        END $$ LANGUAGE plpgsql;
+        CREATE TRIGGER delayed BEFORE INSERT ON file_fixture.reference FOR EACH ROW
+        EXECUTE FUNCTION file_fixture.delay_reference();""")
+    waiting = f"""SELECT pid FROM pg_locks WHERE locktype='advisory' AND granted
+         AND database=(SELECT oid FROM pg_database WHERE datname=current_database())
+         AND classid=0 AND objid={key} AND objsubid=1"""
+    contents = pdf("failed publication")
+    before = artifacts(root / "objects")
+    route = collection(owner) + "?filename=failure.pdf"
+    for crash in (False, True):
+        with ThreadPoolExecutor(max_workers=1) as worker:
+            pending = worker.submit(request, client, "POST", route, 500, contents)
+            pid = int(wait_for("uncommitted reference transaction", lambda: query(db, waiting)))
+            additions = artifacts(root / "objects") - before
+            assert len(additions) == 1 and additions.pop().read_bytes() == contents
+            assert query(db, "SELECT count(*) FROM file_fixture.reference") == "1"
+            assert query(db, "SELECT count(*) FROM labtrack.file WHERE filename='failure.pdf'") == "0"
+            if crash:
+                server.stop()
+            # Cancel only the marked transaction on this lease's own database.
+            query(db, f"SELECT pg_cancel_backend(pid) FROM ({waiting}) AS held WHERE pid={pid}")
+            if crash:
+                try:
+                    pending.result()
+                except (OSError, URLError):
+                    pass
+                else:
+                    raise AssertionError("killed server unexpectedly returned an HTTP response")
+                # A partial upload from the interrupted process has no committed row.
+                (root / "staging" / str(uuid4())).write_bytes(b"partial body")
+                server.start()
+            else:
+                pending.result()
+        assert artifacts(root / "objects") == before and not artifacts(root / "staging")
+        assert query(db, "SELECT count(*) FROM file_fixture.reference") == "1"
+        download(client, survivor, survivor_data)
+    query(db, "DROP TRIGGER delayed ON file_fixture.reference")
+
+
+def exercise(db, root, server):
+    alice, aid, person_a, owner_a = account(db, server.origin, "alpha")
+    bob, bid, _, owner_b = account(db, server.origin, "beta")
+    guest = Client(server.origin)
+    test_pdf = pdf("initial")
+    unknown = str(uuid4())
+    request(guest, "GET", "/api/files/" + unknown, 401, error="UNAUTHENTICATED")
+    request(alice, "GET", "/api/files/" + unknown, 404, error="NOT_FOUND")
+    route = collection(owner_a) + "?filename=report.pdf"
+    request(bob, "POST", route, 404, test_pdf, error="NOT_FOUND")
+    request(alice, "POST", route.replace("fixture/", "unregistered/"), 404, test_pdf, error="NOT_FOUND")
+    request(alice, "POST", route.replace(owner_a, unknown), 404, test_pdf, error="NOT_FOUND")
+    request(alice, "POST", collection(owner_a) + "?filename=a%2Fb", 422, test_pdf, error="INVALID_FIELDS")
+    request(alice, "POST", route, 422, b"", error="FILE_EMPTY")
+    request(alice, "POST", route, 415, b"only plain text", error="FILE_TYPE_UNSUPPORTED")
+    request(alice, "POST", route, 415, b"%PDF-", error="FILE_TYPE_UNSUPPORTED")
+    request(alice, "POST", route, 415, test_pdf, "image/png", error="FILE_TYPE_UNSUPPORTED")
+    request(alice, "POST", route, 413, test_pdf + bytes(LIMIT), error="FILE_TOO_LARGE")
+    request(alice, "POST", route, 413, iter([test_pdf, bytes(LIMIT)]), error="FILE_TOO_LARGE")
+    assert not artifacts(root / "staging") and not artifacts(root / "objects")
+
+    fid = upload(alice, owner_a, aid, test_pdf)
+    download(alice, fid, test_pdf)
+    old_link = "/api/files/" + fid
+    request(bob, "GET", old_link, 404, error="NOT_FOUND")
+    key = query(db, f"""SELECT f.storage_key FROM labtrack.file f
+        JOIN file_fixture.reference r ON r.file_id=f.id AND r.owner_id=f.owner_id
+        WHERE f.id='{fid}' AND f.owner_id='{owner_a}' AND f.uploader_id='{aid}'
+        AND f.domain='fixture' AND f.purpose='material' AND f.byte_length={len(test_pdf)}
+        AND f.sha256='{sha256(test_pdf).hexdigest()}' AND f.media_type='application/pdf'""")
+    assert (root / "objects" / str(UUID(key))).read_bytes() == test_pdf
+    assert fid != key
+    request(bob, "DELETE", collection(owner_b) + "/" + fid, 404, error="NOT_FOUND")
+
+    assign(db, owner_a, bid)
+    request(alice, "GET", old_link, 404, error="NOT_FOUND")
+    download(bob, fid, test_pdf)
+    assign(db, owner_a, aid)
+    revoke_during_upload(db, root, alice, owner_a, aid, bid)
+    assert query(db, "SELECT count(*) FROM labtrack.file") == "1"
+    assert len(artifacts(root / "objects")) == 1
+
+    student, sid, _, _ = account(db, server.origin, "pending", kind="student")
+    assign(db, owner_a, sid)
+    request(student, "GET", old_link, 403, error="PROFILE_REQUIRED")
+    request(student, "POST", route, 403, test_pdf, error="PROFILE_REQUIRED")
+    assign(db, owner_a, aid)
+    query(db, f"UPDATE labtrack.person SET in_group=false WHERE id='{person_a}'")
+    download(alice, fid, test_pdf)
+    request(alice, "POST", route, 403, test_pdf)
+    query(db, f"UPDATE labtrack.person SET in_group=true WHERE id='{person_a}'")
+
+    new_pdf = pdf("replacement")
+    new_id = upload(alice, owner_a, aid, new_pdf, replace=fid)
+    assert new_id != fid
+    request(alice, "GET", old_link, 404, error="NOT_FOUND")
+    download(alice, new_id, new_pdf)
+    bob_id = upload(bob, owner_b, bid, pdf("bob"))
+    request(bob, "DELETE", collection(owner_b) + "/" + bob_id, 204)
+    request(bob, "GET", "/api/files/" + bob_id, 404, error="NOT_FOUND")
+    assert query(db, "SELECT file_id FROM file_fixture.reference") == new_id
+
+    transaction_fault(db, root, server, alice, owner_a, new_id, new_pdf)
+    audit = query(db, f"""SELECT DISTINCT action FROM labtrack.audit_event
+        WHERE real_account_id=effective_account_id AND result='success'
+        AND real_account_id IN ('{aid}','{bid}') AND target_id IN ('{fid}','{new_id}','{bob_id}')""")
+    assert set(audit.splitlines()) >= {"file_upload", "file_replace", "file_unlink", "file_download"}
+
+
+def binding_sample(db, root):
+    key, digest = query(db, "SELECT f.storage_key,f.sha256 FROM labtrack.file f "
+                        "JOIN file_fixture.reference r ON r.file_id=f.id LIMIT 1").split("|")
+    data = (root / "objects" / str(UUID(key))).read_bytes()
+    assert sha256(data).hexdigest() == digest
+    return json.dumps({"marker": (root / ".files-identity").read_text(), "key": key,
+                       "bytes": b64encode(data).decode()}).encode()
+
+
+def check_mismatched_root(db, root, server, sample):
+    # The parent hands over one verified demo attachment and its marker on stdin.
+    # All intentional mismatches use copies inside this child's own lease.
+    candidate = root.parent / "output" / "pair-check"
+    loose = candidate / "objects" / str(uuid4())
+    loose.parent.mkdir(parents=True)
+    loose.write_bytes(b"pre-existing file")
+    server.start(mismatched_root=candidate)
+    assert loose.read_bytes() == b"pre-existing file" and not (candidate / ".files-identity").exists()
+    server.stop()
+    shutil.rmtree(candidate)
+    server.start()
+    client, account_id, _, owner = account(db, server.origin, "pairing")
+    data = pdf("second database")
+    file_id = upload(client, owner, account_id, data)
+    key = str(UUID(query(db, f"SELECT storage_key FROM labtrack.file WHERE id='{file_id}'")))
+    server.stop()
+    (candidate / "objects").mkdir(parents=True)
+    (candidate / ".files-identity").write_text(sample["marker"])
+    original = {str(UUID(sample["key"])): b64decode(sample["bytes"], validate=True)}
+    for name, content in original.items():
+        (candidate / "objects" / name).write_bytes(content)
+    foreign = b"x" * len(data)
+    (candidate / "objects" / key).write_bytes(foreign)
+    server.start(mismatched_root=candidate)
+    request(client, "GET", "/api/files/" + file_id, 500, error="INTERNAL_ERROR")
+    request(client, "POST", collection(owner) + "?filename=mismatch.pdf", 500, data, error="INTERNAL_ERROR")
+    assert query(db, "SELECT count(*) FROM labtrack.file") == "1"
+    after = {p.name: p.read_bytes() for p in (candidate / "objects").iterdir()}
+    assert after == {**original, key: foreign}
+    assert not artifacts(candidate / "staging")
+    server.stop()
+    # Dropping the root marker cannot turn a populated DB into a new store.
+    shutil.rmtree(candidate)
+    candidate.mkdir()
+    server.start(mismatched_root=candidate)
+    request(client, "POST", collection(owner) + "?filename=mismatch.pdf", 500, data, error="INTERNAL_ERROR")
+    assert query(db, "SELECT count(*) FROM labtrack.file") == "1"
+    assert not artifacts(candidate / "objects")
+
+
+if __name__ == "__main__":
+    pairing = len(sys.argv) == 3 and sys.argv[1] == "--check-binding"
+    if (len(sys.argv) > 2 and not pairing) or not __debug__:
+        sys.exit("usage: tools/test-run tools/test-files [RUST_TEST_EXECUTABLE] (Python assertions enabled)")
+    db, origin = identity["lease_config"]()
+    binary = Path(sys.argv[2]).resolve(strict=True) if pairing else test_executable()
+    server = Server(binary, origin)
+    try:
+        root = Path(os.environ["LABTRACK_UPLOAD_DIR"])
+        if pairing:
+            check_mismatched_root(db, root, server, json.load(sys.stdin))
+            print("verified file root binding", server.sha, origin)
+        else:
+            server.start()
+            exercise(db, root, server)
+            child_env = os.environ.copy()
+            del child_env["LABTRACK_DATABASE_URL"]
+            subprocess.run([Path(__file__).with_name("test-run"), Path(__file__).resolve(),
+                            "--check-binding", server.binary], input=binding_sample(db, root), env=child_env, check=True)
+            print("verified protected files, rollback and restart", server.sha, origin)
+    finally:
+        server.stop()

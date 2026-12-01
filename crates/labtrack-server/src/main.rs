@@ -1,5 +1,6 @@
 mod api;
 mod audit;
+pub mod files;
 mod identity;
 mod people;
 
@@ -41,15 +42,22 @@ async fn health(State(pool): State<PgPool>) -> api::ApiResult<Json<Health>> {
     }
 }
 
-fn router(pool: PgPool, web_dir: PathBuf, settings: identity::Settings) -> Router {
+fn router(
+    pool: PgPool,
+    web_dir: PathBuf,
+    settings: identity::Settings,
+    store: files::Store,
+) -> Router {
+    let identity = identity::App::new(pool.clone(), settings);
     let api = Router::new()
         .route("/health", get(health))
         .route(
             "/version",
             get(|| async { Json(Version { sha: BUILD_SHA }) }),
         )
-        .with_state(pool.clone())
-        .merge(identity::routes(identity::App::new(pool, settings)))
+        .with_state(pool)
+        .merge(identity::routes(identity.clone()))
+        .merge(files::routes(identity, store))
         .fallback(|| async { StatusCode::NOT_FOUND });
 
     Router::new()
@@ -100,7 +108,20 @@ async fn serve(pool: PgPool) -> Result<()> {
         );
     }
     let settings = identity::Settings::new(&required("LABTRACK_PUBLIC_URL")?)?;
-    let app = router(pool, web_dir, settings).into_make_service();
+    let store = files::Store::from_env(files::Registry::default())?;
+    store.check_web_root(&web_dir)?;
+    let recovery = store.clone();
+    let database = pool.clone();
+    tokio::spawn(async move {
+        loop {
+            if recovery.recover(&database).await.is_ok() {
+                break;
+            }
+            eprintln!("文件回收暂未完成，稍后重试");
+            tokio::time::sleep(Duration::from_secs(30)).await;
+        }
+    });
+    let app = router(pool, web_dir, settings, store).into_make_service();
     if let Some((cert, key)) = tls {
         let config = RustlsConfig::from_pem_file(cert, key)
             .await

@@ -219,8 +219,12 @@ async fn protect(State(app): State<App>, req: Request, next: Next) -> Response {
     response
 }
 
+pub fn protected(routes: Router, app: App) -> Router {
+    routes.layer(middleware::from_fn_with_state(app, protect))
+}
+
 pub fn routes(app: App) -> Router {
-    Router::new()
+    let routes = Router::new()
         .route(
             "/session",
             get(sessions::current)
@@ -234,6 +238,6 @@ pub fn routes(app: App) -> Router {
         )
         .route("/password-setup", post(accounts::set_password))
         .merge(crate::people::routes())
-        .layer(middleware::from_fn_with_state(app.clone(), protect))
-        .with_state(app)
+        .with_state(app.clone());
+    protected(routes, app)
 }
