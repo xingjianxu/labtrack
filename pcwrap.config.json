@@ -1,0 +1,7 @@
+{
+  "name": "labtrack-rebuild-dev",
+  "port": 15100,
+  "configFile": "process-compose.yaml",
+  "logFile": "/data/labtrack/dev/process-compose.log",
+  "env": { "mode": "app" }
+}
