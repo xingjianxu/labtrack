@@ -54,6 +54,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               >
                 成员名册
               </NavItem>
+              <NavItem active={pathname.startsWith("/directions")} onClick={() => navigate("/directions")}>
+                研究方向
+              </NavItem>
             </NavGroup>
           )}
           <NavGroup label="账号">

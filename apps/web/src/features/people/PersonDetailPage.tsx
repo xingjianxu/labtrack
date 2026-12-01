@@ -1,0 +1,161 @@
+import * as React from "react";
+import {
+  Alert,
+  Button,
+  Card,
+  ConfirmDialog,
+  Link,
+  PageLayout,
+  PropertyItem,
+  PropertyList,
+  Spinner,
+  Tag,
+  Text,
+  useToast,
+} from "@bixlab/mtone";
+import {
+  api,
+  DEGREE_LABELS,
+  errorMessage,
+  KIND_LABELS,
+  originHeader,
+  type Direction,
+  type PersonView,
+} from "../../api";
+import { useSession } from "../../auth";
+import { navigate } from "../../router";
+import { PersonEditorDialog } from "./PersonEditorDialog";
+
+export function PersonDetailPage({ personId }: { personId: string }) {
+  const { session, refreshSession } = useSession();
+  const toast = useToast();
+  const [person, setPerson] = React.useState<PersonView>();
+  const [advisor, setAdvisor] = React.useState<PersonView>();
+  const [direction, setDirection] = React.useState<Direction>();
+  const [loading, setLoading] = React.useState(true);
+  const [error, setError] = React.useState<string>();
+  const [edit, setEdit] = React.useState(false);
+  const [revision, setRevision] = React.useState(0);
+  const actor = session?.effective;
+  const canManageGroup = actor?.kind === "advisor" || Boolean(actor?.roles.includes("admin"));
+
+  React.useEffect(() => {
+    const request = new AbortController();
+    const { signal } = request;
+    setLoading(true);
+    setError(undefined);
+    setAdvisor(undefined);
+    setDirection(undefined);
+    async function load() {
+      try {
+        const result = await api.GET("/api/people/{personId}", { params: { path: { personId } }, signal });
+        if (signal.aborted) return;
+        setPerson(result.data);
+        if (!result.data) {
+          setError(errorMessage(result.error, "无法读取成员档案"));
+          return;
+        }
+        const { advisorId, directionId } = result.data;
+        const [advisorResult, directionResult] = await Promise.all([
+          advisorId ? api.GET("/api/people/{personId}", { params: { path: { personId: advisorId } }, signal }) : null,
+          directionId ? api.GET("/api/directions/{directionId}", { params: { path: { directionId } }, signal }) : null,
+        ]);
+        if (!signal.aborted) {
+          setAdvisor(advisorResult?.data);
+          setDirection(directionResult?.data);
+        }
+      } catch {
+        if (!signal.aborted) setError("无法读取成员档案");
+      } finally {
+        if (!signal.aborted) setLoading(false);
+      }
+    }
+    void load();
+    return () => request.abort();
+  }, [personId, revision]);
+
+  async function remove() {
+    if (!person) return;
+    setError(undefined);
+    try {
+      const response = await api.DELETE("/api/people/{personId}", {
+        params: { path: { personId }, query: { version: person.version }, header: originHeader() },
+      });
+      if (response.response.status === 204) {
+        toast.success({ title: "人员档案已删除" });
+        navigate("/people");
+      } else {
+        setError(errorMessage(response.error, "无法删除档案"));
+      }
+    } catch {
+      setError("无法删除档案");
+    }
+  }
+
+  const showActions = Boolean(person && !loading && person.id === personId);
+  return (
+    <PageLayout title={showActions ? person?.name : "成员档案"} bordered={false}
+      topbar={<Link href="/people">成员名册</Link>}
+      actions={showActions && (
+        <div className="lt-row">
+          {person?.actions.includes("edit_person") && (
+            <Button variant="solid" tone="accent" onClick={() => { setError(undefined); setEdit(true); }}>编辑档案</Button>
+          )}
+          {person?.actions.includes("delete_person") && (
+            <ConfirmDialog title={`删除「${person.name}」的档案？`} confirmText="删除" danger onConfirm={remove}
+              trigger={<Button variant="outline" tone="danger">删除档案</Button>} />
+          )}
+        </div>
+      )}>
+      <div className="lt-stack">
+        {error && <Alert tone="error" title={error} />}
+        {loading ? <Spinner label="加载成员档案" /> : person && (
+          <Card>
+            <PropertyList>
+              <PropertyItem label="类别">{KIND_LABELS[person.kind]}</PropertyItem>
+              {person.kind === "external" ? (
+                <>
+                  <PropertyItem label="署名单位">{person.affiliation ?? "—"}</PropertyItem>
+                  <PropertyItem label="人员标识"><Text code copyable={{ text: person.id }}>{person.id}</Text></PropertyItem>
+                </>
+              ) : (
+                <PropertyItem label="在组状态">
+                  <Tag tone={person.inGroup ? "success" : "neutral"}>{person.inGroup ? "在组" : "已离组"}</Tag>
+                </PropertyItem>
+              )}
+              {person.kind === "student" && (
+                <>
+                  <PropertyItem label="指导导师">
+                    {advisor ? <Link href={`/people/${advisor.id}`}>{advisor.name}</Link> : "—"}
+                  </PropertyItem>
+                  <PropertyItem label="研究方向">
+                    {direction ? <Link href={`/directions/${direction.id}`}>{direction.name}</Link> : "—"}
+                  </PropertyItem>
+                  <PropertyItem label="学位">{person.degree ? DEGREE_LABELS[person.degree] : "—"}</PropertyItem>
+                  <PropertyItem label="入学年月">{person.enrollmentMonth ?? "—"}</PropertyItem>
+                </>
+              )}
+              {person.private && (
+                <>
+                  {person.kind !== "external" && <PropertyItem label="登录邮箱">{person.private.loginEmail ?? "—"}</PropertyItem>}
+                  {person.kind === "student" && <PropertyItem label="学号">{person.private.studentNumber ?? "—"}</PropertyItem>}
+                  {(person.kind !== "external" || person.private.phone) && <PropertyItem label="手机号">{person.private.phone ?? "—"}</PropertyItem>}
+                  {(person.kind !== "external" || person.private.homeAddress) && <PropertyItem label="家庭住址">{person.private.homeAddress ?? "—"}</PropertyItem>}
+                </>
+              )}
+            </PropertyList>
+          </Card>
+        )}
+      </div>
+      {edit && person && (
+        <PersonEditorDialog person={person} canManageGroup={canManageGroup} onClose={() => setEdit(false)} onSaved={(updated) => {
+          setPerson(updated);
+          setEdit(false);
+          setRevision((value) => value + 1);
+          toast.success({ title: "人员档案已更新" });
+          if (updated.id === actor?.personId) void refreshSession();
+        }} />
+      )}
+    </PageLayout>
+  );
+}

@@ -23,30 +23,9 @@ export type ActorInfo = {
   inGroup: boolean;
   roles: Array<"admin" | "secretary">;
 };
-export type PersonView = {
-  id: string;
-  version: number;
-  name: string;
-  kind: "student" | "advisor" | "staff" | "external";
-  inGroup: boolean;
-  advisorId: string | null;
-  directionId: string | null;
-  degree: "bachelor" | "master" | "phd" | null;
-  enrollmentMonth: string | null;
-  private?: {
-    loginEmail: string | null;
-    studentNumber: string | null;
-    phone: string | null;
-    homeAddress: string | null;
-  };
-  account?: {
-    enabled?: boolean;
-    id: string;
-    version: number;
-    roles: Array<"admin" | "secretary">;
-  } | null;
-  actions: Array<"open_account" | "manage_roles" | "complete_profile" | "edit_contact">;
-};
+export type PersonView = components["schemas"]["PersonView"];
+export type Direction = components["schemas"]["Direction"];
+export type DirectionDetail = components["schemas"]["DirectionDetail"];
 
 export type RoleName = "admin" | "secretary";
 export type PersonKind = PersonView["kind"];

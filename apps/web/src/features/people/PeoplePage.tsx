@@ -1,5 +1,6 @@
 import { navigate } from "../../router";
 import * as React from "react";
+import type { operations } from "@labtrack/api-client";
 import {
   Alert,
   Button,
@@ -7,6 +8,7 @@ import {
   Empty,
   Form,
   Input,
+  Link,
   PageLayout,
   Select,
   Spinner,
@@ -25,49 +27,35 @@ import {
   originHeader,
   ROLE_LABELS,
   type DegreeName,
+  type Direction,
   type PersonKind,
   type PersonView,
   type RoleName,
 } from "../../api";
 import { useSession } from "../../auth";
+import { DEGREES, PERSON_KINDS, PersonEditorDialog } from "./PersonEditorDialog";
 
-const KIND_OPTIONS: Array<{ value: PersonKind; label: string }> = [
-  { value: "student", label: KIND_LABELS.student },
-  { value: "advisor", label: KIND_LABELS.advisor },
-  { value: "staff", label: KIND_LABELS.staff },
-  { value: "external", label: KIND_LABELS.external },
-];
-
-const DEGREE_OPTIONS: Array<{ value: DegreeName; label: string }> = [
-  { value: "bachelor", label: DEGREE_LABELS.bachelor },
-  { value: "master", label: DEGREE_LABELS.master },
-  { value: "phd", label: DEGREE_LABELS.phd },
-];
+type Filters = NonNullable<operations["listPeople"]["parameters"]["query"]>;
 
 const ALL_ROLES: RoleName[] = ["admin", "secretary"];
 
 export function PeoplePage() {
   const { session, refreshSession } = useSession();
   const toast = useToast();
-  const isAdmin = Boolean(session?.access === "full" && session.effective.roles.includes("admin"));
+  const actor = session?.effective;
+  const canManageGroup = actor?.kind === "advisor" || Boolean(actor?.roles.includes("admin"));
+  const canCreate = canManageGroup || Boolean(actor?.roles.includes("secretary"));
 
   const [people, setPeople] = React.useState<PersonView[]>([]);
-  const [search, setSearch] = React.useState("");
+  const [filters, setFilters] = React.useState<Filters>({});
+  const [query, setQuery] = React.useState<Filters>({});
+  const [advisors, setAdvisors] = React.useState<PersonView[]>([]);
+  const [directions, setDirections] = React.useState<Direction[]>([]);
+  const [filterError, setFilterError] = React.useState<string>();
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
 
-  // Create person modal state
   const [createOpen, setCreateOpen] = React.useState(false);
-  const [newName, setNewName] = React.useState("");
-  const [newKind, setNewKind] = React.useState<PersonKind>("student");
-  const [newAdvisorId, setNewAdvisorId] = React.useState<string | null>(null);
-  const [newStudentNumber, setNewStudentNumber] = React.useState("");
-  const [newDegree, setNewDegree] = React.useState<DegreeName | null>(null);
-  const [newEnrollmentMonth, setNewEnrollmentMonth] = React.useState("");
-  const [newPhone, setNewPhone] = React.useState("");
-  const [newHomeAddress, setNewHomeAddress] = React.useState("");
-  const [createError, setCreateError] = React.useState<string | null>(null);
-  const [creating, setCreating] = React.useState(false);
 
   // Open account modal state
   const [openTarget, setOpenTarget] = React.useState<PersonView | null>(null);
@@ -81,105 +69,53 @@ export function PeoplePage() {
   const [roleError, setRoleError] = React.useState<string | null>(null);
   const [roleBusy, setRoleBusy] = React.useState<RoleName | null>(null);
 
-  const loadPeople = React.useCallback(async (query?: string) => {
+  const loadPeople = React.useCallback(async (signal?: AbortSignal) => {
     setLoading(true);
     setError(null);
     try {
-      const res = await api.GET("/api/people", {
-        params: query?.trim() ? { query: { name: query.trim() } } : {},
-      });
-      if (res.data) {
-        setPeople(res.data as PersonView[]);
-      } else {
-        setError(errorMessage(res.error, "无法读取成员列表"));
-      }
+      const res = await api.GET("/api/people", { params: { query }, signal });
+      if (signal?.aborted) return;
+      if (res.data) setPeople(res.data);
+      else setError(errorMessage(res.error, "无法读取成员列表"));
+    } catch {
+      if (!signal?.aborted) setError("无法读取成员列表");
     } finally {
-      setLoading(false);
+      if (!signal?.aborted) setLoading(false);
     }
-  }, []);
+  }, [query]);
 
   React.useEffect(() => {
-    void loadPeople();
+    const controller = new AbortController();
+    void loadPeople(controller.signal);
+    return () => controller.abort();
   }, [loadPeople]);
 
-  const advisorOptions = React.useMemo(
-    () =>
-      people
-        .filter((p) => p.kind === "advisor" && p.inGroup)
-        .map((p) => ({ value: p.id, label: p.name })),
-    [people],
-  );
+  React.useEffect(() => {
+    const controller = new AbortController();
+    void Promise.all([
+      api.GET("/api/people", { params: { query: { kind: "advisor" } }, signal: controller.signal }),
+      api.GET("/api/directions", { signal: controller.signal }),
+    ]).then(([peopleResponse, directionsResponse]) => {
+      if (controller.signal.aborted) return;
+      if (peopleResponse.data) setAdvisors(peopleResponse.data);
+      if (directionsResponse.data) setDirections(directionsResponse.data);
+      if (!peopleResponse.data || !directionsResponse.data) {
+        setFilterError(errorMessage(peopleResponse.error ?? directionsResponse.error, "无法读取导师或研究方向"));
+      }
+    }).catch(() => {
+      if (!controller.signal.aborted) setFilterError("无法读取导师或研究方向");
+    });
+    return () => controller.abort();
+  }, []);
 
-  const advisorNameMap = React.useMemo(() => {
-    const map = new Map<string, string>();
-    for (const p of people) {
-      map.set(p.id, p.name);
-    }
-    return map;
-  }, [people]);
-
+  const advisorNames = new Map(advisors.map(({ id, name }) => [id, name]));
+  const directionNames = new Map(directions.map(({ id, name }) => [id, name]));
   const showPrivateColumns = people.some((p) => p.private !== undefined);
   const showAccountColumns = people.some((p) => p.account !== undefined);
 
-  const resetCreateForm = () => {
-    setNewName("");
-    setNewKind("student");
-    setNewAdvisorId(null);
-    setNewStudentNumber("");
-    setNewDegree(null);
-    setNewEnrollmentMonth("");
-    setNewPhone("");
-    setNewHomeAddress("");
-    setCreateError(null);
-  };
-
-  const handleCreatePerson = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setCreateError(null);
-    if (!newName.trim()) {
-      setCreateError("请填写姓名");
-      return;
-    }
-    setCreating(true);
-    try {
-      const body: Record<string, unknown> = {
-        name: newName.trim(),
-        kind: newKind,
-      };
-      if (newKind === "student") {
-        if (newAdvisorId) body.advisorId = newAdvisorId;
-        if (newStudentNumber.trim()) body.studentNumber = newStudentNumber.trim();
-        if (newDegree) body.degree = newDegree;
-        if (newEnrollmentMonth.trim()) body.enrollmentMonth = newEnrollmentMonth.trim();
-      }
-      if (newPhone.trim()) body.phone = newPhone.trim();
-      if (newHomeAddress.trim()) body.homeAddress = newHomeAddress.trim();
-
-      const res = await api.POST("/api/people", {
-        params: { header: originHeader() },
-        body: body as {
-          name: string;
-          kind: PersonKind;
-          advisorId?: string;
-          studentNumber?: string;
-          degree?: DegreeName;
-          enrollmentMonth?: string;
-          phone?: string;
-          homeAddress?: string;
-        },
-      });
-      if (res.data) {
-        setCreateOpen(false);
-        resetCreateForm();
-        toast.success({ title: "人员档案已创建" });
-        await loadPeople(search);
-      } else {
-        setCreateError(errorMessage(res.error, "创建档案失败"));
-      }
-    } finally {
-      setCreating(false);
-    }
-  };
+  function filter<K extends keyof Filters>(key: K, value: Filters[K]) {
+    setFilters((prior) => ({ ...prior, [key]: value }));
+  }
 
   const handleOpenAccount = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -202,10 +138,10 @@ export function PeoplePage() {
       if (res.data) {
         setSetupResult({ setupUrl: res.data.setupUrl, expiresAt: res.data.expiresAt });
         toast.success({ title: "账号已开通" });
-        await loadPeople(search);
+        await loadPeople();
       } else {
         if (errorCode(res.error) === "STALE_VERSION") {
-          await loadPeople(search);
+          await loadPeople();
         }
         setOpenError(errorMessage(res.error, "开户失败"));
       }
@@ -239,10 +175,10 @@ export function PeoplePage() {
       if (res.data) {
         const updatedAccount = res.data as NonNullable<PersonView["account"]>;
         setRoleTarget((prev) => (prev ? { ...prev, account: updatedAccount } : null));
-        await Promise.all([loadPeople(search), refreshSession()]);
+        await Promise.all([loadPeople(), refreshSession()]);
       } else {
         if (errorCode(res.error) === "STALE_VERSION") {
-          await loadPeople(search);
+          await loadPeople();
         }
         setRoleError(errorMessage(res.error, "更新角色失败"));
       }
@@ -255,37 +191,39 @@ export function PeoplePage() {
     <PageLayout
       title="成员名册"
       bordered={false}
-      actions={
-        <div className="lt-row">
-          <Input.Search
-            placeholder="按姓名筛选"
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
-            onSearch={(val) => {
-              void loadPeople(val);
-            }}
-            allowClear
-            onClear={() => {
-              setSearch("");
-              void loadPeople("");
-            }}
-          />
-          {isAdmin && (
-            <Button
-              variant="solid"
-              tone="accent"
-              onClick={() => {
-                resetCreateForm();
-                setCreateOpen(true);
-              }}
-            >
-              新建人员
-            </Button>
-          )}
-        </div>
-      }
+      actions={canCreate && (
+        <Button variant="solid" tone="accent" onClick={() => setCreateOpen(true)}>
+          {canManageGroup ? "新建人员" : "补建外部作者"}
+        </Button>
+      )}
     >
       <div className="lt-stack">
+        <Form className="lt-row" onSubmit={(event) => {
+          event.preventDefault();
+          setQuery({ ...filters, name: filters.name?.trim() || undefined });
+        }}>
+          <Input aria-label="按姓名筛选" placeholder="按姓名筛选" value={filters.name ?? ""}
+            onChange={(event) => filter("name", event.target.value)} />
+          <Select label="类别" placeholder="类别" options={PERSON_KINDS} clearable
+            value={filters.kind ?? null} onValueChange={(value) => filter("kind", (value ?? undefined) as PersonKind | undefined)} />
+          <Select label="在组状态" placeholder="在组状态" clearable
+            options={[{ value: "true", label: "在组" }, { value: "false", label: "离组 / 外部" }]}
+            value={filters.inGroup === undefined ? null : String(filters.inGroup)}
+            onValueChange={(value) => filter("inGroup", value === null ? undefined : value === "true")} />
+          <Select label="学位" placeholder="学位" options={DEGREES} clearable
+            value={filters.degree ?? null} onValueChange={(value) => filter("degree", (value ?? undefined) as DegreeName | undefined)} />
+          <Select label="指导导师" placeholder="指导导师" clearable searchable
+            options={advisors.map(({ id, name }) => ({ value: id, label: `${name} · ${id.slice(0, 8)}` }))}
+            value={filters.advisorId ?? null} onValueChange={(value) => filter("advisorId", value ?? undefined)} />
+          <Select label="研究方向" placeholder="研究方向" clearable searchable
+            options={directions.map(({ id, name }) => ({ value: id, label: name }))}
+            value={filters.directionId ?? null} onValueChange={(value) => filter("directionId", value ?? undefined)} />
+          <Button type="submit" variant="outline">筛选</Button>
+          {Object.values(query).some((value) => value !== undefined) && (
+            <Button variant="ghost" onClick={() => { setFilters({}); setQuery({}); }}>重置</Button>
+          )}
+        </Form>
+        {filterError && <Alert tone="error" title={filterError} />}
         {error && <Alert tone="error" title={error} />}
         {loading ? (
           <Spinner label="加载成员" />
@@ -300,6 +238,7 @@ export function PeoplePage() {
                   <th>类别</th>
                   <th>状态</th>
                   <th>指导导师</th>
+                  <th>研究方向</th>
                   <th>学位 / 入学</th>
                   {showPrivateColumns && (
                     <>
@@ -322,19 +261,25 @@ export function PeoplePage() {
                   <tr key={person.id}>
                     <td>
                       <div className="lt-row">
-                        <Text strong>{person.name}</Text>
+                        <Link href={`/people/${person.id}`}>{person.name}</Link>
                         <Text muted code>
                           {person.id.slice(0, 8)}
                         </Text>
                       </div>
+                      {person.affiliation && <Text muted>{person.affiliation}</Text>}
                     </td>
                     <td>{KIND_LABELS[person.kind]}</td>
                     <td>
-                      <Tag tone={person.inGroup ? "success" : "neutral"}>
-                        {person.inGroup ? "在组" : "离组 / 外部"}
-                      </Tag>
+                      {person.kind === "external" ? "—" : (
+                        <Tag tone={person.inGroup ? "success" : "neutral"}>
+                          {person.inGroup ? "在组" : "已离组"}
+                        </Tag>
+                      )}
                     </td>
-                    <td>{person.advisorId ? (advisorNameMap.get(person.advisorId) ?? "—") : "—"}</td>
+                    <td>{person.advisorId ? (advisorNames.get(person.advisorId) ?? "—") : "—"}</td>
+                    <td>{person.directionId && directionNames.has(person.directionId) ? (
+                      <Link href={`/directions/${person.directionId}`}>{directionNames.get(person.directionId)}</Link>
+                    ) : "—"}</td>
                     <td>
                       {[person.degree ? DEGREE_LABELS[person.degree] : null, person.enrollmentMonth]
                         .filter(Boolean)
@@ -407,84 +352,15 @@ export function PeoplePage() {
         )}
       </div>
 
-      <Dialog
-        open={createOpen}
-        onOpenChange={setCreateOpen}
-        title="新建人员档案"
-        footer={
-          <div className="lt-row">
-            <Button variant="ghost" onClick={() => setCreateOpen(false)}>
-              取消
-            </Button>
-            <Button
-              variant="solid"
-              tone="accent"
-              loading={creating}
-              onClick={(e) => {
-                void handleCreatePerson(e);
-              }}
-            >
-              创建
-            </Button>
-          </div>
-        }
-      >
-        <Form onSubmit={handleCreatePerson} className="lt-stack">
-          {createError && <Alert tone="error" title={createError} />}
-          <div className="lt-form-grid">
-            <Form.Item label="姓名" required>
-              <Input value={newName} onChange={(e) => setNewName(e.target.value)} />
-            </Form.Item>
-            <Form.Item label="类别" required>
-              <Select
-                options={KIND_OPTIONS}
-                value={newKind}
-                onValueChange={(v) => {
-                  if (v) setNewKind(v as PersonKind);
-                }}
-              />
-            </Form.Item>
-            {newKind === "student" && (
-              <>
-                <Form.Item label="指导导师">
-                  <Select
-                    options={advisorOptions}
-                    value={newAdvisorId}
-                    onValueChange={(v) => setNewAdvisorId(v)}
-                    clearable
-                    placeholder="暂不指定"
-                  />
-                </Form.Item>
-                <Form.Item label="学号">
-                  <Input value={newStudentNumber} onChange={(e) => setNewStudentNumber(e.target.value)} />
-                </Form.Item>
-                <Form.Item label="学位">
-                  <Select
-                    options={DEGREE_OPTIONS}
-                    value={newDegree}
-                    onValueChange={(v) => setNewDegree(v as DegreeName | null)}
-                    clearable
-                    placeholder="暂不指定"
-                  />
-                </Form.Item>
-                <Form.Item label="入学年月（YYYY-MM）">
-                  <Input
-                    value={newEnrollmentMonth}
-                    onChange={(e) => setNewEnrollmentMonth(e.target.value)}
-                    placeholder="2026-09"
-                  />
-                </Form.Item>
-              </>
-            )}
-            <Form.Item label="手机号">
-              <Input value={newPhone} onChange={(e) => setNewPhone(e.target.value)} />
-            </Form.Item>
-            <Form.Item label="家庭住址">
-              <Input value={newHomeAddress} onChange={(e) => setNewHomeAddress(e.target.value)} />
-            </Form.Item>
-          </div>
-        </Form>
-      </Dialog>
+      {createOpen && (
+        <PersonEditorDialog canManageGroup={canManageGroup} onClose={() => setCreateOpen(false)} onSaved={(person) => {
+          setCreateOpen(false);
+          if (person.kind === "advisor") setAdvisors((prior) => [...prior, person]);
+          toast.success({ title: "人员档案已创建" });
+          setFilters({});
+          setQuery({});
+        }} />
+      )}
 
       <Dialog
         open={openTarget !== null}

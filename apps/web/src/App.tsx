@@ -9,6 +9,8 @@ import { MeetingDetailPage } from "./features/meetings/MeetingDetailPage";
 import { MeetingsPage } from "./features/meetings/MeetingsPage";
 import { MeetingStatsPage } from "./features/meetings/MeetingStatsPage";
 import { PresentationDetailPage } from "./features/meetings/PresentationDetailPage";
+import { DirectionsPage } from "./features/people/DirectionsPage";
+import { PersonDetailPage } from "./features/people/PersonDetailPage";
 import { MyProfilePage } from "./features/people/MyProfilePage";
 import { PeoplePage } from "./features/people/PeoplePage";
 import { AccountPage, OwnPasswordPage, SwitchBanner } from "./features/security/AccountSecurity";
@@ -69,6 +71,8 @@ export function App() {
   }
 
   let page: React.ReactNode = <PeoplePage />;
+  const personMatch = /^\/people\/([0-9a-f-]{36})$/i.exec(pathname);
+  const directionMatch = /^\/directions\/([0-9a-f-]{36})$/i.exec(pathname);
   const meetingMatch = /^\/meetings\/([0-9a-f-]{36})$/i.exec(pathname);
   const presentationMatch = /^\/presentations\/([0-9a-f-]{36})$/i.exec(pathname);
   const taskMatch = /^\/tasks\/([0-9a-f-]{36})$/i.exec(pathname);
@@ -83,6 +87,10 @@ export function App() {
     page = <AuditPage />;
   } else if (session.access === "departed_read_only" || pathname === "/profile") {
     page = <MyProfilePage />;
+  } else if (personMatch) {
+    page = <PersonDetailPage key={personMatch[1]} personId={personMatch[1]} />;
+  } else if (directionMatch || pathname === "/directions") {
+    page = <DirectionsPage key={directionMatch?.[1] ?? "list"} directionId={directionMatch?.[1]} />;
   } else if (taskMatch) {
     page = <TaskDetailPage key={taskMatch[1]} taskId={taskMatch[1]} />;
   } else if (pathname === "/tasks") {

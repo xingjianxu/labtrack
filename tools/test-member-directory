@@ -1,0 +1,144 @@
+#!/usr/bin/env -S python3 -B
+"""Verify roster and direction operations in an isolated tools/test-run lease."""
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+import runpy
+import sys
+from urllib.parse import quote
+from uuid import UUID
+
+from host_db import query
+
+meetings = runpy.run_path(str(Path(__file__).with_name("test-meetings")))
+identity = meetings["identity"]
+create = identity["create"]
+bootstrap = meetings["bootstrap_admin"]
+setup_account = meetings["setup_account"]
+
+
+def roster(binary, db, origin):
+    admin, _ = bootstrap(binary, origin)
+    advisor_person = create(admin, "指导教师", "advisor")
+    advisor, _ = setup_account(admin, origin, advisor_person["id"], advisor_person["version"], "advisor@example.test")
+    second_person = create(admin, "另一导师", "advisor")
+    secretary_person = create(admin, "名册秘书", "staff")
+    secretary, _ = setup_account(admin, origin, secretary_person["id"], secretary_person["version"], "secretary@example.test")
+    account = admin.request("GET", f"people/{secretary_person['id']}")["account"]
+    identity["role"](admin, account, "secretary", "PUT")
+
+    direction = advisor.request("POST", "directions", {"name": " 语言技术 "}, status=201)
+    assert direction["name"] == "语言技术" and direction["version"] == 1
+    direction_id = str(UUID(direction["id"]))
+    direction_path = f"directions/{direction_id}"
+    admin.request("POST", "directions", {"name": "语言技术"}, status=409, code="DIRECTION_NAME_EXISTS")
+    assert admin.request("GET", f"directions?name={quote('语言')}") == [direction]
+    assert admin.request("GET", f"directions?name={quote('无匹配')}") == []
+    renamed = admin.request("PATCH", direction_path, {"name": "语言计算技术", "version": 1})
+    assert renamed == {**direction, "name": "语言计算技术", "version": 2}
+    advisor.request("PATCH", direction_path, {"name": "旧版本", "version": 1}, status=409, code="STALE_VERSION")
+    secretary.request("POST", "directions", {"name": "秘书无权"}, status=403, code="FORBIDDEN")
+    empty = advisor.request("POST", "directions", {"name": "无归属方向"}, status=201)
+    empty_path = f"directions/{empty['id']}"
+    advisor.request("DELETE", f"{empty_path}?version=1", status=204)
+    advisor.request("GET", empty_path, status=404, code="NOT_FOUND")
+
+    student = create(advisor, "同名成员", "student", degree="master", studentNumber="M26008",
+                     enrollmentMonth="2026-09", phone="13900002608", homeAddress="仅本人导师可见的测试住址")
+    student_client, _ = setup_account(admin, origin, student["id"], student["version"], "student@example.test")
+    other = create(advisor, "另一学生", "student")
+    other_client, _ = setup_account(admin, origin, other["id"], other["version"], "other@example.test", complete_student=True)
+    unopened = create(advisor, "未开户学生", "student")
+    graduate = create(advisor, "已毕业学生", "student", directionId=direction_id)
+    graduate_id = str(UUID(graduate["id"]))
+    query(db, f"UPDATE labtrack.person SET in_group = false WHERE id='{graduate_id}'")
+    student_path = f"people/{student['id']}"
+    version = student_client.request("GET", student_path)["version"]
+    assignment = {"version": version, "advisorId": advisor_person["id"], "directionId": direction_id}
+    student_client.request("PATCH", student_path, assignment, status=403, code="FORBIDDEN")
+    secretary.request("PATCH", student_path, assignment, status=403, code="FORBIDDEN")
+    for invalid_id in (secretary_person["id"], "a3876090-f6bf-413f-abb2-d978ad75ded9"):
+        advisor.request("PATCH", student_path, {**assignment, "advisorId": invalid_id}, status=422, code="INVALID_FIELDS")
+    for fields in ({"directionId": direction_id}, {"advisorId": advisor_person["id"]}, {"degree": "master"}):
+        advisor.request("POST", "people", {"name": "无效档案", "kind": "staff", **fields}, status=422, code="INVALID_FIELDS")
+    assert student_client.request("GET", student_path)["directionId"] is None
+    assigned = advisor.request("PATCH", student_path, assignment)
+    assert assigned["version"] == version + 1 and assigned["advisorId"] == advisor_person["id"]
+    assert assigned["directionId"] == direction_id
+    advisor.request("PATCH", student_path, assignment, status=409, code="STALE_VERSION")
+    detail = other_client.request("GET", direction_path)
+    assert {item["id"]: item["inGroup"] for item in detail["students"]} == {student["id"]: True, graduate_id: False}
+    assert all(set(item) == {"id", "name", "inGroup"} for item in detail["students"])
+    filtered = advisor.request("GET", f"people?kind=student&inGroup=true&degree=master&directionId={direction_id}&advisorId={advisor_person['id']}")
+    assert [person["id"] for person in filtered] == [student["id"]]
+
+    for client in (other_client, secretary):
+        identity["check_clipped"](client.request("GET", student_path))
+        identity["check_clipped"](client.request("GET", f"people?name={quote(student['name'])}")[0])
+    for client in (student_client, advisor, admin):
+        private = client.request("GET", student_path)["private"]
+        assert private == {"loginEmail": "student@example.test", "studentNumber": "M26008",
+                           "phone": "13900002608", "homeAddress": "仅本人导师可见的测试住址"}
+    assert "account" not in advisor.request("GET", student_path)
+
+    transfer = advisor.request("PATCH", student_path, {"version": assigned["version"], "advisorId": second_person["id"], "directionId": None})
+    assert transfer["advisorId"] == second_person["id"] and transfer["directionId"] is None
+    delete_direction = f"{direction_path}?version={renamed['version']}"
+    advisor.request("DELETE", delete_direction, status=409, code="DIRECTION_REFERENCED")
+    assert advisor.request("GET", direction_path)["students"] == [{"id": graduate_id, "name": "已毕业学生", "inGroup": False}]
+    assert advisor.request("GET", f"people/{graduate_id}")["directionId"] == direction_id
+    advisor.request("DELETE", f"people/{second_person['id']}?version={second_person['version']}",
+                    status=409, code="PERSON_REFERENCED")
+    advisor.request("DELETE", f"{student_path}?version={transfer['version']}", status=409, code="PERSON_REFERENCED")
+    advisor.request("DELETE", f"people/{unopened['id']}?version={unopened['version']}", status=204)
+    advisor.request("GET", f"people/{unopened['id']}", status=404, code="NOT_FOUND")
+
+    secretary.request("POST", "people", {"name": "无权建档", "kind": "student"}, status=403, code="FORBIDDEN")
+    secretary.request("POST", "people", {"name": "无权字段", "kind": "external", "phone": "13900000001"},
+                      status=403, code="FORBIDDEN")
+    external = create(secretary, student["name"], "external", affiliation="启明大学")
+    external_path = f"people/{external['id']}"
+    secretary.request("PATCH", external_path, {"version": external["version"], "phone": "13900000001"},
+                      status=403, code="FORBIDDEN")
+    external = secretary.request("PATCH", external_path, {"version": external["version"], "affiliation": "启明研究院"})
+    identity["check_clipped"](external)
+    expected_external = {"id": external["id"], "name": student["name"], "kind": "external", "inGroup": False,
+                         "affiliation": "启明研究院"}
+    contributors = student_client.request("GET", f"people/contributor-candidates?name={quote(student['name'])}")
+    assert expected_external in contributors
+    assert {contributor["id"] for contributor in contributors} == {student["id"], external["id"]}
+    assert graduate_id in {item["id"] for item in advisor.request("GET", "people/contributor-candidates")}
+    for contributor in contributors:
+        identity["check_clipped"](contributor)
+    identity["check_candidates"](advisor, student, other)
+    advisor.request("POST", "meetings", {"heldDate": "2026-12-08", "title": "外部作者排期",
+                                        "attendeeIds": [external["id"]]}, status=422, code="INVALID_FIELDS")
+    meeting = advisor.request("POST", "meetings", {"heldDate": "2026-12-08", "title": "组会", "attendeeIds": [student["id"]]}, status=201)
+    advisor.request("POST", f"meetings/{meeting['id']}/presentations", {"presenterId": external["id"], "kind": "work"},
+                    status=409, code="PRESENTER_INELIGIBLE")
+
+    # Assigning and deleting one free direction cannot both succeed.
+    free = admin.request("POST", "directions", {"name": "并发归属"}, status=201)
+    with ThreadPoolExecutor(max_workers=2) as workers:
+        attach = workers.submit(advisor.request, "PATCH", student_path,
+                                {"version": transfer["version"], "directionId": free["id"]}, status=(200, 422))
+        delete = workers.submit(admin.request, "DELETE", f"directions/{free['id']}?version=1", status=(204, 409))
+        attached, deleted = attach.result(), delete.result()
+    if attached.get("directionId") == free["id"]:
+        assert deleted["code"] == "DIRECTION_REFERENCED"
+    else:
+        assert attached["code"] == "INVALID_FIELDS" and deleted is None
+    assert query(db, """SELECT count(*) FROM pg_constraint
+        WHERE conrelid='labtrack.person'::regclass AND confrelid='labtrack.direction'::regclass
+        AND contype='f' AND convalidated AND confdeltype IN ('a', 'r')""") == "1"
+    assert query(db, """SELECT count(*) FROM pg_constraint WHERE conrelid='labtrack.direction'::regclass
+        AND contype='u' AND pg_get_constraintdef(oid)='UNIQUE (name)'""") == "1"
+
+
+if __name__ == "__main__":
+    if len(sys.argv) > 2 or not __debug__:
+        sys.exit("usage: tools/test-run tools/test-member-directory [SERVER_BINARY] (Python assertions enabled)")
+    db, origin = identity["lease_config"]()
+    binary = Path(sys.argv[1] if len(sys.argv) == 2 else "bin/labtrack-server").resolve(strict=True)
+    with identity["running"](binary, origin) as sha:
+        roster(binary, db, origin)
+    print("verified member directory", sha, origin)
