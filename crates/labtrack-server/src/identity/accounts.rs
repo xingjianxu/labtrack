@@ -264,7 +264,7 @@ async fn change_role(
 pub async fn bootstrap_admin(app: App, args: Vec<String>) -> Result<()> {
     let mut tx = app.write().await.map_err(cli_error)?;
     let exists:bool=sqlx::query_scalar("SELECT EXISTS(SELECT FROM labtrack.account a JOIN labtrack.person p ON p.id=a.person_id
-        JOIN labtrack.account_role r ON r.account_id=a.id WHERE a.enabled AND p.in_group AND r.role='admin'
+        JOIN labtrack.account_role r ON r.account_id=a.id WHERE a.enabled AND p.in_group AND p.profile_complete AND r.role='admin'
         AND (a.password_hash IS NOT NULL OR EXISTS(SELECT FROM labtrack.password_setup s WHERE s.account_id=a.id AND s.consumed_at IS NULL AND s.expires_at>clock_timestamp())))")
         .fetch_one(&mut *tx).await?;
     ensure!(!exists, "已有可用的在组管理员");

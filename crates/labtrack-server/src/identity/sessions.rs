@@ -80,10 +80,14 @@ pub async fn login(State(app): State<App>, Body(input): Body<Login>) -> ApiResul
     .bind(normalized)
     .fetch_optional(&app.pool)
     .await?;
+    let hash = credential
+        .as_ref()
+        .map_or(credentials::DUMMY_HASH, |(_, hash)| hash.as_str());
+    let verified = credentials::verify(input.password, hash.to_owned()).await?;
     let Some((id, encoded)) = credential else {
         return denied(&app, None).await;
     };
-    if !credentials::verify(input.password, encoded.clone()).await? {
+    if !verified {
         return denied(&app, Some(id)).await;
     }
     let mut tx = app.write().await?;

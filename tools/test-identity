@@ -174,6 +174,12 @@ def check_accounts(binary, db, origin):
     visitor.request("POST", SETUP, payload, status=204)
     admin = Client(origin)
     audit_secrets.append(login(admin, "admin@example.test", password, owner_person, "full"))
+    failures = [
+        visitor.request("POST", "session", {"email": email, "password": "no-account"},
+                        status=401, code="INVALID_CREDENTIALS")
+        for email in ("unknown@example.test", "admin@example.test")
+    ]
+    assert failures[0] == failures[1]
     admin.request("POST", "people", {"name": "不应创建", "kind": "staff"},
                   status=403, code="ORIGIN_DENIED", headers={"Origin": "https://example.invalid"})
 
@@ -274,6 +280,18 @@ def check_accounts(binary, db, origin):
     query(db, f"UPDATE labtrack.person SET in_group=false WHERE id='{b_id}'")
     check_candidates(advisors[0], student_a)
     assert namesake.request("GET", "session")["access"] == "departed_read_only"
+    pending = create(admin, "资料待补的管理员", "student")
+    pending_email = "pending.admin@example.test"
+    pending_password = secrets.token_urlsafe(24)
+    opened = open_account(admin, pending, pending_email)
+    setup = setup_payload(opened, pending_password, origin)
+    visitor.request("POST", SETUP, setup, status=204)
+    role(admin, opened["account"], "admin", "PUT")
+    gated = Client(origin)
+    audit_secrets.extend((pending_password, setup["token"],
+                          login(gated, pending_email, pending_password, pending["id"], "complete_profile")))
+    assert "admin" in gated.request("GET", "session")["effective"]["roles"]
+    gated.request("POST", "people", {"name": "待补资料拒绝", "kind": "staff"}, status=403, code="PROFILE_REQUIRED")
     query(db, f"UPDATE labtrack.person SET in_group=false WHERE id='{owner_person}'")
     assert admin.request("GET", "session")["access"] == "departed_read_only"
     admin.request("POST", "people", {"name": "离组拒绝", "kind": "staff"}, status=403)

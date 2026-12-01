@@ -7,6 +7,9 @@ use sha2::{Digest, Sha256};
 use std::sync::Arc;
 use tokio::sync::{OnceCell, Semaphore};
 
+// Used only for verification when no eligible account has a password. Matches the creation cost.
+pub const DUMMY_HASH: &str = "$argon2id$v=19$m=19456,t=2,p=1$bGFidHJhY2stZHVtbXktMA$HvucYYLEIdvKux+WUI9rjJodgjBm/Z8L35QiIfWMXfQ";
+
 // Bound the memory consumed by simultaneous Argon2 jobs independently of the DB pool.
 static HASH_JOBS: OnceCell<Arc<Semaphore>> = OnceCell::const_new();
 
