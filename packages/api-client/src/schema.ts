@@ -45,7 +45,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** 读取真实与有效身份及当前访问范围 */
+        /**
+         * 读取真实与有效身份及当前访问范围
+         * @description 切换失效时返回 403 IMPERSONATION_INVALID，须显式退出切换。真实会话本身无效时返回 401，须重新登录。
+         */
         get: operations["getSession"];
         put?: never;
         /** 使用邮箱和密码建立会话 */
@@ -68,7 +71,7 @@ export interface paths {
         put?: never;
         /**
          * 使用绑定指定人员的一次性链接设密
-         * @description 页面从链接片段读取 personId 和 token。仅绑定匹配、未过期且未消费的令牌可以设密。成功后使用邮箱密码登录。
+         * @description 页面从链接片段读取 personId 和 token。仅绑定匹配、未过期且未消费的令牌可以设密。成功后使用邮箱密码登录。请求携带正在切换身份的会话时拒绝设密。
          */
         post: operations["setInitialPassword"];
         delete?: never;
@@ -121,6 +124,153 @@ export interface paths {
         post?: never;
         /** 管理员移除兼任角色，已有会话下次请求按新权限执行 */
         delete: operations["removeRole"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/me/password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * 已登录成员凭旧密码自主改密
+         * @description 须使用本人会话。在组学生需先完成首登资料。已离组成员可凭旧密码改密，并保留离组只读业务范围。成功后立即撤销本人其他旧会话。
+         */
+        put: operations["changeOwnPassword"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/accounts/{accountId}/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * 管理员启用或禁用账号
+         * @description 禁用立即撤销该账号全部会话，启用后须重新登录。人员在组状态保留。
+         */
+        put: operations["setAccountStatus"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/accounts/{accountId}/sessions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** 管理员强制指定账号的全部会话下线 */
+        delete: operations["revokeAccountSessions"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/accounts/{accountId}/password-resets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 管理员向指定账号发放一次性限时重置链接
+         * @description 限已启用且已设密的账号，重发时作废旧重置链接。链接以配置中的统一对外地址生成。
+         */
+        post: operations["issuePasswordReset"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/password-resets": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 成员使用有效重置链接设置新密码
+         * @description 服务端通过令牌识别绑定账号，成功时原子消费令牌并撤销全部旧会话。无需登录；若请求携带正在切换身份的会话，则拒绝修改凭据。
+         */
+        post: operations["resetPassword"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/session/impersonation": {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 管理员在当前真实会话内切换有效身份
+         * @description 仅本人持有 full 访问范围的在组管理员会话可发起切换。兼任管理员但首登资料未齐的在组学生收到 403 PROFILE_REQUIRED。仅服务端会话决定真实身份，切换绑定该会话。每次访问按目标当前资格授权，已离组目标只读。真实账号失去在组管理员资格，或目标被强制下线、禁用或获管理员角色，均使该切换失效。业务接口与 GET /api/session 返回 403 IMPERSONATION_INVALID，拒绝原请求，直到显式退出切换。真实会话本身过期、被撤销或禁用时返回 401。
+         */
+        post: operations["startImpersonation"];
+        /**
+         * 结束当前会话的身份切换并恢复本人
+         * @description 仅校验真实会话和来源。即使切换已失效、目标受首登门槛限制或本人已离组，仍可退出并取得本人当前权限。真实会话无效须重新登录。
+         */
+        delete: operations["endImpersonation"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/audit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 管理员按身份、时间和结果追查登录与操作日志
+         * @description 条件同时生效，按事件 ID 降序返回。未知登录者的身份字段为空。游标为上一页最后的 ID。
+         */
+        get: operations["listAuditEvents"];
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -971,6 +1121,25 @@ export interface components {
             id: string;
             version: components["schemas"]["Revision"];
             roles: components["schemas"]["Roles"];
+            enabled?: boolean;
+        };
+        /** Format: password */
+        NewPassword: string;
+        /** @enum {string} */
+        Result: "success" | "denied";
+        EventId: string;
+        Event: {
+            id: components["schemas"]["EventId"];
+            /** Format: date-time */
+            occurredAt: string;
+            /** Format: uuid */
+            realAccountId: string | null;
+            /** Format: uuid */
+            effectiveAccountId: string | null;
+            action: string;
+            /** Format: uuid */
+            targetId: string | null;
+            result: components["schemas"]["Result"];
         };
         /** @enum {string} */
         Kind: "student" | "advisor" | "staff" | "external";
@@ -1388,10 +1557,26 @@ export interface components {
                  *       "version": 2,
                  *       "roles": [
                  *         "secretary"
-                 *       ]
+                 *       ],
+                 *       "enabled": true
                  *     }
                  */
                 "application/json": components["schemas"]["Account"];
+            };
+        };
+        /** @description 目标账号不适用，或重置令牌无效、过期、已被替换或已消费。 */
+        ResetUnavailable: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "code": "RESET_UNAVAILABLE",
+                 *       "message": "无法使用此重置链接"
+                 *     }
+                 */
+                "application/json": components["schemas"]["ApiError"];
             };
         };
         /** @description 按当前有效身份裁剪的档案及其版本。 */
@@ -1645,6 +1830,7 @@ export interface components {
          * @example https://wlab.132140.xyz:15101
          */
         Origin: string;
+        AccountId: string;
         FileId: string;
         /** @description 由业务域注册的归属类型标识。 */
         Domain: components["schemas"]["DomainKey"];
@@ -1752,6 +1938,21 @@ export interface operations {
         responses: {
             200: components["responses"]["Session"];
             401: components["responses"]["Unauthorized"];
+            /** @description 当前切换已失效。 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "IMPERSONATION_INVALID",
+                     *       "message": "当前代办身份已失效，请退出切换"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
         };
     };
     login: {
@@ -1879,7 +2080,7 @@ export interface operations {
                 };
                 content?: never;
             };
-            403: components["responses"]["OriginDenied"];
+            403: components["responses"]["Forbidden"];
             /** @description 令牌无效、已消费、过期或人员不匹配。原档案和账号保持原绑定。 */
             409: {
                 headers: {
@@ -2024,6 +2225,378 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["VersionConflict"];
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    changeOwnPassword: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "currentPassword": "sample-current-only",
+                 *       "newPassword": "sample-new-only"
+                 *     }
+                 */
+                "application/json": {
+                    /** Format: password */
+                    currentPassword: string;
+                    newPassword: components["schemas"]["NewPassword"];
+                };
+            };
+        };
+        responses: {
+            /** @description 新密码已生效，当前会话继续有效。 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description 旧密码错误、首登资料待补、正在切换身份或来源无效。 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    setAccountStatus: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path: {
+                accountId: components["parameters"]["AccountId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "enabled": false,
+                 *       "version": 2
+                 *     }
+                 */
+                "application/json": {
+                    enabled: boolean;
+                    version: components["schemas"]["Revision"];
+                };
+            };
+        };
+        responses: {
+            /** @description 返回账号最新的启用状态与版本。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "id": "9ebb8cac-01aa-46a3-bdec-19a151b11341",
+                     *       "version": 3,
+                     *       "roles": [],
+                     *       "enabled": false
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Account"] & {
+                        enabled: boolean;
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description 账号版本已变、尝试禁用自己或最后一位有效管理员。 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    revokeAccountSessions: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path: {
+                accountId: components["parameters"]["AccountId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 所有旧会话在下一次请求时立即失效。 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    issuePasswordReset: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path: {
+                accountId: components["parameters"]["AccountId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 管理员可线下交付此链接；仅本次响应返回令牌。 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "resetUrl": "https://wlab.132140.xyz:15101/reset-password#token=sample-only",
+                     *       "expiresAt": "2026-12-02T08:00:00Z"
+                     *     }
+                     */
+                    "application/json": {
+                        /** Format: uri */
+                        resetUrl: string;
+                        /** Format: date-time */
+                        expiresAt: string;
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["ResetUnavailable"];
+        };
+    };
+    resetPassword: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "token": "sample-only",
+                 *       "newPassword": "sample-new-only"
+                 *     }
+                 */
+                "application/json": {
+                    token: string;
+                    newPassword: components["schemas"]["NewPassword"];
+                };
+            };
+        };
+        responses: {
+            /** @description 密码已重置，须重新登录。 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["ResetUnavailable"];
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    startImpersonation: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "targetAccountId": "9ebb8cac-01aa-46a3-bdec-19a151b11341"
+                 *     }
+                 */
+                "application/json": {
+                    /** Format: uuid */
+                    targetAccountId: string;
+                };
+            };
+        };
+        responses: {
+            /** @description 真实身份保留，返回切换后的有效身份与访问范围。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "real": {
+                     *         "accountId": "35814b46-0c03-4285-85fc-541f66a1af84",
+                     *         "personId": "48d38c68-932b-45c3-9a6a-6a228815575c",
+                     *         "name": "周明",
+                     *         "kind": "staff",
+                     *         "inGroup": true,
+                     *         "roles": [
+                     *           "admin"
+                     *         ]
+                     *       },
+                     *       "effective": {
+                     *         "accountId": "9ebb8cac-01aa-46a3-bdec-19a151b11341",
+                     *         "personId": "7e20680e-e8f4-4a08-a3ba-f3c4d318f721",
+                     *         "name": "林宁",
+                     *         "kind": "student",
+                     *         "inGroup": false,
+                     *         "roles": []
+                     *       },
+                     *       "access": "departed_read_only"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Session"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description 真实会话首登资料待补、非在组管理员、嵌套、自切换、禁用目标、管理员目标或无效请求来源。 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    endImpersonation: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["Session"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["OriginDenied"];
+        };
+    };
+    listAuditEvents: {
+        parameters: {
+            query?: {
+                kind?: "login" | "operation";
+                result?: components["schemas"]["Result"];
+                realAccountId?: string;
+                effectiveAccountId?: string;
+                targetId?: string;
+                /** @description 含起点 */
+                from?: string;
+                /** @description 不含终点 */
+                until?: string;
+                beforeId?: components["schemas"]["EventId"];
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 符合条件的日志页。没有更多结果时 nextBeforeId 为空。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "items": [
+                     *         {
+                     *           "id": "19",
+                     *           "occurredAt": "2026-12-01T08:00:00Z",
+                     *           "realAccountId": null,
+                     *           "effectiveAccountId": null,
+                     *           "action": "login",
+                     *           "targetId": "9ebb8cac-01aa-46a3-bdec-19a151b11341",
+                     *           "result": "denied"
+                     *         }
+                     *       ],
+                     *       "nextBeforeId": null
+                     *     }
+                     */
+                    "application/json": {
+                        items: components["schemas"]["Event"][];
+                        nextBeforeId: components["schemas"]["EventId"] | null;
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
             422: components["responses"]["InvalidFields"];
         };
     };

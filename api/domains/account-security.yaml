@@ -1,0 +1,253 @@
+status:
+  put:
+    operationId: setAccountStatus
+    summary: 管理员启用或禁用账号
+    description: 禁用立即撤销该账号全部会话，启用后须重新登录。人员在组状态保留。
+    parameters:
+      - {$ref: '#/parameters/AccountId'}
+      - {$ref: '../openapi.yaml#/components/parameters/Origin'}
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [enabled, version]
+            properties:
+              enabled: {type: boolean}
+              version: {$ref: '../openapi.yaml#/components/schemas/Revision'}
+          example: {enabled: false, version: 2}
+    responses:
+      '200':
+        description: 返回账号最新的启用状态与版本。
+        content:
+          application/json:
+            schema:
+              allOf:
+                - {$ref: './identity.yaml#/schemas/Account'}
+                - type: object
+                  required: [enabled]
+                  properties:
+                    enabled: {type: boolean}
+            example: {id: 9ebb8cac-01aa-46a3-bdec-19a151b11341, version: 3, roles: [], enabled: false}
+      '401': {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
+      '403': {$ref: '../openapi.yaml#/components/responses/Forbidden'}
+      '404': {$ref: '../openapi.yaml#/components/responses/NotFound'}
+      '409':
+        description: 账号版本已变、尝试禁用自己或最后一位有效管理员。
+        content:
+          application/json:
+            schema: {$ref: '../openapi.yaml#/components/schemas/ApiError'}
+            examples:
+              stale: {value: {code: STALE_VERSION, message: 记录已更新，请刷新}}
+              protected: {value: {code: ACCOUNT_PROTECTED, message: 不能禁用本人或最后一位有效管理员}}
+      '422': {$ref: '../openapi.yaml#/components/responses/InvalidFields'}
+sessions:
+  delete:
+    operationId: revokeAccountSessions
+    summary: 管理员强制指定账号的全部会话下线
+    parameters:
+      - {$ref: '#/parameters/AccountId'}
+      - {$ref: '../openapi.yaml#/components/parameters/Origin'}
+    responses:
+      '204': {description: 所有旧会话在下一次请求时立即失效。}
+      '401': {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
+      '403': {$ref: '../openapi.yaml#/components/responses/Forbidden'}
+      '404': {$ref: '../openapi.yaml#/components/responses/NotFound'}
+ownPassword:
+  put:
+    operationId: changeOwnPassword
+    summary: 已登录成员凭旧密码自主改密
+    description: 须使用本人会话。在组学生需先完成首登资料。已离组成员可凭旧密码改密，并保留离组只读业务范围。成功后立即撤销本人其他旧会话。
+    parameters:
+      - {$ref: '../openapi.yaml#/components/parameters/Origin'}
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [currentPassword, newPassword]
+            properties:
+              currentPassword: {type: string, format: password, minLength: 1, writeOnly: true}
+              newPassword: {$ref: '#/schemas/NewPassword'}
+          example: {currentPassword: sample-current-only, newPassword: sample-new-only}
+    responses:
+      '204': {description: 新密码已生效，当前会话继续有效。}
+      '401': {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
+      '403':
+        description: 旧密码错误、首登资料待补、正在切换身份或来源无效。
+        content:
+          application/json:
+            schema: {$ref: '../openapi.yaml#/components/schemas/ApiError'}
+            examples:
+              firstLogin: {value: {code: PROFILE_REQUIRED, message: 请先补齐本人资料}}
+              password: {value: {code: PASSWORD_MISMATCH, message: 当前密码无效}}
+              switched: {value: {code: FORBIDDEN, message: 切换身份期间无法修改密码}}
+              origin: {value: {code: ORIGIN_DENIED, message: 请求来源无效}}
+      '422': {$ref: '../openapi.yaml#/components/responses/InvalidFields'}
+issueReset:
+  post:
+    operationId: issuePasswordReset
+    summary: 管理员向指定账号发放一次性限时重置链接
+    description: 限已启用且已设密的账号，重发时作废旧重置链接。链接以配置中的统一对外地址生成。
+    parameters:
+      - {$ref: '#/parameters/AccountId'}
+      - {$ref: '../openapi.yaml#/components/parameters/Origin'}
+    responses:
+      '201':
+        description: 管理员可线下交付此链接；仅本次响应返回令牌。
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [resetUrl, expiresAt]
+              properties:
+                resetUrl: {type: string, format: uri}
+                expiresAt: {type: string, format: date-time}
+            example:
+              resetUrl: 'https://wlab.132140.xyz:15101/reset-password#token=sample-only'
+              expiresAt: '2026-12-02T08:00:00Z'
+      '401': {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
+      '403': {$ref: '../openapi.yaml#/components/responses/Forbidden'}
+      '404': {$ref: '../openapi.yaml#/components/responses/NotFound'}
+      '409': {$ref: '#/responses/ResetUnavailable'}
+consumeReset:
+  post:
+    operationId: resetPassword
+    summary: 成员使用有效重置链接设置新密码
+    description: 服务端通过令牌识别绑定账号，成功时原子消费令牌并撤销全部旧会话。无需登录；若请求携带正在切换身份的会话，则拒绝修改凭据。
+    security: []
+    parameters:
+      - {$ref: '../openapi.yaml#/components/parameters/Origin'}
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [token, newPassword]
+            properties:
+              token: {type: string, minLength: 1, writeOnly: true}
+              newPassword: {$ref: '#/schemas/NewPassword'}
+          example: {token: sample-only, newPassword: sample-new-only}
+    responses:
+      '204': {description: 密码已重置，须重新登录。}
+      '403': {$ref: '../openapi.yaml#/components/responses/Forbidden'}
+      '409': {$ref: '#/responses/ResetUnavailable'}
+      '422': {$ref: '../openapi.yaml#/components/responses/InvalidFields'}
+impersonation:
+  parameters:
+    - {$ref: '../openapi.yaml#/components/parameters/Origin'}
+  post:
+    operationId: startImpersonation
+    summary: 管理员在当前真实会话内切换有效身份
+    description: 仅本人持有 full 访问范围的在组管理员会话可发起切换。兼任管理员但首登资料未齐的在组学生收到 403 PROFILE_REQUIRED。仅服务端会话决定真实身份，切换绑定该会话。每次访问按目标当前资格授权，已离组目标只读。真实账号失去在组管理员资格，或目标被强制下线、禁用或获管理员角色，均使该切换失效。业务接口与 GET /api/session 返回 403 IMPERSONATION_INVALID，拒绝原请求，直到显式退出切换。真实会话本身过期、被撤销或禁用时返回 401。
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [targetAccountId]
+            properties:
+              targetAccountId: {type: string, format: uuid}
+          example: {targetAccountId: 9ebb8cac-01aa-46a3-bdec-19a151b11341}
+    responses:
+      '200':
+        description: 真实身份保留，返回切换后的有效身份与访问范围。
+        content:
+          application/json:
+            schema: {$ref: './identity.yaml#/schemas/Session'}
+            example:
+              real: {accountId: 35814b46-0c03-4285-85fc-541f66a1af84, personId: 48d38c68-932b-45c3-9a6a-6a228815575c, name: 周明, kind: staff, inGroup: true, roles: [admin]}
+              effective: {accountId: 9ebb8cac-01aa-46a3-bdec-19a151b11341, personId: 7e20680e-e8f4-4a08-a3ba-f3c4d318f721, name: 林宁, kind: student, inGroup: false, roles: []}
+              access: departed_read_only
+      '401': {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
+      '403':
+        description: 真实会话首登资料待补、非在组管理员、嵌套、自切换、禁用目标、管理员目标或无效请求来源。
+        content:
+          application/json:
+            schema: {$ref: '../openapi.yaml#/components/schemas/ApiError'}
+            examples:
+              firstLogin: {value: {code: PROFILE_REQUIRED, message: 请先补齐本人资料}}
+              forbidden: {value: {code: FORBIDDEN, message: 无权切换至此身份}}
+              origin: {value: {code: ORIGIN_DENIED, message: 请求来源无效}}
+      '404': {$ref: '../openapi.yaml#/components/responses/NotFound'}
+      '422': {$ref: '../openapi.yaml#/components/responses/InvalidFields'}
+  delete:
+    operationId: endImpersonation
+    summary: 结束当前会话的身份切换并恢复本人
+    description: 仅校验真实会话和来源。即使切换已失效、目标受首登门槛限制或本人已离组，仍可退出并取得本人当前权限。真实会话无效须重新登录。
+    responses:
+      '200': {$ref: './identity.yaml#/responses/Session'}
+      '401': {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
+      '403': {$ref: './identity.yaml#/responses/OriginDenied'}
+audit:
+  get:
+    operationId: listAuditEvents
+    summary: 管理员按身份、时间和结果追查登录与操作日志
+    description: 条件同时生效，按事件 ID 降序返回。未知登录者的身份字段为空。游标为上一页最后的 ID。
+    parameters:
+      - {in: query, name: kind, schema: {type: string, enum: [login, operation]}}
+      - {in: query, name: result, schema: {$ref: '#/schemas/Result'}}
+      - {in: query, name: realAccountId, schema: {type: string, format: uuid}}
+      - {in: query, name: effectiveAccountId, schema: {type: string, format: uuid}}
+      - {in: query, name: targetId, schema: {type: string, format: uuid}}
+      - {in: query, name: from, description: 含起点, schema: {type: string, format: date-time}}
+      - {in: query, name: until, description: 不含终点, schema: {type: string, format: date-time}}
+      - {in: query, name: beforeId, schema: {$ref: '#/schemas/EventId'}}
+      - {in: query, name: limit, schema: {type: integer, minimum: 1, maximum: 100, default: 50}}
+    responses:
+      '200':
+        description: 符合条件的日志页。没有更多结果时 nextBeforeId 为空。
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [items, nextBeforeId]
+              properties:
+                items: {type: array, items: {$ref: '#/schemas/Event'}}
+                nextBeforeId: {oneOf: [{$ref: '#/schemas/EventId'}, {type: 'null'}]}
+            example:
+              items:
+                - {id: '19', occurredAt: '2026-12-01T08:00:00Z', realAccountId: null, effectiveAccountId: null, action: login, targetId: 9ebb8cac-01aa-46a3-bdec-19a151b11341, result: denied}
+              nextBeforeId: null
+      '401': {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
+      '403': {$ref: '../openapi.yaml#/components/responses/Forbidden'}
+      '422': {$ref: '../openapi.yaml#/components/responses/InvalidFields'}
+parameters:
+  AccountId:
+    in: path
+    name: accountId
+    required: true
+    schema: {type: string, format: uuid}
+schemas:
+  NewPassword: {type: string, format: password, minLength: 8, maxLength: 128, writeOnly: true}
+  EventId: {type: string, pattern: '^[1-9][0-9]*$'}
+  Result: {type: string, enum: [success, denied]}
+  Event:
+    type: object
+    additionalProperties: false
+    required: [id, occurredAt, realAccountId, effectiveAccountId, action, targetId, result]
+    properties:
+      id: {$ref: '#/schemas/EventId'}
+      occurredAt: {type: string, format: date-time}
+      realAccountId: {type: [string, 'null'], format: uuid}
+      effectiveAccountId: {type: [string, 'null'], format: uuid}
+      action: {type: string}
+      targetId: {type: [string, 'null'], format: uuid}
+      result: {$ref: '#/schemas/Result'}
+responses:
+  ResetUnavailable:
+    description: 目标账号不适用，或重置令牌无效、过期、已被替换或已消费。
+    content:
+      application/json:
+        schema: {$ref: '../openapi.yaml#/components/schemas/ApiError'}
+        example: {code: RESET_UNAVAILABLE, message: 无法使用此重置链接}

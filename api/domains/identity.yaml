@@ -2,9 +2,16 @@ session:
   get:
     operationId: getSession
     summary: 读取真实与有效身份及当前访问范围
+    description: 切换失效时返回 403 IMPERSONATION_INVALID，须显式退出切换。真实会话本身无效时返回 401，须重新登录。
     responses:
       '200': {$ref: '#/responses/Session'}
       '401': {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
+      '403':
+        description: 当前切换已失效。
+        content:
+          application/json:
+            schema: {$ref: '../openapi.yaml#/components/schemas/ApiError'}
+            example: {code: IMPERSONATION_INVALID, message: 当前代办身份已失效，请退出切换}
   post:
     operationId: login
     summary: 使用邮箱和密码建立会话
@@ -61,7 +68,7 @@ passwordSetup:
   post:
     operationId: setInitialPassword
     summary: 使用绑定指定人员的一次性链接设密
-    description: 页面从链接片段读取 personId 和 token。仅绑定匹配、未过期且未消费的令牌可以设密。成功后使用邮箱密码登录。
+    description: 页面从链接片段读取 personId 和 token。仅绑定匹配、未过期且未消费的令牌可以设密。成功后使用邮箱密码登录。请求携带正在切换身份的会话时拒绝设密。
     security: []
     parameters:
       - {$ref: '../openapi.yaml#/components/parameters/Origin'}
@@ -80,7 +87,7 @@ passwordSetup:
           example: {personId: 7e20680e-e8f4-4a08-a3ba-f3c4d318f721, token: sample-only, password: example-only-password}
     responses:
       '204': {description: 凭据已设置，链接已消费。}
-      '403': {$ref: '#/responses/OriginDenied'}
+      '403': {$ref: '../openapi.yaml#/components/responses/Forbidden'}
       '409':
         description: 令牌无效、已消费、过期或人员不匹配。原档案和账号保持原绑定。
         content:
@@ -188,6 +195,7 @@ schemas:
       id: {type: string, format: uuid}
       version: {$ref: '../openapi.yaml#/components/schemas/Revision'}
       roles: {$ref: '#/schemas/Roles'}
+      enabled: {type: boolean}
   Actor:
     type: object
     additionalProperties: false
@@ -235,4 +243,4 @@ responses:
     content:
       application/json:
         schema: {$ref: '#/schemas/Account'}
-        example: {id: 9ebb8cac-01aa-46a3-bdec-19a151b11341, version: 2, roles: [secretary]}
+        example: {id: 9ebb8cac-01aa-46a3-bdec-19a151b11341, version: 2, roles: [secretary], enabled: true}
