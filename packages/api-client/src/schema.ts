@@ -2711,6 +2711,12 @@ export interface components {
             publicationMonth: components["schemas"]["Month"] | null;
             authors: components["schemas"]["PublicationAuthor"][];
             venue: components["schemas"]["PublicationVenue"] | null;
+            /** @description 已选择载体时随可读论文返回名称，会议届次同时给出所属系列 ID 以再次编辑。无载体时省略。 */
+            venueDisplay?: {
+                name: string;
+                /** Format: uuid */
+                conferenceId?: string;
+            };
             projects: {
                 /** Format: uuid */
                 id: string;
@@ -3556,6 +3562,10 @@ export interface components {
                  *       "venue": {
                  *         "kind": "edition",
                  *         "id": "5c0a1e18-38f1-4022-a486-88c9e8659503"
+                 *       },
+                 *       "venueDisplay": {
+                 *         "name": "语言技术会议 · 2026 · 首届",
+                 *         "conferenceId": "7aa52cc0-27b1-44b1-a063-620630686536"
                  *       },
                  *       "projects": [
                  *         {
