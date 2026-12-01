@@ -3,3 +3,5 @@ packages:
   - packages/*
 allowBuilds:
   core-js: false
+minimumReleaseAgeExclude:
+  - '@bixlab/mtone@2.0.0'
