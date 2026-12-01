@@ -1,0 +1,169 @@
+#!/usr/bin/env -S python3 -B
+"""Verify deadline decisions and task transfers across real accounts and HTTP requests."""
+from concurrent.futures import ThreadPoolExecutor
+import json
+import os
+from pathlib import Path
+import runpy
+import sys
+
+from host_db import query
+
+materials = runpy.run_path(str(Path(__file__).with_name("test-task-materials")))
+identity = materials["identity"]
+meetings = materials["meetings"]
+
+
+def exercise(binary, db, origin):
+    admin, _ = meetings["bootstrap_admin"](binary, origin)
+
+    def member(name, kind, tag):
+        person = admin.request("POST", "people", {"name": name, "kind": kind}, status=201)
+        client, account = meetings["setup_account"](
+            admin, origin, person["id"], person["version"], f"{tag}@example.test", complete_student=kind == "student")
+        return client, person["id"], account
+
+    student, first, first_account = member("学生甲", "student", "first")
+    successor, second, successor_account = member("学生乙", "student", "second")
+    mentor, teacher, mentor_account = member("导师甲", "advisor", "mentor")
+    peer, _, _ = member("导师乙", "advisor", "peer")
+    initial = mentor.request("POST", "tasks", {"title": "改期与转派", "assigneeId": first, "dueDate": "2026-12-08"}, status=201)
+    task_id = initial["task"]["id"]
+    path = f"tasks/{task_id}"
+    requests = path + "/deadline-requests"
+
+    def version():
+        return mentor.request("GET", path)["task"]["version"]
+
+    def request(actor, date, **kwargs):
+        return actor.request("POST", requests, {"version": version(), "requestedDueDate": date, "note": "等待仪器"}, **kwargs)
+
+    def counts():
+        return [actor.request("GET", "notifications")["unreadCount"] for actor in (student, successor, mentor, peer, admin)]
+
+    def delta(before):
+        return [n - old for n, old in zip(counts(), before)]
+
+    before = counts()
+    submission = request(student, "2026-12-18", status=201)
+    pending = submission["pendingDeadlineRequest"]
+    decision = requests + "/" + pending["id"] + "/decision"
+    assert pending["originalDueDate"] == "2026-12-08" and pending["applicant"]["id"] == first
+    assert pending["note"] == "等待仪器" and delta(before) == [0, 0, 1, 1, 0]
+    request(student, "2026-12-20", status=409, code="DEADLINE_REQUEST_PENDING")
+    request(successor, "2026-12-20", status=404, code="NOT_FOUND")
+    student.request("POST", decision, {"version": version(), "outcome": "approved"}, status=403, code="FORBIDDEN")
+    mentor.request("PATCH", path, {"version": version(), "dueDate": "2026-12-10"})
+    for actor in (mentor, peer, admin):
+        [todo] = actor.request("GET", "todos")
+        assert todo["requestId"] == pending["id"] and todo["currentDueDate"] == "2026-12-10"
+        assert todo["kind"] == "task_deadline_request" and todo["requestedDueDate"] == "2026-12-18"
+    mentor.request("PUT", "notifications/read-all")
+    assert mentor.request("GET", "todos")[0]["requestId"] == pending["id"]
+    assert student.request("GET", "todos") == []
+    before = counts()
+    old_version = version()
+
+    def approve(actor):
+        result = actor.request("POST", decision, {"version": old_version, "outcome": "approved"}, status=(200, 409))
+        return actor.status, result
+
+    with ThreadPoolExecutor(2) as workers:
+        responses = dict(workers.map(approve, (mentor, peer)))
+    assert responses[409]["code"] == "DEADLINE_REQUEST_CLOSED"
+    accepted = responses[200]
+    assert accepted["timeline"][-1]["deadline"] == {
+        "requestId": pending["id"], "beforeDueDate": "2026-12-10", "afterDueDate": "2026-12-18", "requestedDueDate": "2026-12-18"}
+    assert accepted["task"]["dueDate"] == "2026-12-18" and "pendingDeadlineRequest" not in accepted
+    assert sorted(delta(before)[2:4]) == [0, 1] and delta(before)[:2] == [1, 0]
+    assert mentor.request("GET", "todos") == []
+    request(student, "2026-12-18", status=422, code="INVALID_FIELDS")
+    student.request("POST", path + "/status", {"version": version(), "status": "in_progress"})
+    log = student.request("POST", path + "/logs", {"blocks": materials["document"]("前任记录")}, status=201)
+    body = materials["fixture_pdf"]("handoff")
+    files = f"/api/file-owners/task/{task_id}/student_material/files"
+    uploaded, _ = materials["raw_request"](student, "POST", files + "?filename=handoff.pdf", 201, body)
+    file_id = json.loads(uploaded)["id"]
+    student.request("POST", path + "/status", {"version": version(), "status": "pending_review"})
+    again = request(student, "2026-12-20", status=201)["pendingDeadlineRequest"]["id"]
+    handoff = path + "/reassign"
+    mentor.request("POST", handoff, {"version": version(), "assigneeId": first}, status=422, code="ASSIGNEE_INELIGIBLE")
+    unopened = admin.request("POST", "people", {"name": "尚未开户", "kind": "student"}, status=201)["id"]
+    for disqualified in (unopened, teacher):
+        mentor.request("POST", handoff, {"version": version(), "assigneeId": disqualified}, status=422, code="ASSIGNEE_INELIGIBLE")
+    student.request("POST", handoff, {"version": version(), "assigneeId": second}, status=403, code="FORBIDDEN")
+    mentor.request("POST", handoff, {"version": old_version, "assigneeId": second}, status=409, code="STALE_VERSION")
+    before = counts()
+    transferred = mentor.request("POST", handoff, {"version": version(), "assigneeId": second})
+    assert delta(before) == [1, 1, 0, 1, 0] and "pendingDeadlineRequest" not in transferred
+    event = transferred["timeline"][-1]
+    assert event["actor"]["id"] == teacher and event["assignee"]["id"] == second
+    assert event["reassignment"]["previousAssignee"]["id"] == first and event["reassignment"]["closedRequestId"] == again
+    assert transferred["task"]["status"] == "pending_review" and transferred["task"]["dueDate"] == "2026-12-18"
+    assert student.request("GET", "notifications")["items"][0]["source"] is None
+    mentor.request("POST", requests + "/" + again + "/decision", {"version": old_version, "outcome": "approved"},
+                   status=409, code="DEADLINE_REQUEST_CLOSED")
+    student.request("GET", path, status=404, code="NOT_FOUND")
+    materials["raw_request"](student, "GET", f"/api/files/{file_id}", 404, code="NOT_FOUND")
+    data, _ = materials["raw_request"](successor, "GET", f"/api/files/{file_id}", 200)
+    assert data == body and successor.request("GET", path + "/materials")["logs"][0]["author"]["id"] == first
+    successor.request("POST", path + "/status", {"version": version(), "status": "in_progress"})
+    successor.request("PATCH", path + "/logs/" + log["id"], {"version": 1, "blocks": []}, status=403, code="FORBIDDEN")
+    materials["raw_request"](successor, "DELETE", files + "/" + file_id, 403, code="FORBIDDEN")
+    final = request(successor, "2026-12-25", status=201)["pendingDeadlineRequest"]["id"]
+    completed = mentor.request("POST", path + "/status", {"version": version(), "status": "completed"})
+    assert completed["pendingDeadlineRequest"]["id"] == final
+    request(successor, "2026-12-26", status=409, code="TASK_COMPLETED")
+    admin_id = admin.request("GET", "session")["real"]["accountId"]
+    admin.request("POST", "session/impersonation", {"targetAccountId": mentor_account})
+    query(db, f"UPDATE labtrack.person SET in_group=false WHERE id='{second}'")
+    assert admin.request("GET", "todos")[0]["requestId"] == final
+    rejected = admin.request("POST", requests + "/" + final + "/decision",
+                              {"version": version(), "outcome": "rejected", "note": "已验收"})
+    assert rejected["task"]["completedAt"] == completed["task"]["completedAt"]
+    assert rejected["task"]["dueDate"] == "2026-12-18" and rejected["timeline"][-1]["note"] == "已验收"
+    admin.request("DELETE", "session/impersonation")
+    audit = admin.request("GET", f"admin/audit?realAccountId={admin_id}&effectiveAccountId={mentor_account}")
+    assert any(e["action"] == "task.deadline_rejected" and e["targetId"] == task_id for e in audit["items"])
+    event = rejected["timeline"][-1]
+    assert event["actor"]["id"] == teacher
+    assert query(db, f"SELECT count(*) FROM labtrack.notification WHERE recipient_account_id='{successor_account}' AND event_id='{event['id']}'") == "1"
+    assert query(db, f"SELECT count(*) FROM labtrack.task_deadline_request WHERE task_id='{task_id}'") == "3"
+
+    # Race a transfer against a decision; both target exactly the same pending revision.
+    query(db, f"UPDATE labtrack.person SET in_group=true WHERE id='{second}'")
+    race = mentor.request("POST", "tasks", {"title": "并发交接", "assigneeId": first}, status=201)
+    route = "tasks/" + race["task"]["id"]
+    admin.request("POST", "session/impersonation", {"targetAccountId": first_account})
+    def submit(actor):
+        return actor.request("POST", route + "/deadline-requests", {"version": 1, "requestedDueDate": "2026-12-16"}, status=(201, 409))
+    with ThreadPoolExecutor(2) as workers:
+        submits = list(workers.map(submit, (student, admin)))
+    [opened] = [r for r in submits if "task" in r]
+    assert [r["code"] for r in submits if "code" in r] == ["DEADLINE_REQUEST_PENDING"]
+    decision_path = route + "/deadline-requests/" + opened["pendingDeadlineRequest"]["id"] + "/decision"
+    admin.request("POST", decision_path, {"version": 2, "outcome": "approved"}, status=403, code="FORBIDDEN")
+    admin.request("DELETE", "session/impersonation")
+    def resolve(args):
+        actor, url, body = args
+        return actor.request("POST", url, {"version": 2, **body}, status=(200, 409))
+    with ThreadPoolExecutor(2) as workers:
+        result, transfer = workers.map(resolve, [(mentor, decision_path, {"outcome": "approved"}),
+                                                (peer, route + "/reassign", {"assigneeId": second})])
+    if "task" in transfer:
+        assert result["code"] == "DEADLINE_REQUEST_CLOSED" and transfer["task"]["dueDate"] is None
+    else:
+        assert transfer["code"] == "STALE_VERSION" and result["task"]["dueDate"] == "2026-12-16"
+    visible = mentor.request("GET", route)
+    assert len(visible["timeline"]) == 3 and visible["task"]["version"] == 3
+    assert "pendingDeadlineRequest" not in visible and peer.request("GET", "todos") == []
+
+
+if __name__ == "__main__":
+    binary = Path(sys.argv[1] if len(sys.argv) == 2 else "bin/labtrack-server").resolve(strict=True)
+    db, origin = identity["lease_config"]()
+    os.environ["LABTRACK_FILE_POLICIES"] = json.dumps({
+        "task.student_material": {"maxBytes": 1024 * 1024, "mediaTypes": ["application/pdf"]}})
+    with identity["running"](binary, origin) as sha:
+        exercise(binary, db, origin)
+        print("verified deadline decisions, task handoff, concurrent authorization, timeline and notifications", sha)

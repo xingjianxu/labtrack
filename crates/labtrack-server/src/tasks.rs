@@ -1,4 +1,6 @@
+mod handoff;
 mod materials;
+pub(crate) use handoff::deadline_todos;
 pub use materials::register_files;
 
 use crate::{
@@ -26,6 +28,7 @@ pub fn routes(app: App) -> Router {
             .route("/tasks/{taskId}", get(get_task).patch(update_task))
             .route("/tasks/{taskId}/status", post(change_status))
             .merge(materials::routes())
+            .merge(handoff::routes())
             .with_state(app.clone()),
         app,
     )
@@ -228,6 +231,8 @@ struct TaskEvent {
     note: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     material: Option<Value>,
+    #[serde(flatten)]
+    handoff: Option<Value>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -244,6 +249,7 @@ struct EventRow {
     changed_fields: Vec<String>,
     note: Option<String>,
     material: Option<Value>,
+    handoff: Option<Value>,
 }
 
 impl From<EventRow> for TaskEvent {
@@ -265,12 +271,16 @@ impl From<EventRow> for TaskEvent {
             changed_fields: row.changed_fields,
             note: row.note,
             material: row.material,
+            handoff: row.handoff,
         }
     }
 }
 
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 struct TaskDetail {
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pending_deadline_request: Option<Value>,
     task: TaskView,
     timeline: Vec<TaskEvent>,
 }
@@ -354,7 +364,7 @@ async fn select_task(
 async fn detail(db: &mut PgConnection, row: TaskRow, access: Access) -> ApiResult<TaskDetail> {
     let timeline = sqlx::query_as::<_, EventRow>(
         "SELECT e.id, e.kind, e.actor_id, actor.name AS actor_name, e.assignee_id,
-              assignee.name AS assignee_name, e.occurred_at, e.before_status, e.after_status, e.changed_fields, e.note, e.material
+              assignee.name AS assignee_name, e.occurred_at, e.before_status, e.after_status, e.changed_fields, e.note, e.material, e.handoff
          FROM labtrack.task_event e JOIN labtrack.person actor ON actor.id = e.actor_id
          JOIN labtrack.person assignee ON assignee.id = e.assignee_id
          WHERE e.task_id = $1 ORDER BY e.position",
@@ -366,6 +376,7 @@ async fn detail(db: &mut PgConnection, row: TaskRow, access: Access) -> ApiResul
     .map(TaskEvent::from)
     .collect();
     Ok(TaskDetail {
+        pending_deadline_request: handoff::pending(db, row.id).await?,
         task: row.view(access, business_date(db).await?),
         timeline,
     })
@@ -387,20 +398,30 @@ pub(crate) async fn record_event(
     task: &TaskRow,
     change: EventChange<'_>,
 ) -> ApiResult<()> {
-    record_event_with_material(db, principal, task, change, None).await
+    record_event_with_target(db, principal, task, change, None).await
 }
 
-async fn record_event_with_material(
+enum EventTarget {
+    Material(Value),
+    Handoff(Value),
+}
+
+async fn record_event_with_target(
     db: &mut PgConnection,
     principal: &Principal,
     task: &TaskRow,
     change: EventChange<'_>,
-    material: Option<Value>,
+    target: Option<EventTarget>,
 ) -> ApiResult<()> {
+    let (material, handoff) = match target {
+        Some(EventTarget::Material(value)) => (Some(value), None),
+        Some(EventTarget::Handoff(value)) => (None, Some(value)),
+        None => (None, None),
+    };
     let event_id: Uuid = sqlx::query_scalar(
         "INSERT INTO labtrack.task_event
-            (task_id, kind, actor_id, assignee_id, occurred_at, before_status, after_status, changed_fields, note, material)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10) RETURNING id",
+            (task_id, kind, actor_id, assignee_id, occurred_at, before_status, after_status, changed_fields, note, material, handoff)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id",
     )
     .bind(task.id)
     .bind(change.kind)
@@ -412,6 +433,7 @@ async fn record_event_with_material(
     .bind(change.fields)
     .bind(change.note)
     .bind(&material)
+    .bind(&handoff)
     .fetch_one(&mut *db)
     .await?;
     dispatch(
@@ -425,6 +447,7 @@ async fn record_event_with_material(
             occurred_at: change.occurred_at,
             broadcast_advisors: true,
             directed_people: change.directed,
+            include_departed_direct: handoff.is_some(),
         },
     )
     .await?;
@@ -436,6 +459,9 @@ async fn record_event_with_material(
     });
     if let Some(target) = material {
         details["material"] = target;
+    }
+    if let Some(target) = handoff {
+        details["handoff"] = target;
     }
     audit::record(
         db,
@@ -499,22 +525,21 @@ fn due_date(value: Option<&str>) -> ApiResult<Option<NaiveDate>> {
         .transpose()
 }
 
-pub(crate) async fn require_assignee(db: &mut PgConnection, id: Uuid) -> ApiResult<()> {
-    let valid: bool = sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM labtrack.person p JOIN labtrack.account a ON a.person_id = p.id
-                         WHERE p.id = $1 AND p.kind = 'student' AND p.in_group AND a.enabled)",
+async fn require_assignee(db: &mut PgConnection, id: Uuid) -> ApiResult<String> {
+    sqlx::query_scalar(
+        "SELECT p.name FROM labtrack.person p JOIN labtrack.account a ON a.person_id = p.id
+         WHERE p.id = $1 AND p.kind = 'student' AND p.in_group AND a.enabled FOR SHARE OF p, a",
     )
     .bind(id)
-    .fetch_one(db)
-    .await?;
-    if !valid {
-        return Err(ApiError::new(
+    .fetch_optional(db)
+    .await?
+    .ok_or_else(|| {
+        ApiError::new(
             StatusCode::UNPROCESSABLE_ENTITY,
             "ASSIGNEE_INELIGIBLE",
             "请选择已开户且账号启用的在组学生",
-        ));
-    }
-    Ok(())
+        )
+    })
 }
 
 async fn create_task(

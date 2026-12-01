@@ -262,6 +262,7 @@ async fn log_event(db: &mut PgConnection, p: &Principal, event: Event<'_>) -> Ap
             db,
             p,
             Delivery {
+                include_departed_direct: false,
                 event_id: id,
                 occurred_at: at,
                 source_kind: if event.kind == "direct" {
@@ -490,7 +491,7 @@ async fn todos(State(app): State<App>, headers: HeaderMap) -> ApiResult<Json<Vec
     let mut tx = app.pool.begin().await?;
     let p = Principal::load(&mut tx, &headers).await?;
     p.full()?;
-    let rows = sqlx::query_scalar(
+    let mut rows = sqlx::query_scalar(
         "SELECT jsonb_build_object('kind','thesis_request','requestId',c.id,
         'student',jsonb_build_object('id',s.id,'name',s.name),'createdAt',c.created_at,'title',c.proposed_title)
         FROM labtrack.thesis_change c JOIN labtrack.person s ON s.id=c.student_id
@@ -501,5 +502,8 @@ async fn todos(State(app): State<App>, headers: HeaderMap) -> ApiResult<Json<Vec
     .bind(p.effective.person_id)
     .fetch_all(&mut *tx)
     .await?;
+    if p.advisor_or_admin().is_ok() {
+        rows.extend(crate::tasks::deadline_todos(&mut tx).await?);
+    }
     Ok(Json(rows))
 }
