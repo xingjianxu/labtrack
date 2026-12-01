@@ -273,6 +273,7 @@ export function WikiPage({ pageId }: { pageId: string }) {
           <Form.Item label="标题">
             <Input
               aria-label="标题"
+              disabled={busy}
               maxLength={200}
               value={title}
               onChange={(e) => setTitle(e.target.value)}
@@ -284,7 +285,7 @@ export function WikiPage({ pageId }: { pageId: string }) {
           initialContent={page.snapshot.blocks as BlockEditorInput[]}
           label="Wiki 正文"
           locale="zh"
-          readOnly={!editable}
+          readOnly={!editable || busy}
           onChange={editable ? setBlocks : undefined}
           uploadFile={
             editable
