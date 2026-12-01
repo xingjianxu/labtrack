@@ -1,6 +1,7 @@
+use super::super::materials::{MaterialDomain, change};
 use super::can_manage;
 use crate::{
-    api::{ApiError, ApiResult},
+    api::ApiResult,
     files::{Access, FileDomain, Metadata, Owner, Registry},
     identity::Principal,
 };
@@ -24,19 +25,7 @@ pub(crate) fn register(registry: Registry) -> Registry {
 }
 
 pub(super) async fn current(db: &mut PgConnection, project_id: Uuid) -> ApiResult<Vec<Metadata>> {
-    Ok(sqlx::query_as(
-        "SELECT file.id, file.domain, file.owner_id, file.purpose, file.filename,
-                file.media_type, file.byte_length, file.sha256, file.uploader_id
-         FROM labtrack.project_material material JOIN labtrack.file ON file.id=material.file_id
-         WHERE material.project_id=$1 ORDER BY material.purpose",
-    )
-    .bind(project_id)
-    .fetch_all(db)
-    .await?)
-}
-
-fn reference_conflict() -> ApiError {
-    ApiError::conflict("FILE_REFERENCE_CONFLICT", "文件引用已改变，请刷新")
+    MaterialDomain::Project.current(db, project_id).await
 }
 
 struct ProjectMaterials;
@@ -68,19 +57,7 @@ impl FileDomain for ProjectMaterials {
         if project.is_none() {
             return Ok(false);
         }
-        let current: Option<Uuid> = sqlx::query_scalar(
-            "SELECT file_id FROM labtrack.project_material WHERE project_id=$1 AND purpose=$2",
-        )
-        .bind(owner.id)
-        .bind(&owner.purpose)
-        .fetch_optional(db)
-        .await?;
-        match action {
-            Access::Read(file) => Ok(current == Some(file)),
-            Access::Add if current.is_none() => Ok(true),
-            Access::Replace(file) | Access::Unlink(file) if current == Some(file) => Ok(true),
-            _ => Err(reference_conflict()),
-        }
+        MaterialDomain::Project.check(db, owner, action).await
     }
 
     async fn change(
@@ -91,39 +68,6 @@ impl FileDomain for ProjectMaterials {
         previous: Option<Uuid>,
         next: Option<Uuid>,
     ) -> ApiResult<()> {
-        let result = match (previous, next) {
-            (None, Some(file)) => sqlx::query(
-                "INSERT INTO labtrack.project_material (project_id,purpose,file_id) VALUES ($1,$2,$3)
-                 ON CONFLICT (project_id,purpose) DO NOTHING",
-            )
-            .bind(owner.id)
-            .bind(&owner.purpose)
-            .bind(file)
-            .execute(db)
-            .await?,
-            (Some(previous), Some(next)) => sqlx::query(
-                "UPDATE labtrack.project_material SET file_id=$4
-                 WHERE project_id=$1 AND purpose=$2 AND file_id=$3",
-            )
-            .bind(owner.id)
-            .bind(&owner.purpose)
-            .bind(previous)
-            .bind(next)
-            .execute(db)
-            .await?,
-            (Some(previous), None) => sqlx::query(
-                "DELETE FROM labtrack.project_material WHERE project_id=$1 AND purpose=$2 AND file_id=$3",
-            )
-            .bind(owner.id)
-            .bind(&owner.purpose)
-            .bind(previous)
-            .execute(db)
-            .await?,
-            (None, None) => return Err(ApiError::internal()),
-        };
-        if result.rows_affected() != 1 {
-            return Err(reference_conflict());
-        }
-        Ok(())
+        change(MaterialDomain::Project, db, owner, previous, next).await
     }
 }

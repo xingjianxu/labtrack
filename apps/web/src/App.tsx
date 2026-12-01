@@ -16,6 +16,7 @@ import { DirectionsPage } from "./features/people/DirectionsPage";
 import { PersonDetailPage } from "./features/people/PersonDetailPage";
 import { MyProfilePage } from "./features/people/MyProfilePage";
 import { PeoplePage } from "./features/people/PeoplePage";
+import { PublicationDetailPage, PublicationsPage } from "./features/results/PublicationsPage";
 import { ProjectDetailPage, ProjectsPage } from "./features/results/ProjectsPage";
 import { VenueDetailPage, VenuesPage } from "./features/results/VenuesPage";
 import { AccountPage, OwnPasswordPage, SwitchBanner } from "./features/security/AccountSecurity";
@@ -44,7 +45,7 @@ export function App() {
       return;
     }
     if (session.access === "departed_read_only") {
-      if (pathname !== "/profile" && pathname !== "/password") {
+      if (pathname !== "/profile" && pathname !== "/password" && !/^\/publications\/[0-9a-f-]{36}$/i.test(pathname)) {
         navigate("/profile", { replace: true });
       }
       return;
@@ -80,6 +81,7 @@ export function App() {
   const directionMatch = /^\/directions\/([0-9a-f-]{36})$/i.exec(pathname);
   const meetingMatch = /^\/meetings\/([0-9a-f-]{36})$/i.exec(pathname);
   const presentationMatch = /^\/presentations\/([0-9a-f-]{36})$/i.exec(pathname);
+  const paperMatch = /^\/publications\/([0-9a-f-]{36})$/i.exec(pathname);
   const projectMatch = /^\/projects\/([0-9a-f-]{36})$/i.exec(pathname);
   const venueMatch = /^\/venues\/([0-9a-f-]{36})$/i.exec(pathname);
   const wikiMatch = /^\/wiki\/pages\/([0-9a-f-]{36})$/i.exec(pathname);
@@ -95,12 +97,16 @@ export function App() {
     page = <BatchAccountsPage />;
   } else if (admin && pathname === "/audit") {
     page = <AuditPage />;
+  } else if (paperMatch) {
+    page = <PublicationDetailPage key={paperMatch[1]} publicationId={paperMatch[1]} />;
   } else if (session.access === "departed_read_only" || pathname === "/profile") {
     page = <MyProfilePage />;
   } else if (personMatch) {
     page = <PersonDetailPage key={personMatch[1]} personId={personMatch[1]} />;
   } else if (directionMatch || pathname === "/directions") {
     page = <DirectionsPage key={directionMatch?.[1] ?? "list"} directionId={directionMatch?.[1]} />;
+  } else if (pathname === "/publications") {
+    page = <PublicationsPage />;
   } else if (projectMatch) {
     page = <ProjectDetailPage key={projectMatch[1]} projectId={projectMatch[1]} />;
   } else if (pathname === "/projects") {
