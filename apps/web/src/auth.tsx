@@ -1,5 +1,5 @@
 import * as React from "react";
-import { api, originHeader, type ActorInfo, type SessionInfo } from "./api";
+import { api, errorMessage, originHeader, type ActorInfo, type SessionInfo } from "./api";
 
 export interface RuntimeStatus {
   sha: string | null;
@@ -10,6 +10,7 @@ interface SessionContextValue {
   session: SessionInfo | null;
   loading: boolean;
   invalidSwitch: boolean;
+  sessionUnavailable: string | null;
   restore: () => Promise<void>;
   runtime: RuntimeStatus;
   refreshSession: () => Promise<SessionInfo | null>;
@@ -35,11 +36,21 @@ function updateSession(current: SessionInfo | null, next: SessionInfo) {
 export function SessionProvider({ children }: { children: React.ReactNode }) {
   const [session, setSession] = React.useState<SessionInfo | null>(null);
   const [invalidSwitch, setInvalidSwitch] = React.useState(false);
+  const [sessionUnavailable, setSessionUnavailable] = React.useState<string | null>(null);
   const [loading, setLoading] = React.useState(true);
   const [runtime, setRuntime] = React.useState<RuntimeStatus>({ sha: null, healthy: null });
 
   const refreshSession = React.useCallback(async (): Promise<SessionInfo | null> => {
-    const res = await api.GET("/api/session");
+    const res = await api.GET("/api/session").catch(() => undefined);
+    if (!res) {
+      setSessionUnavailable("无法连接服务，请稍后重试");
+      return null;
+    }
+    if (res.response.status === 503) {
+      setSessionUnavailable(errorMessage(res.error, "服务暂时不可用，请稍后重试"));
+      return null;
+    }
+    setSessionUnavailable(null);
     setInvalidSwitch(res.error?.code === "IMPERSONATION_INVALID");
     if (res.data) {
       const next = res.data as SessionInfo;
@@ -63,13 +74,22 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
 
   React.useEffect(() => {
     let active = true;
-    Promise.all([refreshSession(), refreshRuntime()]).finally(() => {
+    const runtimeCheck = refreshRuntime().catch(() => {
+      if (active) setRuntime({ sha: null, healthy: false });
+    });
+    Promise.all([refreshSession(), runtimeCheck]).finally(() => {
       if (active) setLoading(false);
     });
     return () => {
       active = false;
     };
   }, [refreshSession, refreshRuntime]);
+
+  React.useEffect(() => {
+    if (!sessionUnavailable || session) return;
+    const timer = window.setInterval(() => { void refreshSession(); }, 5000);
+    return () => window.clearInterval(timer);
+  }, [refreshSession, session, sessionUnavailable]);
 
   React.useEffect(() => {
     const middleware = {
@@ -113,8 +133,8 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   }, []);
 
   const value = React.useMemo(
-    () => ({ session, loading, invalidSwitch, restore, runtime, refreshSession, setSession, logout }),
-    [session, loading, invalidSwitch, restore, runtime, refreshSession, logout],
+    () => ({ session, loading, invalidSwitch, sessionUnavailable, restore, runtime, refreshSession, setSession, logout }),
+    [session, loading, invalidSwitch, sessionUnavailable, restore, runtime, refreshSession, logout],
   );
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;

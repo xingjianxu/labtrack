@@ -4,7 +4,7 @@ import { api, errorMessage, originHeader, type SessionInfo } from "../../api";
 import { useSession } from "../../auth";
 import { navigate } from "../../router";
 
-export function LoginPage() {
+export function LoginPage({ returnTo }: { returnTo?: string }) {
   const { setSession, runtime } = useSession();
   const [email, setEmail] = React.useState("");
   const [password, setPassword] = React.useState("");
@@ -32,7 +32,7 @@ export function LoginPage() {
         } else if (next.access === "departed_read_only") {
           navigate("/profile", { replace: true });
         } else {
-          navigate("/people", { replace: true });
+          navigate(returnTo ?? "/people", { replace: true });
         }
       } else {
         setError(errorMessage(res.error, "登录失败"));
