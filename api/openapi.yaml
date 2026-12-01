@@ -105,6 +105,24 @@ paths:
     $ref: './domains/notifications.yaml#/read'
   /api/notifications/read-all:
     $ref: './domains/notifications.yaml#/readAll'
+  /api/wiki/pages:
+    $ref: './domains/wiki.yaml#/pages'
+  /api/wiki/pages/{pageId}:
+    $ref: './domains/wiki.yaml#/page'
+  /api/wiki/pages/{pageId}/draft:
+    $ref: './domains/wiki.yaml#/draft'
+  /api/wiki/pages/{pageId}/publish:
+    $ref: './domains/wiki.yaml#/publish'
+  /api/wiki/pages/{pageId}/placement:
+    $ref: './domains/wiki.yaml#/placement'
+  /api/wiki/pages/{pageId}/archive:
+    $ref: './domains/wiki.yaml#/archive'
+  /api/wiki/pages/{pageId}/versions:
+    $ref: './domains/wiki.yaml#/versions'
+  /api/wiki/pages/{pageId}/versions/{versionId}:
+    $ref: './domains/wiki.yaml#/version'
+  /api/wiki/pages/{pageId}/versions/{versionId}/restore:
+    $ref: './domains/wiki.yaml#/restore'
 security:
   - sessionCookie: []
 components:
