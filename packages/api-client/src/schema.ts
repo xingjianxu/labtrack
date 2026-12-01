@@ -1230,6 +1230,59 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/books": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 查询著作台账与个人有序署名成果
+         * @description 具备完整业务权限的在组成员可查询全部有效记录，按 authorId 查看指定作者的著作。离组账号仅获本人署名的只读记录，不受旧有兼任角色影响。
+         */
+        get: operations["listBooks"];
+        put?: never;
+        /**
+         * 在组导师、秘书或管理员登记著作或教材
+         * @description 作者列表至少一人且无重复，按提交次序保存；每位均须使用已存在的人员档案，允许外部作者。
+         *     按去除首尾空白、不区分大小写的题名和出版社以及出版年月判断重复，空年月按同一值比较。重复时返回 409。
+         */
+        post: operations["createBook"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/books/{bookId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                bookId: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * 查阅单条著作的有序署名和佐证
+         * @description 具备完整业务权限的在组成员均可查看和下载该书当前材料。离组成员仅可查看本人署名记录，直接请求无关著作返回 404，只读视图省略材料。
+         *     通过通用文件接口用 book 域关联一个当前 PDF 至各用途 cover、back_cover、copyright_page、contents、first_page。
+         *     写入及解绑归档材料限当前在组的导师、秘书或管理员，修改一个用途保留其他用途材料。
+         */
+        get: operations["getBook"];
+        /**
+         * 在组导师、秘书或管理员编辑著作及完整有序署名
+         * @description 使用当前版本，沿用登记规则。原著作 ID 和附件归属保持，出版年月为空或省略时清空。
+         */
+        put: operations["updateBook"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/projects": {
         parameters: {
             query?: never;
@@ -2357,6 +2410,25 @@ export interface components {
             to: components["schemas"]["MeetingDate"] | null;
             members: components["schemas"]["MemberMeetingStats"][];
         };
+        Author: {
+            id: components["schemas"]["PersonId"];
+            name: string;
+            kind: components["schemas"]["Kind"];
+        };
+        Book: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            kind: "book" | "textbook";
+            title: string;
+            publisher: string;
+            publicationMonth: components["schemas"]["Month"] | null;
+            authors: components["schemas"]["Author"][];
+            version: components["schemas"]["Revision"];
+            canManage: boolean;
+            /** @description 具备附件读取权的详情响应返回各用途当前材料。 */
+            materials?: components["schemas"]["FileMetadata"][];
+        };
         "schemas-PersonRef": {
             id: components["schemas"]["PersonId"];
             name: string;
@@ -3113,6 +3185,48 @@ export interface components {
                  *     }
                  */
                 "application/json": components["schemas"]["PresentationDetail"];
+            };
+        };
+        /** @description 著作记录与有序署名。 */
+        Book: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "id": "fd2b03d8-00da-4bfb-af2b-f4052fa1ff06",
+                 *       "kind": "textbook",
+                 *       "title": "文献检索教材",
+                 *       "publisher": "科研出版社",
+                 *       "publicationMonth": "2026-09",
+                 *       "authors": [
+                 *         {
+                 *           "id": "dbeaeddb-80eb-4221-b305-3b7ca898e042",
+                 *           "name": "周文",
+                 *           "kind": "external"
+                 *         },
+                 *         {
+                 *           "id": "7e20680e-e8f4-4a08-a3ba-f3c4d318f721",
+                 *           "name": "林宁",
+                 *           "kind": "advisor"
+                 *         }
+                 *       ],
+                 *       "version": 1,
+                 *       "canManage": true,
+                 *       "materials": []
+                 *     }
+                 */
+                "application/json": components["schemas"]["Book"];
+            };
+        };
+        /** @description 著作重复或提交版本已经变化。 */
+        "responses-Conflict": {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["ApiError"];
             };
         };
         /** @description 眼下有效的项目视图。普通成员的响应不含 materials。 */
@@ -6168,6 +6282,146 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    listBooks: {
+        parameters: {
+            query?: {
+                authorId?: components["schemas"]["PersonId"];
+                /** @description 按题名或出版社筛选。 */
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 符合范围的去重记录，列表省略附件元数据。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Book"][];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    createBook: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "kind": "textbook",
+                 *       "title": "文献检索教材",
+                 *       "publisher": "科研出版社",
+                 *       "publicationMonth": "2026-09",
+                 *       "authorIds": [
+                 *         "7e20680e-e8f4-4a08-a3ba-f3c4d318f721",
+                 *         "dbeaeddb-80eb-4221-b305-3b7ca898e042"
+                 *       ]
+                 *     }
+                 */
+                "application/json": {
+                    /** @enum {string} */
+                    kind: "book" | "textbook";
+                    title: string;
+                    publisher: string;
+                    publicationMonth?: components["schemas"]["Month"] | null;
+                    authorIds: components["schemas"]["PersonId"][];
+                };
+            };
+        };
+        responses: {
+            201: components["responses"]["Book"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["responses-Conflict"];
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    getBook: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                bookId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["Book"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    updateBook: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path: {
+                bookId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "version": 1,
+                 *       "kind": "textbook",
+                 *       "title": "文献检索教材",
+                 *       "publisher": "科研出版社",
+                 *       "publicationMonth": "2026-09",
+                 *       "authorIds": [
+                 *         "dbeaeddb-80eb-4221-b305-3b7ca898e042",
+                 *         "7e20680e-e8f4-4a08-a3ba-f3c4d318f721"
+                 *       ]
+                 *     }
+                 */
+                "application/json": {
+                    /** @enum {string} */
+                    kind: "book" | "textbook";
+                    title: string;
+                    publisher: string;
+                    publicationMonth?: components["schemas"]["Month"] | null;
+                    authorIds: components["schemas"]["PersonId"][];
+                    version: components["schemas"]["Revision"];
+                };
+            };
+        };
+        responses: {
+            200: components["responses"]["Book"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["responses-Conflict"];
             422: components["responses"]["InvalidFields"];
         };
     };
