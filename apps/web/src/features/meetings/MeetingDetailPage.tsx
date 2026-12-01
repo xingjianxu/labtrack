@@ -20,6 +20,8 @@ import {
   Text,
   useToast,
 } from "@bixlab/mtone";
+import { BlockEditor, type BlockEditorBlock, type BlockEditorInput } from "@bixlab/mtone-blockeditor";
+import "@bixlab/mtone-blockeditor/styles.css";
 import {
   api,
   errorCode,
@@ -27,6 +29,7 @@ import {
   KIND_LABELS,
   originHeader,
   PRESENTATION_KIND_LABELS,
+  uploadOwnedFile,
   type MeetingDetail,
   type PersonView,
   type PresentationKind,
@@ -47,6 +50,10 @@ export function MeetingDetailPage({ meetingId }: { meetingId: string }) {
 
   const [candidates, setCandidates] = React.useState<Array<{ id: string; name: string }>>([]);
   const [members, setMembers] = React.useState<PersonView[]>([]);
+
+  // Minutes editor state
+  const [minutesDraft, setMinutesDraft] = React.useState<BlockEditorBlock[] | null>(null);
+  const [savingMinutes, setSavingMinutes] = React.useState(false);
 
   // Edit meeting metadata dialog
   const [editOpen, setEditOpen] = React.useState(false);
@@ -80,6 +87,7 @@ export function MeetingDetailPage({ meetingId }: { meetingId: string }) {
       });
       if (res.data) {
         setMeeting(res.data as MeetingDetail);
+        setMinutesDraft(null);
       } else {
         setError(errorMessage(res.error, "无法读取组会详情"));
       }
@@ -131,6 +139,29 @@ export function MeetingDetailPage({ meetingId }: { meetingId: string }) {
       }
     } finally {
       setEditing(false);
+    }
+  };
+
+  const handleSaveMinutes = async () => {
+    if (!meeting) return;
+    setActionError(null);
+    setSavingMinutes(true);
+    try {
+      const blocks = (minutesDraft ?? meeting.minutesBlocks) as Record<string, unknown>[];
+      const res = await api.PUT("/api/meetings/{meetingId}/minutes", {
+        params: { header: originHeader(), path: { meetingId: meeting.id } },
+        body: { minutesVersion: meeting.minutesVersion, blocks },
+      });
+      if (res.data) {
+        setMeeting(res.data as MeetingDetail);
+        setMinutesDraft(null);
+        toast.success({ title: "会议纪要已保存" });
+      } else {
+        if (errorCode(res.error) === "STALE_VERSION") await loadMeeting();
+        setActionError(errorMessage(res.error, "保存纪要失败"));
+      }
+    } finally {
+      setSavingMinutes(false);
     }
   };
 
@@ -374,7 +405,8 @@ export function MeetingDetailPage({ meetingId }: { meetingId: string }) {
                     <th>顺位</th>
                     <th>汇报人</th>
                     <th>类型</th>
-                    {canManage && <th>操作</th>}
+                    <th>材料状态</th>
+                    <th>操作</th>
                   </tr>
                 </thead>
                 <tbody>
@@ -389,49 +421,111 @@ export function MeetingDetailPage({ meetingId }: { meetingId: string }) {
                           {PRESENTATION_KIND_LABELS[pr.kind]}
                         </Tag>
                       </td>
-                      {canManage && (
-                        <td>
-                          <div className="lt-row">
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              disabled={idx === 0}
-                              onClick={() => {
-                                void handleMove(pr.id, "up");
-                              }}
-                            >
-                              上移
-                            </Button>
-                            <Button
-                              size="sm"
-                              variant="outline"
-                              disabled={idx === meeting.presentations.length - 1}
-                              onClick={() => {
-                                void handleMove(pr.id, "down");
-                              }}
-                            >
-                              下移
-                            </Button>
-                            {pr.actions.includes("delete_presentation") && (
-                              <Popconfirm
-                                title="确认删除这条空汇报？"
-                                onConfirm={() => handleDeletePresentation(pr.id)}
-                                trigger={
-                                  <Button size="sm" variant="outline" tone="danger">
-                                    删除
-                                  </Button>
-                                }
-                              />
-                            )}
-                          </div>
-                        </td>
-                      )}
+                      <td>
+                        <div className="lt-row">
+                          <Tag tone={pr.hasEffectiveMaterial ? "success" : "neutral"}>
+                            {pr.hasEffectiveMaterial ? "有效材料" : "待提交"}
+                          </Tag>
+                          {pr.slideCount > 0 && <Tag tone="info">课件 {pr.slideCount}</Tag>}
+                          {pr.qaCount > 0 && <Tag tone="neutral">问答 {pr.qaCount}</Tag>}
+                        </div>
+                      </td>
+                      <td>
+                        <div className="lt-row">
+                          <Button
+                            size="sm"
+                            variant="outline"
+                            onClick={() => navigate(`/presentations/${pr.id}`)}
+                          >
+                            {pr.actions.includes("edit_material") ? "维护 / 查看" : "查看材料"}
+                          </Button>
+                          {canManage && (
+                            <>
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                disabled={idx === 0}
+                                onClick={() => {
+                                  void handleMove(pr.id, "up");
+                                }}
+                              >
+                                上移
+                              </Button>
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                disabled={idx === meeting.presentations.length - 1}
+                                onClick={() => {
+                                  void handleMove(pr.id, "down");
+                                }}
+                              >
+                                下移
+                              </Button>
+                              {pr.actions.includes("delete_presentation") && (
+                                <Popconfirm
+                                  title="确认删除这条空汇报？"
+                                  onConfirm={() => handleDeletePresentation(pr.id)}
+                                  trigger={
+                                    <Button size="sm" variant="outline" tone="danger">
+                                      删除
+                                    </Button>
+                                  }
+                                />
+                              )}
+                            </>
+                          )}
+                        </div>
+                      </td>
                     </tr>
                   ))}
                 </tbody>
               </Table>
             </div>
           )}
+        </Card>
+
+        <Card
+          title="会议纪要"
+          extra={
+            <div className="lt-row">
+              {meeting.minutesUpdatedByName && meeting.minutesUpdatedAt && (
+                <Text muted>
+                  {meeting.minutesUpdatedByName} ·{" "}
+                  {new Date(meeting.minutesUpdatedAt).toLocaleString("zh-CN")}
+                </Text>
+              )}
+              {canManage && (
+                <Button
+                  size="sm"
+                  variant="solid"
+                  tone="accent"
+                  loading={savingMinutes}
+                  onClick={() => {
+                    void handleSaveMinutes();
+                  }}
+                >
+                  保存纪要
+                </Button>
+              )}
+            </div>
+          }
+        >
+          <BlockEditor
+            documentKey={`meeting-minutes-${meeting.id}-${meeting.minutesVersion}`}
+            initialContent={meeting.minutesBlocks as unknown as BlockEditorInput[]}
+            readOnly={!canManage}
+            locale="zh"
+            label="会议纪要"
+            onChange={setMinutesDraft}
+            uploadFile={
+              canManage
+                ? async (file) => {
+                    const meta = await uploadOwnedFile("meeting", meeting.id, "media", file);
+                    return `/api/files/${meta.id}`;
+                  }
+                : undefined
+            }
+          />
         </Card>
 
         <Card

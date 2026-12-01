@@ -5,3 +5,4 @@ allowBuilds:
   core-js: false
 minimumReleaseAgeExclude:
   - '@bixlab/mtone@2.0.0'
+  - '@bixlab/mtone-blockeditor@1.1.1'

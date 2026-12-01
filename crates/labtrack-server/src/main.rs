@@ -110,7 +110,7 @@ async fn serve(pool: PgPool) -> Result<()> {
         );
     }
     let settings = identity::Settings::new(&required("LABTRACK_PUBLIC_URL")?)?;
-    let store = files::Store::from_env(files::Registry::default())?;
+    let store = files::Store::from_env(meetings::register_files(files::Registry::default()))?;
     store.check_web_root(&web_dir)?;
     let recovery = store.clone();
     let database = pool.clone();

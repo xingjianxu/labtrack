@@ -417,6 +417,7 @@ schemas:
     description: mtone-blockeditor 块数组快照。
     items:
       type: object
+      additionalProperties: true
   PresentationSlide:
     type: object
     additionalProperties: false

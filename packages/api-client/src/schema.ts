@@ -707,7 +707,9 @@ export interface components {
         };
         MeetingTitle: string;
         /** @description mtone-blockeditor 块数组快照。 */
-        BlockDocument: Record<string, never>[];
+        BlockDocument: {
+            [key: string]: unknown;
+        }[];
         MeetingAttendee: {
             personId: components["schemas"]["PersonId"];
             name: string;
