@@ -69,6 +69,51 @@ export const ROLE_LABELS: Record<RoleName, string> = {
   secretary: "团队秘书",
 };
 
+export type PresentationKind = "work" | "literature";
+
+export const PRESENTATION_KIND_LABELS: Record<PresentationKind, string> = {
+  work: "工作汇报",
+  literature: "文献汇报",
+};
+
+export interface MeetingSummary {
+  id: string;
+  version: number;
+  heldDate: string;
+  title: string;
+  attendeeCount: number;
+  attendedCount: number;
+  presentationCount: number;
+}
+
+export interface MeetingAttendee {
+  personId: string;
+  name: string;
+  kind: PersonKind;
+  attended: boolean;
+  hasPresentation: boolean;
+}
+
+export interface PresentationItem {
+  id: string;
+  version: number;
+  presenterId: string;
+  presenterName: string;
+  kind: PresentationKind;
+  position: number;
+  actions: Array<"reorder_presentation" | "delete_presentation">;
+}
+
+export interface MeetingDetail {
+  id: string;
+  version: number;
+  heldDate: string;
+  title: string;
+  attendees: MeetingAttendee[];
+  presentations: PresentationItem[];
+  actions: Array<"manage_meeting" | "delete_meeting">;
+}
+
 export function errorMessage(error: unknown, fallback = "操作失败，请稍后重试"): string {
   if (error && typeof error === "object") {
     const record = error as { message?: unknown; code?: unknown };
