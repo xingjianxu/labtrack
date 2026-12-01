@@ -6,6 +6,7 @@ notifications:
       最新通知排在前面，含已读和未读。仅返回当前有效账号的收件记录。
       来源须按当前权限重新授权。失去来源访问权后仅保留不含私密内容的通知提示，来源为 null。
       通过历史链接打开来源时，来源接口仍按当前权限鉴权。
+      题目申请来源按该申请及其历史权限授权。失去指导关系而无其他历史权限的原导师，其旧通知来源为 null。
     responses:
       '200':
         description: 本人的收件记录及未读总数。
@@ -70,12 +71,20 @@ responses:
 schemas:
   UnreadCount: {type: integer, minimum: 0}
   NotificationSource:
-    type: object
-    additionalProperties: false
-    required: [kind, id]
-    properties:
-      kind: {type: string, enum: [task]}
-      id: {type: string, format: uuid}
+    oneOf:
+      - type: object
+        additionalProperties: false
+        required: [kind, id]
+        properties:
+          kind: {type: string, const: task}
+          id: {type: string, format: uuid}
+      - type: object
+        additionalProperties: false
+        required: [kind, id, personId]
+        properties:
+          kind: {type: string, enum: [thesis_request, thesis_record]}
+          id: {type: string, format: uuid, description: 申请记录 ID 或直接维护的变更历史 ID。}
+          personId: {$ref: '../openapi.yaml#/components/schemas/PersonId'}
   NotificationView:
     type: object
     additionalProperties: false

@@ -335,6 +335,144 @@ export interface paths {
         patch: operations["updatePerson"];
         trace?: never;
     };
+    "/api/people/{personId}/thesis": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                personId: components["schemas"]["PersonId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * 读取学位论文题目、申请与定稿
+         * @description 学生本人和有权导师或管理员可读取本记录。有权读定稿的其他在组导师可获当前题目及定稿入口，申请历史仅本人、当前指导导师和管理员可见。
+         *     离组学生保留本人定稿下载，返回只读视图。仅兼任秘书的身份不会获得他人的定稿或申请。
+         *     定稿用通用文件接口的 thesis 域、final 用途和学生档案 ID 管理，每人保留一个当前 PDF。本人在组时、当前在组指导导师或管理员可归档；下载按本人、全体在组导师或管理员逐次核验。
+         */
+        get: operations["getThesisRecord"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/people/{personId}/thesis-title": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                personId: components["schemas"]["PersonId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * 当前指定指导导师或管理员直接维护生效题目
+         * @description 校验当前题目版本，生效题目、含前值和实际操作者等信息的变更历史与在组学生的定向通知在同一事务完成，通知来源为 thesis_record。
+         *     保留待审申请和此前历史。
+         */
+        put: operations["setThesisTitle"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/people/{personId}/thesis-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                personId: components["schemas"]["PersonId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 在组学生为本人申请拟定或修改题目
+         * @description 题目去除首尾空白并合并连续空白后比较，纯空白题目返回 422。有当前指导导师且无待审申请时可提交新题目，当前生效题目保持原值。成功后通知指定导师。
+         */
+        post: operations["requestThesisTitle"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/people/{personId}/thesis-requests/{requestId}/withdraw": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                personId: components["schemas"]["PersonId"];
+                requestId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 在组学生撤回本人待审申请
+         * @description 仅首次待审撤回生效。保留申请和撤回历史，待办从当前状态移除，生效题目保持原值。
+         */
+        post: operations["withdrawThesisRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/people/{personId}/thesis-requests/{requestId}/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                personId: components["schemas"]["PersonId"];
+                requestId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 当前指定指导导师或管理员裁决待审题目
+         * @description 指导关系变更后按当前资格裁决。并发批准、驳回或学生撤回仅首个操作生效。
+         *     批准采用拟定题目，驳回保留当前生效题目。裁决和申请人通知同事务提交，终结待办。
+         */
+        post: operations["decideThesisRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/todos": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 列出本人当前有权处理的未结待办
+         * @description 仅在组且有完整业务权限的账号可读。当前指导导师和管理员按当前待审事实看到可裁决题目。
+         *     换导师时同事务移交待办和通知接收人。原指导关系产生的访问权立即失效，新导师收到定向提醒，原申请时间和历史保留。没有可处理项时返回空列表。
+         *     未读数和已读状态独立在通知接口，标已读后待审事项仍可查。
+         */
+        get: operations["listTodos"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/people/student-candidates": {
         parameters: {
             query?: never;
@@ -1300,6 +1438,7 @@ export interface paths {
          * @description 最新通知排在前面，含已读和未读。仅返回当前有效账号的收件记录。
          *     来源须按当前权限重新授权。失去来源访问权后仅保留不含私密内容的通知提示，来源为 null。
          *     通过历史链接打开来源时，来源接口仍按当前权限鉴权。
+         *     题目申请来源按该申请及其历史权限授权。失去指导关系而无其他历史权限的原导师，其旧通知来源为 null。
          */
         get: operations["listMyNotifications"];
         put?: never;
@@ -1675,6 +1814,64 @@ export interface components {
             id: components["schemas"]["PersonId"];
             name: string;
         };
+        DomainKey: string;
+        FileOwner: {
+            domain: components["schemas"]["DomainKey"];
+            /** Format: uuid */
+            id: string;
+            purpose: components["schemas"]["DomainKey"];
+        };
+        Sha256: string;
+        FileMetadata: {
+            /** Format: uuid */
+            id: string;
+            owner: components["schemas"]["FileOwner"];
+            filename: string;
+            /** @description 验证后的具体 MIME 类型。 */
+            mediaType: string;
+            /** Format: int64 */
+            byteLength: number;
+            sha256: components["schemas"]["Sha256"];
+            /**
+             * Format: uuid
+             * @description 上传时的有效账号 ID。
+             */
+            uploaderId: string;
+        };
+        Change: {
+            /** Format: uuid */
+            id: string;
+            previousTitle: string | null;
+            proposedTitle: string;
+            /** Format: date-time */
+            createdAt: string;
+            requestedBy: components["schemas"]["PersonRef"];
+            /** @enum {string} */
+            outcome: "pending" | "approved" | "rejected" | "withdrawn" | "direct";
+            /** Format: date-time */
+            decidedAt: string | null;
+            decidedBy: components["schemas"]["PersonRef"] | null;
+            note: string | null;
+        };
+        Record: {
+            student: components["schemas"]["PersonRef"];
+            currentTitle: string | null;
+            version: components["schemas"]["Revision"];
+            finalFile: components["schemas"]["FileMetadata"] | null;
+            /** @description 仅具备申请历史权限时提供。 */
+            history?: components["schemas"]["Change"][];
+            actions: ("request" | "withdraw" | "decide" | "set_title" | "write_final")[];
+        };
+        ThesisTodo: {
+            /** @constant */
+            kind: "thesis_request";
+            /** Format: uuid */
+            requestId: string;
+            student: components["schemas"]["PersonRef"];
+            title: string;
+            /** Format: date-time */
+            createdAt: string;
+        };
         ContributorCandidate: {
             id: components["schemas"]["PersonId"];
             name: string;
@@ -1696,30 +1893,6 @@ export interface components {
                 name: string;
                 inGroup: boolean;
             }[];
-        };
-        Sha256: string;
-        DomainKey: string;
-        FileOwner: {
-            domain: components["schemas"]["DomainKey"];
-            /** Format: uuid */
-            id: string;
-            purpose: components["schemas"]["DomainKey"];
-        };
-        FileMetadata: {
-            /** Format: uuid */
-            id: string;
-            owner: components["schemas"]["FileOwner"];
-            filename: string;
-            /** @description 验证后的具体 MIME 类型。 */
-            mediaType: string;
-            /** Format: int64 */
-            byteLength: number;
-            sha256: components["schemas"]["Sha256"];
-            /**
-             * Format: uuid
-             * @description 上传时的有效账号 ID。
-             */
-            uploaderId: string;
         };
         /** @description 组会举行日期（YYYY-MM-DD）。 */
         MeetingDate: string;
@@ -2073,10 +2246,19 @@ export interface components {
             blocks: components["schemas"]["TaskLogDocument"];
         };
         NotificationSource: {
-            /** @enum {string} */
+            /** @constant */
             kind: "task";
             /** Format: uuid */
             id: string;
+        } | {
+            /** @enum {string} */
+            kind: "thesis_request" | "thesis_record";
+            /**
+             * Format: uuid
+             * @description 申请记录 ID 或直接维护的变更历史 ID。
+             */
+            id: string;
+            personId: components["schemas"]["PersonId"];
         };
         NotificationView: {
             /** Format: uuid */
@@ -2282,6 +2464,40 @@ export interface components {
                 "application/json": components["schemas"]["PersonView"];
             };
         };
+        /** @description 最新题目、可见历史和当前定稿。 */
+        Record: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "student": {
+                 *         "id": "7e20680e-e8f4-4a08-a3ba-f3c4d318f721",
+                 *         "name": "林宁"
+                 *       },
+                 *       "currentTitle": "中文学术文本检索",
+                 *       "version": 2,
+                 *       "finalFile": null,
+                 *       "history": [],
+                 *       "actions": [
+                 *         "request",
+                 *         "write_final"
+                 *       ]
+                 *     }
+                 */
+                "application/json": components["schemas"]["Record"];
+            };
+        };
+        /** @description 题目状态、申请资格或并发裁决存在冲突。 */
+        Conflict: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["ApiError"];
+            };
+        };
         /** @description 方向名称、稳定 ID 与当前版本。 */
         Direction: {
             headers: {
@@ -2353,7 +2569,7 @@ export interface components {
             };
         };
         /** @description 提交时归属状态或预期引用已改变。 */
-        Conflict: {
+        "responses-Conflict": {
             headers: {
                 [name: string]: unknown;
             };
@@ -3616,8 +3832,8 @@ export interface operations {
                     version: components["schemas"]["Revision"];
                     name?: components["schemas"]["Text"];
                     /**
-                     * @description 学位论文模块接入后，待审题目的处理权限与待办交接随指导关系在同一事务生效。
-                     *     原导师立即失去裁决权。有新导师时由其接手，原申请时间和流转历史保留。
+                     * @description 待审题目的处理权限、待办及通知接收人随指导关系在同一事务变更。
+                     *     原指导关系授予的裁决与通知来源读取权立即失效。有新导师时定向提醒其接手，原申请时间和流转历史保留。
                      */
                     advisorId?: components["schemas"]["PersonId"] | null;
                     directionId?: components["schemas"]["DirectionId"] | null;
@@ -3651,6 +3867,201 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
+        };
+    };
+    getThesisRecord: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                personId: components["schemas"]["PersonId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["Record"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    setThesisTitle: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path: {
+                personId: components["schemas"]["PersonId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "title": "中文学术文本检索",
+                 *       "version": 1
+                 *     }
+                 */
+                "application/json": {
+                    title: string;
+                    version: components["schemas"]["Revision"];
+                    note?: string;
+                };
+            };
+        };
+        responses: {
+            200: components["responses"]["Record"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    requestThesisTitle: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path: {
+                personId: components["schemas"]["PersonId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "title": "中文学术文本检索"
+                 *     }
+                 */
+                "application/json": {
+                    title: string;
+                };
+            };
+        };
+        responses: {
+            201: components["responses"]["Record"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    withdrawThesisRequest: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path: {
+                personId: components["schemas"]["PersonId"];
+                requestId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["Record"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    decideThesisRequest: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path: {
+                personId: components["schemas"]["PersonId"];
+                requestId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "outcome": "approved",
+                 *       "note": "已核对题目范围"
+                 *     }
+                 */
+                "application/json": {
+                    /** @enum {string} */
+                    outcome: "approved" | "rejected";
+                    note?: string;
+                };
+            };
+        };
+        responses: {
+            200: components["responses"]["Record"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    listTodos: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 当前可处理事项。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example [
+                     *       {
+                     *         "kind": "thesis_request",
+                     *         "requestId": "a9cf8870-4378-49d4-981f-fa3726152991",
+                     *         "student": {
+                     *           "id": "7e20680e-e8f4-4a08-a3ba-f3c4d318f721",
+                     *           "name": "林宁"
+                     *         },
+                     *         "title": "中文学术文本检索",
+                     *         "createdAt": "2026-12-02T10:00:00Z"
+                     *       }
+                     *     ]
+                     */
+                    "application/json": components["schemas"]["ThesisTodo"][];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
         };
     };
     listStudentCandidates: {
@@ -4129,7 +4540,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["Hidden"];
-            409: components["responses"]["Conflict"];
+            409: components["responses"]["responses-Conflict"];
             413: components["responses"]["TooLarge"];
             415: components["responses"]["Unsupported"];
             422: components["responses"]["InvalidUpload"];
@@ -4168,7 +4579,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["Hidden"];
-            409: components["responses"]["Conflict"];
+            409: components["responses"]["responses-Conflict"];
             413: components["responses"]["TooLarge"];
             415: components["responses"]["Unsupported"];
             422: components["responses"]["InvalidUpload"];
@@ -4207,7 +4618,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["Hidden"];
-            409: components["responses"]["Conflict"];
+            409: components["responses"]["responses-Conflict"];
             422: components["responses"]["InvalidFields"];
         };
     };
