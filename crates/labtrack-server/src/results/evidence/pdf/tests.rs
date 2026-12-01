@@ -220,3 +220,51 @@ fn retained_forms_resolve_scan_names_in_their_own_or_inherited_resources() {
     assert_eq!(images, [kept.as_slice(), another.as_slice()]);
     assert!(!bytes.windows(omitted.len()).any(|window| window == omitted));
 }
+
+#[test]
+fn named_color_space_remains_available_to_an_inline_scan() {
+    let mut doc = Document::load_mem(&source(&["cover", "extra"])).unwrap();
+    let root = page_root(&doc).unwrap();
+    let spaces = doc.add_object(dictionary! { "BrandRGB" => "DeviceRGB" });
+    let resources = doc.add_object(dictionary! { "ColorSpace" => spaces });
+    doc.get_dictionary_mut(root)
+        .unwrap()
+        .set("Resources", resources);
+    let data = b"q 200 0 0 200 20 20 cm BI /W 1 /H 1 /BPC 8 /CS /BrandRGB ID \xff\x40\x20 EI Q";
+    let content = doc.add_object(Stream::new(dictionary! {}, data.to_vec()));
+    let page = doc.get_pages()[&1];
+    doc.get_dictionary_mut(page)
+        .unwrap()
+        .set("Contents", content);
+    keep_first_page(&mut doc).unwrap();
+    let mut bytes = Vec::new();
+    doc.save_to(&mut bytes).unwrap();
+    let reopened = Document::load_mem(&bytes).unwrap();
+    let page = reopened.get_pages()[&1];
+    let resources = reopened
+        .get_dictionary(page)
+        .unwrap()
+        .get_deref(b"Resources", &reopened)
+        .unwrap()
+        .as_dict()
+        .unwrap();
+    let colors = resources
+        .get_deref(b"ColorSpace", &reopened)
+        .unwrap()
+        .as_dict()
+        .unwrap();
+    assert_eq!(
+        colors
+            .get_deref(b"BrandRGB", &reopened)
+            .unwrap()
+            .as_name()
+            .unwrap(),
+        b"DeviceRGB"
+    );
+    assert!(
+        reopened
+            .get_page_content(page)
+            .windows(data.len())
+            .any(|part| part == data)
+    );
+}

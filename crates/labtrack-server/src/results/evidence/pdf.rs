@@ -306,6 +306,16 @@ impl ResourceUsage<'_> {
                 "BI" => {
                     if let Some(Object::Stream(image)) = op.operands.first() {
                         self.color_spaces(&image.dict, scope, depth)?;
+                    } else if let Ok(colors) = self
+                        .doc
+                        .get_dictionary(scope)?
+                        .get_deref(b"ColorSpace", self.doc)
+                    {
+                        // lopdf can skip the dictionary for a filtered or named-colour
+                        // inline image. Its original bytes still use this colour scope.
+                        for (name, _) in colors.as_dict()?.iter() {
+                            self.retain(scope, b"ColorSpace", name, depth)?;
+                        }
                     }
                     continue;
                 }
