@@ -1,0 +1,5 @@
+extends:
+  - minimal
+rules:
+  no-invalid-media-type-examples: error
+  operation-operationId: error

@@ -1,0 +1,14 @@
+{
+  "name": "labtrack",
+  "private": true,
+  "packageManager": "pnpm@12.9.0",
+  "scripts": {
+    "api:generate": "openapi-typescript api/openapi.yaml -o packages/api-client/src/schema.ts",
+    "api:check": "redocly lint api/openapi.yaml && pnpm api:generate --check && tsc -p packages/api-client"
+  },
+  "devDependencies": {
+    "@redocly/cli": "1.34.24",
+    "openapi-typescript": "7.13.0",
+    "typescript": "5.9.3"
+  }
+}

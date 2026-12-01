@@ -1,0 +1,67 @@
+health:
+  get:
+    operationId: getHealth
+    summary: 检查数据库连接并读取当前构建版本
+    security: []
+    responses:
+      '200':
+        description: 服务可查询数据库。
+        content:
+          application/json:
+            schema:
+              $ref: '#/schemas/Health'
+            example:
+              status: ok
+              sha: c72ffa03a3e73b4994f45f261986fdacab2fb257
+      '503':
+        description: 服务无法查询数据库。
+        content:
+          application/json:
+            schema:
+              $ref: '#/schemas/DatabaseUnavailable'
+            example:
+              code: DATABASE_UNAVAILABLE
+              message: 数据库暂不可用
+version:
+  get:
+    operationId: getVersion
+    summary: 读取当前构建版本
+    security: []
+    responses:
+      '200':
+        description: 此服务运行的构建版本。
+        content:
+          application/json:
+            schema:
+              $ref: '#/schemas/Version'
+            example:
+              sha: c72ffa03a3e73b4994f45f261986fdacab2fb257
+schemas:
+  Health:
+    type: object
+    additionalProperties: false
+    required: [status, sha]
+    properties:
+      status:
+        type: string
+        const: ok
+      sha:
+        $ref: '../openapi.yaml#/components/schemas/BuildSha'
+  Version:
+    type: object
+    additionalProperties: false
+    required: [sha]
+    properties:
+      sha:
+        $ref: '../openapi.yaml#/components/schemas/BuildSha'
+  DatabaseUnavailable:
+    allOf:
+      - $ref: '../openapi.yaml#/components/schemas/ApiError'
+      - type: object
+        properties:
+          code:
+            type: string
+            const: DATABASE_UNAVAILABLE
+          message:
+            type: string
+            const: 数据库暂不可用
