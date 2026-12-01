@@ -257,6 +257,149 @@ parameters:
     name: presentationId
     required: true
     schema: {type: string, format: uuid}
+  QaId:
+    in: path
+    name: qaId
+    required: true
+    schema: {type: string, format: uuid}
+minutes:
+  parameters:
+    - {$ref: '#/parameters/MeetingId'}
+  put:
+    operationId: saveMeetingMinutes
+    summary: 导师或管理员保存组会块纪要
+    description: 使用 mtone-blockeditor 块数组持久化组会纪要；校验结构与文件归属，记录操作人与时间。
+    parameters:
+      - {$ref: '../openapi.yaml#/components/parameters/Origin'}
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [minutesVersion, blocks]
+            properties:
+              minutesVersion: {$ref: '../openapi.yaml#/components/schemas/Revision'}
+              blocks: {$ref: '#/schemas/BlockDocument'}
+          example:
+            minutesVersion: 1
+            blocks:
+              - {type: paragraph, content: [{type: text, text: 本次组会讨论了实验方案。}]}
+    responses:
+      '200': {$ref: '#/responses/MeetingDetail'}
+      '401': {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
+      '403': {$ref: '../openapi.yaml#/components/responses/Forbidden'}
+      '404': {$ref: '../openapi.yaml#/components/responses/NotFound'}
+      '409': {$ref: '../openapi.yaml#/components/responses/VersionConflict'}
+      '422': {$ref: '../openapi.yaml#/components/responses/InvalidFields'}
+presentationDetail:
+  parameters:
+    - {$ref: '#/parameters/PresentationId'}
+  get:
+    operationId: getPresentation
+    summary: 在组成员查阅汇报正文、课件附件与公开问答
+    description: 即使未参会的在组成员也可查阅。公开查询不包含任何导师内部备注。
+    responses:
+      '200': {$ref: '#/responses/PresentationDetail'}
+      '401': {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
+      '403': {$ref: '../openapi.yaml#/components/responses/Forbidden'}
+      '404': {$ref: '../openapi.yaml#/components/responses/NotFound'}
+presentationBody:
+  parameters:
+    - {$ref: '#/parameters/PresentationId'}
+  put:
+    operationId: savePresentationBody
+    summary: 汇报人（已补资料）或导师／管理员保存汇报块正文
+    description: 服务端递归校验有效正文（空段落、空表格与未上传占位均不计）并保留已有评分。
+    parameters:
+      - {$ref: '../openapi.yaml#/components/parameters/Origin'}
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [version, blocks]
+            properties:
+              version: {$ref: '../openapi.yaml#/components/schemas/Revision'}
+              blocks: {$ref: '#/schemas/BlockDocument'}
+          example:
+            version: 1
+            blocks:
+              - {type: paragraph, content: [{type: text, text: 本周完成了基线模型复现。}]}
+    responses:
+      '200': {$ref: '#/responses/PresentationDetail'}
+      '401': {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
+      '403': {$ref: '../openapi.yaml#/components/responses/Forbidden'}
+      '404': {$ref: '../openapi.yaml#/components/responses/NotFound'}
+      '409': {$ref: '../openapi.yaml#/components/responses/VersionConflict'}
+      '422': {$ref: '../openapi.yaml#/components/responses/InvalidFields'}
+presentationQaCollection:
+  parameters:
+    - {$ref: '#/parameters/PresentationId'}
+  post:
+    operationId: addPresentationQa
+    summary: 汇报人或导师／管理员新增公开问答条目
+    description: 提问或意见须有非空内容，回答可后补；仅有问答不计为有效汇报材料。
+    parameters:
+      - {$ref: '../openapi.yaml#/components/parameters/Origin'}
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [question]
+            properties:
+              question: {$ref: '#/schemas/MeetingTitle'}
+              answer: {type: [string, 'null']}
+          example: {question: 消融实验是否覆盖了长序列场景？, answer: 已计划在下周补充对比。}
+    responses:
+      '201': {$ref: '#/responses/PresentationDetail'}
+      '401': {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
+      '403': {$ref: '../openapi.yaml#/components/responses/Forbidden'}
+      '404': {$ref: '../openapi.yaml#/components/responses/NotFound'}
+      '422': {$ref: '../openapi.yaml#/components/responses/InvalidFields'}
+presentationQaItem:
+  parameters:
+    - {$ref: '#/parameters/PresentationId'}
+    - {$ref: '#/parameters/QaId'}
+  patch:
+    operationId: updatePresentationQa
+    summary: 汇报人或导师／管理员更新或补充公开问答
+    parameters:
+      - {$ref: '../openapi.yaml#/components/parameters/Origin'}
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            minProperties: 1
+            properties:
+              question: {$ref: '#/schemas/MeetingTitle'}
+              answer: {type: [string, 'null']}
+          example: {answer: 已补充 8K 与 32K 序列消融结果。}
+    responses:
+      '200': {$ref: '#/responses/PresentationDetail'}
+      '401': {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
+      '403': {$ref: '../openapi.yaml#/components/responses/Forbidden'}
+      '404': {$ref: '../openapi.yaml#/components/responses/NotFound'}
+      '422': {$ref: '../openapi.yaml#/components/responses/InvalidFields'}
+  delete:
+    operationId: deletePresentationQa
+    summary: 汇报人或导师／管理员删除公开问答条目
+    parameters:
+      - {$ref: '../openapi.yaml#/components/parameters/Origin'}
+    responses:
+      '200': {$ref: '#/responses/PresentationDetail'}
+      '401': {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
+      '403': {$ref: '../openapi.yaml#/components/responses/Forbidden'}
+      '404': {$ref: '../openapi.yaml#/components/responses/NotFound'}
 schemas:
   MeetingDate:
     type: string
@@ -269,6 +412,36 @@ schemas:
   PresentationKind:
     type: string
     enum: [work, literature]
+  BlockDocument:
+    type: array
+    description: mtone-blockeditor 块数组快照。
+    items:
+      type: object
+  PresentationSlide:
+    type: object
+    additionalProperties: false
+    required: [id, filename, mediaType, byteLength, sha256, uploaderId, uploaderName, uploadedAt]
+    properties:
+      id: {type: string, format: uuid}
+      filename: {type: string}
+      mediaType: {type: string}
+      byteLength: {type: integer, format: int64, minimum: 1}
+      sha256: {$ref: './files.yaml#/schemas/Sha256'}
+      uploaderId: {type: string, format: uuid}
+      uploaderName: {type: string}
+      uploadedAt: {type: string, format: date-time}
+  PresentationQa:
+    type: object
+    additionalProperties: false
+    required: [id, question, answer, createdByName, createdAt, updatedByName, updatedAt]
+    properties:
+      id: {type: string, format: uuid}
+      question: {type: string}
+      answer: {type: [string, 'null']}
+      createdByName: {type: string}
+      createdAt: {type: string, format: date-time}
+      updatedByName: {type: string}
+      updatedAt: {type: string, format: date-time}
   MeetingSummary:
     type: object
     additionalProperties: false
@@ -294,7 +467,7 @@ schemas:
   PresentationItem:
     type: object
     additionalProperties: false
-    required: [id, version, presenterId, presenterName, kind, position, actions]
+    required: [id, version, presenterId, presenterName, kind, position, hasEffectiveBody, slideCount, hasEffectiveMaterial, qaCount, actions]
     properties:
       id: {type: string, format: uuid}
       version: {$ref: '../openapi.yaml#/components/schemas/Revision'}
@@ -302,19 +475,73 @@ schemas:
       presenterName: {type: string}
       kind: {$ref: '#/schemas/PresentationKind'}
       position: {type: integer, minimum: 1}
+      hasEffectiveBody: {type: boolean}
+      slideCount: {type: integer, minimum: 0}
+      hasEffectiveMaterial: {type: boolean}
+      qaCount: {type: integer, minimum: 0}
       actions:
         type: array
         uniqueItems: true
-        items: {type: string, enum: [reorder_presentation, delete_presentation]}
+        items: {type: string, enum: [edit_material, reorder_presentation, delete_presentation]}
+  PresentationDetail:
+    type: object
+    additionalProperties: false
+    required:
+      - id
+      - version
+      - meetingId
+      - meetingTitle
+      - meetingHeldDate
+      - presenterId
+      - presenterName
+      - kind
+      - position
+      - bodyBlocks
+      - hasEffectiveBody
+      - hasEffectiveMaterial
+      - slides
+      - qaItems
+      - materialUpdatedByName
+      - materialUpdatedAt
+      - actions
+    properties:
+      id: {type: string, format: uuid}
+      version: {$ref: '../openapi.yaml#/components/schemas/Revision'}
+      meetingId: {type: string, format: uuid}
+      meetingTitle: {type: string}
+      meetingHeldDate: {$ref: '#/schemas/MeetingDate'}
+      presenterId: {$ref: '../openapi.yaml#/components/schemas/PersonId'}
+      presenterName: {type: string}
+      kind: {$ref: '#/schemas/PresentationKind'}
+      position: {type: integer, minimum: 1}
+      bodyBlocks: {$ref: '#/schemas/BlockDocument'}
+      hasEffectiveBody: {type: boolean}
+      hasEffectiveMaterial: {type: boolean}
+      slides:
+        type: array
+        items: {$ref: '#/schemas/PresentationSlide'}
+      qaItems:
+        type: array
+        items: {$ref: '#/schemas/PresentationQa'}
+      materialUpdatedByName: {type: [string, 'null']}
+      materialUpdatedAt: {type: [string, 'null'], format: date-time}
+      actions:
+        type: array
+        uniqueItems: true
+        items: {type: string, enum: [edit_material, delete_presentation]}
   MeetingDetail:
     type: object
     additionalProperties: false
-    required: [id, version, heldDate, title, attendees, presentations, actions]
+    required: [id, version, heldDate, title, minutesVersion, minutesBlocks, minutesUpdatedByName, minutesUpdatedAt, attendees, presentations, actions]
     properties:
       id: {type: string, format: uuid}
       version: {$ref: '../openapi.yaml#/components/schemas/Revision'}
       heldDate: {$ref: '#/schemas/MeetingDate'}
       title: {type: string}
+      minutesVersion: {$ref: '../openapi.yaml#/components/schemas/Revision'}
+      minutesBlocks: {$ref: '#/schemas/BlockDocument'}
+      minutesUpdatedByName: {type: [string, 'null']}
+      minutesUpdatedAt: {type: [string, 'null'], format: date-time}
       attendees:
         type: array
         items: {$ref: '#/schemas/MeetingAttendee'}
@@ -327,7 +554,7 @@ schemas:
         items: {type: string, enum: [manage_meeting, delete_meeting]}
 responses:
   MeetingDetail:
-    description: 组会排期、参会与有序汇报详情。
+    description: 组会排期、纪要、参会与有序汇报详情。
     content:
       application/json:
         schema: {$ref: '#/schemas/MeetingDetail'}
@@ -336,8 +563,35 @@ responses:
           version: 1
           heldDate: '2026-12-08'
           title: 第 12 周组会
+          minutesVersion: 1
+          minutesBlocks: []
+          minutesUpdatedByName: null
+          minutesUpdatedAt: null
           attendees:
             - {personId: 7e20680e-e8f4-4a08-a3ba-f3c4d318f721, name: 林宁, kind: student, attended: false, hasPresentation: true}
           presentations:
-            - {id: f044e96c-4d00-4bd9-b706-24f4c66317ec, version: 1, presenterId: 7e20680e-e8f4-4a08-a3ba-f3c4d318f721, presenterName: 林宁, kind: work, position: 1, actions: [reorder_presentation, delete_presentation]}
+            - {id: f044e96c-4d00-4bd9-b706-24f4c66317ec, version: 1, presenterId: 7e20680e-e8f4-4a08-a3ba-f3c4d318f721, presenterName: 林宁, kind: work, position: 1, hasEffectiveBody: false, slideCount: 0, hasEffectiveMaterial: false, qaCount: 0, actions: [edit_material, reorder_presentation, delete_presentation]}
           actions: [manage_meeting, delete_meeting]
+  PresentationDetail:
+    description: 汇报正文、课件附件与公开问答（不含导师内部备注）。
+    content:
+      application/json:
+        schema: {$ref: '#/schemas/PresentationDetail'}
+        example:
+          id: f044e96c-4d00-4bd9-b706-24f4c66317ec
+          version: 1
+          meetingId: 94f8f54c-1194-41c8-bd95-84bc75b6f36d
+          meetingTitle: 第 12 周组会
+          meetingHeldDate: '2026-12-08'
+          presenterId: 7e20680e-e8f4-4a08-a3ba-f3c4d318f721
+          presenterName: 林宁
+          kind: work
+          position: 1
+          bodyBlocks: []
+          hasEffectiveBody: false
+          hasEffectiveMaterial: false
+          slides: []
+          qaItems: []
+          materialUpdatedByName: null
+          materialUpdatedAt: null
+          actions: [edit_material, delete_presentation]

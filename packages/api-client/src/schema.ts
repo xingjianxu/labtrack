@@ -463,6 +463,115 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/meetings/{meetingId}/minutes": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                meetingId: components["parameters"]["MeetingId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * 导师或管理员保存组会块纪要
+         * @description 使用 mtone-blockeditor 块数组持久化组会纪要；校验结构与文件归属，记录操作人与时间。
+         */
+        put: operations["saveMeetingMinutes"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/presentations/{presentationId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                presentationId: components["parameters"]["PresentationId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * 在组成员查阅汇报正文、课件附件与公开问答
+         * @description 即使未参会的在组成员也可查阅。公开查询不包含任何导师内部备注。
+         */
+        get: operations["getPresentation"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/presentations/{presentationId}/body": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                presentationId: components["parameters"]["PresentationId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * 汇报人（已补资料）或导师／管理员保存汇报块正文
+         * @description 服务端递归校验有效正文（空段落、空表格与未上传占位均不计）并保留已有评分。
+         */
+        put: operations["savePresentationBody"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/presentations/{presentationId}/qa": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                presentationId: components["parameters"]["PresentationId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 汇报人或导师／管理员新增公开问答条目
+         * @description 提问或意见须有非空内容，回答可后补；仅有问答不计为有效汇报材料。
+         */
+        post: operations["addPresentationQa"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/presentations/{presentationId}/qa/{qaId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                presentationId: components["parameters"]["PresentationId"];
+                qaId: components["parameters"]["QaId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /** 汇报人或导师／管理员删除公开问答条目 */
+        delete: operations["deletePresentationQa"];
+        options?: never;
+        head?: never;
+        /** 汇报人或导师／管理员更新或补充公开问答 */
+        patch: operations["updatePresentationQa"];
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -597,6 +706,8 @@ export interface components {
             presentationCount: number;
         };
         MeetingTitle: string;
+        /** @description mtone-blockeditor 块数组快照。 */
+        BlockDocument: Record<string, never>[];
         MeetingAttendee: {
             personId: components["schemas"]["PersonId"];
             name: string;
@@ -614,7 +725,11 @@ export interface components {
             presenterName: string;
             kind: components["schemas"]["PresentationKind"];
             position: number;
-            actions: ("reorder_presentation" | "delete_presentation")[];
+            hasEffectiveBody: boolean;
+            slideCount: number;
+            hasEffectiveMaterial: boolean;
+            qaCount: number;
+            actions: ("edit_material" | "reorder_presentation" | "delete_presentation")[];
         };
         MeetingDetail: {
             /** Format: uuid */
@@ -622,9 +737,62 @@ export interface components {
             version: components["schemas"]["Revision"];
             heldDate: components["schemas"]["MeetingDate"];
             title: string;
+            minutesVersion: components["schemas"]["Revision"];
+            minutesBlocks: components["schemas"]["BlockDocument"];
+            minutesUpdatedByName: string | null;
+            /** Format: date-time */
+            minutesUpdatedAt: string | null;
             attendees: components["schemas"]["MeetingAttendee"][];
             presentations: components["schemas"]["PresentationItem"][];
             actions: ("manage_meeting" | "delete_meeting")[];
+        };
+        PresentationSlide: {
+            /** Format: uuid */
+            id: string;
+            filename: string;
+            mediaType: string;
+            /** Format: int64 */
+            byteLength: number;
+            sha256: components["schemas"]["Sha256"];
+            /** Format: uuid */
+            uploaderId: string;
+            uploaderName: string;
+            /** Format: date-time */
+            uploadedAt: string;
+        };
+        PresentationQa: {
+            /** Format: uuid */
+            id: string;
+            question: string;
+            answer: string | null;
+            createdByName: string;
+            /** Format: date-time */
+            createdAt: string;
+            updatedByName: string;
+            /** Format: date-time */
+            updatedAt: string;
+        };
+        PresentationDetail: {
+            /** Format: uuid */
+            id: string;
+            version: components["schemas"]["Revision"];
+            /** Format: uuid */
+            meetingId: string;
+            meetingTitle: string;
+            meetingHeldDate: components["schemas"]["MeetingDate"];
+            presenterId: components["schemas"]["PersonId"];
+            presenterName: string;
+            kind: components["schemas"]["PresentationKind"];
+            position: number;
+            bodyBlocks: components["schemas"]["BlockDocument"];
+            hasEffectiveBody: boolean;
+            hasEffectiveMaterial: boolean;
+            slides: components["schemas"]["PresentationSlide"][];
+            qaItems: components["schemas"]["PresentationQa"][];
+            materialUpdatedByName: string | null;
+            /** Format: date-time */
+            materialUpdatedAt: string | null;
+            actions: ("edit_material" | "delete_presentation")[];
         };
     };
     responses: {
@@ -856,7 +1024,7 @@ export interface components {
                 "application/json": components["schemas"]["ApiError"];
             };
         };
-        /** @description 组会排期、参会与有序汇报详情。 */
+        /** @description 组会排期、纪要、参会与有序汇报详情。 */
         MeetingDetail: {
             headers: {
                 [name: string]: unknown;
@@ -868,6 +1036,10 @@ export interface components {
                  *       "version": 1,
                  *       "heldDate": "2026-12-08",
                  *       "title": "第 12 周组会",
+                 *       "minutesVersion": 1,
+                 *       "minutesBlocks": [],
+                 *       "minutesUpdatedByName": null,
+                 *       "minutesUpdatedAt": null,
                  *       "attendees": [
                  *         {
                  *           "personId": "7e20680e-e8f4-4a08-a3ba-f3c4d318f721",
@@ -885,7 +1057,12 @@ export interface components {
                  *           "presenterName": "林宁",
                  *           "kind": "work",
                  *           "position": 1,
+                 *           "hasEffectiveBody": false,
+                 *           "slideCount": 0,
+                 *           "hasEffectiveMaterial": false,
+                 *           "qaCount": 0,
                  *           "actions": [
+                 *             "edit_material",
                  *             "reorder_presentation",
                  *             "delete_presentation"
                  *           ]
@@ -898,6 +1075,39 @@ export interface components {
                  *     }
                  */
                 "application/json": components["schemas"]["MeetingDetail"];
+            };
+        };
+        /** @description 汇报正文、课件附件与公开问答（不含导师内部备注）。 */
+        PresentationDetail: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "id": "f044e96c-4d00-4bd9-b706-24f4c66317ec",
+                 *       "version": 1,
+                 *       "meetingId": "94f8f54c-1194-41c8-bd95-84bc75b6f36d",
+                 *       "meetingTitle": "第 12 周组会",
+                 *       "meetingHeldDate": "2026-12-08",
+                 *       "presenterId": "7e20680e-e8f4-4a08-a3ba-f3c4d318f721",
+                 *       "presenterName": "林宁",
+                 *       "kind": "work",
+                 *       "position": 1,
+                 *       "bodyBlocks": [],
+                 *       "hasEffectiveBody": false,
+                 *       "hasEffectiveMaterial": false,
+                 *       "slides": [],
+                 *       "qaItems": [],
+                 *       "materialUpdatedByName": null,
+                 *       "materialUpdatedAt": null,
+                 *       "actions": [
+                 *         "edit_material",
+                 *         "delete_presentation"
+                 *       ]
+                 *     }
+                 */
+                "application/json": components["schemas"]["PresentationDetail"];
             };
         };
     };
@@ -921,6 +1131,7 @@ export interface components {
         Filename: string;
         MeetingId: string;
         PresentationId: string;
+        QaId: string;
     };
     requestBodies: {
         /** @description 原始文件字节；Content-Type 声明该文件的具体 MIME 类型，允许的类型和长度上限来自归属、用途的环境配置。浏览器直接发送 File 或 Blob 作为请求体。 */
@@ -2028,6 +2239,217 @@ export interface operations {
         };
         responses: {
             200: components["responses"]["MeetingDetail"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    saveMeetingMinutes: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path: {
+                meetingId: components["parameters"]["MeetingId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "minutesVersion": 1,
+                 *       "blocks": [
+                 *         {
+                 *           "type": "paragraph",
+                 *           "content": [
+                 *             {
+                 *               "type": "text",
+                 *               "text": "本次组会讨论了实验方案。"
+                 *             }
+                 *           ]
+                 *         }
+                 *       ]
+                 *     }
+                 */
+                "application/json": {
+                    minutesVersion: components["schemas"]["Revision"];
+                    blocks: components["schemas"]["BlockDocument"];
+                };
+            };
+        };
+        responses: {
+            200: components["responses"]["MeetingDetail"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["VersionConflict"];
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    getPresentation: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                presentationId: components["parameters"]["PresentationId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["PresentationDetail"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    savePresentationBody: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path: {
+                presentationId: components["parameters"]["PresentationId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "version": 1,
+                 *       "blocks": [
+                 *         {
+                 *           "type": "paragraph",
+                 *           "content": [
+                 *             {
+                 *               "type": "text",
+                 *               "text": "本周完成了基线模型复现。"
+                 *             }
+                 *           ]
+                 *         }
+                 *       ]
+                 *     }
+                 */
+                "application/json": {
+                    version: components["schemas"]["Revision"];
+                    blocks: components["schemas"]["BlockDocument"];
+                };
+            };
+        };
+        responses: {
+            200: components["responses"]["PresentationDetail"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["VersionConflict"];
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    addPresentationQa: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path: {
+                presentationId: components["parameters"]["PresentationId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "question": "消融实验是否覆盖了长序列场景？",
+                 *       "answer": "已计划在下周补充对比。"
+                 *     }
+                 */
+                "application/json": {
+                    question: components["schemas"]["MeetingTitle"];
+                    answer?: string | null;
+                };
+            };
+        };
+        responses: {
+            201: components["responses"]["PresentationDetail"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    deletePresentationQa: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path: {
+                presentationId: components["parameters"]["PresentationId"];
+                qaId: components["parameters"]["QaId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["PresentationDetail"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    updatePresentationQa: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path: {
+                presentationId: components["parameters"]["PresentationId"];
+                qaId: components["parameters"]["QaId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "answer": "已补充 8K 与 32K 序列消融结果。"
+                 *     }
+                 */
+                "application/json": {
+                    question?: components["schemas"]["MeetingTitle"];
+                    answer?: string | null;
+                };
+            };
+        };
+        responses: {
+            200: components["responses"]["PresentationDetail"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];

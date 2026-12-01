@@ -47,6 +47,16 @@ paths:
     $ref: './domains/meetings.yaml#/presentationItem'
   /api/meetings/{meetingId}/presentations/{presentationId}/move:
     $ref: './domains/meetings.yaml#/presentationMove'
+  /api/meetings/{meetingId}/minutes:
+    $ref: './domains/meetings.yaml#/minutes'
+  /api/presentations/{presentationId}:
+    $ref: './domains/meetings.yaml#/presentationDetail'
+  /api/presentations/{presentationId}/body:
+    $ref: './domains/meetings.yaml#/presentationBody'
+  /api/presentations/{presentationId}/qa:
+    $ref: './domains/meetings.yaml#/presentationQaCollection'
+  /api/presentations/{presentationId}/qa/{qaId}:
+    $ref: './domains/meetings.yaml#/presentationQaItem'
 security:
   - sessionCookie: []
 components:
