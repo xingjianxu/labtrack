@@ -102,6 +102,18 @@ ss -ltnp '( sport >= :15100 and sport <= :15109 )'
 
 在当前部署目录运行 `tools/run-dev bootstrap-admin --new "姓名" "登录邮箱"` 可建专职人员档案、开户并授予管理员角色。已有档案使用 `tools/run-dev bootstrap-admin --person "人员UUID"`，尚未开户时追加登录邮箱。命令在同一事务核实当前没有可用的在组管理员，记录宿主操作审计并输出 JSON。对需设密的账号，操作者将输出中的 `setupUrl` 线下交给本人；已设密账号沿用原凭据。共享配置可通过正整数秒数 `LABTRACK_SETUP_TTL_SECONDS` 和 `LABTRACK_SESSION_TTL_SECONDS` 设置设密链接与会话有效期，默认分别为 86400 和 604800 秒。
 
+### 受保护附件的宿主配置
+
+文件服务使用 `LABTRACK_UPLOAD_DIR` 下的 `staging/` 暂存上传字节，使用 `objects/` 保存不可变对象。静态站点目录须与上传根目录分开。服务启动时核对数据库元数据并回收中断的暂存文件和无记录的对象；数据库暂不可用时稍后重试。替换和解绑由业务表解除引用，已登记的对象可供历史版本、导出及备份保留。
+
+在运行环境的 `LABTRACK_FILE_POLICIES` 中按已注册的 `domain.purpose` 提供 JSON 对象。每项的 `maxBytes` 是正整数字节上限，`mediaTypes` 是允许的 MIME 类型数组。例如，业务卡注册汇报课件后可配置：
+
+```sh
+LABTRACK_FILE_POLICIES='{"presentation.slides":{"maxBytes":20971520,"mediaTypes":["application/pdf","application/vnd.openxmlformats-officedocument.presentationml.presentation"]}}'
+```
+
+文件服务支持核对 PDF、PNG、JPEG、GIF、WebP、ZIP 及 Office Open XML 的 DOCX、PPTX、XLSX 文件签名。业务域实现 `FileDomain`，用外键连接实际业务记录和 `labtrack.file`，在当前事务锁定授权所依据的记录并复核有效身份与读写引用。配置仅控制已注册用途的类型及大小；空注册表拒绝所有归属。启用新的用途时在对应领域卡中增加注册、策略和验收场景。
+
 ## 提交、PR 和普通合并
 
 显式暂存本卡路径，核对差异、未跟踪文件和敏感值。提交标题用 `<type>(<scope>): <中文摘要>`，正文末尾用 `Refs: #<编号>` 关联 Issue。Agent 参与提交时，使用真实的 Git 作者，在同一尾注块中依次填写以下三行，尾注之间不留空行。以 Codex 为例，其他代理填写自己的署名，模型名取自实际执行会话。仓库已有提交钩子时检查生成结果，避免重复署名。

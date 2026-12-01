@@ -26,10 +26,12 @@ async fn database_failure_is_bounded_and_version_stays_available() {
         .connect_lazy("postgresql://localhost/labtrack_test")
         .unwrap();
     pool.close().await;
+    let root = tempfile::tempdir().unwrap();
     let app = router(
         pool,
         PathBuf::from("missing-test-assets"),
         identity::Settings::new(PUBLIC_URL).unwrap(),
+        files::Store::empty(root.path()).unwrap(),
     );
     for (path, status, expected) in [
         (
