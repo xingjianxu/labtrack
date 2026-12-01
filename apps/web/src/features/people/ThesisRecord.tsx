@@ -121,7 +121,7 @@ export function ThesisTodos() {
     const controller = new AbortController();
     void api.GET("/api/todos", { signal: controller.signal }).then((response) => {
       if (controller.signal.aborted) return;
-      if (response.data) setItems(response.data);
+      if (response.data) setItems(response.data.filter((item) => item.kind === "thesis_request"));
       else setError(errorMessage(response.error, "无法加载待审题目"));
     }).catch(() => { if (!controller.signal.aborted) setError("无法加载待审题目"); });
     return () => controller.abort();
