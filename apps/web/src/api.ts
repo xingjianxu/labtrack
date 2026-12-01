@@ -262,6 +262,29 @@ async function writeOwnedFile(
   return (await resp.json()) as UploadedFileMetadata;
 }
 
+export async function replaceOwnedFile(
+  domain: string,
+  ownerId: string,
+  purpose: string,
+  fileId: string,
+  file: File,
+  signal?: AbortSignal,
+): Promise<components["schemas"]["FileMetadata"]> {
+  const result = await api.PUT("/api/file-owners/{domain}/{ownerId}/{purpose}/files/{fileId}", {
+    params: {
+      header: originHeader(),
+      path: { domain, ownerId, purpose, fileId },
+      query: { filename: file.name },
+    },
+    headers: { "Content-Type": resolveFileMime(file) },
+    body: file,
+    bodySerializer: () => file,
+    signal,
+  });
+  if (!result.data) throw new Error(errorMessage(result.error, "更换文件失败"));
+  return result.data;
+}
+
 export async function unlinkOwnedFile(
   domain: string,
   ownerId: string,

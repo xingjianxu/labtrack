@@ -120,7 +120,8 @@ async fn serve(pool: PgPool) -> Result<()> {
     let settings = identity::Settings::new(&required("LABTRACK_PUBLIC_URL")?)?;
     let registry = meetings::register_files(files::Registry::default());
     let registry = wiki::register_files(registry);
-    let store = files::Store::from_env(tasks::register_files(registry))?;
+    let registry = tasks::register_files(registry);
+    let store = files::Store::from_env(results::register_files(registry))?;
     store.check_web_root(&web_dir)?;
     let recovery = store.clone();
     let database = pool.clone();

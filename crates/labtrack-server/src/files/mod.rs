@@ -18,9 +18,10 @@ use uuid::Uuid;
 pub use http::routes;
 pub use storage::Store;
 
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, sqlx::FromRow)]
 pub struct Owner {
     pub domain: String,
+    #[sqlx(rename = "owner_id")]
     pub id: Uuid,
     pub purpose: String,
 }
@@ -36,6 +37,11 @@ pub enum Access {
 /// Register a domain only when its ownership relation and current authorization are implemented.
 #[async_trait]
 pub trait FileDomain: Send + Sync {
+    /// A domain can narrow the media types configured for its purpose.
+    fn accepts_media_type(&self, _media_type: &str) -> bool {
+        true
+    }
+
     /// Check the actual owner, effective actor and current reference. Lock the owner and ACL
     /// rows through the transaction so permission/ownership changes serialize with publication.
     async fn authorize(
@@ -103,10 +109,11 @@ struct Policy {
     media_types: Vec<String>,
 }
 
-#[derive(Serialize)]
+#[derive(Serialize, sqlx::FromRow)]
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Metadata {
     pub id: Uuid,
+    #[sqlx(flatten)]
     pub owner: Owner,
     pub filename: String,
     pub media_type: String,

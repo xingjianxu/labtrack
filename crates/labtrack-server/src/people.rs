@@ -232,7 +232,7 @@ fn degree(v: &str) -> ApiResult<&str> {
     }
 }
 
-fn month(v: &str) -> ApiResult<&str> {
+pub(crate) fn month(v: &str) -> ApiResult<&str> {
     let b = v.as_bytes();
     if b.len() == 7
         && b[..4].iter().all(u8::is_ascii_digit)

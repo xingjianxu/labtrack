@@ -156,12 +156,12 @@ async fn write_file(
     body: Body,
 ) -> ApiResult<Metadata> {
     let access = previous.map_or(Access::Add, Access::Replace);
-    let originating_actors = {
+    let (originating_actors, adapter) = {
         let mut tx = state.app.pool.begin().await?;
         let p = writer(&mut tx, &headers).await?;
-        authorized(&state.store, &mut tx, &p, &owner, access).await?;
+        let adapter = authorized(&state.store, &mut tx, &p, &owner, access).await?;
         tx.commit().await?;
-        p.actors()
+        (p.actors(), adapter)
     };
     if !filename_valid(&filename) {
         return Err(ApiError::invalid());
@@ -173,7 +173,10 @@ async fn write_file(
         .ok_or_else(unsupported)?
         .to_ascii_lowercase();
     let policy = state.store.policy(&owner)?;
-    if types.next().is_some() || !policy.media_types.contains(&mime) {
+    if types.next().is_some()
+        || !policy.media_types.contains(&mime)
+        || !adapter.accepts_media_type(&mime)
+    {
         return Err(unsupported());
     }
     let declared = length(&headers)?;
