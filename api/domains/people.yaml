@@ -312,6 +312,9 @@ schemas:
         description: 外部合作者的公开署名单位，有值时返回。
       degree: {oneOf: [{$ref: '#/schemas/Degree'}, {type: 'null'}]}
       enrollmentMonth: {oneOf: [{$ref: '#/schemas/Month'}, {type: 'null'}]}
+      departure:
+        $ref: './member-exit.yaml#/schemas/Departure'
+        description: 仅在组导师或管理员可见本次离组或毕业详情。在组、外部或无办理详情的历史档案省略。当前资格统一取自 inGroup。
       private:
         $ref: '#/schemas/PrivateFields'
         description: 仅本人、在组导师或管理员获得该对象；对其他成员整个字段省略。
@@ -319,9 +322,10 @@ schemas:
         description: 仅管理员获得此字段。未开户返回 null，已开户返回角色、账号 ID 和版本。
         oneOf: [{$ref: './identity.yaml#/schemas/Account'}, {type: 'null'}]
       actions:
+        description: 在组导师或管理员对在组的非外部人员获得 record_departure；仅在组管理员对已离组或毕业的非外部人员获得 reinstate_member。两项均要求完整业务权限。
         type: array
         uniqueItems: true
-        items: {type: string, enum: [open_account, manage_roles, complete_profile, edit_contact, edit_person, delete_person]}
+        items: {type: string, enum: [open_account, manage_roles, complete_profile, edit_contact, edit_person, delete_person, record_departure, reinstate_member]}
 responses:
   Person:
     description: 按当前有效身份裁剪的档案及其版本。
@@ -355,4 +359,14 @@ responses:
               version: 3
               directionId: 7aa52cc0-27b1-44b1-a063-620630686536
               private: {loginEmail: lin@example.org, studentNumber: M26017, phone: '13900000017', homeAddress: 示例路17号}
-              actions: [edit_person, delete_person]
+              actions: [edit_person, delete_person, record_departure]
+          graduated:
+            summary: 管理员查看已毕业学生，可办理恢复
+            value:
+              <<: *public
+              version: 4
+              inGroup: false
+              private: {loginEmail: lin@example.org, studentNumber: M26017, phone: '13900000017', homeAddress: 示例路17号}
+              account: {id: 9ebb8cac-01aa-46a3-bdec-19a151b11341, version: 1, roles: [secretary], enabled: true}
+              departure: {kind: graduated, recordedAt: '2026-12-02T09:00:00Z', note: 已办理毕业手续}
+              actions: [edit_person, delete_person, manage_roles, reinstate_member]

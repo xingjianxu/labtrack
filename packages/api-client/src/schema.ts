@@ -520,6 +520,53 @@ export interface paths {
         patch: operations["updatePerson"];
         trace?: never;
     };
+    "/api/people/{personId}/departure": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                personId: components["schemas"]["PersonId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 在组导师或管理员办理离组或学生毕业
+         * @description 在同一事务核对有效身份的完整业务权限、人员档案版本与在组状态。学生、导师和专职人员均可离组；仅学生可毕业。目标可尚未开户。
+         *     记录办理类型、可选说明、时间和审计，档案版本递增。提交后按当前人员状态重新计算会话、文件与业务资格，旧会话和兼任角色同样受限。
+         *     保留账号、指导关系、任务、待审改期和题目申请。已安排的汇报与历史署名保留。
+         */
+        post: operations["recordMemberDeparture"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/people/{personId}/reinstatement": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                personId: components["schemas"]["PersonId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 在组管理员恢复成员的在组资格
+         * @description 接受已离组或毕业的学生、导师和专职人员，包括早期未记录办理详情的档案。核对有效管理员权限、档案版本与离组状态。
+         *     在同一事务恢复在组、递增档案版本并记录审计。依当前账号、资料和角色重新计算资格。已转派任务、已结改期及裁决历史保持原样。
+         */
+        post: operations["reinstateMember"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/people/{personId}/thesis": {
         parameters: {
             query?: never;
@@ -648,6 +695,9 @@ export interface paths {
          * @description 仅在组且有完整业务权限的账号可读。当前指导导师和管理员按当前待审事实看到可裁决题目。
          *     换导师时同事务移交待办和通知接收人。原指导关系产生的访问权立即失效，新导师收到定向提醒，原申请时间和历史保留。没有可处理项时返回空列表。
          *     在组导师和管理员可处理全组待审任务改期；返回现行截止日期。裁决或转派一旦成功，所有人的该项待办同时消失。
+         *     在组导师和管理员按当前执行人已离组且任务未完成的事实，每个任务看到一项交接待办。无改期申请也单独列出；若同时待审改期，则两项并列。
+         *     完成任务、转派给合格执行人或恢复原执行人在组后，交接待办消失。使用现有任务状态、转派与申请裁决接口办理。
+         *     离组账号（含原导师、管理员、秘书）读取待办返回 403。
          *     未读数和已读状态独立在通知接口，标已读后待审事项仍可查。
          */
         get: operations["listTodos"];
@@ -2153,7 +2203,7 @@ export interface components {
             real: components["schemas"]["Actor"];
             effective: components["schemas"]["Actor"];
             /**
-             * @description 离组优先；在组学生资料未齐时仅可读取会话、退出和读取或提交本人首登资料。
+             * @description 逐请求按有效身份计算。离组优先于兼任角色和首登门槛，业务范围仅限本人成果、本人定稿下载和本人佐证导出。在组学生资料未齐时仅可读取会话、退出和读取或提交本人首登资料。
              * @enum {string}
              */
             access: "full" | "complete_profile" | "departed_read_only";
@@ -2226,6 +2276,14 @@ export interface components {
         Degree: "bachelor" | "master" | "phd";
         Text: string;
         Month: string;
+        /** @enum {string} */
+        DepartureKind: "departed" | "graduated";
+        Departure: {
+            kind: components["schemas"]["DepartureKind"];
+            /** Format: date-time */
+            recordedAt: string;
+            note?: components["schemas"]["Text"];
+        };
         PrivateFields: {
             /** Format: email */
             loginEmail: string | null;
@@ -2246,11 +2304,14 @@ export interface components {
             affiliation?: components["schemas"]["Text"];
             degree: components["schemas"]["Degree"] | null;
             enrollmentMonth: components["schemas"]["Month"] | null;
+            /** @description 仅在组导师或管理员可见本次离组或毕业详情。在组、外部或无办理详情的历史档案省略。当前资格统一取自 inGroup。 */
+            departure?: components["schemas"]["Departure"];
             /** @description 仅本人、在组导师或管理员获得该对象；对其他成员整个字段省略。 */
             private?: components["schemas"]["PrivateFields"];
             /** @description 仅管理员获得此字段。未开户返回 null，已开户返回角色、账号 ID 和版本。 */
             account?: components["schemas"]["Account"] | null;
-            actions: ("open_account" | "manage_roles" | "complete_profile" | "edit_contact" | "edit_person" | "delete_person")[];
+            /** @description 在组导师或管理员对在组的非外部人员获得 record_departure；仅在组管理员对已离组或毕业的非外部人员获得 reinstate_member。两项均要求完整业务权限。 */
+            actions: ("open_account" | "manage_roles" | "complete_profile" | "edit_contact" | "edit_person" | "delete_person" | "record_departure" | "reinstate_member")[];
         };
         PersonRef: {
             id: components["schemas"]["PersonId"];
@@ -2332,6 +2393,16 @@ export interface components {
             requestedDueDate: string;
             /** Format: date-time */
             createdAt: string;
+        };
+        DepartedAssigneeTodo: {
+            /** @constant */
+            kind: "departed_assignee_task";
+            /** Format: uuid */
+            taskId: string;
+            title: components["schemas"]["TaskTitle"];
+            student: components["schemas"]["PersonRef"];
+            /** @enum {string} */
+            status: "not_started" | "in_progress" | "pending_review" | "returned";
         };
         ContributorCandidate: {
             id: components["schemas"]["PersonId"];
@@ -4994,6 +5065,117 @@ export interface operations {
             };
         };
     };
+    recordMemberDeparture: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path: {
+                personId: components["schemas"]["PersonId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    version: components["schemas"]["Revision"];
+                    kind: components["schemas"]["DepartureKind"];
+                    note?: components["schemas"]["Text"];
+                };
+            };
+        };
+        responses: {
+            /** @description 离组或毕业已生效。 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description 档案版本已改变或当前在组状态与命令不符；并发提交只成功一次。 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description 外部作者无法办理在组变更，导师或专职人员无法登记毕业，或请求字段无效。 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "INVALID_FIELDS",
+                     *       "message": "请核对人员类别和办理字段"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    reinstateMember: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path: {
+                personId: components["schemas"]["PersonId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "version": 4
+                 *     }
+                 */
+                "application/json": {
+                    version: components["schemas"]["Revision"];
+                };
+            };
+        };
+        responses: {
+            /** @description 已恢复在组。 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description 档案版本已改变或当前在组状态与命令不符；并发提交只成功一次。 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: components["responses"]["InvalidFields"];
+        };
+    };
     getThesisRecord: {
         parameters: {
             query?: never;
@@ -5171,6 +5353,16 @@ export interface operations {
                     /**
                      * @example [
                      *       {
+                     *         "kind": "departed_assignee_task",
+                     *         "taskId": "532b7e93-af36-48f3-b0be-397b2dbd514b",
+                     *         "title": "整理实验记录",
+                     *         "student": {
+                     *           "id": "7e20680e-e8f4-4a08-a3ba-f3c4d318f721",
+                     *           "name": "林宁"
+                     *         },
+                     *         "status": "pending_review"
+                     *       },
+                     *       {
                      *         "kind": "thesis_request",
                      *         "requestId": "a9cf8870-4378-49d4-981f-fa3726152991",
                      *         "student": {
@@ -5195,7 +5387,7 @@ export interface operations {
                      *       }
                      *     ]
                      */
-                    "application/json": (components["schemas"]["ThesisTodo"] | components["schemas"]["DeadlineTodo"])[];
+                    "application/json": (components["schemas"]["ThesisTodo"] | components["schemas"]["DeadlineTodo"] | components["schemas"]["DepartedAssigneeTodo"])[];
                 };
             };
             401: components["responses"]["Unauthorized"];
