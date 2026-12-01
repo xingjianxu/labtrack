@@ -31,35 +31,35 @@
 
 | 内部 ID | 任务卡 | Type | UI |
 |---|---|---|---|
-| `LT-08` | <a id="member-directory"></a>[维护成员、指导关系与研究方向](pending/member-directory.md) | Feature | 开发 |
-| `LT-09` | <a id="member-onboard"></a>[邀请和批量办理成员入组](pending/member-onboard.md) | Feature | 开发 |
-| `LT-10` | <a id="account-security"></a>[撤销会话、找回密码及审计身份切换](pending/account-security.md) | Feature | 开发 |
-| `LT-11` | <a id="task-workflow"></a>[交办任务、提交验收并接收通知](pending/task-workflow.md) | Feature | 开发 |
-| `LT-12` | <a id="task-materials"></a>[记录任务进展并交付学生和导师附件](pending/task-materials.md) | Feature | 开发 |
-| `LT-13` | <a id="task-handoff"></a>[审批改期并完整转派未结任务](pending/task-handoff.md) | Feature | 开发 |
-| `LT-14` | <a id="thesis-record"></a>[审批学位论文题目并归档定稿](pending/thesis-record.md) | Feature | 开发 |
-| `LT-15` | <a id="member-exit"></a>[离组立即只读并交接未结事项](pending/member-exit.md) | Feature | 开发 |
-| `LT-16` | <a id="student-activity"></a>[按人回顾任务和组会工作](pending/student-activity.md) | Feature | 开发 |
+| `LT-08` | <a id="member-directory"></a>[维护成员、指导关系与研究方向](25.md) | Feature | 开发 |
+| `LT-09` | <a id="member-onboard"></a>[邀请和批量办理成员入组](30.md) | Feature | 开发 |
+| `LT-10` | <a id="account-security"></a>[撤销会话、找回密码及审计身份切换](26.md) | Feature | 开发 |
+| `LT-11` | <a id="task-workflow"></a>[交办任务、提交验收并接收通知](27.md) | Feature | 开发 |
+| `LT-12` | <a id="task-materials"></a>[记录任务进展并交付学生和导师附件](31.md) | Feature | 开发 |
+| `LT-13` | <a id="task-handoff"></a>[审批改期并完整转派未结任务](35.md) | Feature | 开发 |
+| `LT-14` | <a id="thesis-record"></a>[审批学位论文题目并归档定稿](32.md) | Feature | 开发 |
+| `LT-15` | <a id="member-exit"></a>[离组立即只读并交接未结事项](37.md) | Feature | 开发 |
+| `LT-16` | <a id="student-activity"></a>[按人回顾任务和组会工作](38.md) | Feature | 开发 |
 
 ## 成果台账与佐证
 
 | 内部 ID | 任务卡 | Type | UI |
 |---|---|---|---|
-| `LT-17` | <a id="project-register"></a>[维护项目成员、材料与项目查阅权限](pending/project-register.md) | Feature | 开发 |
-| `LT-18` | <a id="venue-catalog"></a>[维护论文可复用的期刊、会议与届次](pending/venue-catalog.md) | Feature | 开发 |
-| `LT-19` | <a id="publication-register"></a>[从署名草稿登记论文并撤下重复成果](pending/publication-register.md) | Feature | 开发 |
-| `LT-20` | <a id="book-register"></a>[归集著作教材及有序署名](pending/book-register.md) | Feature | 开发 |
-| `LT-21` | <a id="evidence-output"></a>[成员或秘书核缺后导出个人科研佐证](pending/evidence-output.md) | Feature | 开发 |
+| `LT-17` | <a id="project-register"></a>[维护项目成员、材料与项目查阅权限](33.md) | Feature | 开发 |
+| `LT-18` | <a id="venue-catalog"></a>[维护论文可复用的期刊、会议与届次](28.md) | Feature | 开发 |
+| `LT-19` | <a id="publication-register"></a>[从署名草稿登记论文并撤下重复成果](36.md) | Feature | 开发 |
+| `LT-20` | <a id="book-register"></a>[归集著作教材及有序署名](34.md) | Feature | 开发 |
+| `LT-21` | <a id="evidence-output"></a>[成员或秘书核缺后导出个人科研佐证](39.md) | Feature | 开发 |
 
 ## 团队知识与恢复
 
 | 内部 ID | 任务卡 | Type | UI |
 |---|---|---|---|
-| `LT-22` | <a id="wiki-publish"></a>[发布团队规程，修订期间维持已发表版本](pending/wiki-publish.md) | Feature | 开发 |
-| `LT-23` | <a id="backup-restore"></a>[自动备份、取回附件和整体回退实例](pending/backup-restore.md) | Feature | 开发 |
+| `LT-22` | <a id="wiki-publish"></a>[发布团队规程，修订期间维持已发表版本](29.md) | Feature | 开发 |
+| `LT-23` | <a id="backup-restore"></a>[自动备份、取回附件和整体回退实例](40.md) | Feature | 开发 |
 
 ## 全模块验收
 
 | 内部 ID | 任务卡 | Type | UI |
 |---|---|---|---|
-| `LT-24` | <a id="milestone-acceptance"></a>[验收第一个里程碑的全部模块](pending/milestone-acceptance.md) | Task | 仅验收 |
+| `LT-24` | <a id="milestone-acceptance"></a>[验收第一个里程碑的全部模块](41.md) | Task | 仅验收 |
