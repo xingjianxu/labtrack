@@ -31,6 +31,22 @@ paths:
     $ref: './domains/account-security.yaml#/impersonation'
   /api/admin/audit:
     $ref: './domains/account-security.yaml#/audit'
+  /api/admin/invitations:
+    $ref: './domains/onboarding.yaml#/invitations'
+  /api/admin/invitations/{invitationId}:
+    $ref: './domains/onboarding.yaml#/invitation'
+  /api/admin/invitations/{invitationId}/reissue:
+    $ref: './domains/onboarding.yaml#/reissue'
+  /api/invitations/accept:
+    $ref: './domains/onboarding.yaml#/accept'
+  /api/admin/accounts/{accountId}/password-setup:
+    $ref: './domains/onboarding.yaml#/accountSetup'
+  /api/admin/batch-accounts/template:
+    $ref: './domains/onboarding.yaml#/template'
+  /api/admin/batch-accounts/preview:
+    $ref: './domains/onboarding.yaml#/preview'
+  /api/admin/batch-accounts:
+    $ref: './domains/onboarding.yaml#/batch'
   /api/people:
     $ref: './domains/people.yaml#/people'
   /api/people/{personId}:

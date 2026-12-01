@@ -1,0 +1,336 @@
+invitations:
+  get:
+    operationId: listInvitations
+    summary: 管理员查询邀请状态及有效期
+    description: 仅当前有效身份为在组管理员且具备完整业务访问权限时可查询。列表只含状态和人员绑定，不含链接或令牌。
+    parameters:
+      - {in: query, name: personId, schema: {$ref: '../openapi.yaml#/components/schemas/PersonId'}}
+    responses:
+      '200':
+        description: 当前授权可见的邀请。已被其他开户方式占用的待使用邀请显示不可用。
+        content:
+          application/json:
+            schema: {type: array, items: {$ref: '#/schemas/Invitation'}}
+      '401': &unauthorized {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
+      '403': &forbidden {$ref: '../openapi.yaml#/components/responses/Forbidden'}
+      '422': &invalid {$ref: '../openapi.yaml#/components/responses/InvalidFields'}
+  post:
+    operationId: issueInvitation
+    summary: 管理员向指定档案发放限时邀请
+    description: |
+      仅当前有效身份为具备完整业务访问权限的在组管理员可操作。核对档案版本、在组资格、尚未开户及规范化邮箱。
+      已有待用邀请时使用重发接口更新。本响应从配置的对外地址生成带人员 ID 与令牌片段的邀请链接，由管理员线下交付。
+    parameters:
+      - &origin {$ref: '../openapi.yaml#/components/parameters/Origin'}
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [personId, personVersion, email]
+            properties:
+              personId: &personId {$ref: '../openapi.yaml#/components/schemas/PersonId'}
+              personVersion: {$ref: '../openapi.yaml#/components/schemas/Revision'}
+              email: {$ref: './identity.yaml#/schemas/EmailInput'}
+          example: {personId: 7e20680e-e8f4-4a08-a3ba-f3c4d318f721, personVersion: 1, email: student@example.test}
+    responses:
+      '201': &linkResponse {$ref: '#/responses/InvitationLink'}
+      '401': *unauthorized
+      '403': *forbidden
+      '404': &missing {$ref: '../openapi.yaml#/components/responses/NotFound'}
+      '409': &inviteConflict {$ref: '#/responses/InvitationConflict'}
+      '422': *invalid
+invitation:
+  parameters:
+    - &invitationId {in: path, name: invitationId, required: true, schema: {type: string, format: uuid}}
+  delete:
+    operationId: revokeInvitation
+    summary: 管理员作废待用邀请
+    description: 仅当前具有完整业务权限的在组管理员可操作。旧链接即时失效。已处理为开户的邀请保持原状态。
+    parameters:
+      - *origin
+    responses:
+      '204': {description: 已作废，重复作废保留状态。}
+      '401': *unauthorized
+      '403': *forbidden
+      '404': *missing
+      '409': *inviteConflict
+reissue:
+  parameters:
+    - *invitationId
+  post:
+    operationId: reissueInvitation
+    summary: 管理员重发绑定同一人员和邮箱的邀请
+    description: 仅当前具有完整业务权限的在组管理员可操作。重新核对绑定资格和邮箱，按配置对外地址生成新链接。以前发放的链接即时失效，已绑定账号的邀请无法重发。
+    parameters:
+      - *origin
+    responses:
+      '200': *linkResponse
+      '401': *unauthorized
+      '403': *forbidden
+      '404': *missing
+      '409': *inviteConflict
+accept:
+  post:
+    operationId: acceptInvitation
+    summary: 受邀人凭一次性链接接受邀请并设密
+    description: |
+      仅引用邀请绑定的档案和规范化邮箱。档案、账号、适用角色及令牌消费同一事务生效。
+      并发接受或与直接／批量开户竞争时，同档案至多成功一次。成功后前往登录，沿用当前首登资料流程。
+      身份代办期间拒绝设置凭据。匹配的邀请已消费、过期、作废或失去绑定资格时，返回 409 和具体原因。
+      通过安全验证前的未知或已替换令牌采用统一无效提示。审计仅记录操作身份、目标与结果。
+    security: []
+    parameters:
+      - *origin
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [personId, token, password]
+            properties:
+              personId: *personId
+              token: {type: string, minLength: 1, writeOnly: true}
+              password: {type: string, minLength: 8, maxLength: 128, format: password, writeOnly: true}
+          example: {personId: 7e20680e-e8f4-4a08-a3ba-f3c4d318f721, token: sample-only, password: example-only-password}
+    responses:
+      '204': {description: 已原子绑定账号、设密并消费邀请。}
+      '403': *forbidden
+      '409': *inviteConflict
+      '422': *invalid
+template:
+  get:
+    operationId: downloadBatchAccountTemplate
+    summary: 管理员下载最新批量开户 CSV 模板
+    description: |
+      仅当前具有完整业务权限的在组管理员可下载。UTF-8。列为 person_id,name,kind,email。已有档案填写 person_id，单元格允许省略姓名。新建档案填写姓名，person_id 留空。
+      kind 只接受 student 或 advisor，并与已有档案类别匹配。基本业务身份从人员类别推导，批量输入限上述两类。首行是列名。
+    responses:
+      '200':
+        description: UTF-8 CSV 模板。
+        content:
+          text/csv:
+            schema: {type: string}
+            example: |
+              person_id,name,kind,email
+              ,林宁,student,student@example.test
+      '401': *unauthorized
+      '403': *forbidden
+preview:
+  post:
+    operationId: previewBatchAccounts
+    summary: 管理员逐行预检批量开户文件
+    description: 仅当前具有完整业务权限的在组管理员可操作。校验既有记录、批内重复档案 ID 和规范化后的重复邮箱，返回原文件行号和原因。预检为只读。
+    parameters:
+      - *origin
+    requestBody: &csvBody
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [csv]
+            properties:
+              csv: {type: string, minLength: 1}
+          example:
+            csv: |
+              person_id,name,kind,email
+              ,林宁,student,student@example.test
+    responses:
+      '200':
+        description: 可提交性与逐行结果。无从定位到人员行的错误使用实际 CSV 解析出错行。
+        content:
+          application/json:
+            schema: {$ref: '#/schemas/Preview'}
+      '401': *unauthorized
+      '403': *forbidden
+      '422': *invalid
+batch:
+  post:
+    operationId: commitBatchAccounts
+    summary: 管理员原子提交批量开户
+    description: |
+      仅当前具有完整业务权限的在组管理员可操作。在同一事务内解析并复核所有行，出现档案占用或邮箱冲突时回滚整批账号、档案、角色和令牌。
+      成功时按配置的对外地址生成 /set-password 链接，沿用现有设密和首登资料流程。链接仅本响应供管理员导出和线下交付。
+      审计仅记录身份、目标及结果，逐行诊断反馈不包含凭据。
+    parameters:
+      - *origin
+    requestBody: *csvBody
+    responses:
+      '201':
+        description: 全批创建成功。设密链接仅本次响应返回。
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [accounts]
+              properties:
+                accounts:
+                  type: array
+                  minItems: 1
+                  items: {$ref: '#/schemas/BatchAccount'}
+      '401': *unauthorized
+      '403': *forbidden
+      '422':
+        description: 批次不可提交，全部未写入。
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - type: object
+                  additionalProperties: false
+                  required: [code, message, report]
+                  properties:
+                    code: {type: string, const: BATCH_INVALID}
+                    message: {type: string}
+                    report: {$ref: '#/schemas/Preview'}
+                - type: object
+                  additionalProperties: false
+                  required: [code, message]
+                  properties:
+                    code: {type: string, const: INVALID_FIELDS}
+                    message: {type: string}
+accountSetup:
+  parameters:
+    - {in: path, name: accountId, required: true, schema: {type: string, format: uuid}}
+  get:
+    operationId: getAccountSetupStatus
+    summary: 管理员读取直接或批量开户的设密状态
+    description: 仅当前具有完整业务权限的在组管理员可查询。响应限使用状态和有效期。
+    responses:
+      '200':
+        description: 当前设密状态。尚无设密链接时有效期为空。
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [status, expiresAt]
+              properties:
+                status: {type: string, enum: [none, active, expired, consumed, revoked]}
+                expiresAt: {type: [string, 'null'], format: date-time}
+      '401': *unauthorized
+      '403': *forbidden
+      '404': *missing
+      '422': *invalid
+  post:
+    operationId: reissueAccountSetup
+    summary: 管理员重发尚未设密账号的设密链接
+    description: 仅当前具有完整业务权限的在组管理员可操作。检查账号和档案资格，旧链接即时失效，已设密账号通过密码重置办理。
+    parameters:
+      - *origin
+    responses:
+      '200':
+        description: 从配置对外地址生成的本次有效设密链接。
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [setupUrl, expiresAt]
+              properties:
+                setupUrl: {type: string, format: uri}
+                expiresAt: {type: string, format: date-time}
+      '401': *unauthorized
+      '403': *forbidden
+      '404': *missing
+      '409': *inviteConflict
+      '422': *invalid
+  delete:
+    operationId: revokeAccountSetup
+    summary: 管理员作废尚未使用的设密链接
+    description: 仅当前具有完整业务权限的在组管理员可操作。原链接即时失效，已开立的账号和档案保持原绑定。
+    parameters:
+      - *origin
+    responses:
+      '204': {description: 已作废，重复请求保留设密状态。}
+      '401': *unauthorized
+      '403': *forbidden
+      '404': *missing
+      '409': *inviteConflict
+      '422': *invalid
+schemas:
+  Invitation:
+    type: object
+    additionalProperties: false
+    required: [id, personId, email, status, expiresAt]
+    properties:
+      id: {type: string, format: uuid}
+      personId: *personId
+      email: {type: string, format: email, maxLength: 254}
+      status: {type: string, enum: [active, expired, consumed, revoked, unavailable]}
+      expiresAt: &expiry {type: string, format: date-time}
+  Preview:
+    type: object
+    additionalProperties: false
+    required: [valid, rows]
+    properties:
+      valid: {type: boolean}
+      rows:
+        type: array
+        items:
+          type: object
+          additionalProperties: false
+          required: [line, errors]
+          properties:
+            line: &line {type: integer, minimum: 1, description: CSV 原文件中的行号，首行列名为 1。}
+            errors:
+              type: array
+              items:
+                type: object
+                additionalProperties: false
+                required: [code, message]
+                properties:
+                  code: {type: string}
+                  message: {type: string}
+  BatchAccount:
+    type: object
+    additionalProperties: false
+    required: [line, personId, email, setupUrl, expiresAt]
+    properties:
+      line: *line
+      personId: *personId
+      email: {type: string, format: email, maxLength: 254}
+      setupUrl: {type: string, format: uri}
+      expiresAt: *expiry
+responses:
+  InvitationLink:
+    description: 指定人员的邀请状态及本次有效链接，审计仅记录不含凭据的操作。
+    content:
+      application/json:
+        schema:
+          type: object
+          additionalProperties: false
+          required: [invitation, invitationUrl]
+          properties:
+            invitation: {$ref: '#/schemas/Invitation'}
+            invitationUrl: {type: string, format: uri}
+        example:
+          invitation:
+            id: fd2b03d8-00da-4bfb-af2b-f4052fa1ff06
+            personId: 7e20680e-e8f4-4a08-a3ba-f3c4d318f721
+            email: student@example.test
+            status: active
+            expiresAt: '2026-12-02T15:00:00Z'
+          invitationUrl: 'https://wlab.132140.xyz:15101/accept-invitation#personId=7e20680e-e8f4-4a08-a3ba-f3c4d318f721&token=sample-only'
+  InvitationConflict:
+    description: 邀请无效、档案或邮箱不可用、已有邀请，或档案版本已经变化。
+    content:
+      application/json:
+        schema: {$ref: '../openapi.yaml#/components/schemas/ApiError'}
+        examples:
+          unavailable: {value: {code: INVITATION_UNAVAILABLE, message: 邀请不可用或已失效}}
+          active: {value: {code: INVITATION_EXISTS, message: 此档案已有待用邀请}}
+          expired: {value: {code: INVITATION_EXPIRED, message: 邀请已过期}}
+          revoked: {value: {code: INVITATION_REVOKED, message: 邀请已作废}}
+          consumed: {value: {code: INVITATION_CONSUMED, message: 邀请已使用}}
+          occupied: {value: {code: PERSON_ACCOUNT_EXISTS, message: 此档案已开户}}
+          email: {value: {code: EMAIL_ALREADY_EXISTS, message: 登录邮箱已占用}}
+          setup: {value: {code: SETUP_UNAVAILABLE, message: 账号无法重新签发设密链接}}
+          stale: {value: {code: STALE_VERSION, message: 记录已更新，请刷新}}

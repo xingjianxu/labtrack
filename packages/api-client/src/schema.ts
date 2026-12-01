@@ -276,6 +276,191 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/admin/invitations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 管理员查询邀请状态及有效期
+         * @description 仅当前有效身份为在组管理员且具备完整业务访问权限时可查询。列表只含状态和人员绑定，不含链接或令牌。
+         */
+        get: operations["listInvitations"];
+        put?: never;
+        /**
+         * 管理员向指定档案发放限时邀请
+         * @description 仅当前有效身份为具备完整业务访问权限的在组管理员可操作。核对档案版本、在组资格、尚未开户及规范化邮箱。
+         *     已有待用邀请时使用重发接口更新。本响应从配置的对外地址生成带人员 ID 与令牌片段的邀请链接，由管理员线下交付。
+         */
+        post: operations["issueInvitation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/invitations/{invitationId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                invitationId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * 管理员作废待用邀请
+         * @description 仅当前具有完整业务权限的在组管理员可操作。旧链接即时失效。已处理为开户的邀请保持原状态。
+         */
+        delete: operations["revokeInvitation"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/invitations/{invitationId}/reissue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                invitationId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 管理员重发绑定同一人员和邮箱的邀请
+         * @description 仅当前具有完整业务权限的在组管理员可操作。重新核对绑定资格和邮箱，按配置对外地址生成新链接。以前发放的链接即时失效，已绑定账号的邀请无法重发。
+         */
+        post: operations["reissueInvitation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/invitations/accept": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 受邀人凭一次性链接接受邀请并设密
+         * @description 仅引用邀请绑定的档案和规范化邮箱。档案、账号、适用角色及令牌消费同一事务生效。
+         *     并发接受或与直接／批量开户竞争时，同档案至多成功一次。成功后前往登录，沿用当前首登资料流程。
+         *     身份代办期间拒绝设置凭据。匹配的邀请已消费、过期、作废或失去绑定资格时，返回 409 和具体原因。
+         *     通过安全验证前的未知或已替换令牌采用统一无效提示。审计仅记录操作身份、目标与结果。
+         */
+        post: operations["acceptInvitation"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/accounts/{accountId}/password-setup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                accountId: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * 管理员读取直接或批量开户的设密状态
+         * @description 仅当前具有完整业务权限的在组管理员可查询。响应限使用状态和有效期。
+         */
+        get: operations["getAccountSetupStatus"];
+        put?: never;
+        /**
+         * 管理员重发尚未设密账号的设密链接
+         * @description 仅当前具有完整业务权限的在组管理员可操作。检查账号和档案资格，旧链接即时失效，已设密账号通过密码重置办理。
+         */
+        post: operations["reissueAccountSetup"];
+        /**
+         * 管理员作废尚未使用的设密链接
+         * @description 仅当前具有完整业务权限的在组管理员可操作。原链接即时失效，已开立的账号和档案保持原绑定。
+         */
+        delete: operations["revokeAccountSetup"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/batch-accounts/template": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 管理员下载最新批量开户 CSV 模板
+         * @description 仅当前具有完整业务权限的在组管理员可下载。UTF-8。列为 person_id,name,kind,email。已有档案填写 person_id，单元格允许省略姓名。新建档案填写姓名，person_id 留空。
+         *     kind 只接受 student 或 advisor，并与已有档案类别匹配。基本业务身份从人员类别推导，批量输入限上述两类。首行是列名。
+         */
+        get: operations["downloadBatchAccountTemplate"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/batch-accounts/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 管理员逐行预检批量开户文件
+         * @description 仅当前具有完整业务权限的在组管理员可操作。校验既有记录、批内重复档案 ID 和规范化后的重复邮箱，返回原文件行号和原因。预检为只读。
+         */
+        post: operations["previewBatchAccounts"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/batch-accounts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 管理员原子提交批量开户
+         * @description 仅当前具有完整业务权限的在组管理员可操作。在同一事务内解析并复核所有行，出现档案占用或邮箱冲突时回滚整批账号、档案、角色和令牌。
+         *     成功时按配置的对外地址生成 /set-password 链接，沿用现有设密和首登资料流程。链接仅本响应供管理员导出和线下交付。
+         *     审计仅记录身份、目标及结果，逐行诊断反馈不包含凭据。
+         */
+        post: operations["commitBatchAccounts"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/people": {
         parameters: {
             query?: never;
@@ -1776,6 +1961,39 @@ export interface components {
             targetId: string | null;
             result: components["schemas"]["Result"];
         };
+        Invitation: {
+            /** Format: uuid */
+            id: string;
+            personId: components["schemas"]["PersonId"];
+            /** Format: email */
+            email: string;
+            /** @enum {string} */
+            status: "active" | "expired" | "consumed" | "revoked" | "unavailable";
+            /** Format: date-time */
+            expiresAt: string;
+        };
+        Preview: {
+            valid: boolean;
+            rows: {
+                /** @description CSV 原文件中的行号，首行列名为 1。 */
+                line: number;
+                errors: {
+                    code: string;
+                    message: string;
+                }[];
+            }[];
+        };
+        BatchAccount: {
+            /** @description CSV 原文件中的行号，首行列名为 1。 */
+            line: number;
+            personId: components["schemas"]["PersonId"];
+            /** Format: email */
+            email: string;
+            /** Format: uri */
+            setupUrl: string;
+            /** Format: date-time */
+            expiresAt: string;
+        };
         /** @enum {string} */
         Kind: "student" | "advisor" | "staff" | "external";
         /** Format: uuid */
@@ -2452,6 +2670,40 @@ export interface components {
                  *       "message": "无法使用此重置链接"
                  *     }
                  */
+                "application/json": components["schemas"]["ApiError"];
+            };
+        };
+        /** @description 指定人员的邀请状态及本次有效链接，审计仅记录不含凭据的操作。 */
+        InvitationLink: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "invitation": {
+                 *         "id": "fd2b03d8-00da-4bfb-af2b-f4052fa1ff06",
+                 *         "personId": "7e20680e-e8f4-4a08-a3ba-f3c4d318f721",
+                 *         "email": "student@example.test",
+                 *         "status": "active",
+                 *         "expiresAt": "2026-12-02T15:00:00Z"
+                 *       },
+                 *       "invitationUrl": "https://wlab.132140.xyz:15101/accept-invitation#personId=7e20680e-e8f4-4a08-a3ba-f3c4d318f721&token=sample-only"
+                 *     }
+                 */
+                "application/json": {
+                    invitation: components["schemas"]["Invitation"];
+                    /** Format: uri */
+                    invitationUrl: string;
+                };
+            };
+        };
+        /** @description 邀请无效、档案或邮箱不可用、已有邀请，或档案版本已经变化。 */
+        InvitationConflict: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
                 "application/json": components["schemas"]["ApiError"];
             };
         };
@@ -3669,6 +3921,391 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             422: components["responses"]["InvalidFields"];
+        };
+    };
+    listInvitations: {
+        parameters: {
+            query?: {
+                personId?: components["schemas"]["PersonId"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 当前授权可见的邀请。已被其他开户方式占用的待使用邀请显示不可用。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Invitation"][];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    issueInvitation: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "personId": "7e20680e-e8f4-4a08-a3ba-f3c4d318f721",
+                 *       "personVersion": 1,
+                 *       "email": "student@example.test"
+                 *     }
+                 */
+                "application/json": {
+                    personId: components["schemas"]["PersonId"];
+                    personVersion: components["schemas"]["Revision"];
+                    email: components["schemas"]["EmailInput"];
+                };
+            };
+        };
+        responses: {
+            201: components["responses"]["InvitationLink"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["InvitationConflict"];
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    revokeInvitation: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path: {
+                invitationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 已作废，重复作废保留状态。 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["InvitationConflict"];
+        };
+    };
+    reissueInvitation: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path: {
+                invitationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["InvitationLink"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["InvitationConflict"];
+        };
+    };
+    acceptInvitation: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "personId": "7e20680e-e8f4-4a08-a3ba-f3c4d318f721",
+                 *       "token": "sample-only",
+                 *       "password": "example-only-password"
+                 *     }
+                 */
+                "application/json": {
+                    personId: components["schemas"]["PersonId"];
+                    token: string;
+                    /** Format: password */
+                    password: string;
+                };
+            };
+        };
+        responses: {
+            /** @description 已原子绑定账号、设密并消费邀请。 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["InvitationConflict"];
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    getAccountSetupStatus: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                accountId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 当前设密状态。尚无设密链接时有效期为空。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @enum {string} */
+                        status: "none" | "active" | "expired" | "consumed" | "revoked";
+                        /** Format: date-time */
+                        expiresAt: string | null;
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    reissueAccountSetup: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path: {
+                accountId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 从配置对外地址生成的本次有效设密链接。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** Format: uri */
+                        setupUrl: string;
+                        /** Format: date-time */
+                        expiresAt: string;
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["InvitationConflict"];
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    revokeAccountSetup: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path: {
+                accountId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 已作废，重复请求保留设密状态。 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["InvitationConflict"];
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    downloadBatchAccountTemplate: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description UTF-8 CSV 模板。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example person_id,name,kind,email
+                     *     ,林宁,student,student@example.test
+                     */
+                    "text/csv": string;
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    previewBatchAccounts: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "csv": "person_id,name,kind,email\n,林宁,student,student@example.test\n"
+                 *     }
+                 */
+                "application/json": {
+                    csv: string;
+                };
+            };
+        };
+        responses: {
+            /** @description 可提交性与逐行结果。无从定位到人员行的错误使用实际 CSV 解析出错行。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Preview"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    commitBatchAccounts: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "csv": "person_id,name,kind,email\n,林宁,student,student@example.test\n"
+                 *     }
+                 */
+                "application/json": {
+                    csv: string;
+                };
+            };
+        };
+        responses: {
+            /** @description 全批创建成功。设密链接仅本次响应返回。 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        accounts: components["schemas"]["BatchAccount"][];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description 批次不可提交，全部未写入。 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        /** @constant */
+                        code: "BATCH_INVALID";
+                        message: string;
+                        report: components["schemas"]["Preview"];
+                    } | {
+                        /** @constant */
+                        code: "INVALID_FIELDS";
+                        message: string;
+                    };
+                };
+            };
         };
     };
     listPeople: {
