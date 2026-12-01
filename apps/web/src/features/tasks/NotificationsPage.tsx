@@ -1,0 +1,93 @@
+import { useCallback, useEffect, useState } from "react";
+import { Alert, Button, Empty, List, ListItem, PageLayout, Spinner, Tag, Text } from "@bixlab/mtone";
+import type { components } from "@labtrack/api-client";
+import { api, errorMessage, originHeader } from "../../api";
+import { navigate } from "../../router";
+
+type Inbox = components["schemas"]["NotificationInbox"];
+type Notice = components["schemas"]["NotificationView"];
+
+export function NotificationsPage() {
+  const [inbox, setInbox] = useState<Inbox>();
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState<string>();
+
+  const load = useCallback(async (signal?: AbortSignal) => {
+    try {
+      const result = await api.GET("/api/notifications", { signal });
+      if (result.data) setInbox(result.data);
+      else setError(errorMessage(result.error, "无法读取通知"));
+    } catch {
+      if (!signal?.aborted) setError("无法读取通知");
+    }
+  }, []);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    void load(controller.signal);
+    return () => controller.abort();
+  }, [load]);
+
+  async function markRead(notice?: Notice) {
+    if (busy) return;
+    setBusy(notice?.id ?? "all");
+    setError("");
+    const header = originHeader();
+    try {
+      const result = notice
+        ? await api.PUT("/api/notifications/{notificationId}/read", {
+            params: { header, path: { notificationId: notice.id } },
+          })
+        : await api.PUT("/api/notifications/read-all", { params: { header } });
+      if (!result.data) {
+        setError(errorMessage(result.error, "无法更新通知"));
+        return;
+      }
+      await load();
+    } catch {
+      setError("无法更新通知");
+    } finally {
+      setBusy(undefined);
+    }
+  }
+
+  return (
+    <PageLayout title="个人通知" bordered={false} actions={inbox && (
+      <div className="lt-row">
+        <Tag tone={inbox.unreadCount ? "info" : "neutral"}>{inbox.unreadCount} 条未读</Tag>
+        <Button variant="outline" loading={busy === "all"} disabled={Boolean(busy) || !inbox.unreadCount}
+          onClick={() => void markRead()}>
+          全部标为已读
+        </Button>
+      </div>
+    )}>
+      {error && <Alert tone="error" title={error} />}
+      {!inbox ? !error && <Spinner label="加载通知" /> : inbox.items.length === 0 ? <Empty title="暂无通知" /> : (
+        <List aria-label="通知">
+          {inbox.items.map((notice) => {
+            const taskId = notice.source?.kind === "task" ? notice.source.id : undefined;
+            return (
+              <ListItem key={notice.id} description={new Date(notice.createdAt).toLocaleString("zh-CN")} actions={
+                <div className="lt-row">
+                  {taskId && (
+                    <Button variant="ghost" size="sm" onClick={() => navigate(`/tasks/${taskId}`)}>
+                      查看任务
+                    </Button>
+                  )}
+                  {!notice.readAt && (
+                    <Button variant="outline" size="sm" loading={busy === notice.id} disabled={Boolean(busy)}
+                      onClick={() => void markRead(notice)}>
+                      标为已读
+                    </Button>
+                  )}
+                </div>
+              }>
+                <Text strong={!notice.readAt}>{notice.message}</Text>
+              </ListItem>
+            );
+          })}
+        </List>
+      )}
+    </PageLayout>
+  );
+}
