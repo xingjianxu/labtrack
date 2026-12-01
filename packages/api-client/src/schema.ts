@@ -3222,7 +3222,7 @@ export interface components {
             };
         };
         /** @description 著作重复或提交版本已经变化。 */
-        "responses-Conflict": {
+        "books_responses-Conflict": {
             headers: {
                 [name: string]: unknown;
             };
@@ -6354,7 +6354,7 @@ export interface operations {
             201: components["responses"]["Book"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
-            409: components["responses"]["responses-Conflict"];
+            409: components["responses"]["books_responses-Conflict"];
             422: components["responses"]["InvalidFields"];
         };
     };
@@ -6422,7 +6422,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
-            409: components["responses"]["responses-Conflict"];
+            409: components["responses"]["books_responses-Conflict"];
             422: components["responses"]["InvalidFields"];
         };
     };
