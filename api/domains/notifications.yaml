@@ -70,12 +70,20 @@ responses:
 schemas:
   UnreadCount: {type: integer, minimum: 0}
   NotificationSource:
-    type: object
-    additionalProperties: false
-    required: [kind, id]
-    properties:
-      kind: {type: string, enum: [task]}
-      id: {type: string, format: uuid}
+    oneOf:
+      - type: object
+        additionalProperties: false
+        required: [kind, id]
+        properties:
+          kind: {type: string, const: task}
+          id: {type: string, format: uuid}
+      - type: object
+        additionalProperties: false
+        required: [kind, id, personId]
+        properties:
+          kind: {type: string, const: thesis_request}
+          id: {type: string, format: uuid}
+          personId: {$ref: '../openapi.yaml#/components/schemas/PersonId'}
   NotificationView:
     type: object
     additionalProperties: false

@@ -35,6 +35,18 @@ paths:
     $ref: './domains/people.yaml#/people'
   /api/people/{personId}:
     $ref: './domains/people.yaml#/person'
+  /api/people/{personId}/thesis:
+    $ref: './domains/thesis.yaml#/thesis'
+  /api/people/{personId}/thesis-title:
+    $ref: './domains/thesis.yaml#/directTitle'
+  /api/people/{personId}/thesis-requests:
+    $ref: './domains/thesis.yaml#/requests'
+  /api/people/{personId}/thesis-requests/{requestId}/withdraw:
+    $ref: './domains/thesis.yaml#/withdrawal'
+  /api/people/{personId}/thesis-requests/{requestId}/decision:
+    $ref: './domains/thesis.yaml#/decision'
+  /api/todos:
+    $ref: './domains/thesis.yaml#/todos'
   /api/people/student-candidates:
     $ref: './domains/people.yaml#/candidates'
   /api/people/contributor-candidates:

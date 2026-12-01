@@ -1,0 +1,205 @@
+thesis:
+  parameters:
+    - &personId {in: path, name: personId, required: true, schema: {$ref: '../openapi.yaml#/components/schemas/PersonId'}}
+  get:
+    operationId: getThesisRecord
+    summary: 读取学位论文题目、申请与定稿
+    description: |
+      学生本人和有权导师或管理员可读取本记录。有权读定稿的其他在组导师可获当前题目及定稿入口，申请历史仅本人、当前指导导师和管理员可见。
+      离组学生保留本人定稿下载，返回只读视图。仅兼任秘书的身份不会获得他人的定稿或申请。
+      定稿用通用文件接口的 thesis 域、final 用途和学生档案 ID 管理，每人保留一个当前 PDF。本人在组时、当前在组指导导师或管理员可归档；下载按本人、全体在组导师或管理员逐次核验。
+    responses:
+      '200': &record {$ref: '#/responses/Record'}
+      '401': &unauthorized {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
+      '403': &forbidden {$ref: '../openapi.yaml#/components/responses/Forbidden'}
+      '404': &missing {$ref: '../openapi.yaml#/components/responses/NotFound'}
+      '422': &invalid {$ref: '../openapi.yaml#/components/responses/InvalidFields'}
+requests:
+  parameters:
+    - *personId
+  post:
+    operationId: requestThesisTitle
+    summary: 在组学生为本人申请拟定或修改题目
+    description: |
+      题目去除首尾空白并合并连续空白后比较。有当前指导导师且无待审申请时可提交新题目，当前生效题目保持原值。成功后通知指定导师。
+    parameters:
+      - &origin {$ref: '../openapi.yaml#/components/parameters/Origin'}
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [title]
+            properties:
+              title: &title {type: string, minLength: 1, maxLength: 300}
+          example: {title: 中文学术文本检索}
+    responses:
+      '201': *record
+      '401': *unauthorized
+      '403': *forbidden
+      '404': *missing
+      '409': &conflict {$ref: '#/responses/Conflict'}
+      '422': *invalid
+directTitle:
+  parameters:
+    - *personId
+  put:
+    operationId: setThesisTitle
+    summary: 当前指定指导导师或管理员直接维护生效题目
+    description: 校验当前题目版本，同一事务记录前值、规范化新题目、实际操作者、时间及可选意见。保留待审申请和此前历史。
+    parameters:
+      - *origin
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [title, version]
+            properties:
+              title: *title
+              version: &revision {$ref: '../openapi.yaml#/components/schemas/Revision'}
+              note: &note {type: string, maxLength: 1000}
+          example: {title: 中文学术文本检索, version: 1}
+    responses: &changeResult
+      '200': *record
+      '401': *unauthorized
+      '403': *forbidden
+      '404': *missing
+      '409': *conflict
+      '422': *invalid
+withdrawal:
+  parameters:
+    - *personId
+    - &requestId {in: path, name: requestId, required: true, schema: {type: string, format: uuid}}
+  post:
+    operationId: withdrawThesisRequest
+    summary: 在组学生撤回本人待审申请
+    description: 仅首次待审撤回生效。保留申请和撤回历史，待办从当前状态移除，生效题目保持原值。
+    parameters:
+      - *origin
+    responses: *changeResult
+decision:
+  parameters:
+    - *personId
+    - *requestId
+  post:
+    operationId: decideThesisRequest
+    summary: 当前指定指导导师或管理员裁决待审题目
+    description: |
+      指导关系变更后按当前资格裁决。并发批准、驳回或学生撤回仅首个操作生效。
+      批准采用拟定题目，驳回保留当前生效题目。裁决和申请人通知同事务提交，终结待办。
+    parameters:
+      - *origin
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [outcome]
+            properties:
+              outcome: {type: string, enum: [approved, rejected]}
+              note: *note
+          example: {outcome: approved, note: 已核对题目范围}
+    responses: *changeResult
+todos:
+  get:
+    operationId: listTodos
+    summary: 列出本人当前有权处理的未结待办
+    description: |
+      基于当前待审事实及指导关系查询。当前指导导师和管理员看到可裁决题目；换导师立即移交。没有可处理项时返回空列表。
+      未读数和已读状态独立在通知接口，标已读后待审事项仍可查。
+    responses:
+      '200':
+        description: 当前可处理事项。
+        content:
+          application/json:
+            schema:
+              type: array
+              items: {$ref: '#/schemas/ThesisTodo'}
+            example:
+              - kind: thesis_request
+                requestId: a9cf8870-4378-49d4-981f-fa3726152991
+                student: {id: 7e20680e-e8f4-4a08-a3ba-f3c4d318f721, name: 林宁}
+                title: 中文学术文本检索
+                createdAt: '2026-12-02T10:00:00Z'
+      '401': *unauthorized
+      '403': *forbidden
+schemas:
+  PersonRef:
+    type: object
+    additionalProperties: false
+    required: [id, name]
+    properties:
+      id: {$ref: '../openapi.yaml#/components/schemas/PersonId'}
+      name: {type: string}
+  ThesisTodo:
+    type: object
+    additionalProperties: false
+    required: [kind, requestId, student, title, createdAt]
+    properties:
+      kind: {type: string, const: thesis_request}
+      requestId: {type: string, format: uuid}
+      student: {$ref: '#/schemas/PersonRef'}
+      title: *title
+      createdAt: &instant {type: string, format: date-time}
+  Change:
+    type: object
+    additionalProperties: false
+    required: [id, previousTitle, proposedTitle, createdAt, requestedBy, outcome, decidedAt, decidedBy, note]
+    properties:
+      id: {type: string, format: uuid}
+      previousTitle: {type: [string, 'null']}
+      proposedTitle: *title
+      createdAt: *instant
+      requestedBy: {$ref: '#/schemas/PersonRef'}
+      outcome: {type: string, enum: [pending, approved, rejected, withdrawn, direct]}
+      decidedAt: {type: [string, 'null'], format: date-time}
+      decidedBy: {oneOf: [{$ref: '#/schemas/PersonRef'}, {type: 'null'}]}
+      note: {type: [string, 'null']}
+  Record:
+    type: object
+    additionalProperties: false
+    required: [student, currentTitle, version, finalFile, actions]
+    properties:
+      student: {$ref: '#/schemas/PersonRef'}
+      currentTitle: {type: [string, 'null']}
+      version: *revision
+      finalFile: {oneOf: [{$ref: './files.yaml#/schemas/FileMetadata'}, {type: 'null'}]}
+      history:
+        type: array
+        description: 仅具备申请历史权限时提供。
+        items: {$ref: '#/schemas/Change'}
+      actions:
+        type: array
+        uniqueItems: true
+        items: {type: string, enum: [request, withdraw, decide, set_title, write_final]}
+responses:
+  Record:
+    description: 最新题目、可见历史和当前定稿。
+    content:
+      application/json:
+        schema: {$ref: '#/schemas/Record'}
+        example:
+          student: {id: 7e20680e-e8f4-4a08-a3ba-f3c4d318f721, name: 林宁}
+          currentTitle: 中文学术文本检索
+          version: 2
+          finalFile: null
+          history: []
+          actions: [request, write_final]
+  Conflict:
+    description: 题目状态、申请资格或并发裁决存在冲突。
+    content:
+      application/json:
+        schema: {$ref: '../openapi.yaml#/components/schemas/ApiError'}
+        examples:
+          noAdvisor: {value: {code: THESIS_ADVISOR_REQUIRED, message: 请先指定指导导师}}
+          unchanged: {value: {code: THESIS_TITLE_UNCHANGED, message: 题目与当前生效题目相同}}
+          pending: {value: {code: THESIS_PENDING_EXISTS, message: 已有待审题目申请}}
+          decided: {value: {code: THESIS_ALREADY_HANDLED, message: 题目申请已处理}}
+          stale: {value: {code: STALE_VERSION, message: 记录已更新，请刷新}}
