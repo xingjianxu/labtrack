@@ -1,5 +1,6 @@
 mod blocks;
 mod files;
+mod review;
 
 pub use files::register as register_files;
 
@@ -61,6 +62,19 @@ pub fn routes(app: App) -> Router {
             "/presentations/{presentationId}/qa/{qaId}",
             patch(update_presentation_qa).delete(delete_presentation_qa),
         )
+        .route(
+            "/presentations/{presentationId}/score",
+            put(review::update_score),
+        )
+        .route(
+            "/presentations/{presentationId}/advisor-notes",
+            get(review::list_advisor_notes),
+        )
+        .route(
+            "/presentations/{presentationId}/advisor-notes/me",
+            put(review::save_my_advisor_note).delete(review::clear_my_advisor_note),
+        )
+        .route("/meeting-stats", get(review::get_meeting_stats))
         .with_state(app.clone());
     protected(routes, app)
 }
@@ -87,6 +101,15 @@ struct MeetingAttendee {
     has_presentation: bool,
 }
 
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PresentationScore {
+    value: i16,
+    version: i64,
+    updated_by_name: Option<String>,
+    updated_at: Option<DateTime<Utc>>,
+}
+
 #[derive(sqlx::FromRow)]
 struct PresentationRow {
     id: Uuid,
@@ -98,7 +121,11 @@ struct PresentationRow {
     has_effective_body: bool,
     slide_count: i64,
     qa_count: i64,
+    score: i16,
+    score_version: i64,
     score_updated_by: Option<Uuid>,
+    score_updated_by_name: Option<String>,
+    score_updated_at: Option<DateTime<Utc>>,
 }
 
 #[derive(Serialize)]
@@ -114,6 +141,8 @@ struct PresentationItem {
     slide_count: i64,
     has_effective_material: bool,
     qa_count: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    score: Option<PresentationScore>,
     actions: Vec<&'static str>,
 }
 
@@ -184,14 +213,18 @@ struct PresentationDetailRow {
     position: i32,
     body_blocks: DbJson<Value>,
     has_effective_body: bool,
+    score: i16,
+    score_version: i64,
     score_updated_by: Option<Uuid>,
+    score_updated_by_name: Option<String>,
+    score_updated_at: Option<DateTime<Utc>>,
     material_updated_by_name: Option<String>,
     material_updated_at: Option<DateTime<Utc>>,
 }
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct PresentationDetail {
+pub struct PresentationDetail {
     id: Uuid,
     version: i64,
     meeting_id: Uuid,
@@ -204,6 +237,8 @@ struct PresentationDetail {
     body_blocks: Value,
     has_effective_body: bool,
     has_effective_material: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    score: Option<PresentationScore>,
     slides: Vec<PresentationSlide>,
     qa_items: Vec<PresentationQa>,
     material_updated_by_name: Option<String>,
@@ -211,7 +246,7 @@ struct PresentationDetail {
     actions: Vec<&'static str>,
 }
 
-fn parse_date(raw: &str) -> ApiResult<NaiveDate> {
+pub(crate) fn parse_date(raw: &str) -> ApiResult<NaiveDate> {
     if raw.len() != 10 {
         return Err(ApiError::invalid());
     }
@@ -301,9 +336,12 @@ async fn load_detail(
                 pr.has_effective_body,
                 (SELECT COUNT(*) FROM labtrack.presentation_file pf WHERE pf.presentation_id = pr.id AND pf.purpose = 'slides') AS slide_count,
                 (SELECT COUNT(*) FROM labtrack.presentation_qa qa WHERE qa.presentation_id = pr.id) AS qa_count,
-                pr.score_updated_by
+                pr.score, pr.score_version, pr.score_updated_by,
+                sp.name AS score_updated_by_name, pr.score_updated_at
          FROM labtrack.presentation pr
          JOIN labtrack.person p ON p.id = pr.presenter_id
+         LEFT JOIN labtrack.account sa ON sa.id = pr.score_updated_by
+         LEFT JOIN labtrack.person sp ON sp.id = sa.person_id
          WHERE pr.meeting_id = $1
          ORDER BY pr.position ASC, pr.id ASC",
     )
@@ -326,11 +364,18 @@ async fn load_detail(
                 actions.push("edit_material");
             }
             if can_manage {
+                actions.push("edit_score");
                 actions.push("reorder_presentation");
                 if !has_effective_material && row.score_updated_by.is_none() {
                     actions.push("delete_presentation");
                 }
             }
+            let score = review::can_view_score(p, row.presenter_id).then_some(PresentationScore {
+                value: row.score,
+                version: row.score_version,
+                updated_by_name: row.score_updated_by_name,
+                updated_at: row.score_updated_at,
+            });
             PresentationItem {
                 id: row.id,
                 version: row.version,
@@ -342,6 +387,7 @@ async fn load_detail(
                 slide_count: row.slide_count,
                 has_effective_material,
                 qa_count: row.qa_count,
+                score,
                 actions,
             }
         })
@@ -370,7 +416,7 @@ async fn load_detail(
     })
 }
 
-async fn load_presentation_detail(
+pub(crate) async fn load_presentation_detail(
     db: &mut PgConnection,
     p: &Principal,
     presentation_id: Uuid,
@@ -379,11 +425,15 @@ async fn load_presentation_detail(
         "SELECT pr.id, pr.version, pr.meeting_id, m.title AS meeting_title,
                 to_char(m.held_date, 'YYYY-MM-DD') AS meeting_held_date,
                 pr.presenter_id, pres.name AS presenter_name, pr.kind, pr.position,
-                pr.body_blocks, pr.has_effective_body, pr.score_updated_by,
+                pr.body_blocks, pr.has_effective_body,
+                pr.score, pr.score_version, pr.score_updated_by,
+                sp.name AS score_updated_by_name, pr.score_updated_at,
                 mp.name AS material_updated_by_name, pr.material_updated_at
          FROM labtrack.presentation pr
          JOIN labtrack.meeting m ON m.id = pr.meeting_id
          JOIN labtrack.person pres ON pres.id = pr.presenter_id
+         LEFT JOIN labtrack.account sa ON sa.id = pr.score_updated_by
+         LEFT JOIN labtrack.person sp ON sp.id = sa.person_id
          LEFT JOIN labtrack.account ma ON ma.id = pr.material_updated_by
          LEFT JOIN labtrack.person mp ON mp.id = ma.person_id
          WHERE pr.id = $1",
@@ -428,9 +478,22 @@ async fn load_presentation_detail(
     if can_edit_presentation_material(p, row.presenter_id) {
         actions.push("edit_material");
     }
+    if p.advisor_or_admin().is_ok() {
+        actions.push("edit_score");
+    }
+    if review::is_in_group_advisor(p) {
+        actions.push("view_advisor_notes");
+    }
     if p.advisor_or_admin().is_ok() && !has_effective_material && row.score_updated_by.is_none() {
         actions.push("delete_presentation");
     }
+
+    let score = review::can_view_score(p, row.presenter_id).then_some(PresentationScore {
+        value: row.score,
+        version: row.score_version,
+        updated_by_name: row.score_updated_by_name,
+        updated_at: row.score_updated_at,
+    });
 
     Ok(PresentationDetail {
         id: row.id,
@@ -445,6 +508,7 @@ async fn load_presentation_detail(
         body_blocks: row.body_blocks.0,
         has_effective_body: row.has_effective_body,
         has_effective_material,
+        score,
         slides,
         qa_items,
         material_updated_by_name: row.material_updated_by_name,

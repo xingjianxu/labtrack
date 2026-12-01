@@ -12,6 +12,7 @@ import {
   PageLayout,
   Paragraph,
   Popconfirm,
+  Rate,
   Spinner,
   Table,
   Tag,
@@ -30,6 +31,7 @@ import {
   PRESENTATION_KIND_LABELS,
   unlinkOwnedFile,
   uploadOwnedFile,
+  type AdvisorNote,
   type PresentationDetail,
   type PresentationQa,
 } from "../../api";
@@ -45,6 +47,17 @@ export function PresentationDetailPage({ presentationId }: { presentationId: str
   const [bodyDraft, setBodyDraft] = React.useState<BlockEditorBlock[] | null>(null);
   const [savingBody, setSavingBody] = React.useState(false);
 
+  // Score state
+  const [scoreDraft, setScoreDraft] = React.useState<number>(3);
+  const [savingScore, setSavingScore] = React.useState(false);
+
+  // Advisor notes state (strictly loaded only for actual in-group advisors)
+  const [notes, setNotes] = React.useState<AdvisorNote[]>([]);
+  const [myNote, setMyNote] = React.useState("");
+  const [notesLoading, setNotesLoading] = React.useState(false);
+  const [savingNote, setSavingNote] = React.useState(false);
+  const [noteError, setNoteError] = React.useState<string | null>(null);
+
   // Q&A dialog state
   const [qaOpen, setQaOpen] = React.useState(false);
   const [editingQa, setEditingQa] = React.useState<PresentationQa | null>(null);
@@ -52,6 +65,25 @@ export function PresentationDetailPage({ presentationId }: { presentationId: str
   const [qaAnswer, setQaAnswer] = React.useState("");
   const [qaSaving, setQaSaving] = React.useState(false);
   const [qaError, setQaError] = React.useState<string | null>(null);
+
+  const loadAdvisorNotes = React.useCallback(async () => {
+    setNotesLoading(true);
+    setNoteError(null);
+    try {
+      const res = await api.GET("/api/presentations/{presentationId}/advisor-notes", {
+        params: { path: { presentationId } },
+      });
+      if (res.data) {
+        const list = res.data as AdvisorNote[];
+        setNotes(list);
+        setMyNote(list.find((n) => n.isOwn)?.content ?? "");
+      } else {
+        setNoteError(errorMessage(res.error, "无法读取导师备注"));
+      }
+    } finally {
+      setNotesLoading(false);
+    }
+  }, [presentationId]);
 
   const load = React.useCallback(async () => {
     setLoading(true);
@@ -61,21 +93,30 @@ export function PresentationDetailPage({ presentationId }: { presentationId: str
         params: { path: { presentationId } },
       });
       if (res.data) {
-        setDetail(res.data as PresentationDetail);
+        const next = res.data as PresentationDetail;
+        setDetail(next);
         setBodyDraft(null);
+        if (next.score !== undefined) {
+          setScoreDraft(next.score.value);
+        }
+        if (next.actions.includes("view_advisor_notes")) {
+          void loadAdvisorNotes();
+        }
       } else {
         setError(errorMessage(res.error, "无法读取汇报详情"));
       }
     } finally {
       setLoading(false);
     }
-  }, [presentationId]);
+  }, [presentationId, loadAdvisorNotes]);
 
   React.useEffect(() => {
     void load();
   }, [load]);
 
   const canEdit = detail?.actions.includes("edit_material") ?? false;
+  const canEditScore = detail?.actions.includes("edit_score") ?? false;
+  const canViewNotes = detail?.actions.includes("view_advisor_notes") ?? false;
 
   const handleSaveBody = async () => {
     if (!detail) return;
@@ -88,7 +129,8 @@ export function PresentationDetailPage({ presentationId }: { presentationId: str
         body: { version: detail.version, blocks },
       });
       if (res.data) {
-        setDetail(res.data as PresentationDetail);
+        const updated = res.data as PresentationDetail;
+        setDetail(updated);
         setBodyDraft(null);
         toast.success({ title: "汇报正文已保存" });
       } else {
@@ -97,6 +139,72 @@ export function PresentationDetailPage({ presentationId }: { presentationId: str
       }
     } finally {
       setSavingBody(false);
+    }
+  };
+
+  const handleSaveScore = async () => {
+    if (!detail?.score) return;
+    setActionError(null);
+    setSavingScore(true);
+    try {
+      const res = await api.PUT("/api/presentations/{presentationId}/score", {
+        params: { header: originHeader(), path: { presentationId: detail.id } },
+        body: { scoreVersion: detail.score.version, score: scoreDraft },
+      });
+      if (res.data) {
+        const updated = res.data as PresentationDetail;
+        setDetail(updated);
+        if (updated.score) setScoreDraft(updated.score.value);
+        toast.success({ title: "评分已保存" });
+      } else {
+        if (errorCode(res.error) === "STALE_VERSION") await load();
+        setActionError(errorMessage(res.error, "保存评分失败"));
+      }
+    } finally {
+      setSavingScore(false);
+    }
+  };
+
+  const handleSaveMyNote = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!detail) return;
+    setNoteError(null);
+    setSavingNote(true);
+    try {
+      const res = await api.PUT("/api/presentations/{presentationId}/advisor-notes/me", {
+        params: { header: originHeader(), path: { presentationId: detail.id } },
+        body: { content: myNote },
+      });
+      if (res.data) {
+        const list = res.data as AdvisorNote[];
+        setNotes(list);
+        setMyNote(list.find((n) => n.isOwn)?.content ?? "");
+        toast.success({ title: myNote.trim() ? "内部备注已保存" : "已清空本人备注" });
+      } else {
+        setNoteError(errorMessage(res.error, "保存备注失败"));
+      }
+    } finally {
+      setSavingNote(false);
+    }
+  };
+
+  const handleClearMyNote = async () => {
+    if (!detail) return;
+    setNoteError(null);
+    setSavingNote(true);
+    try {
+      const res = await api.DELETE("/api/presentations/{presentationId}/advisor-notes/me", {
+        params: { header: originHeader(), path: { presentationId: detail.id } },
+      });
+      if (res.data) {
+        setNotes(res.data as AdvisorNote[]);
+        setMyNote("");
+        toast.success({ title: "已清空本人备注" });
+      } else {
+        setNoteError(errorMessage(res.error, "清空备注失败"));
+      }
+    } finally {
+      setSavingNote(false);
     }
   };
 
@@ -239,6 +347,47 @@ export function PresentationDetailPage({ presentationId }: { presentationId: str
     >
       <div className="lt-stack">
         {actionError && <Alert tone="error" title={actionError} />}
+
+        {detail.score !== undefined && (
+          <Card title="组内评分">
+            <div className="lt-row lt-row--between">
+              <div className="lt-row">
+                <Rate
+                  count={5}
+                  allowClear={false}
+                  value={canEditScore ? scoreDraft : detail.score.value}
+                  readOnly={!canEditScore}
+                  onChange={(v) => {
+                    if (v >= 1 && v <= 5) setScoreDraft(v);
+                  }}
+                />
+                <Tag tone="warning">{canEditScore ? scoreDraft : detail.score.value} / 5 分</Tag>
+                {detail.score.updatedByName && detail.score.updatedAt ? (
+                  <Text muted>
+                    最后修改：{detail.score.updatedByName} ·{" "}
+                    {new Date(detail.score.updatedAt).toLocaleString("zh-CN")}
+                  </Text>
+                ) : (
+                  <Text muted>默认评分</Text>
+                )}
+              </div>
+              {canEditScore && (
+                <Button
+                  size="sm"
+                  variant="solid"
+                  tone="accent"
+                  loading={savingScore}
+                  disabled={scoreDraft === detail.score.value && detail.score.updatedByName !== null}
+                  onClick={() => {
+                    void handleSaveScore();
+                  }}
+                >
+                  保存评分
+                </Button>
+              )}
+            </div>
+          </Card>
+        )}
 
         <Card
           title="汇报正文"
@@ -399,6 +548,68 @@ export function PresentationDetailPage({ presentationId }: { presentationId: str
             </div>
           )}
         </Card>
+
+        {canViewNotes && (
+          <Card title="导师内部备注" extra={<Tag tone="warning">仅在组导师可见</Tag>}>
+            <div className="lt-stack">
+              {noteError && <Alert tone="error" title={noteError} />}
+              <Form onSubmit={handleSaveMyNote} className="lt-stack lt-stack--sm">
+                <Form.Item label="我的备注">
+                  <Input.TextArea
+                    rows={3}
+                    value={myNote}
+                    onChange={(e) => setMyNote(e.target.value)}
+                    placeholder="仅对在组导师可见，不进入公开记录与审计日志"
+                  />
+                </Form.Item>
+                <div className="lt-row">
+                  <Button type="submit" size="sm" variant="solid" tone="accent" loading={savingNote}>
+                    保存我的备注
+                  </Button>
+                  {notes.some((n) => n.isOwn) && (
+                    <Popconfirm
+                      title="确认清空本人的内部备注？"
+                      onConfirm={handleClearMyNote}
+                      trigger={
+                        <Button size="sm" variant="outline" tone="danger" disabled={savingNote}>
+                          清空我的备注
+                        </Button>
+                      }
+                    />
+                  )}
+                </div>
+              </Form>
+
+              {notesLoading ? (
+                <Spinner label="加载备注" />
+              ) : notes.length === 0 ? (
+                <Empty title="暂无导师内部备注" />
+              ) : (
+                <div className="lt-stack lt-stack--sm">
+                  {notes.map((note) => (
+                    <Card
+                      key={note.authorAccountId}
+                      type="inner"
+                      title={
+                        <div className="lt-row">
+                          <Text strong>{note.authorName}</Text>
+                          {note.isOwn && <Tag tone="info">本人</Tag>}
+                        </div>
+                      }
+                      extra={
+                        <Text muted>{new Date(note.updatedAt).toLocaleString("zh-CN")}</Text>
+                      }
+                    >
+                      <Paragraph style={{ margin: 0, whiteSpace: "pre-wrap" }}>
+                        {note.content}
+                      </Paragraph>
+                    </Card>
+                  ))}
+                </div>
+              )}
+            </div>
+          </Card>
+        )}
       </div>
 
       <Dialog

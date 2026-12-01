@@ -1,0 +1,252 @@
+#!/usr/bin/env -S python3 -B
+"""Exercise meeting scoring, private advisor notes, role-trimmed stats, and end-to-end persistence."""
+import json
+from pathlib import Path
+import runpy
+import subprocess
+import sys
+from urllib.parse import quote
+
+from host_db import query
+
+identity = runpy.run_path(str(Path(__file__).with_name("test-identity")))
+meetings = runpy.run_path(str(Path(__file__).with_name("test-meetings")))
+report = runpy.run_path(str(Path(__file__).with_name("test-meeting-report")))
+Client = identity["Client"]
+lease_config = identity["lease_config"]
+bootstrap_admin = meetings["bootstrap_admin"]
+setup_account = meetings["setup_account"]
+make_pdf = report["make_pdf"]
+raw_request = report["raw_request"]
+LeaseServer = report["LeaseServer"]
+
+
+def exercise(binary, db, origin, server):
+    admin, _ = bootstrap_admin(binary, origin)
+    adv1_p = admin.request("POST", "people", {"name": "导师甲", "kind": "advisor"}, status=201)
+    adv2_p = admin.request("POST", "people", {"name": "导师乙", "kind": "advisor"}, status=201)
+    stu1_p = admin.request("POST", "people", {"name": "学生甲", "kind": "student"}, status=201)
+    stu2_p = admin.request("POST", "people", {"name": "学生乙", "kind": "student"}, status=201)
+
+    adv1, _ = setup_account(admin, origin, adv1_p["id"], adv1_p["version"], "adv1@example.test")
+    adv2, _ = setup_account(admin, origin, adv2_p["id"], adv2_p["version"], "adv2@example.test")
+    stu1, _ = setup_account(
+        admin, origin, stu1_p["id"], stu1_p["version"], "stu1@example.test", complete_student=True
+    )
+    stu2, stu2_acc = setup_account(
+        admin, origin, stu2_p["id"], stu2_p["version"], "stu2@example.test", complete_student=True
+    )
+    # Grant secretary role to stu2 to verify secretary still cannot see peer scores or advisor notes
+    admin.request("PUT", f"admin/accounts/{stu2_acc}/roles/secretary?version=1", status=200)
+
+    # Meeting 1 (2026-11-20): stu1 work presentation with effective body -> default score 3
+    m1 = adv1.request(
+        "POST",
+        "meetings",
+        {"heldDate": "2026-11-20", "title": "11月组会", "attendeeIds": [adv1_p["id"], adv2_p["id"]]},
+        status=201,
+    )
+    m1 = adv1.request(
+        "POST",
+        f"meetings/{m1['id']}/presentations",
+        {"presenterId": stu1_p["id"], "kind": "work"},
+        status=201,
+    )
+    p1 = m1["presentations"][0]["id"]
+    p1_detail = stu1.request("GET", f"presentations/{p1}", status=200)
+    assert p1_detail["score"]["value"] == 3 and p1_detail["score"]["updatedByName"] is None
+    stu1.request(
+        "PUT",
+        f"presentations/{p1}/body",
+        {
+            "version": p1_detail["version"],
+            "blocks": [{"type": "paragraph", "content": [{"type": "text", "text": "11月工作汇报正文"}]}],
+        },
+        status=200,
+    )
+
+    # Meeting 2 (2026-12-08): stu1 literature presentation (absent, with PDF slide only) -> adv2 scores 5
+    m2 = adv1.request(
+        "POST",
+        "meetings",
+        {"heldDate": "2026-12-08", "title": "12月组会", "attendeeIds": [adv1_p["id"], adv2_p["id"]]},
+        status=201,
+    )
+    m2 = adv1.request(
+        "POST",
+        f"meetings/{m2['id']}/presentations",
+        {"presenterId": stu1_p["id"], "kind": "literature"},
+        status=201,
+    )
+    # Mark stu1 as NOT attended in m2 — still counts because slide is uploaded!
+    adv1.request("PATCH", f"meetings/{m2['id']}/attendees/{stu1_p['id']}", {"attended": False}, status=200)
+    p2 = m2["presentations"][0]["id"]
+    slide_bytes = make_pdf("lit-review")
+    slide_raw, _ = raw_request(
+        stu1,
+        "POST",
+        f"/api/file-owners/presentation/{p2}/slides/files?filename=" + quote("文献汇报.pdf"),
+        201,
+        slide_bytes,
+    )
+    slide_id = json.loads(slide_raw)["id"]
+
+    p2_adv2 = adv2.request("GET", f"presentations/{p2}", status=200)
+    assert "view_advisor_notes" in p2_adv2["actions"]
+    p2_scored = adv2.request(
+        "PUT",
+        f"presentations/{p2}/score",
+        {"scoreVersion": p2_adv2["score"]["version"], "score": 5},
+        status=200,
+    )
+    assert p2_scored["score"]["value"] == 5 and p2_scored["score"]["updatedByName"] == "导师乙"
+
+    # Invalid scores (decimal, 0, 6) & stale version preserve score=5 and updater="导师乙"
+    for bad in (4.5, 0, 6):
+        adv1.request(
+            "PUT",
+            f"presentations/{p2}/score",
+            {"scoreVersion": p2_scored["score"]["version"], "score": bad},
+            status=422,
+            code="INVALID_FIELDS",
+        )
+    adv1.request(
+        "PUT",
+        f"presentations/{p2}/score",
+        {"scoreVersion": p2_adv2["score"]["version"], "score": 4},
+        status=409,
+        code="STALE_VERSION",
+    )
+    p2_check = adv1.request("GET", f"presentations/{p2}", status=200)
+    assert p2_check["score"]["value"] == 5 and p2_check["score"]["updatedByName"] == "导师乙"
+
+    # Meeting 3 (2026-12-10): stu1 ATTENDED but ONLY Q&A (no body, no slide) -> must NOT count!
+    m3 = adv1.request(
+        "POST",
+        "meetings",
+        {"heldDate": "2026-12-10", "title": "仅问答组会", "attendeeIds": [adv1_p["id"]]},
+        status=201,
+    )
+    m3 = adv1.request(
+        "POST",
+        f"meetings/{m3['id']}/presentations",
+        {"presenterId": stu1_p["id"], "kind": "work"},
+        status=201,
+    )
+    adv1.request("PATCH", f"meetings/{m3['id']}/attendees/{stu1_p['id']}", {"attended": True}, status=200)
+    p3 = m3["presentations"][0]["id"]
+    stu1.request("POST", f"presentations/{p3}/qa", {"question": "仅记录一条讨论问题"}, status=201)
+
+    # Verify advisor stats: 2 effective (default 3 + 5 -> avg 4.0); m3 excluded, absent m2 included!
+    stats_adv = adv1.request("GET", "meeting-stats", status=200)
+    s1_adv = next(m for m in stats_adv["members"] if m["personId"] == stu1_p["id"])
+    assert s1_adv["effectiveCount"] == 2
+    assert s1_adv["averageScore"] == 4.0
+    assert sorted(s1_adv["dates"]) == ["2026-11-20", "2026-12-08"]
+    assert {pr["kind"] for pr in s1_adv["presentations"]} == {"work", "literature"}
+
+    # Unlink last slide on p2 -> drops to 1 effective, avg 3.0; re-upload -> back to 2 effective, avg 4.0!
+    raw_request(stu1, "DELETE", f"/api/file-owners/presentation/{p2}/slides/files/{slide_id}", 204)
+    stats_after_unlink = adv1.request("GET", "meeting-stats", status=200)
+    s1_unlinked = next(m for m in stats_after_unlink["members"] if m["personId"] == stu1_p["id"])
+    assert s1_unlinked["effectiveCount"] == 1 and s1_unlinked["averageScore"] == 3.0
+
+    slide_re_raw, _ = raw_request(
+        stu1,
+        "POST",
+        f"/api/file-owners/presentation/{p2}/slides/files?filename=" + quote("文献汇报-v2.pdf"),
+        201,
+        slide_bytes,
+    )
+    slide_re_id = json.loads(slide_re_raw)["id"]
+    stats_restored = adv1.request("GET", "meeting-stats", status=200)
+    s1_restored = next(m for m in stats_restored["members"] if m["personId"] == stu1_p["id"])
+    assert s1_restored["effectiveCount"] == 2 and s1_restored["averageScore"] == 4.0
+
+    # Editing p1 body in December still attributes p1 to 2026-11-20 (not December) and preserves scores
+    p1_now = stu1.request("GET", f"presentations/{p1}", status=200)
+    stu1.request(
+        "PUT",
+        f"presentations/{p1}/body",
+        {
+            "version": p1_now["version"],
+            "blocks": [{"type": "paragraph", "content": [{"type": "text", "text": "跨月修订后的正文"}]}],
+        },
+        status=200,
+    )
+    dec_stats = adv1.request("GET", "meeting-stats?from=2026-12-01&to=2026-12-31", status=200)
+    s1_dec = next(m for m in dec_stats["members"] if m["personId"] == stu1_p["id"])
+    assert s1_dec["effectiveCount"] == 1 and s1_dec["dates"] == ["2026-12-08"] and s1_dec["averageScore"] == 5.0
+
+    # Private advisor notes: adv1 and adv2 write separate notes; clearing adv1 keeps adv2; non-advisor admin & students get 403!
+    secret_a = "秘密导师甲备注-ALPHA-991"
+    secret_b = "秘密导师乙备注-BETA-882"
+    adv1.request("PUT", f"presentations/{p2}/advisor-notes/me", {"content": secret_a}, status=200)
+    notes_both = adv2.request("PUT", f"presentations/{p2}/advisor-notes/me", {"content": secret_b}, status=200)
+    assert len(notes_both) == 2
+
+    # Non-advisor admin can view stats & score, CANNOT view or write advisor notes!
+    admin_p2 = admin.request("GET", f"presentations/{p2}", status=200)
+    assert admin_p2["score"]["value"] == 5
+    assert "view_advisor_notes" not in admin_p2["actions"]
+    admin.request("GET", f"presentations/{p2}/advisor-notes", status=403, code="FORBIDDEN")
+    admin.request("PUT", f"presentations/{p2}/advisor-notes/me", {"content": "x"}, status=403, code="FORBIDDEN")
+
+    # Student+secretary (stu2) sees NO peer scores, NO averageScore for stu1, NO notes anywhere!
+    stu2.request("GET", f"presentations/{p2}/advisor-notes", status=403, code="FORBIDDEN")
+    stu2.request("PUT", f"presentations/{p2}/score", {"scoreVersion": 2, "score": 1}, status=403, code="FORBIDDEN")
+    stu2_m2 = stu2.request("GET", f"meetings/{m2['id']}", status=200)
+    stu2_p2 = stu2.request("GET", f"presentations/{p2}", status=200)
+    stu2_stats = stu2.request("GET", "meeting-stats", status=200)
+    for payload in (stu2_m2, stu2_p2, stu2_stats):
+        dumped = json.dumps(payload, ensure_ascii=False)
+        assert secret_a not in dumped and secret_b not in dumped
+    assert "score" not in stu2_m2["presentations"][0]
+    assert "score" not in stu2_p2
+    s1_for_stu2 = next(m for m in stu2_stats["members"] if m["personId"] == stu1_p["id"])
+    assert "averageScore" not in s1_for_stu2
+    assert all("score" not in pr for pr in s1_for_stu2["presentations"])
+    assert s1_for_stu2["effectiveCount"] == 2
+    s2_for_stu2 = next(m for m in stu2_stats["members"] if m["personId"] == stu2_p["id"])
+    assert s2_for_stu2["isSelf"] is True and s2_for_stu2["averageScore"] is None
+
+    # stu1 CAN see own score & averageScore, NOT stu2's averageScore
+    stu1_stats = stu1.request("GET", "meeting-stats", status=200)
+    s1_for_stu1 = next(m for m in stu1_stats["members"] if m["personId"] == stu1_p["id"])
+    assert s1_for_stu1["averageScore"] == 4.0
+    s2_for_stu1 = next(m for m in stu1_stats["members"] if m["personId"] == stu2_p["id"])
+    assert "averageScore" not in s2_for_stu1
+
+    # Adv1 clears own note -> Adv2's note stays intact!
+    notes_after_clear = adv1.request("DELETE", f"presentations/{p2}/advisor-notes/me", status=200)
+    assert len(notes_after_clear) == 1 and notes_after_clear[0]["content"] == secret_b
+
+    # Verify audit log NEVER contains secret advisor note text!
+    leaked = query(
+        db,
+        f"SELECT COUNT(*) FROM labtrack.audit_event WHERE details::text LIKE '%ALPHA-991%' OR details::text LIKE '%BETA-882%'",
+    )
+    assert leaked == "0", f"advisor note leaked into audit log: {leaked}"
+
+    # Restart server -> verify persistence of score, slide download, stats, and advisor notes
+    server.stop()
+    server.start()
+    p2_restarted = adv2.request("GET", f"presentations/{p2}", status=200)
+    assert p2_restarted["score"]["value"] == 5 and p2_restarted["score"]["updatedByName"] == "导师乙"
+    notes_restarted = adv2.request("GET", f"presentations/{p2}/advisor-notes", status=200)
+    assert len(notes_restarted) == 1 and notes_restarted[0]["content"] == secret_b
+    dl_bytes, _ = raw_request(stu2, "GET", f"/api/files/{slide_re_id}", 200)
+    assert dl_bytes == slide_bytes
+
+
+if __name__ == "__main__":
+    binary = Path(sys.argv[1] if len(sys.argv) == 2 else "bin/labtrack-server").resolve(strict=True)
+    db, origin = lease_config()
+    subprocess.run([str(binary), "migrate"], check=True)
+    server = LeaseServer(binary, origin)
+    try:
+        server.start()
+        exercise(binary, db, origin, server)
+        print("verified meeting review, advisor notes isolation, stats, and restart", server.sha, origin)
+    finally:
+        server.stop()
