@@ -65,6 +65,18 @@ paths:
     $ref: './domains/meetings.yaml#/myAdvisorNote'
   /api/meeting-stats:
     $ref: './domains/meetings.yaml#/meetingStats'
+  /api/tasks:
+    $ref: './domains/tasks.yaml#/tasks'
+  /api/tasks/{taskId}:
+    $ref: './domains/tasks.yaml#/task'
+  /api/tasks/{taskId}/status:
+    $ref: './domains/tasks.yaml#/status'
+  /api/notifications:
+    $ref: './domains/notifications.yaml#/notifications'
+  /api/notifications/{notificationId}/read:
+    $ref: './domains/notifications.yaml#/read'
+  /api/notifications/read-all:
+    $ref: './domains/notifications.yaml#/readAll'
 security:
   - sessionCookie: []
 components:

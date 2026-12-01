@@ -1,0 +1,101 @@
+notifications:
+  get:
+    operationId: listMyNotifications
+    summary: 读取本人通知与未读计数
+    description: |
+      最新通知排在前面，含已读和未读。仅返回当前有效账号的收件记录。
+      来源须按当前权限重新授权。失去来源访问权后仅保留不含私密内容的通知提示，来源为 null。
+      通过历史链接打开来源时，来源接口仍按当前权限鉴权。
+    responses:
+      '200':
+        description: 本人的收件记录及未读总数。
+        content:
+          application/json:
+            schema: {$ref: '#/schemas/NotificationInbox'}
+            example:
+              unreadCount: 1
+              items:
+                - id: 27698073-ca98-43d6-8c2b-1b70b396a136
+                  message: 任务待验收
+                  createdAt: '2026-12-01T11:00:00Z'
+                  readAt: null
+                  source: {kind: task, id: 532b7e93-af36-48f3-b0be-397b2dbd514b}
+                - id: 025d266b-d75d-4717-ad1a-8d651c4a5232
+                  message: 任务已转派
+                  createdAt: '2026-11-30T11:00:00Z'
+                  readAt: '2026-11-30T12:00:00Z'
+                  source: null
+      '401': {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
+      '403': {$ref: '../openapi.yaml#/components/responses/Forbidden'}
+read:
+  parameters:
+    - in: path
+      name: notificationId
+      required: true
+      schema: {type: string, format: uuid}
+  put:
+    operationId: markMyNotificationRead
+    summary: 将本人一条通知标为已读
+    description: 首次操作写入已读时间，重试保留原时间。其他账号的通知返回 404。
+    parameters:
+      - {$ref: '../openapi.yaml#/components/parameters/Origin'}
+    responses:
+      '200': {$ref: '#/responses/UnreadCount'}
+      '401': {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
+      '403': {$ref: '../openapi.yaml#/components/responses/Forbidden'}
+      '404': {$ref: '../openapi.yaml#/components/responses/NotFound'}
+readAll:
+  put:
+    operationId: markAllMyNotificationsRead
+    summary: 将本人通知全部标为已读
+    description: 只更新当前账号的未读收件记录，不改变业务对象、审批或待办。
+    parameters:
+      - {$ref: '../openapi.yaml#/components/parameters/Origin'}
+    responses:
+      '200': {$ref: '#/responses/UnreadCount'}
+      '401': {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
+      '403': {$ref: '../openapi.yaml#/components/responses/Forbidden'}
+responses:
+  UnreadCount:
+    description: 写入后本人的未读条数。
+    content:
+      application/json:
+        schema:
+          type: object
+          additionalProperties: false
+          required: [unreadCount]
+          properties:
+            unreadCount: {$ref: '#/schemas/UnreadCount'}
+        example: {unreadCount: 0}
+schemas:
+  UnreadCount: {type: integer, minimum: 0}
+  NotificationSource:
+    type: object
+    additionalProperties: false
+    required: [kind, id]
+    properties:
+      kind: {type: string, enum: [task]}
+      id: {type: string, format: uuid}
+  NotificationView:
+    type: object
+    additionalProperties: false
+    required: [id, message, createdAt, readAt, source]
+    properties:
+      id: {type: string, format: uuid}
+      message:
+        type: string
+        minLength: 1
+        description: 可安全直接展示的操作提示。
+      createdAt: {type: string, format: date-time}
+      readAt: {type: [string, 'null'], format: date-time}
+      source:
+        oneOf:
+          - {$ref: '#/schemas/NotificationSource'}
+          - {type: 'null'}
+  NotificationInbox:
+    type: object
+    additionalProperties: false
+    required: [items, unreadCount]
+    properties:
+      items: {type: array, items: {$ref: '#/schemas/NotificationView'}}
+      unreadCount: {$ref: '#/schemas/UnreadCount'}
