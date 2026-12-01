@@ -29,6 +29,12 @@ paths:
     $ref: './domains/account-security.yaml#/consumeReset'
   /api/session/impersonation:
     $ref: './domains/account-security.yaml#/impersonation'
+  /api/admin/backups:
+    $ref: './domains/backups.yaml#/backups'
+  /api/admin/backups/{backupId}/download:
+    $ref: './domains/backups.yaml#/download'
+  /api/admin/backups/{backupId}/restore:
+    $ref: './domains/backups.yaml#/restore'
   /api/admin/audit:
     $ref: './domains/account-security.yaml#/audit'
   /api/admin/invitations:
