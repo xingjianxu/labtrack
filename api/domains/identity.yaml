@@ -1,0 +1,238 @@
+session:
+  get:
+    operationId: getSession
+    summary: 读取真实与有效身份及当前访问范围
+    responses:
+      '200': {$ref: '#/responses/Session'}
+      '401': {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
+  post:
+    operationId: login
+    summary: 使用邮箱和密码建立会话
+    security: []
+    parameters:
+      - {$ref: '../openapi.yaml#/components/parameters/Origin'}
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [email, password]
+            properties:
+              email: {$ref: '#/schemas/EmailInput'}
+              password: {type: string, format: password, minLength: 1}
+          example: {email: lin@example.org, password: example-only-password}
+    responses:
+      '200':
+        description: 已建立会话。HTTPS 下 cookie 同时带 Secure。
+        headers:
+          Set-Cookie:
+            schema: {type: string}
+            example: labtrack_session=sample-only; Path=/; HttpOnly; SameSite=Lax; Secure
+        content:
+          application/json:
+            schema: {$ref: '#/schemas/Session'}
+            examples:
+              pending: {$ref: '#/examples/pendingSession'}
+      '401':
+        description: 邮箱、密码或账号状态不允许登录。
+        content:
+          application/json:
+            schema: {$ref: '../openapi.yaml#/components/schemas/ApiError'}
+            example: {code: INVALID_CREDENTIALS, message: 邮箱或密码无效}
+      '403': {$ref: '#/responses/OriginDenied'}
+      '422': {$ref: '../openapi.yaml#/components/responses/InvalidFields'}
+  delete:
+    operationId: logout
+    summary: 撤销当前会话并清除浏览器 cookie
+    parameters:
+      - {$ref: '../openapi.yaml#/components/parameters/Origin'}
+    responses:
+      '204':
+        description: 服务端已撤销当前会话。
+        headers:
+          Set-Cookie:
+            schema: {type: string}
+            example: labtrack_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0; Secure
+      '401': {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
+      '403': {$ref: '#/responses/OriginDenied'}
+passwordSetup:
+  post:
+    operationId: setInitialPassword
+    summary: 使用绑定指定人员的一次性链接设密
+    description: 页面从链接片段读取 personId 和 token。仅绑定匹配、未过期且未消费的令牌可以设密。成功后使用邮箱密码登录。
+    security: []
+    parameters:
+      - {$ref: '../openapi.yaml#/components/parameters/Origin'}
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [personId, token, password]
+            properties:
+              personId: {$ref: '../openapi.yaml#/components/schemas/PersonId'}
+              token: {type: string, minLength: 1, writeOnly: true}
+              password: {type: string, format: password, minLength: 8, maxLength: 128, writeOnly: true}
+          example: {personId: 7e20680e-e8f4-4a08-a3ba-f3c4d318f721, token: sample-only, password: example-only-password}
+    responses:
+      '204': {description: 凭据已设置，链接已消费。}
+      '403': {$ref: '#/responses/OriginDenied'}
+      '409':
+        description: 令牌无效、已消费、过期或人员不匹配。原档案和账号保持原绑定。
+        content:
+          application/json:
+            schema: {$ref: '../openapi.yaml#/components/schemas/ApiError'}
+            example: {code: SETUP_UNAVAILABLE, message: 设密链接无效或已失效}
+      '422': {$ref: '../openapi.yaml#/components/responses/InvalidFields'}
+accounts:
+  post:
+    operationId: openAccount
+    summary: 管理员为所选在组人员直接开户
+    description: 按 personId 绑定，提交时校验档案版本和占用情况，邮箱去除首尾空白并转小写后判重。设密链接供线下交付。
+    parameters:
+      - {$ref: '../openapi.yaml#/components/parameters/Origin'}
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [personId, personVersion, email]
+            properties:
+              personId: {$ref: '../openapi.yaml#/components/schemas/PersonId'}
+              personVersion: {$ref: '../openapi.yaml#/components/schemas/Revision'}
+              email: {$ref: '#/schemas/EmailInput'}
+          example: {personId: 7e20680e-e8f4-4a08-a3ba-f3c4d318f721, personVersion: 1, email: ' Lin@Example.org '}
+    responses:
+      '201':
+        description: 账号与档案已绑定，返回以配置中的对外地址生成的一次性设密链接。
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [personId, account, setupUrl, expiresAt]
+              properties:
+                personId: {$ref: '../openapi.yaml#/components/schemas/PersonId'}
+                account: {$ref: '#/schemas/Account'}
+                setupUrl: {type: string, format: uri}
+                expiresAt: {type: string, format: date-time}
+            example:
+              personId: 7e20680e-e8f4-4a08-a3ba-f3c4d318f721
+              account: {id: 9ebb8cac-01aa-46a3-bdec-19a151b11341, version: 1, roles: []}
+              setupUrl: 'https://wlab.132140.xyz:15101/set-password#personId=7e20680e-e8f4-4a08-a3ba-f3c4d318f721&token=sample-only'
+              expiresAt: '2026-12-02T08:00:00Z'
+      '401': {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
+      '403': {$ref: '../openapi.yaml#/components/responses/Forbidden'}
+      '404': {$ref: '../openapi.yaml#/components/responses/NotFound'}
+      '409':
+        description: 档案状态或版本冲突，或规范化邮箱已占用。
+        content:
+          application/json:
+            schema: {$ref: '../openapi.yaml#/components/schemas/ApiError'}
+            examples:
+              occupied: {value: {code: PERSON_ALREADY_BOUND, message: 此档案已开户}}
+              duplicateEmail: {value: {code: EMAIL_IN_USE, message: 登录邮箱已被使用}}
+              ineligible: {value: {code: PERSON_INELIGIBLE, message: 仅可为在组的学生、导师或专职人员开户}}
+              stale: {value: {code: STALE_VERSION, message: 记录已更新，请刷新}}
+      '422': {$ref: '../openapi.yaml#/components/responses/InvalidFields'}
+role:
+  parameters:
+    - {in: path, name: accountId, required: true, schema: {type: string, format: uuid}}
+    - {in: path, name: role, required: true, schema: {$ref: '#/schemas/Role'}}
+    - {in: query, name: version, required: true, schema: {$ref: '../openapi.yaml#/components/schemas/Revision'}}
+    - {$ref: '../openapi.yaml#/components/parameters/Origin'}
+  put:
+    operationId: assignRole
+    summary: 管理员向账号分配固定兼任角色
+    responses:
+      '200': {$ref: '#/responses/Account'}
+      '401': {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
+      '403': {$ref: '../openapi.yaml#/components/responses/Forbidden'}
+      '404': {$ref: '../openapi.yaml#/components/responses/NotFound'}
+      '409': {$ref: '../openapi.yaml#/components/responses/VersionConflict'}
+      '422': {$ref: '../openapi.yaml#/components/responses/InvalidFields'}
+  delete:
+    operationId: removeRole
+    summary: 管理员移除兼任角色，已有会话下次请求按新权限执行
+    responses:
+      '200': {$ref: '#/responses/Account'}
+      '401': {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
+      '403': {$ref: '../openapi.yaml#/components/responses/Forbidden'}
+      '404': {$ref: '../openapi.yaml#/components/responses/NotFound'}
+      '409': {$ref: '../openapi.yaml#/components/responses/VersionConflict'}
+      '422': {$ref: '../openapi.yaml#/components/responses/InvalidFields'}
+schemas:
+  EmailInput:
+    type: string
+    minLength: 1
+    description: 服务端先去除首尾空白并转小写，再验证邮箱格式。
+  Role:
+    type: string
+    enum: [admin, secretary]
+    description: 兼任角色。学生、导师、专职人员的基础权限来自其人员类别。
+  Roles:
+    type: array
+    uniqueItems: true
+    items: {$ref: '#/schemas/Role'}
+  Account:
+    type: object
+    additionalProperties: false
+    required: [id, version, roles]
+    properties:
+      id: {type: string, format: uuid}
+      version: {$ref: '../openapi.yaml#/components/schemas/Revision'}
+      roles: {$ref: '#/schemas/Roles'}
+  Actor:
+    type: object
+    additionalProperties: false
+    required: [accountId, personId, name, kind, inGroup, roles]
+    properties:
+      accountId: {type: string, format: uuid}
+      personId: {$ref: '../openapi.yaml#/components/schemas/PersonId'}
+      name: {type: string}
+      kind: {type: string, enum: [student, advisor, staff]}
+      inGroup: {type: boolean}
+      roles: {$ref: '#/schemas/Roles'}
+  Session:
+    type: object
+    additionalProperties: false
+    required: [real, effective, access]
+    properties:
+      real: {$ref: '#/schemas/Actor'}
+      effective: {$ref: '#/schemas/Actor'}
+      access:
+        type: string
+        enum: [full, complete_profile, departed_read_only]
+        description: 离组优先；在组学生资料未齐时仅可读取会话、退出和读取或提交本人首登资料。
+examples:
+  pendingSession:
+    value:
+      real: &actor {accountId: 9ebb8cac-01aa-46a3-bdec-19a151b11341, personId: 7e20680e-e8f4-4a08-a3ba-f3c4d318f721, name: 林宁, kind: student, inGroup: true, roles: []}
+      effective: *actor
+      access: complete_profile
+responses:
+  Session:
+    description: 当前会话的身份与访问范围。
+    content:
+      application/json:
+        schema: {$ref: '#/schemas/Session'}
+        examples:
+          pending: {$ref: '#/examples/pendingSession'}
+  OriginDenied:
+    description: 写请求来源无效。
+    content:
+      application/json:
+        schema: {$ref: '../openapi.yaml#/components/schemas/ApiError'}
+        example: {code: ORIGIN_DENIED, message: 请求来源无效}
+  Account:
+    description: 当前版本与已分配的全部兼任角色。
+    content:
+      application/json:
+        schema: {$ref: '#/schemas/Account'}
+        example: {id: 9ebb8cac-01aa-46a3-bdec-19a151b11341, version: 2, roles: [secretary]}

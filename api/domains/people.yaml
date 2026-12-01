@@ -1,0 +1,226 @@
+people:
+  get:
+    operationId: listPeople
+    summary: 在组成员查询档案，管理员可按稳定 ID 选人开户
+    description: 同名者按独立档案返回。各项与详情使用相同的权限裁剪；管理员可读取开户状态、账号 ID 和兼任角色。
+    parameters:
+      - {in: query, name: name, description: 按姓名子串筛选。, schema: {type: string}}
+    responses:
+      '200':
+        description: 符合条件的档案。
+        content:
+          application/json:
+            schema: {type: array, items: {$ref: '#/schemas/PersonView'}}
+      '401': {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
+      '403': {$ref: '../openapi.yaml#/components/responses/Forbidden'}
+  post:
+    operationId: createPerson
+    summary: 管理员创建开户使用的人员档案
+    description: 最小信息为姓名和类别。组内人员默认在组，外部合作者不在组。学生学籍及联系资料可暂缺。
+    parameters:
+      - {$ref: '../openapi.yaml#/components/parameters/Origin'}
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [name, kind]
+            properties:
+              name: {$ref: '#/schemas/Text'}
+              kind: {$ref: '#/schemas/Kind'}
+              advisorId: {$ref: '../openapi.yaml#/components/schemas/PersonId'}
+              studentNumber: {$ref: '#/schemas/Text'}
+              degree: {$ref: '#/schemas/Degree'}
+              enrollmentMonth: {$ref: '#/schemas/Month'}
+              phone: {$ref: '#/schemas/Text'}
+              homeAddress: {$ref: '#/schemas/Text'}
+          example: {name: 林宁, kind: student}
+    responses:
+      '201': {$ref: '#/responses/Person'}
+      '401': {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
+      '403': {$ref: '../openapi.yaml#/components/responses/Forbidden'}
+      '422': {$ref: '../openapi.yaml#/components/responses/InvalidFields'}
+person:
+  parameters:
+    - {name: personId, in: path, required: true, schema: {$ref: '../openapi.yaml#/components/schemas/PersonId'}}
+  get:
+    operationId: getPerson
+    summary: 按当前权限读取指定档案
+    responses:
+      '200': {$ref: '#/responses/Person'}
+      '401': {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
+      '403': {$ref: '../openapi.yaml#/components/responses/Forbidden'}
+      '404': {$ref: '../openapi.yaml#/components/responses/NotFound'}
+candidates:
+  get:
+    operationId: listStudentCandidates
+    summary: 导师或管理员选择任务执行人或组会汇报人
+    description: 返回在组且账号已开通并启用的学生；尚未设密或首登资料未齐同样入选。尚未开户、账号禁用或已离组者不入选。
+    responses:
+      '200':
+        description: 每份符合条件的档案返回一项公开的选人信息。
+        content:
+          application/json:
+            schema: {type: array, items: {$ref: '#/schemas/PersonRef'}}
+            example:
+              - {id: 7e20680e-e8f4-4a08-a3ba-f3c4d318f721, name: 林宁}
+              - {id: dbeaeddb-80eb-4221-b305-3b7ca898e042, name: 林宁}
+      '401': {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
+      '403': {$ref: '../openapi.yaml#/components/responses/Forbidden'}
+profile:
+  get:
+    operationId: getMyStudentProfile
+    summary: 在组学生读取本人已填字段、档案版本和可执行操作
+    responses:
+      '200': {$ref: '#/responses/Person'}
+      '401': {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
+      '403': {$ref: '../openapi.yaml#/components/responses/Forbidden'}
+  put:
+    operationId: completeMyStudentProfile
+    summary: 待补资料的在组学生提交本人全部必填项
+    description: 校验姓名、学号、学位、入学年月、手机号和家庭住址；指导导师由名册维护者指定，可暂缺。提交后重新读取会话即可进入业务。
+    parameters:
+      - {$ref: '../openapi.yaml#/components/parameters/Origin'}
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [version, name, studentNumber, degree, enrollmentMonth, phone, homeAddress]
+            properties:
+              version: {$ref: '../openapi.yaml#/components/schemas/Revision'}
+              name: {$ref: '#/schemas/Text'}
+              studentNumber: {$ref: '#/schemas/Text'}
+              degree: {$ref: '#/schemas/Degree'}
+              enrollmentMonth: {$ref: '#/schemas/Month'}
+              phone: {$ref: '#/schemas/Text'}
+              homeAddress: {$ref: '#/schemas/Text'}
+          example: {version: 1, name: 林宁, studentNumber: M26017, degree: master, enrollmentMonth: 2026-09, phone: '13900000017', homeAddress: 示例路17号}
+    responses:
+      '200': {$ref: '#/responses/Person'}
+      '401': {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
+      '403': {$ref: '../openapi.yaml#/components/responses/Forbidden'}
+      '409':
+        description: 首登资料已完成或档案版本已改变。
+        content:
+          application/json:
+            schema: {$ref: '../openapi.yaml#/components/schemas/ApiError'}
+            examples:
+              complete: {value: {code: PROFILE_ALREADY_COMPLETE, message: 资料已补齐，仅可修改联系方式}}
+              stale: {value: {code: STALE_VERSION, message: 记录已更新，请刷新}}
+      '422': {$ref: '../openapi.yaml#/components/responses/InvalidFields'}
+contact:
+  patch:
+    operationId: updateMyContact
+    summary: 已补齐资料的在组学生更新本人手机号或家庭住址
+    parameters:
+      - {$ref: '../openapi.yaml#/components/parameters/Origin'}
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            minProperties: 2
+            required: [version]
+            properties:
+              version: {$ref: '../openapi.yaml#/components/schemas/Revision'}
+              phone: {$ref: '#/schemas/Text'}
+              homeAddress: {$ref: '#/schemas/Text'}
+          example: {version: 2, phone: '13900000027'}
+    responses:
+      '200': {$ref: '#/responses/Person'}
+      '401': {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
+      '403': {$ref: '../openapi.yaml#/components/responses/Forbidden'}
+      '409': {$ref: '../openapi.yaml#/components/responses/VersionConflict'}
+      '422':
+        description: 学号、指导导师、角色等字段均拒绝；手机号和家庭住址至少填写一项且不可清空。
+        content:
+          application/json:
+            schema: {$ref: '../openapi.yaml#/components/schemas/ApiError'}
+            example: {code: INVALID_FIELDS, message: 仅可更新手机号和家庭住址}
+schemas:
+  Text:
+    type: string
+    minLength: 1
+    pattern: '\S'
+  Kind:
+    type: string
+    enum: [student, advisor, staff, external]
+  Degree:
+    type: string
+    enum: [bachelor, master, phd]
+  Month:
+    type: string
+    pattern: '^[0-9]{4}-(0[1-9]|1[0-2])$'
+  PersonRef:
+    type: object
+    additionalProperties: false
+    required: [id, name]
+    properties:
+      id: {$ref: '../openapi.yaml#/components/schemas/PersonId'}
+      name: {type: string}
+  PrivateFields:
+    type: object
+    additionalProperties: false
+    required: [loginEmail, studentNumber, phone, homeAddress]
+    properties:
+      loginEmail: {type: [string, 'null'], format: email}
+      studentNumber: {type: [string, 'null']}
+      phone: {type: [string, 'null']}
+      homeAddress: {type: [string, 'null']}
+  PersonView:
+    type: object
+    additionalProperties: false
+    required: [id, version, name, kind, inGroup, advisorId, directionId, degree, enrollmentMonth, actions]
+    properties:
+      id: {$ref: '../openapi.yaml#/components/schemas/PersonId'}
+      version: {$ref: '../openapi.yaml#/components/schemas/Revision'}
+      name: {type: string}
+      kind: {$ref: '#/schemas/Kind'}
+      inGroup: {type: boolean}
+      advisorId: {type: [string, 'null'], format: uuid}
+      directionId: {type: [string, 'null'], format: uuid}
+      degree: {oneOf: [{$ref: '#/schemas/Degree'}, {type: 'null'}]}
+      enrollmentMonth: {oneOf: [{$ref: '#/schemas/Month'}, {type: 'null'}]}
+      private:
+        $ref: '#/schemas/PrivateFields'
+        description: 仅本人、在组导师或管理员获得该对象；对其他成员整个字段省略。
+      account:
+        description: 仅管理员获得此字段。未开户返回 null，已开户返回角色、账号 ID 和版本。
+        oneOf: [{$ref: './identity.yaml#/schemas/Account'}, {type: 'null'}]
+      actions:
+        type: array
+        uniqueItems: true
+        items: {type: string, enum: [open_account, manage_roles, complete_profile, edit_contact]}
+responses:
+  Person:
+    description: 按当前有效身份裁剪的档案及其版本。
+    content:
+      application/json:
+        schema: {$ref: '#/schemas/PersonView'}
+        examples:
+          public:
+            summary: 学生兼秘书查看他人
+            value: &public
+              id: 7e20680e-e8f4-4a08-a3ba-f3c4d318f721
+              version: 2
+              name: 林宁
+              kind: student
+              inGroup: true
+              advisorId: null
+              directionId: null
+              degree: master
+              enrollmentMonth: 2026-09
+              actions: []
+          own:
+            summary: 已补齐资料的学生查看本人
+            value:
+              <<: *public
+              private: {loginEmail: lin@example.org, studentNumber: M26017, phone: '13900000017', homeAddress: 示例路17号}
+              actions: [edit_contact]

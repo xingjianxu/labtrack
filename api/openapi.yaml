@@ -9,8 +9,82 @@ paths:
     $ref: './domains/runtime.yaml#/health'
   /api/version:
     $ref: './domains/runtime.yaml#/version'
+  /api/session:
+    $ref: './domains/identity.yaml#/session'
+  /api/password-setup:
+    $ref: './domains/identity.yaml#/passwordSetup'
+  /api/admin/accounts:
+    $ref: './domains/identity.yaml#/accounts'
+  /api/admin/accounts/{accountId}/roles/{role}:
+    $ref: './domains/identity.yaml#/role'
+  /api/people:
+    $ref: './domains/people.yaml#/people'
+  /api/people/{personId}:
+    $ref: './domains/people.yaml#/person'
+  /api/people/student-candidates:
+    $ref: './domains/people.yaml#/candidates'
+  /api/me/student-profile:
+    $ref: './domains/people.yaml#/profile'
+  /api/me/contact:
+    $ref: './domains/people.yaml#/contact'
+security:
+  - sessionCookie: []
 components:
+  securitySchemes:
+    sessionCookie:
+      type: apiKey
+      in: cookie
+      name: labtrack_session
+      description: 服务端不透明会话。每次请求重新检查账号、人员及当前角色。
+  parameters:
+    Origin:
+      in: header
+      name: Origin
+      required: true
+      description: 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+      schema: {type: string, format: uri}
+      example: https://wlab.132140.xyz:15101
+  responses:
+    Unauthorized:
+      description: 需要有效的已启用账号会话。
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ApiError'}
+          example: {code: UNAUTHENTICATED, message: 请先登录}
+    Forbidden:
+      description: 权限、资料门槛、离组只读范围或写请求来源不允许此操作。
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ApiError'}
+          examples:
+            permission: {value: {code: FORBIDDEN, message: 无权执行此操作}}
+            firstLogin: {value: {code: PROFILE_REQUIRED, message: 请先补齐本人资料}}
+            origin: {value: {code: ORIGIN_DENIED, message: 请求来源无效}}
+    NotFound:
+      description: 指定记录不存在。
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ApiError'}
+          example: {code: NOT_FOUND, message: 记录不存在}
+    InvalidFields:
+      description: 包含缺失、未知或无效字段。
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ApiError'}
+          example: {code: INVALID_FIELDS, message: 请核对填写的字段}
+    VersionConflict:
+      description: 当前版本已改变，请重新读取。
+      content:
+        application/json:
+          schema: {$ref: '#/components/schemas/ApiError'}
+          example: {code: STALE_VERSION, message: 记录已更新，请刷新}
   schemas:
+    PersonId:
+      type: string
+      format: uuid
+    Revision:
+      type: integer
+      minimum: 1
     BuildSha:
       type: string
       description: 构建时的完整 Git 提交 SHA。
