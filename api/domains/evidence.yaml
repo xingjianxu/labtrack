@@ -84,6 +84,12 @@ previews:
             schema: &error {$ref: '../openapi.yaml#/components/schemas/ApiError'}
             example: {code: NOT_FOUND, message: 记录不存在}
       '422': *invalid
+      '503': &capacity
+        description: 本次所选来源字节超出当前部署的处理容量。客户端应保留选择并显示服务反馈。
+        content:
+          application/json:
+            schema: *error
+            example: {code: EVIDENCE_RESOURCE_LIMIT, message: 所选材料超过当前服务处理容量}
 createJob:
   post:
     operationId: createEvidenceJob
@@ -139,6 +145,7 @@ createJob:
               expired: {value: {code: EVIDENCE_PREVIEW_EXPIRED, message: 预览已过期，请重新核对}}
               changed: {value: {code: EVIDENCE_PREVIEW_CHANGED, message: 所选成果或材料已变化，请重新核对}}
       '422': *invalid
+      '503': *capacity
 schemas:
   EvidencePeriod:
     type: string

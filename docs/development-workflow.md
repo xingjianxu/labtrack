@@ -124,6 +124,16 @@ LABTRACK_FILE_POLICIES='{"presentation.slides":{"maxBytes":20971520,"mediaTypes"
 
 著作证明材料在 `LABTRACK_FILE_POLICIES` 配置 `book.cover`、`book.back_cover`、`book.copyright_page`、`book.contents`、`book.first_page`，每项限 `application/pdf`，大小上限由目标环境提供。宿主隔离验收入口为 `tools/test-run tools/test-books`。
 
+### 佐证产物与持久作业
+
+共享入口使用 `/data/labtrack/dev/output`，隔离租约提供独立的 `LABTRACK_OUTPUT_DIR`。服务在其中按数据库标识建立私有目录，每次领取使用独立暂存文件；成功的 PDF 按作业 ID 发布。上传、Web、备份与输出目录各自独立。预览验证当前引用、文件 SHA-256 与 PDF 可读性，生成与发布前均重查当前有效账号、目标及选择快照。
+
+在 `runtime.env` 中以 `LABTRACK_EVIDENCE_FONT_PATH` 指定可嵌入的中文字体。共享入口默认用 `fc-match -f '%{file}' Unifont` 解析宿主字体。 `LABTRACK_EVIDENCE_PREVIEW_TTL_SECONDS` 默认 900，`LABTRACK_EVIDENCE_RESULT_TTL_SECONDS` 默认 86400，`LABTRACK_JOB_LEASE_SECONDS` 默认 30。结果到期即拒绝下载，服务每 5 秒回收过期结果及失去租约的暂存文件。
+
+每个进程串行执行佐证作业，最多同时处理两次预览或入队核对，PDF 解析与拼接共用三个阻塞任务许可。所选当前引用累计的源文件长度上限由 `LABTRACK_EVIDENCE_MAX_SOURCE_BYTES` 设置，默认 268435456 字节；超过容量时显示服务反馈，保留所选材料。四个数值配置均取正整数。队列的 `kind` 和 `request_key` 共同判重；`jobs/lease.rs` 提供领取、续租、持令牌的发布事务、成功与失败终结，供备份等领域沿用。结果获取须按各领域资格鉴权。
+
+宿主隔离验收入口为 `tools/test-run tools/test-evidence`。用仅属于本次租约的数据库触发器在发布事务中断服务，重启后核对尝试次数、同一作业 ID 及唯一产物。
+
 ## 提交、PR 和普通合并
 
 显式暂存本卡路径，核对差异、未跟踪文件和敏感值。提交标题用 `<type>(<scope>): <中文摘要>`，正文末尾用 `Refs: #<编号>` 关联 Issue。Agent 参与提交时，使用真实的 Git 作者，在同一尾注块中依次填写以下三行，尾注之间不留空行。以 Codex 为例，其他代理填写自己的署名，模型名取自实际执行会话。仓库已有提交钩子时检查生成结果，避免重复署名。

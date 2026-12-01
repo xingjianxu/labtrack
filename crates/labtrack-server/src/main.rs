@@ -2,6 +2,7 @@ mod api;
 mod audit;
 pub mod files;
 mod identity;
+mod jobs;
 mod meetings;
 mod notifications;
 mod people;
@@ -53,6 +54,7 @@ fn router(
     web_dir: PathBuf,
     settings: identity::Settings,
     store: files::Store,
+    job_routes: Router,
 ) -> Router {
     let identity = identity::App::new(pool.clone(), settings);
     let api = Router::new()
@@ -70,6 +72,7 @@ fn router(
         .merge(results::routes(identity.clone()))
         .merge(notifications::routes(identity.clone()))
         .merge(files::routes(identity, store))
+        .merge(job_routes)
         .fallback(|| async { StatusCode::NOT_FOUND });
 
     let spa = ServeDir::new(&web_dir).fallback(ServeFile::new(web_dir.join("index.html")));
@@ -137,7 +140,14 @@ async fn serve(pool: PgPool) -> Result<()> {
             tokio::time::sleep(Duration::from_secs(30)).await;
         }
     });
-    let app = router(pool, web_dir, settings, store).into_make_service();
+    let jobs = jobs::Service::new(
+        identity::App::new(pool.clone(), settings.clone()),
+        store.clone(),
+        &web_dir,
+    )?;
+    let job_routes = jobs::routes(jobs.clone()).merge(results::evidence::routes(jobs.clone()));
+    jobs.start();
+    let app = router(pool, web_dir, settings, store, job_routes).into_make_service();
     if let Some((cert, key)) = tls {
         let config = RustlsConfig::from_pem_file(cert, key)
             .await

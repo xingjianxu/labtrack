@@ -32,6 +32,7 @@ async fn database_failure_is_bounded_and_version_stays_available() {
         PathBuf::from("missing-test-assets"),
         identity::Settings::new(PUBLIC_URL).unwrap(),
         files::Store::empty(root.path()).unwrap(),
+        Router::new(),
     );
     for (path, status, expected) in [
         (
@@ -66,6 +67,7 @@ async fn spa_routes_fall_back_to_index_while_api_returns_not_found() {
         web.path().to_path_buf(),
         identity::Settings::new(PUBLIC_URL).unwrap(),
         files::Store::empty(root.path()).unwrap(),
+        Router::new(),
     );
     let page = app
         .clone()

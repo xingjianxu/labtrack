@@ -15,6 +15,8 @@ scrub_pg() {
 }
 scrub_pg
 unset LABTRACK_DATABASE_URL LABTRACK_TLS_CERT LABTRACK_TLS_KEY LABTRACK_FILE_POLICIES
+unset LABTRACK_EVIDENCE_FONT_PATH LABTRACK_EVIDENCE_PREVIEW_TTL_SECONDS LABTRACK_EVIDENCE_RESULT_TTL_SECONDS
+unset LABTRACK_EVIDENCE_MAX_SOURCE_BYTES LABTRACK_JOB_LEASE_SECONDS
 set -a
 source "$config"
 set +a
@@ -24,8 +26,16 @@ scrub_pg
 export LABTRACK_BIND=0.0.0.0:15101
 export LABTRACK_PUBLIC_URL=https://wlab.132140.xyz:15101/
 export LABTRACK_UPLOAD_DIR=$state/uploads LABTRACK_BACKUP_DIR=$state/backups
+export LABTRACK_OUTPUT_DIR=$state/output
+if [[ ! -d $LABTRACK_OUTPUT_DIR ]]; then
+    mkdir -m 700 -p "$LABTRACK_OUTPUT_DIR"
+fi
+if [[ -z ${LABTRACK_EVIDENCE_FONT_PATH:-} ]] && command -v fc-match >/dev/null; then
+    export LABTRACK_EVIDENCE_FONT_PATH
+    LABTRACK_EVIDENCE_FONT_PATH=$(fc-match -f '%{file}' Unifont)
+fi
 export LABTRACK_WEB_DIR="$PWD/apps/web/dist"
-for folder in "$LABTRACK_UPLOAD_DIR" "$LABTRACK_BACKUP_DIR"; do
+for folder in "$LABTRACK_UPLOAD_DIR" "$LABTRACK_BACKUP_DIR" "$LABTRACK_OUTPUT_DIR"; do
     [[ -d $folder && -w $folder && $(realpath "$folder") == "$folder" ]] || {
         echo "Expected a writable persistent directory at $folder" >&2
         exit 1

@@ -108,6 +108,30 @@ pub struct Actor {
     complete: bool,
 }
 
+impl Actor {
+    pub(crate) fn access(&self) -> &'static str {
+        if !self.in_group {
+            "departed_read_only"
+        } else if self.kind == "student" && !self.complete {
+            "complete_profile"
+        } else {
+            "full"
+        }
+    }
+
+    /// Recheck the enabled account and current business roles of a durable job owner.
+    pub(crate) async fn for_job(
+        db: &mut Transaction<'_, Postgres>,
+        id: Uuid,
+    ) -> ApiResult<Option<Self>> {
+        sqlx::query("SELECT pg_advisory_xact_lock_shared($1)")
+            .bind(AUTH_LOCK)
+            .execute(&mut **db)
+            .await?;
+        load_actor(db, id).await
+    }
+}
+
 pub struct Principal {
     pub effective: Actor,
     pub real: Actor,
@@ -193,13 +217,7 @@ impl Principal {
     }
 
     pub fn access(&self) -> &'static str {
-        if !self.effective.in_group {
-            "departed_read_only"
-        } else if self.effective.kind == "student" && !self.effective.complete {
-            "complete_profile"
-        } else {
-            "full"
-        }
+        self.effective.access()
     }
 
     pub fn full(&self) -> ApiResult<()> {
