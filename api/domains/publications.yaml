@@ -1,0 +1,268 @@
+publications:
+  get:
+    operationId: listPublications
+    summary: 查看论文台账、成员署名成果或可处理的论文
+    description: |
+      ledger 返回已录用及已发表论文。按 authorId 筛选任一位次的署名，用于成员成果页。
+      离组身份仅可读取本人署名的有效成果，即使未传 authorId 也限定本人；指定他人返回 403。
+      drafts 限在组第一作者本人及在组成果维护者（导师、秘书、管理员），withdrawn 仅限在组成果维护者。
+      作者和标题筛选均在当前可见集合内进行。
+    parameters:
+      - {in: query, name: view, schema: {type: string, enum: [ledger, drafts, withdrawn], default: ledger}}
+      - {in: query, name: authorId, schema: &personId {$ref: '../openapi.yaml#/components/schemas/PersonId'}}
+      - {in: query, name: q, schema: {type: string, maxLength: 200}}
+    responses:
+      '200':
+        description: 当前身份可见的论文列表。
+        content:
+          application/json:
+            schema: {type: array, items: {$ref: '#/schemas/PublicationSummary'}}
+      '401': &unauthorized {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
+      '403': &forbidden {$ref: '../openapi.yaml#/components/responses/Forbidden'}
+      '422': &invalid {$ref: '../openapi.yaml#/components/responses/InvalidFields'}
+  post:
+    operationId: createPublicationDraft
+    summary: 保存第一作者论文草稿
+    description: |
+      在组学生只能以当前有效人员为第一作者。在组成果维护者可为指定第一作者建草稿。
+      首位署名确定草稿归属。外部档案缺失时可先仅保存已有署名，待补建后再添加其人员 ID。
+      使用 /api/people/contributor-candidates 选署名、/api/venues 和载体详情选期刊或届次、/api/projects 选可见项目。
+    parameters:
+      - &origin {$ref: '../openapi.yaml#/components/parameters/Origin'}
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema: {$ref: '#/schemas/PublicationDraftInput'}
+          example:
+            title: 中文检索模型
+            authors: [{personId: 7e20680e-e8f4-4a08-a3ba-f3c4d318f721, corresponding: false}]
+            venue: null
+            publicationMonth: null
+            projectIds: []
+    responses:
+      '201':
+        description: 草稿已保存，台账和项目成果仍不可见。
+        content:
+          application/json:
+            schema: {$ref: '#/schemas/PublicationDetail'}
+            example:
+              id: 635fa69b-0e15-458d-bab1-00c93f58cb19
+              title: 中文检索模型
+              status: draft
+              publicationMonth: null
+              authors: [{personId: 7e20680e-e8f4-4a08-a3ba-f3c4d318f721, name: 林宁, kind: student, corresponding: false}]
+              venue: null
+              projects: []
+              materials: []
+              version: 1
+              actions: [edit, accept, publish, deleteDraft, manageMaterials]
+      '401': *unauthorized
+      '403': *forbidden
+      '422': *invalid
+publication:
+  parameters:
+    - &publicationId {in: path, name: publicationId, required: true, schema: &id {type: string, format: uuid}}
+  get:
+    operationId: getPublication
+    summary: 按当前资格查看论文、署名、资助项目与材料
+    description: |
+      列表和直链使用相同可见范围；不可见论文统一返回 404。仅返回当前身份可在项目台账读取的资助项目。
+      全体业务资料已齐的在组成员（包括非作者）可查看有效论文及全部当前材料。离组成员只读本人署名的有效论文，省略 materials，projects 与 actions 均为空。
+      草稿和撤下论文的材料随论文可见范围裁剪。
+    responses:
+      '200': &detail {$ref: '#/responses/PublicationDetail'}
+      '401': *unauthorized
+      '403': *forbidden
+      '404': &missing {$ref: '../openapi.yaml#/components/responses/NotFound'}
+      '422': *invalid
+  put:
+    operationId: updatePublication
+    summary: 修订论文、署名、载体和当前可见的项目关联
+    description: |
+      限在组第一作者学生或在组成果维护者。学生修订后仍须为第一作者。撤下期间须先恢复。
+      草稿可暂缺载体和年月；有效论文须符合当前状态的完整性要求。署名按数组顺序写入，人员 ID 重复返回 422。
+      projectIds 仅替换当前可见项目的关联，保留不可见项目的既有关联。传入不存在或不可见的项目一律返回 422。
+      按 version 原子更新作者、载体、关联与论文，过期版本返回 409。
+    parameters: [*origin]
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema: {$ref: '#/schemas/PublicationUpdate'}
+          example:
+            version: 1
+            title: 中文检索模型
+            authors:
+              - {personId: 7e20680e-e8f4-4a08-a3ba-f3c4d318f721, corresponding: false}
+              - {personId: dbeaeddb-80eb-4221-b305-3b7ca898e042, corresponding: true}
+            venue: {kind: edition, id: 5c0a1e18-38f1-4022-a486-88c9e8659503}
+            publicationMonth: '2026-09'
+            projectIds: [fd2b03d8-00da-4bfb-af2b-f4052fa1ff06]
+    responses:
+      '200': *detail
+      '401': *unauthorized
+      '403': *forbidden
+      '404': *missing
+      '409': &conflict {$ref: '#/responses/PublicationConflict'}
+      '422': *invalid
+  delete:
+    operationId: deletePublicationDraft
+    summary: 第一作者彻底删除本人未提交的草稿
+    description: 在组第一作者可删除本人草稿，同时解除署名、文件、项目及载体引用。维护权限本身不授予此操作。有效或撤下论文不能彻底删除。
+    parameters:
+      - *origin
+      - {in: query, name: version, required: true, schema: &revision {$ref: '../openapi.yaml#/components/schemas/Revision'}}
+    responses:
+      '204': {description: 草稿已删除，原论文与材料直链失效。}
+      '401': *unauthorized
+      '403': *forbidden
+      '404': *missing
+      '409': *conflict
+      '422': *invalid
+status:
+  parameters: [*publicationId]
+  post:
+    operationId: changePublicationStatus
+    summary: 提交、正式发表、撤下或恢复论文
+    description: |
+      accept 将草稿提交为已录用；publish 将草稿或已录用论文提交为已发表。两者均限在组第一作者学生或在组成果维护者；
+      服务端校验已存标题、非空有序署名、有效的期刊或会议届次。publish 还要求已保存发表年月。
+      withdraw 限在组第一作者，已录用及已发表均可撤下。restore 限在组成果维护者，恢复至原状态。
+      同事务检查当前版本和状态、记录操作者与状态变化，保留所有署名、载体、材料与资助关系。
+      生效状态立即反映到 /api/projects/{projectId} 的 publications 及所有署名人的有效成果。
+      科研佐证按已发表状态、目标人员任一署名及发表年月判断资格。
+    parameters: [*origin]
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [version, action]
+            properties:
+              version: *revision
+              action: {type: string, enum: [accept, publish, withdraw, restore]}
+          examples:
+            submitAccepted: {value: {version: 2, action: accept}}
+            submitPublished: {value: {version: 2, action: publish}}
+            promote: {value: {version: 3, action: publish}}
+            withdraw: {value: {version: 4, action: withdraw}}
+            restore: {value: {version: 5, action: restore}}
+    responses:
+      '200':
+        description: 当前身份仍可见时返回操作后的完整视图。
+        content:
+          application/json:
+            schema: {$ref: '#/schemas/PublicationDetail'}
+      '204': {description: 第一作者已撤下论文并失去查看权限，客户端从列表移除该论文。}
+      '401': *unauthorized
+      '403': *forbidden
+      '404': *missing
+      '409': *conflict
+      '422': *invalid
+schemas:
+  PublicationVenue:
+    description: 期刊 ID 或具体会议届次 ID。会议系列本身不能作为发表载体。
+    type: object
+    additionalProperties: false
+    required: [kind, id]
+    properties:
+      kind: {type: string, enum: [journal, edition]}
+      id: *id
+  PublicationAuthorInput:
+    type: object
+    additionalProperties: false
+    required: [personId, corresponding]
+    properties:
+      personId: *personId
+      corresponding: {type: boolean, description: 可同时标记多位通讯作者。}
+  PublicationAuthor:
+    type: object
+    additionalProperties: false
+    required: [personId, name, kind, corresponding]
+    properties:
+      personId: *personId
+      name: {type: string}
+      kind: {$ref: './people.yaml#/schemas/Kind'}
+      corresponding: {type: boolean}
+  PublicationDraftInput:
+    type: object
+    additionalProperties: false
+    required: [title, authors, venue, publicationMonth, projectIds]
+    properties: &fields
+      title: &title {type: string, minLength: 1, maxLength: 200}
+      authors: {type: array, minItems: 1, items: {$ref: '#/schemas/PublicationAuthorInput'}}
+      venue: &venue {oneOf: [{$ref: '#/schemas/PublicationVenue'}, {type: 'null'}]}
+      publicationMonth: &month {oneOf: [{$ref: './people.yaml#/schemas/Month'}, {type: 'null'}]}
+      projectIds: {type: array, uniqueItems: true, items: *id}
+  PublicationUpdate:
+    type: object
+    additionalProperties: false
+    required: [version, title, authors, venue, publicationMonth, projectIds]
+    properties:
+      <<: *fields
+      version: *revision
+  PublicationSummary:
+    type: object
+    additionalProperties: false
+    required: [id, title, status, publicationMonth, authors]
+    properties: &summaryFields
+      id: *id
+      title: *title
+      status: {type: string, enum: [draft, accepted, published, withdrawn]}
+      publicationMonth: *month
+      authors: {type: array, minItems: 1, items: {$ref: '#/schemas/PublicationAuthor'}}
+  PublicationDetail:
+    type: object
+    additionalProperties: false
+    required: [id, title, status, publicationMonth, authors, venue, projects, version, actions]
+    properties:
+      <<: *summaryFields
+      venue: *venue
+      projects:
+        type: array
+        items:
+          type: object
+          additionalProperties: false
+          required: [id, title]
+          properties:
+            id: *id
+            title: *title
+      materials:
+        description: 具备附件下载权的详情返回全部当前材料，离组身份省略此字段。
+        type: array
+        items: {$ref: './files.yaml#/schemas/FileMetadata'}
+      version: *revision
+      actions:
+        type: array
+        uniqueItems: true
+        items: {type: string, enum: [edit, accept, publish, withdraw, restore, deleteDraft, manageMaterials]}
+responses:
+  PublicationDetail:
+    description: 当前身份可见的论文、关联与可执行操作。
+    content:
+      application/json:
+        schema: {$ref: '#/schemas/PublicationDetail'}
+        example:
+          id: 635fa69b-0e15-458d-bab1-00c93f58cb19
+          title: 中文检索模型
+          status: accepted
+          publicationMonth: null
+          authors:
+            - {personId: 7e20680e-e8f4-4a08-a3ba-f3c4d318f721, name: 林宁, kind: student, corresponding: false}
+            - {personId: dbeaeddb-80eb-4221-b305-3b7ca898e042, name: 周文, kind: external, corresponding: true}
+          venue: {kind: edition, id: 5c0a1e18-38f1-4022-a486-88c9e8659503}
+          projects: [{id: fd2b03d8-00da-4bfb-af2b-f4052fa1ff06, title: 中文科研文献检索}]
+          materials: []
+          version: 3
+          actions: [edit, publish, withdraw, manageMaterials]
+  PublicationConflict:
+    description: 当前版本已经变化，或当前状态不接受该操作。
+    content:
+      application/json:
+        schema: {$ref: '../openapi.yaml#/components/schemas/ApiError'}
+        examples:
+          replay: {value: {code: STALE_VERSION, message: 记录已更新，请刷新}}
+          status: {value: {code: PUBLICATION_STATE_CONFLICT, message: 当前论文状态不允许此操作}}

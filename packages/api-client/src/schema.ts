@@ -799,7 +799,7 @@ export interface paths {
         };
         /**
          * 按当前会话和业务归属下载文件
-         * @description 每次读取均检查有效身份和当前可读引用。上传者、文件 ID 或曾经有效的链接本身不授予读取权限。 任务文件须有当前附件引用或仍被现行日志、保留快照引用，而且有效身份有当前任务访问权。 著作材料下载限当前在组且具备完整业务访问权限的有效身份，并核对当前材料引用。 生成客户端用 `parseAs: 'blob'` 或 `parseAs: 'arrayBuffer'` 读取响应字节。
+         * @description 每次读取均检查有效身份和当前可读引用。上传者、文件 ID 或曾经有效的链接本身不授予读取权限。 任务文件须有当前附件引用或仍被现行日志、保留快照引用，而且有效身份有当前任务访问权。 著作材料下载限当前在组且具备完整业务访问权限的有效身份，并核对当前材料引用。 论文文件只允许按当前引用读取。有效论文的全部材料可由业务资料已齐的在组成员下载。离组后包括本人署名论文在内的材料直链均返回 404。 草稿限在组第一作者及成果维护者，撤下后仅在组成果维护者可读。旧引用或不可见论文返回 404。 生成客户端用 `parseAs: 'blob'` 或 `parseAs: 'arrayBuffer'` 读取响应字节。
          */
         get: operations["downloadFile"];
         put?: never;
@@ -819,7 +819,7 @@ export interface paths {
                 domain: components["parameters"]["Domain"];
                 /** @description 业务记录的稳定 ID。 */
                 ownerId: components["parameters"]["OwnerId"];
-                /** @description 由该归属类型注册的附件用途。task 注册 student_material 与 advisor_reference。 */
+                /** @description 由该归属类型注册的附件用途。task 注册 student_material 与 advisor_reference。publication 注册 full_text、front_cover、back_cover、copyright_page、contents。 */
                 purpose: components["parameters"]["Purpose"];
             };
             cookie?: never;
@@ -830,6 +830,7 @@ export interface paths {
          * 向有写权限的业务记录添加一个文件引用
          * @description 使用登记的归属和用途检查当前权限及上传策略，在提交前复核。各业务域通过对应的归属适配器管理自己的引用。
          *     任务记录的 domain 为 task，ownerId 为任务 ID。student_material 仅由进行中的当前执行学生上传； advisor_reference 由在组导师在任意任务状态上传。 实际任务附件变更递增任务版本、记录时间线和通知，任务状态与完成时间保持原值。
+         *     论文使用 publication 域，ownerId 为论文 ID。每种材料保留一份当前 PDF；占用的用途返回 409 FILE_REFERENCE_CONFLICT。 在组第一作者学生或在组导师、秘书、管理员可对草稿、已录用或已发表论文上传、更换与移除材料；撤下后只可读取或恢复。 上传、替换与解除引用均在提交时复核状态、角色及当前引用。
          *     通过生成客户端上传时，传入 `body: file`、`headers: {'Content-Type': file.type}` 和本次请求的 `bodySerializer: () => file`，直接发送原始字节。
          */
         post: operations["uploadAttachment"];
@@ -854,7 +855,7 @@ export interface paths {
                 domain: components["parameters"]["Domain"];
                 /** @description 业务记录的稳定 ID。 */
                 ownerId: components["parameters"]["OwnerId"];
-                /** @description 由该归属类型注册的附件用途。task 注册 student_material 与 advisor_reference。 */
+                /** @description 由该归属类型注册的附件用途。task 注册 student_material 与 advisor_reference。publication 注册 full_text、front_cover、back_cover、copyright_page、contents。 */
                 purpose: components["parameters"]["Purpose"];
                 fileId: components["parameters"]["FileId"];
             };
@@ -1278,6 +1279,97 @@ export interface paths {
          */
         put: operations["updateBook"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/publications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 查看论文台账、成员署名成果或可处理的论文
+         * @description ledger 返回已录用及已发表论文。按 authorId 筛选任一位次的署名，用于成员成果页。
+         *     离组身份仅可读取本人署名的有效成果，即使未传 authorId 也限定本人；指定他人返回 403。
+         *     drafts 限在组第一作者本人及在组成果维护者（导师、秘书、管理员），withdrawn 仅限在组成果维护者。
+         *     作者和标题筛选均在当前可见集合内进行。
+         */
+        get: operations["listPublications"];
+        put?: never;
+        /**
+         * 保存第一作者论文草稿
+         * @description 在组学生只能以当前有效人员为第一作者。在组成果维护者可为指定第一作者建草稿。
+         *     首位署名确定草稿归属。外部档案缺失时可先仅保存已有署名，待补建后再添加其人员 ID。
+         *     使用 /api/people/contributor-candidates 选署名、/api/venues 和载体详情选期刊或届次、/api/projects 选可见项目。
+         */
+        post: operations["createPublicationDraft"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/publications/{publicationId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                publicationId: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * 按当前资格查看论文、署名、资助项目与材料
+         * @description 列表和直链使用相同可见范围；不可见论文统一返回 404。仅返回当前身份可在项目台账读取的资助项目。
+         *     全体业务资料已齐的在组成员（包括非作者）可查看有效论文及全部当前材料。离组成员只读本人署名的有效论文，省略 materials，projects 与 actions 均为空。
+         *     草稿和撤下论文的材料随论文可见范围裁剪。
+         */
+        get: operations["getPublication"];
+        /**
+         * 修订论文、署名、载体和当前可见的项目关联
+         * @description 限在组第一作者学生或在组成果维护者。学生修订后仍须为第一作者。撤下期间须先恢复。
+         *     草稿可暂缺载体和年月；有效论文须符合当前状态的完整性要求。署名按数组顺序写入，人员 ID 重复返回 422。
+         *     projectIds 仅替换当前可见项目的关联，保留不可见项目的既有关联。传入不存在或不可见的项目一律返回 422。
+         *     按 version 原子更新作者、载体、关联与论文，过期版本返回 409。
+         */
+        put: operations["updatePublication"];
+        post?: never;
+        /**
+         * 第一作者彻底删除本人未提交的草稿
+         * @description 在组第一作者可删除本人草稿，同时解除署名、文件、项目及载体引用。维护权限本身不授予此操作。有效或撤下论文不能彻底删除。
+         */
+        delete: operations["deletePublicationDraft"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/publications/{publicationId}/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                publicationId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 提交、正式发表、撤下或恢复论文
+         * @description accept 将草稿提交为已录用；publish 将草稿或已录用论文提交为已发表。两者均限在组第一作者学生或在组成果维护者；
+         *     服务端校验已存标题、非空有序署名、有效的期刊或会议届次。publish 还要求已保存发表年月。
+         *     withdraw 限在组第一作者，已录用及已发表均可撤下。restore 限在组成果维护者，恢复至原状态。
+         *     同事务检查当前版本和状态、记录操作者与状态变化，保留所有署名、载体、材料与资助关系。
+         *     生效状态立即反映到 /api/projects/{projectId} 的 publications 及所有署名人的有效成果。
+         *     科研佐证按已发表状态、目标人员任一署名及发表年月判断资格。
+         */
+        post: operations["changePublicationStatus"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2430,6 +2522,67 @@ export interface components {
             /** @description 具备附件读取权的详情响应返回各用途当前材料。 */
             materials?: components["schemas"]["FileMetadata"][];
         };
+        PublicationAuthor: {
+            personId: components["schemas"]["PersonId"];
+            name: string;
+            kind: components["schemas"]["Kind"];
+            corresponding: boolean;
+        };
+        PublicationSummary: {
+            /** Format: uuid */
+            id: string;
+            title: string;
+            /** @enum {string} */
+            status: "draft" | "accepted" | "published" | "withdrawn";
+            publicationMonth: components["schemas"]["Month"] | null;
+            authors: components["schemas"]["PublicationAuthor"][];
+        };
+        PublicationAuthorInput: {
+            personId: components["schemas"]["PersonId"];
+            /** @description 可同时标记多位通讯作者。 */
+            corresponding: boolean;
+        };
+        /** @description 期刊 ID 或具体会议届次 ID。会议系列本身不能作为发表载体。 */
+        PublicationVenue: {
+            /** @enum {string} */
+            kind: "journal" | "edition";
+            /** Format: uuid */
+            id: string;
+        };
+        PublicationDraftInput: {
+            title: string;
+            authors: components["schemas"]["PublicationAuthorInput"][];
+            venue: components["schemas"]["PublicationVenue"] | null;
+            publicationMonth: components["schemas"]["Month"] | null;
+            projectIds: string[];
+        };
+        PublicationDetail: {
+            /** Format: uuid */
+            id: string;
+            title: string;
+            /** @enum {string} */
+            status: "draft" | "accepted" | "published" | "withdrawn";
+            publicationMonth: components["schemas"]["Month"] | null;
+            authors: components["schemas"]["PublicationAuthor"][];
+            venue: components["schemas"]["PublicationVenue"] | null;
+            projects: {
+                /** Format: uuid */
+                id: string;
+                title: string;
+            }[];
+            /** @description 具备附件下载权的详情返回全部当前材料，离组身份省略此字段。 */
+            materials?: components["schemas"]["FileMetadata"][];
+            version: components["schemas"]["Revision"];
+            actions: ("edit" | "accept" | "publish" | "withdraw" | "restore" | "deleteDraft" | "manageMaterials")[];
+        };
+        PublicationUpdate: {
+            title: string;
+            authors: components["schemas"]["PublicationAuthorInput"][];
+            venue: components["schemas"]["PublicationVenue"] | null;
+            publicationMonth: components["schemas"]["Month"] | null;
+            projectIds: string[];
+            version: components["schemas"]["Revision"];
+        };
         "schemas-PersonRef": {
             id: components["schemas"]["PersonId"];
             name: string;
@@ -3230,6 +3383,64 @@ export interface components {
                 "application/json": components["schemas"]["ApiError"];
             };
         };
+        /** @description 当前身份可见的论文、关联与可执行操作。 */
+        PublicationDetail: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "id": "635fa69b-0e15-458d-bab1-00c93f58cb19",
+                 *       "title": "中文检索模型",
+                 *       "status": "accepted",
+                 *       "publicationMonth": null,
+                 *       "authors": [
+                 *         {
+                 *           "personId": "7e20680e-e8f4-4a08-a3ba-f3c4d318f721",
+                 *           "name": "林宁",
+                 *           "kind": "student",
+                 *           "corresponding": false
+                 *         },
+                 *         {
+                 *           "personId": "dbeaeddb-80eb-4221-b305-3b7ca898e042",
+                 *           "name": "周文",
+                 *           "kind": "external",
+                 *           "corresponding": true
+                 *         }
+                 *       ],
+                 *       "venue": {
+                 *         "kind": "edition",
+                 *         "id": "5c0a1e18-38f1-4022-a486-88c9e8659503"
+                 *       },
+                 *       "projects": [
+                 *         {
+                 *           "id": "fd2b03d8-00da-4bfb-af2b-f4052fa1ff06",
+                 *           "title": "中文科研文献检索"
+                 *         }
+                 *       ],
+                 *       "materials": [],
+                 *       "version": 3,
+                 *       "actions": [
+                 *         "edit",
+                 *         "publish",
+                 *         "withdraw",
+                 *         "manageMaterials"
+                 *       ]
+                 *     }
+                 */
+                "application/json": components["schemas"]["PublicationDetail"];
+            };
+        };
+        /** @description 当前版本已经变化，或当前状态不接受该操作。 */
+        PublicationConflict: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["ApiError"];
+            };
+        };
         /** @description 眼下有效的项目视图。普通成员的响应不含 materials。 */
         ProjectDetail: {
             headers: {
@@ -3291,7 +3502,7 @@ export interface components {
                 "application/json": components["schemas"]["ApiError"];
             };
         };
-        /** @description 记录仍被引用，或版本已经变化。 */
+        /** @description 草稿、已录用、已发表及撤下论文对期刊或届次的引用均阻止删除，删除会议系列时检查其全部届次。版本变化也返回冲突。 */
         DeleteConflict: {
             headers: {
                 [name: string]: unknown;
@@ -3434,7 +3645,7 @@ export interface components {
         Domain: components["schemas"]["DomainKey"];
         /** @description 业务记录的稳定 ID。 */
         OwnerId: string;
-        /** @description 由该归属类型注册的附件用途。task 注册 student_material 与 advisor_reference。 */
+        /** @description 由该归属类型注册的附件用途。task 注册 student_material 与 advisor_reference。publication 注册 full_text、front_cover、back_cover、copyright_page、contents。 */
         Purpose: components["schemas"]["DomainKey"];
         /**
          * @description UTF-8 显示名，按查询参数编码。空白名、路径分隔符、点目录及控制字符返回 422。
@@ -5455,7 +5666,7 @@ export interface operations {
                 domain: components["parameters"]["Domain"];
                 /** @description 业务记录的稳定 ID。 */
                 ownerId: components["parameters"]["OwnerId"];
-                /** @description 由该归属类型注册的附件用途。task 注册 student_material 与 advisor_reference。 */
+                /** @description 由该归属类型注册的附件用途。task 注册 student_material 与 advisor_reference。publication 注册 full_text、front_cover、back_cover、copyright_page、contents。 */
                 purpose: components["parameters"]["Purpose"];
             };
             cookie?: never;
@@ -5493,7 +5704,7 @@ export interface operations {
                 domain: components["parameters"]["Domain"];
                 /** @description 业务记录的稳定 ID。 */
                 ownerId: components["parameters"]["OwnerId"];
-                /** @description 由该归属类型注册的附件用途。task 注册 student_material 与 advisor_reference。 */
+                /** @description 由该归属类型注册的附件用途。task 注册 student_material 与 advisor_reference。publication 注册 full_text、front_cover、back_cover、copyright_page、contents。 */
                 purpose: components["parameters"]["Purpose"];
                 fileId: components["parameters"]["FileId"];
             };
@@ -5526,7 +5737,7 @@ export interface operations {
                 domain: components["parameters"]["Domain"];
                 /** @description 业务记录的稳定 ID。 */
                 ownerId: components["parameters"]["OwnerId"];
-                /** @description 由该归属类型注册的附件用途。task 注册 student_material 与 advisor_reference。 */
+                /** @description 由该归属类型注册的附件用途。task 注册 student_material 与 advisor_reference。publication 注册 full_text、front_cover、back_cover、copyright_page、contents。 */
                 purpose: components["parameters"]["Purpose"];
                 fileId: components["parameters"]["FileId"];
             };
@@ -6423,6 +6634,259 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["books_responses-Conflict"];
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    listPublications: {
+        parameters: {
+            query?: {
+                view?: "ledger" | "drafts" | "withdrawn";
+                authorId?: components["schemas"]["PersonId"];
+                q?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 当前身份可见的论文列表。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicationSummary"][];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    createPublicationDraft: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "title": "中文检索模型",
+                 *       "authors": [
+                 *         {
+                 *           "personId": "7e20680e-e8f4-4a08-a3ba-f3c4d318f721",
+                 *           "corresponding": false
+                 *         }
+                 *       ],
+                 *       "venue": null,
+                 *       "publicationMonth": null,
+                 *       "projectIds": []
+                 *     }
+                 */
+                "application/json": components["schemas"]["PublicationDraftInput"];
+            };
+        };
+        responses: {
+            /** @description 草稿已保存，台账和项目成果仍不可见。 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "id": "635fa69b-0e15-458d-bab1-00c93f58cb19",
+                     *       "title": "中文检索模型",
+                     *       "status": "draft",
+                     *       "publicationMonth": null,
+                     *       "authors": [
+                     *         {
+                     *           "personId": "7e20680e-e8f4-4a08-a3ba-f3c4d318f721",
+                     *           "name": "林宁",
+                     *           "kind": "student",
+                     *           "corresponding": false
+                     *         }
+                     *       ],
+                     *       "venue": null,
+                     *       "projects": [],
+                     *       "materials": [],
+                     *       "version": 1,
+                     *       "actions": [
+                     *         "edit",
+                     *         "accept",
+                     *         "publish",
+                     *         "deleteDraft",
+                     *         "manageMaterials"
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["PublicationDetail"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    getPublication: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                publicationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["PublicationDetail"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    updatePublication: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path: {
+                publicationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "version": 1,
+                 *       "title": "中文检索模型",
+                 *       "authors": [
+                 *         {
+                 *           "personId": "7e20680e-e8f4-4a08-a3ba-f3c4d318f721",
+                 *           "corresponding": false
+                 *         },
+                 *         {
+                 *           "personId": "dbeaeddb-80eb-4221-b305-3b7ca898e042",
+                 *           "corresponding": true
+                 *         }
+                 *       ],
+                 *       "venue": {
+                 *         "kind": "edition",
+                 *         "id": "5c0a1e18-38f1-4022-a486-88c9e8659503"
+                 *       },
+                 *       "publicationMonth": "2026-09",
+                 *       "projectIds": [
+                 *         "fd2b03d8-00da-4bfb-af2b-f4052fa1ff06"
+                 *       ]
+                 *     }
+                 */
+                "application/json": components["schemas"]["PublicationUpdate"];
+            };
+        };
+        responses: {
+            200: components["responses"]["PublicationDetail"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["PublicationConflict"];
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    deletePublicationDraft: {
+        parameters: {
+            query: {
+                version: components["schemas"]["Revision"];
+            };
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path: {
+                publicationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 草稿已删除，原论文与材料直链失效。 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["PublicationConflict"];
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    changePublicationStatus: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path: {
+                publicationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    version: components["schemas"]["Revision"];
+                    /** @enum {string} */
+                    action: "accept" | "publish" | "withdraw" | "restore";
+                };
+            };
+        };
+        responses: {
+            /** @description 当前身份仍可见时返回操作后的完整视图。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PublicationDetail"];
+                };
+            };
+            /** @description 第一作者已撤下论文并失去查看权限，客户端从列表移除该论文。 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["PublicationConflict"];
             422: components["responses"]["InvalidFields"];
         };
     };
