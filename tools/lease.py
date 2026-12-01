@@ -101,19 +101,17 @@ def run(command):
                 (directory / "database").write_text(db + "\n")
                 for name in ("uploads", "backups", "output"):
                     (directory / name).mkdir()
-                query(admin, f'CREATE DATABASE "{db}" TEMPLATE template0')
             except BaseException:
                 shutil.rmtree(directory)
                 raise
-            try:
-                query(admin, f"""COMMENT ON DATABASE "{db}" IS 'labtrack-test:{run_id}'""")
-            except BaseException:
-                query(admin, f'DROP DATABASE "{db}"')
-                shutil.rmtree(directory)
-                raise
+            # A disconnected CREATE may already have committed on PostgreSQL.
+            # Retain the named directory for recovery until the exact database
+            # and its ownership marker can be checked.
             print(f"lease {run_id} database={db} port={port} files={directory}", flush=True)
+            query(admin, f'CREATE DATABASE "{db}" TEMPLATE template0')
+            query(admin, f"""COMMENT ON DATABASE "{db}" IS 'labtrack-test:{run_id}'""")
             try:
-                env = {k: v for k, v in os.environ.items() if not k.startswith("LABTRACK_TLS_")}
+                env = {k: v for k, v in os.environ.items() if not k.startswith(("LABTRACK_TLS_", "PG"))}
                 env.update(
                     LABTRACK_RUN_ID=run_id,
                     LABTRACK_SERVICE_NAME=f"labtrack-test-{run_id}",

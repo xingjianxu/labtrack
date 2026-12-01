@@ -7,10 +7,18 @@ if [[ ! -f $config || -L $config || ! -O $config || $(stat -c %a "$config") != 6
     echo "Expected an owner-only runtime.env (0600) at $config" >&2
     exit 1
 fi
+scrub_pg() {
+    local variable
+    while IFS= read -r variable; do
+        unset "$variable"
+    done < <(compgen -e PG)
+}
+scrub_pg
 unset LABTRACK_DATABASE_URL LABTRACK_TLS_CERT LABTRACK_TLS_KEY
 set -a
 source "$config"
 set +a
+scrub_pg
 : "${LABTRACK_DATABASE_URL:?missing database URL}" "${LABTRACK_TLS_CERT:?missing TLS certificate}" "${LABTRACK_TLS_KEY:?missing TLS key}"
 [[ -r $LABTRACK_TLS_CERT && -r $LABTRACK_TLS_KEY ]]
 export LABTRACK_BIND=0.0.0.0:15101

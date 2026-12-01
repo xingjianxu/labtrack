@@ -82,7 +82,9 @@ python3 -B tools/tests/test_host.py
 tools/test-run tools/test-runtime
 ```
 
-`tools/build-release` 将当前 Git SHA 编入 Rust 和 Web，输出 `bin/labtrack-server` 和 `apps/web/dist/`。`tools/test-run COMMAND [ARG...]` 为子进程提供全新 PG 库、上传／备份／输出目录及回环端口 15102–15109，打印运行 ID，并在命令退出后核对数据库名、库主、库注释及路径再回收。异常中断遗留的租约可在加载测试配置后执行 `tools/test-clean RUN_ID` 重试。`tools/test-runtime` 在租约内执行两次迁移和两次启动，核对同源静态字节、版本、数据库健康和持久文件。
+`tools/build-release` 将当前 Git SHA 编入 Rust 和 Web，输出 `bin/labtrack-server` 和 `apps/web/dist/`。`tools/test-run COMMAND [ARG...]` 为子进程提供全新 PG 库、上传／备份／输出目录及回环端口 15102–15109，打印运行 ID，并在命令退出后核对数据库名、库主、库注释及路径再回收。异常中断遗留的租约可在加载测试配置后执行 `tools/test-clean RUN_ID` 重试。若建库与写入库注释之间断线，工具保留运行 ID 与本次目录。清理器会拒绝删除无标记的库；由宿主管理员依据运行日志、确切库名、实际库主和创建记录确认归属后，补回对应的 `labtrack-test:<运行ID>` 库注释，再用原 ID 回收。
+
+`tools/test-runtime` 在租约内执行两次迁移和两次启动，核对同源静态字节、版本、数据库健康和持久文件。
 
 ```bash
 tools/deploy "$target_sha" --require "$merge_sha" --build-only
@@ -92,7 +94,7 @@ curl --fail --silent https://wlab.132140.xyz:15101/api/version
 ss -ltnp '( sport >= :15100 and sport <= :15109 )'
 ```
 
-两个参数使用完整 40 位提交号，省略 `--require` 时按目标 SHA 验收。部署取得 `/data/labtrack/dev/deploy.lock` 后刷新 `origin/master` 并核对祖先关系。`--build-only` 在 `releases/<SHA>/` 建立全新 detached 检出，按两份锁文件构建并核对开发连接和持久目录。在首次切换前可从该检出运行 `tools/test-run tools/test-runtime`。启用新版本时先校验实际 SQLx 迁移版本，再用该检出的 `pnpm exec pcwrap` 启动，仅在 HTTPS 健康、版本、页面及 JavaScript 字节通过后原子更新 `current`。切换中断时用同一部署命令重试，脚本依据 `activating.json` 与监听进程的工作目录恢复。已包含待验收合并的运行版本直接复核。进程状态可在 `/data/labtrack/dev/current/` 运行 `pnpm exec pcwrap process get labtrack --address 127.0.0.1` 查看。控制端口为 `127.0.0.1:15100`，Axum 在 15101 提供统一 HTTPS 入口。
+两个参数使用完整 40 位提交号，省略 `--require` 时按目标 SHA 验收。部署取得 `/data/labtrack/dev/deploy.lock` 后刷新 `origin/master` 并核对祖先关系。`--build-only` 在 `releases/<SHA>/` 建立全新 detached 检出，按两份锁文件构建并核对开发连接和持久目录。在首次切换前可从该检出运行 `tools/test-run tools/test-runtime`。启用新版本时先校验实际 SQLx 迁移版本，再用该检出的 `pnpm exec pcwrap` 启动，仅在 HTTPS 健康、版本、页面及 JavaScript 字节通过后原子更新 `current`。切换中断时用同一部署命令重试，脚本依据 `activating.json` 与监听进程的工作目录恢复。宿主重启后，若控制端口与应用端口均空闲，普通部署命令先重启 `current` 并核对健康。已包含待验收合并的运行版本直接复核。进程状态可在 `/data/labtrack/dev/current/` 运行 `pnpm exec pcwrap process get labtrack --address 127.0.0.1` 查看。控制端口为 `127.0.0.1:15100`，Axum 在 15101 提供统一 HTTPS 入口。
 
 2026-12-01 的隔离实测中，两个独立 Worktree 同时写读各自的 SQL 表和文件标记，使用 15103、15104 两个回环端口，退出后两库、两目录均已回收。误配开发库时清理被拒绝。构建失败、陈旧候选、健康失败和切换中断的场景已通过 `tools/tests/test_host.py`。应用提交 `2bc2a818e492d6cf2f5ec93351f6f8d99286ffb7` 在 15103 通过 SQLx 迁移 1、重启、资源字节和健康／版本核验。共享部署的最终合并 SHA 与 HTTP 结果回写 [Issue #1](https://github.com/xingjianxu/labtrack/issues/1)。
 

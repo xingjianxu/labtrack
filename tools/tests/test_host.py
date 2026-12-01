@@ -22,6 +22,7 @@ def worker(shared):
     """Write independent SQL and file markers, then wait for the other lease."""
     from host_db import query
 
+    assert "PGPORT" not in os.environ, "test command inherited caller PGPORT"
     run_id = os.environ["LABTRACK_RUN_ID"]
     url = os.environ["LABTRACK_DATABASE_URL"]
     upload = Path(os.environ["LABTRACK_UPLOAD_DIR"])
@@ -62,7 +63,8 @@ class HostTest(unittest.TestCase):
             git(repo, "worktree", "add", "--quiet", "--detach", str(root / "b"))
             cmd = [TOOLS / "test-run", sys.executable, "-B", Path(__file__).resolve(), str(shared)]
             with concurrent.futures.ThreadPoolExecutor() as pool:
-                runs = [pool.submit(subprocess.run, cmd, cwd=root / tree) for tree in ("a", "b")]
+                runs = [pool.submit(subprocess.run, cmd, cwd=root / tree,
+                                    env={**os.environ, "PGPORT": "1"}) for tree in ("a", "b")]
                 self.assertEqual([item.result().returncode for item in runs], [0, 0])
             records = [json.loads(path.read_text()) for path in shared.iterdir()]
             self.assertEqual(len(records), 2)
@@ -139,6 +141,26 @@ class HostTest(unittest.TestCase):
                 self.assertEqual(running, [old])
                 self.assertFalse((state / "activating.json").exists())
 
+    def test_committed_cutover_restarts_verified_release_after_host_restart(self):
+        import deploy_host
+
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp)
+            old, new = (state / "releases" / (char * 40) for char in "ab")
+            for release in (old, new):
+                release.mkdir(parents=True)
+            (state / "current").symlink_to(new)
+            journal = state / "activating.json"
+            journal.write_text(json.dumps({"previous": old.name, "candidate": new.name}))
+            with patch.object(deploy_host, "supervisor", return_value=None), \
+                    patch.object(deploy_host, "listening", return_value=False), \
+                    patch.object(deploy_host, "up") as start, patch.object(deploy_host, "verify_live") as verify:
+                deploy_host.recover(state)
+                start.assert_called_once_with(new)
+                verify.assert_called_once_with(new)
+            self.assertEqual((state / "current").resolve(), new)
+            self.assertFalse(journal.exists())
+
     def test_failed_build_and_stale_deploy_keep_current_healthy(self):
         import deploy_host
         import http.server
@@ -184,7 +206,8 @@ class HostTest(unittest.TestCase):
                     with urlopen(f"http://127.0.0.1:{port}/api/health") as response:
                         self.assertEqual(json.load(response)["sha"], release.name)
                 try:
-                    with patch.object(deploy_host, "verify_live", side_effect=check):
+                    with patch.object(deploy_host, "verify_live", side_effect=check), \
+                            patch.object(deploy_host, "supervisor", return_value=release):
                         with self.assertRaises(subprocess.CalledProcessError) as failed:
                             deploy_host.deploy(repository, state, broken, broken, False)
                         self.assertEqual(failed.exception.returncode, 37)

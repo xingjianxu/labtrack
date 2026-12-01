@@ -142,6 +142,17 @@ def switch(state, release):
     link.replace(state / "current")
 
 
+def verify_current(release, *, allow_start):
+    owner = supervisor()
+    if owner is None and allow_start and not listening(15101):
+        # A host reboot stops the detached supervisor. Resume only the last
+        # verified checkout while both its service and control ports are free.
+        up(release)
+    elif owner != release:
+        raise RuntimeError("expected current release to own the shared supervisor")
+    verify_live(release)
+
+
 def rollback(state, previous, candidate):
     # Keep current on the last verified release even if stopping the candidate
     # or relaunching the old supervisor needs another attempt.
@@ -169,9 +180,9 @@ def recover(state):
     candidate = releases / checked_sha(transaction["candidate"])
     previous = releases / checked_sha(transaction["previous"]) if transaction["previous"] else None
     current = state / "current"
-    if current.is_symlink() and current.resolve() == candidate and supervisor() == candidate:
+    if current.is_symlink() and current.resolve() == candidate:
         # The switch committed; the deployer exited before clearing its journal.
-        verify_live(candidate)
+        verify_current(candidate, allow_start=True)
         journal.unlink()
     else:
         rollback(state, previous, candidate)
@@ -213,7 +224,7 @@ def deploy(repo, state, target, required, build_only):
             checked_sha(previous.name)
             if previous.parent != state / "releases":
                 raise ValueError("current points outside the release directory")
-            verify_live(previous)
+            verify_current(previous, allow_start=not build_only)
             if ancestor(repo, required, previous.name):
                 print("already deployed", previous.name)
                 return
