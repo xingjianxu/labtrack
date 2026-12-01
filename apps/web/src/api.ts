@@ -101,7 +101,11 @@ export interface PresentationItem {
   presenterName: string;
   kind: PresentationKind;
   position: number;
-  actions: Array<"reorder_presentation" | "delete_presentation">;
+  hasEffectiveBody: boolean;
+  slideCount: number;
+  hasEffectiveMaterial: boolean;
+  qaCount: number;
+  actions: Array<"edit_material" | "reorder_presentation" | "delete_presentation">;
 }
 
 export interface MeetingDetail {
@@ -109,9 +113,129 @@ export interface MeetingDetail {
   version: number;
   heldDate: string;
   title: string;
+  minutesVersion: number;
+  minutesBlocks: Record<string, unknown>[];
+  minutesUpdatedByName: string | null;
+  minutesUpdatedAt: string | null;
   attendees: MeetingAttendee[];
   presentations: PresentationItem[];
   actions: Array<"manage_meeting" | "delete_meeting">;
+}
+
+export interface PresentationSlide {
+  id: string;
+  filename: string;
+  mediaType: string;
+  byteLength: number;
+  sha256: string;
+  uploaderId: string;
+  uploaderName: string;
+  uploadedAt: string;
+}
+
+export interface PresentationQa {
+  id: string;
+  question: string;
+  answer: string | null;
+  createdByName: string;
+  createdAt: string;
+  updatedByName: string;
+  updatedAt: string;
+}
+
+export interface PresentationDetail {
+  id: string;
+  version: number;
+  meetingId: string;
+  meetingTitle: string;
+  meetingHeldDate: string;
+  presenterId: string;
+  presenterName: string;
+  kind: PresentationKind;
+  position: number;
+  bodyBlocks: Record<string, unknown>[];
+  hasEffectiveBody: boolean;
+  hasEffectiveMaterial: boolean;
+  slides: PresentationSlide[];
+  qaItems: PresentationQa[];
+  materialUpdatedByName: string | null;
+  materialUpdatedAt: string | null;
+  actions: Array<"edit_material" | "delete_presentation">;
+}
+
+export interface UploadedFileMetadata {
+  id: string;
+  filename: string;
+  mediaType: string;
+  byteLength: number;
+  sha256: string;
+  uploaderId: string;
+}
+
+const EXTENSION_MIME: Record<string, string> = {
+  pdf: "application/pdf",
+  pptx: "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+  docx: "application/vnd.openxmlformats-officedocument.wordprocessingml.document",
+  xlsx: "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+  zip: "application/zip",
+  png: "image/png",
+  jpg: "image/jpeg",
+  jpeg: "image/jpeg",
+  gif: "image/gif",
+  webp: "image/webp",
+};
+
+function resolveFileMime(file: File): string {
+  if (file.type) return file.type;
+  const ext = file.name.split(".").pop()?.toLowerCase() ?? "";
+  return EXTENSION_MIME[ext] ?? "application/octet-stream";
+}
+
+export async function uploadOwnedFile(
+  domain: string,
+  ownerId: string,
+  purpose: string,
+  file: File,
+  signal?: AbortSignal,
+): Promise<UploadedFileMetadata> {
+  const url = `/api/file-owners/${encodeURIComponent(domain)}/${encodeURIComponent(ownerId)}/${encodeURIComponent(purpose)}/files?filename=${encodeURIComponent(file.name)}`;
+  const resp = await fetch(url, {
+    method: "POST",
+    credentials: "same-origin",
+    headers: {
+      "Content-Type": resolveFileMime(file),
+    },
+    body: file,
+    signal,
+  });
+  if (!resp.ok) {
+    const body = await resp.json().catch(() => null);
+    throw new Error(errorMessage(body, "上传文件失败"));
+  }
+  return (await resp.json()) as UploadedFileMetadata;
+}
+
+export async function unlinkOwnedFile(
+  domain: string,
+  ownerId: string,
+  purpose: string,
+  fileId: string,
+): Promise<void> {
+  const res = await api.DELETE("/api/file-owners/{domain}/{ownerId}/{purpose}/files/{fileId}", {
+    params: {
+      header: originHeader(),
+      path: { domain, ownerId, purpose, fileId },
+    },
+  });
+  if (res.response.status !== 204) {
+    throw new Error(errorMessage(res.error, "撤下文件失败"));
+  }
+}
+
+export function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
 }
 
 export function errorMessage(error: unknown, fallback = "操作失败，请稍后重试"): string {

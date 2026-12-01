@@ -1,0 +1,311 @@
+#!/usr/bin/env -S python3 -B
+"""Exercise meeting minutes, presentation blocks, slides upload/download/restart, and Q&A over HTTP."""
+from hashlib import sha256
+import json
+import os
+from pathlib import Path
+import runpy
+import subprocess
+import sys
+import time
+from urllib.error import HTTPError, URLError
+from urllib.parse import quote
+from urllib.request import Request
+
+from host_db import query
+
+identity = runpy.run_path(str(Path(__file__).with_name("test-identity")))
+meetings = runpy.run_path(str(Path(__file__).with_name("test-meetings")))
+Client = identity["Client"]
+lease_config = identity["lease_config"]
+bootstrap_admin = meetings["bootstrap_admin"]
+setup_account = meetings["setup_account"]
+
+
+def make_pdf(label):
+    objects = [
+        b"<< /Type /Catalog /Pages 2 0 R >>",
+        b"<< /Type /Pages /Kids [3 0 R] /Count 1 >>",
+        b"<< /Type /Page /Parent 2 0 R /MediaBox [0 0 72 72] /Resources << >> >>",
+        b"<< /Title (" + label.encode("ascii") + b") >>",
+    ]
+    data = bytearray(b"%PDF-1.4\n")
+    offsets = [b"0000000000 65535 f \n"]
+    for index, obj in enumerate(objects, 1):
+        offsets.append(f"{len(data):010d} 00000 n \n".encode())
+        data.extend(f"{index} 0 obj\n".encode() + obj + b"\nendobj\n")
+    xref = len(data)
+    data.extend(f"xref\n0 {len(offsets)}\n".encode() + b"".join(offsets))
+    data.extend(
+        f"trailer\n<< /Size {len(offsets)} /Root 1 0 R /Info 4 0 R >>\nstartxref\n{xref}\n%%EOF\n".encode()
+    )
+    return bytes(data)
+
+
+def raw_request(client, method, path, status, data=None, media="application/pdf", code=None):
+    headers = {"Origin": client.origin}
+    if data is not None:
+        headers["Content-Type"] = media
+    req = Request(client.origin + path, data=data, headers=headers, method=method)
+    try:
+        resp = client.opener.open(req, timeout=15)
+    except HTTPError as err:
+        resp = err
+    with resp:
+        body = resp.read()
+        assert resp.status == status, f"{method} {path} expected {status}, got {resp.status}: {body!r}"
+        if code:
+            assert json.loads(body)["code"] == code
+        return body, resp.headers
+
+
+class LeaseServer:
+    def __init__(self, binary, origin):
+        self.binary = binary
+        self.origin = origin
+        self.child = None
+
+    def start(self):
+        policies = {
+            "presentation.slides": {
+                "maxBytes": 10 * 1024 * 1024,
+                "mediaTypes": [
+                    "application/pdf",
+                    "application/vnd.openxmlformats-officedocument.presentationml.presentation",
+                    "image/png",
+                ],
+            },
+            "presentation.media": {
+                "maxBytes": 5 * 1024 * 1024,
+                "mediaTypes": ["image/png", "application/pdf"],
+            },
+            "meeting.media": {
+                "maxBytes": 5 * 1024 * 1024,
+                "mediaTypes": ["image/png", "application/pdf"],
+            },
+        }
+        env = {**os.environ, "LABTRACK_FILE_POLICIES": json.dumps(policies)}
+        self.child = subprocess.Popen([str(self.binary), "serve"], env=env)
+        deadline = time.monotonic() + 20
+        observer = Client(self.origin)
+        while time.monotonic() < deadline:
+            if self.child.poll() is not None:
+                raise RuntimeError("server exited before readiness")
+            try:
+                self.sha = observer.request("GET", "health")["sha"]
+                return
+            except URLError:
+                time.sleep(0.05)
+        raise RuntimeError("server did not become ready")
+
+    def stop(self):
+        if self.child is not None:
+            self.child.terminate()
+            try:
+                self.child.wait(timeout=5)
+            except subprocess.TimeoutExpired:
+                self.child.kill()
+                self.child.wait()
+            self.child = None
+
+
+def exercise(binary, db, origin, server):
+    admin, _ = bootstrap_admin(binary, origin)
+    adv_p = admin.request("POST", "people", {"name": "导师甲", "kind": "advisor"}, status=201)
+    stu1_p = admin.request("POST", "people", {"name": "汇报生甲", "kind": "student"}, status=201)
+    stu2_p = admin.request("POST", "people", {"name": "未参会乙", "kind": "student"}, status=201)
+    adv, _ = setup_account(admin, origin, adv_p["id"], adv_p["version"], "adv@example.test")
+    stu1, _ = setup_account(
+        admin, origin, stu1_p["id"], stu1_p["version"], "stu1@example.test", complete_student=True
+    )
+    stu2, stu2_acc = setup_account(
+        admin, origin, stu2_p["id"], stu2_p["version"], "stu2@example.test", complete_student=True
+    )
+    # Give stu2 secretary role to verify secretary still cannot edit classmate's presentation or minutes
+    admin.request("PUT", f"admin/accounts/{stu2_acc}/roles/secretary?version=1", status=200)
+
+    # Create meeting with ONLY adv (stu2 is NOT attending!)
+    m = adv.request(
+        "POST",
+        "meetings",
+        {"heldDate": "2026-12-09", "title": "汇报材料测试组会", "attendeeIds": [adv_p["id"]]},
+        status=201,
+    )
+    m = adv.request(
+        "POST",
+        f"meetings/{m['id']}/presentations",
+        {"presenterId": stu1_p["id"], "kind": "work"},
+        status=201,
+    )
+    pid = m["presentations"][0]["id"]
+
+    # 1. Saving only Q&A, empty paragraph, empty table, or unuploaded placeholder -> NOT effective!
+    detail = stu1.request("GET", f"presentations/{pid}", status=200)
+    qa_res = stu1.request(
+        "POST",
+        f"presentations/{pid}/qa",
+        {"question": "是否进行了对比实验？"},
+        status=201,
+    )
+    assert len(qa_res["qaItems"]) == 1 and qa_res["qaItems"][0]["answer"] is None
+    assert qa_res["hasEffectiveBody"] is False and qa_res["hasEffectiveMaterial"] is False
+
+    empty_blocks = [
+        {"type": "paragraph", "content": [{"type": "text", "text": "   \n  "}]},
+        {
+            "type": "table",
+            "content": {
+                "type": "tableContent",
+                "rows": [
+                    {
+                        "cells": [
+                            {"type": "tableCell", "content": []},
+                            {"type": "tableCell", "content": [{"type": "text", "text": "  "}]},
+                        ]
+                    }
+                ],
+            },
+        },
+        {"type": "image", "props": {"url": ""}},
+    ]
+    detail = stu1.request(
+        "PUT",
+        f"presentations/{pid}/body",
+        {"version": qa_res["version"], "blocks": empty_blocks},
+        status=200,
+    )
+    assert detail["hasEffectiveBody"] is False and detail["hasEffectiveMaterial"] is False
+
+    # 2. Nested block with text (no slides yet) -> IS effective!
+    nested_blocks = [
+        {
+            "type": "bulletListItem",
+            "content": [],
+            "children": [
+                {
+                    "type": "paragraph",
+                    "content": [{"type": "text", "text": "嵌套块中的核心实验结论"}],
+                }
+            ],
+        }
+    ]
+    detail = stu1.request(
+        "PUT",
+        f"presentations/{pid}/body",
+        {"version": detail["version"], "blocks": nested_blocks},
+        status=200,
+    )
+    assert detail["hasEffectiveBody"] is True and detail["hasEffectiveMaterial"] is True
+    assert detail["materialUpdatedByName"] == "汇报生甲"
+
+    # Presentation & meeting with effective body cannot be deleted
+    adv.request("DELETE", f"meetings/{m['id']}/presentations/{pid}", status=409, code="PRESENTATION_NOT_EMPTY")
+    m_fresh = adv.request("GET", f"meetings/{m['id']}", status=200)
+    adv.request("DELETE", f"meetings/{m['id']}?version={m_fresh['version']}", status=409, code="MEETING_NOT_EMPTY")
+
+    # 3. Upload PDF slide, update Q&A answer, and advisor saves minutes
+    slide_bytes = make_pdf("weekly-slides")
+    slide_raw, _ = raw_request(
+        stu1,
+        "POST",
+        f"/api/file-owners/presentation/{pid}/slides/files?filename=" + quote("组会汇报.pdf"),
+        201,
+        slide_bytes,
+    )
+    slide_meta = json.loads(slide_raw)
+    slide_id = slide_meta["id"]
+    assert slide_meta["sha256"] == sha256(slide_bytes).hexdigest()
+
+    qa_id = detail["qaItems"][0]["id"]
+    stu1.request(
+        "PATCH",
+        f"presentations/{pid}/qa/{qa_id}",
+        {"answer": "已完成三组消融对比。"},
+        status=200,
+    )
+    m_fresh = adv.request("GET", f"meetings/{m['id']}", status=200)
+    m_with_min = adv.request(
+        "PUT",
+        f"meetings/{m['id']}/minutes",
+        {
+            "minutesVersion": m_fresh["minutesVersion"],
+            "blocks": [{"type": "paragraph", "content": [{"type": "text", "text": "下周聚焦消融实验。"}]}],
+        },
+        status=200,
+    )
+    assert m_with_min["minutesUpdatedByName"] == "导师甲"
+
+    # 4. Another student (even with secretary role!) cannot edit classmate's presentation or minutes
+    stu2.request(
+        "PUT",
+        f"presentations/{pid}/body",
+        {"version": 999, "blocks": []},
+        status=403,
+        code="FORBIDDEN",
+    )
+    stu2.request("POST", f"presentations/{pid}/qa", {"question": "越权提问"}, status=403, code="FORBIDDEN")
+    stu2.request(
+        "PUT",
+        f"meetings/{m['id']}/minutes",
+        {"minutesVersion": m_with_min["minutesVersion"], "blocks": []},
+        status=403,
+        code="FORBIDDEN",
+    )
+    raw_request(
+        stu2,
+        "POST",
+        f"/api/file-owners/presentation/{pid}/slides/files?filename=hijack.pdf",
+        404,
+        slide_bytes,
+        code="NOT_FOUND",
+    )
+
+    # 5. Non-attending in-group member stu2 CAN read minutes, presentation body, Q&A, and download slide
+    stu2_m = stu2.request("GET", f"meetings/{m['id']}", status=200)
+    assert stu2_m["minutesBlocks"][0]["content"][0]["text"] == "下周聚焦消融实验。"
+    stu2_p_detail = stu2.request("GET", f"presentations/{pid}", status=200)
+    assert stu2_p_detail["bodyBlocks"] == nested_blocks
+    assert stu2_p_detail["qaItems"][0]["answer"] == "已完成三组消融对比。"
+    assert "advisorNotes" not in stu2_p_detail and "score" not in stu2_p_detail
+    dl_bytes, dl_hdr = raw_request(stu2, "GET", f"/api/files/{slide_id}", 200)
+    assert dl_bytes == slide_bytes and dl_hdr["X-Content-SHA256"] == sha256(slide_bytes).hexdigest()
+
+    # 6. Restart server -> slide still downloadable with matching SHA-256!
+    server.stop()
+    server.start()
+    dl_after, dl_hdr2 = raw_request(stu2, "GET", f"/api/files/{slide_id}", 200)
+    assert dl_after == slide_bytes and dl_hdr2["X-Content-SHA256"] == sha256(slide_bytes).hexdigest()
+
+    # 7. Unlink slide -> old download URL is immediately rejected!
+    raw_request(stu1, "DELETE", f"/api/file-owners/presentation/{pid}/slides/files/{slide_id}", 204)
+    raw_request(stu2, "GET", f"/api/files/{slide_id}", 404, code="NOT_FOUND")
+    raw_request(stu1, "GET", f"/api/files/{slide_id}", 404, code="NOT_FOUND")
+
+    # 8. Editing body after a manual score exists preserves the score and score_updated_by
+    adv_acc = query(db, f"SELECT id FROM labtrack.account WHERE person_id='{adv_p['id']}'")
+    query(db, f"UPDATE labtrack.presentation SET score=5, score_updated_by='{adv_acc}' WHERE id='{pid}'")
+    latest = stu1.request("GET", f"presentations/{pid}", status=200)
+    stu1.request(
+        "PUT",
+        f"presentations/{pid}/body",
+        {
+            "version": latest["version"],
+            "blocks": [{"type": "paragraph", "content": [{"type": "text", "text": "评分后修订正文"}]}],
+        },
+        status=200,
+    )
+    score_check = query(db, f"SELECT score::text || '|' || score_updated_by::text FROM labtrack.presentation WHERE id='{pid}'")
+    assert score_check == f"5|{adv_acc}", score_check
+
+
+if __name__ == "__main__":
+    binary = Path(sys.argv[1] if len(sys.argv) == 2 else "bin/labtrack-server").resolve(strict=True)
+    db, origin = lease_config()
+    subprocess.run([str(binary), "migrate"], check=True)
+    server = LeaseServer(binary, origin)
+    try:
+        server.start()
+        exercise(binary, db, origin, server)
+        print("verified meeting report, block content, slides, and restart", server.sha, origin)
+    finally:
+        server.stop()

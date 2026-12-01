@@ -14,7 +14,7 @@ scrub_pg() {
     done < <(compgen -e PG)
 }
 scrub_pg
-unset LABTRACK_DATABASE_URL LABTRACK_TLS_CERT LABTRACK_TLS_KEY
+unset LABTRACK_DATABASE_URL LABTRACK_TLS_CERT LABTRACK_TLS_KEY LABTRACK_FILE_POLICIES
 set -a
 source "$config"
 set +a
