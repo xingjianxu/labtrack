@@ -227,6 +227,93 @@ export interface paths {
         patch: operations["updateMyContact"];
         trace?: never;
     };
+    "/api/files/{fileId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                fileId: components["parameters"]["FileId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * 按当前会话和业务归属下载文件
+         * @description 每次读取均检查有效身份和当前可读引用。上传者、文件 ID 或曾经有效的链接本身不授予读取权限。 生成客户端用 `parseAs: 'blob'` 或 `parseAs: 'arrayBuffer'` 读取响应字节。
+         */
+        get: operations["downloadFile"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/file-owners/{domain}/{ownerId}/{purpose}/files": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                /** @description 由业务域注册的归属类型标识。 */
+                domain: components["parameters"]["Domain"];
+                /** @description 业务记录的稳定 ID。 */
+                ownerId: components["parameters"]["OwnerId"];
+                /** @description 由该归属类型注册的附件用途。 */
+                purpose: components["parameters"]["Purpose"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 向有写权限的业务记录添加一个文件引用
+         * @description 使用登记的归属和用途检查当前权限及上传策略，在提交前复核。各业务域通过对应的归属适配器管理自己的引用。 通过生成客户端上传时，传入 `body: file`、`headers: {'Content-Type': file.type}` 和本次请求的 `bodySerializer: () => file`，直接发送原始字节。
+         */
+        post: operations["uploadAttachment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/file-owners/{domain}/{ownerId}/{purpose}/files/{fileId}": {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path: {
+                /** @description 由业务域注册的归属类型标识。 */
+                domain: components["parameters"]["Domain"];
+                /** @description 业务记录的稳定 ID。 */
+                ownerId: components["parameters"]["OwnerId"];
+                /** @description 由该归属类型注册的附件用途。 */
+                purpose: components["parameters"]["Purpose"];
+                fileId: components["parameters"]["FileId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * 用新的不可变文件替换指定业务引用
+         * @description 路径中的 fileId 标识预期被替换的文件。切换引用成功后返回新文件，当旧文件已无可读引用时旧下载链接失效。 通过生成客户端替换时，传入 `body: file`、`headers: {'Content-Type': file.type}` 和本次请求的 `bodySerializer: () => file`，直接发送新文件字节。
+         */
+        put: operations["replaceAttachment"];
+        post?: never;
+        /**
+         * 解除业务记录对指定文件的引用
+         * @description 逐次核对归属及文件。历史版本、导出和备份保留的对象继续按各自的授权和留存范围处理。
+         */
+        delete: operations["unlinkAttachment"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -323,6 +410,30 @@ export interface components {
         PersonRef: {
             id: components["schemas"]["PersonId"];
             name: string;
+        };
+        Sha256: string;
+        DomainKey: string;
+        FileOwner: {
+            domain: components["schemas"]["DomainKey"];
+            /** Format: uuid */
+            id: string;
+            purpose: components["schemas"]["DomainKey"];
+        };
+        FileMetadata: {
+            /** Format: uuid */
+            id: string;
+            owner: components["schemas"]["FileOwner"];
+            filename: string;
+            /** @description 验证后的具体 MIME 类型。 */
+            mediaType: string;
+            /** Format: int64 */
+            byteLength: number;
+            sha256: components["schemas"]["Sha256"];
+            /**
+             * Format: uuid
+             * @description 上传时的有效账号 ID。
+             */
+            uploaderId: string;
         };
     };
     responses: {
@@ -446,6 +557,114 @@ export interface components {
                 "application/json": components["schemas"]["PersonView"];
             };
         };
+        /** @description 会话的首登资料尚未补齐。 */
+        DownloadForbidden: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "code": "PROFILE_REQUIRED",
+                 *       "message": "请先补齐本人资料"
+                 *     }
+                 */
+                "application/json": components["schemas"]["ApiError"];
+            };
+        };
+        /** @description 归属或用途未注册、记录或引用不存在，或业务权限不允许访问；统一隐藏对象是否存在。 */
+        Hidden: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "code": "NOT_FOUND",
+                 *       "message": "记录不存在"
+                 *     }
+                 */
+                "application/json": components["schemas"]["ApiError"];
+            };
+        };
+        /** @description 新文件及当前归属。使用返回的 id 通过受保护的下载接口读取。 */
+        Metadata: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "id": "cc10f89a-7c90-457a-8ac2-ee887e175db3",
+                 *       "owner": {
+                 *         "domain": "presentation",
+                 *         "id": "f044e96c-4d00-4bd9-b706-24f4c66317ec",
+                 *         "purpose": "slides"
+                 *       },
+                 *       "filename": "汇报.pdf",
+                 *       "mediaType": "application/pdf",
+                 *       "byteLength": 8192,
+                 *       "sha256": "19624b41dee421d6cbfbe9b08b7433db83ab33ce8188d2fd714325ce6bebe114",
+                 *       "uploaderId": "9ebb8cac-01aa-46a3-bdec-19a151b11341"
+                 *     }
+                 */
+                "application/json": components["schemas"]["FileMetadata"];
+            };
+        };
+        /** @description 提交时归属状态或预期引用已改变。 */
+        Conflict: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "code": "FILE_REFERENCE_CONFLICT",
+                 *       "message": "文件引用已改变，请刷新"
+                 *     }
+                 */
+                "application/json": components["schemas"]["ApiError"];
+            };
+        };
+        /** @description 声明长度或实际字节数超过当前用途允许的上限。 */
+        TooLarge: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "code": "FILE_TOO_LARGE",
+                 *       "message": "文件超过此用途的大小限制"
+                 *     }
+                 */
+                "application/json": components["schemas"]["ApiError"];
+            };
+        };
+        /** @description 未声明具体 MIME、该用途不允许该类型，或文件实际格式与声明类型不符。 */
+        Unsupported: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "code": "FILE_TYPE_UNSUPPORTED",
+                 *       "message": "文件类型不受支持或与内容不符"
+                 *     }
+                 */
+                "application/json": components["schemas"]["ApiError"];
+            };
+        };
+        /** @description 归属标识或文件名格式无效，或文件内容为空。 */
+        InvalidUpload: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["ApiError"];
+            };
+        };
     };
     parameters: {
         /**
@@ -453,8 +672,27 @@ export interface components {
          * @example https://wlab.132140.xyz:15101
          */
         Origin: string;
+        FileId: string;
+        /** @description 由业务域注册的归属类型标识。 */
+        Domain: components["schemas"]["DomainKey"];
+        /** @description 业务记录的稳定 ID。 */
+        OwnerId: string;
+        /** @description 由该归属类型注册的附件用途。 */
+        Purpose: components["schemas"]["DomainKey"];
+        /**
+         * @description UTF-8 显示名，按查询参数编码。空白名、路径分隔符、点目录及控制字符返回 422。
+         * @example 汇报.pdf
+         */
+        Filename: string;
     };
-    requestBodies: never;
+    requestBodies: {
+        /** @description 原始文件字节；Content-Type 声明该文件的具体 MIME 类型，允许的类型和长度上限来自归属、用途的环境配置。浏览器直接发送 File 或 Blob 作为请求体。 */
+        FileBytes: {
+            content: {
+                "*/*": unknown;
+            };
+        };
+    };
     headers: never;
     pathItems: never;
 }
@@ -1043,6 +1281,156 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
+        };
+    };
+    downloadFile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                fileId: components["parameters"]["FileId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 文件原始字节，Content-Type 为上传时实际验证的媒体类型。客户端以 Blob 或 ArrayBuffer 读取。 */
+            200: {
+                headers: {
+                    /**
+                     * @description 强制作为附件下载。文件名使用安全的 ASCII 备用名及按 UTF-8 编码的 filename* 参数。
+                     * @example attachment; filename="download.pdf"; filename*=UTF-8''%E6%B1%87%E6%8A%A5.pdf
+                     */
+                    "Content-Disposition": string;
+                    /** @example 8192 */
+                    "Content-Length": number;
+                    "X-Content-SHA256": components["schemas"]["Sha256"];
+                    "X-Content-Type-Options": "nosniff";
+                    "Cache-Control": "no-store";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "*/*": string;
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["DownloadForbidden"];
+            404: components["responses"]["Hidden"];
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    uploadAttachment: {
+        parameters: {
+            query: {
+                /**
+                 * @description UTF-8 显示名，按查询参数编码。空白名、路径分隔符、点目录及控制字符返回 422。
+                 * @example 汇报.pdf
+                 */
+                filename: components["parameters"]["Filename"];
+            };
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path: {
+                /** @description 由业务域注册的归属类型标识。 */
+                domain: components["parameters"]["Domain"];
+                /** @description 业务记录的稳定 ID。 */
+                ownerId: components["parameters"]["OwnerId"];
+                /** @description 由该归属类型注册的附件用途。 */
+                purpose: components["parameters"]["Purpose"];
+            };
+            cookie?: never;
+        };
+        requestBody: components["requestBodies"]["FileBytes"];
+        responses: {
+            201: components["responses"]["Metadata"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["Hidden"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["TooLarge"];
+            415: components["responses"]["Unsupported"];
+            422: components["responses"]["InvalidUpload"];
+        };
+    };
+    replaceAttachment: {
+        parameters: {
+            query: {
+                /**
+                 * @description UTF-8 显示名，按查询参数编码。空白名、路径分隔符、点目录及控制字符返回 422。
+                 * @example 汇报.pdf
+                 */
+                filename: components["parameters"]["Filename"];
+            };
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path: {
+                /** @description 由业务域注册的归属类型标识。 */
+                domain: components["parameters"]["Domain"];
+                /** @description 业务记录的稳定 ID。 */
+                ownerId: components["parameters"]["OwnerId"];
+                /** @description 由该归属类型注册的附件用途。 */
+                purpose: components["parameters"]["Purpose"];
+                fileId: components["parameters"]["FileId"];
+            };
+            cookie?: never;
+        };
+        requestBody: components["requestBodies"]["FileBytes"];
+        responses: {
+            200: components["responses"]["Metadata"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["Hidden"];
+            409: components["responses"]["Conflict"];
+            413: components["responses"]["TooLarge"];
+            415: components["responses"]["Unsupported"];
+            422: components["responses"]["InvalidUpload"];
+        };
+    };
+    unlinkAttachment: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path: {
+                /** @description 由业务域注册的归属类型标识。 */
+                domain: components["parameters"]["Domain"];
+                /** @description 业务记录的稳定 ID。 */
+                ownerId: components["parameters"]["OwnerId"];
+                /** @description 由该归属类型注册的附件用途。 */
+                purpose: components["parameters"]["Purpose"];
+                fileId: components["parameters"]["FileId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 已解除该引用。 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["Hidden"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["InvalidFields"];
         };
     };
 }

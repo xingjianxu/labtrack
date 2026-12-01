@@ -1,0 +1,216 @@
+file:
+  parameters:
+    - {$ref: '#/parameters/FileId'}
+  get:
+    operationId: downloadFile
+    summary: 按当前会话和业务归属下载文件
+    description: >-
+      每次读取均检查有效身份和当前可读引用。上传者、文件 ID 或曾经有效的链接本身不授予读取权限。
+      生成客户端用 `parseAs: 'blob'` 或 `parseAs: 'arrayBuffer'` 读取响应字节。
+    responses:
+      '200':
+        description: 文件原始字节，Content-Type 为上传时实际验证的媒体类型。客户端以 Blob 或 ArrayBuffer 读取。
+        headers:
+          Content-Disposition:
+            required: true
+            description: 强制作为附件下载。文件名使用安全的 ASCII 备用名及按 UTF-8 编码的 filename* 参数。
+            schema: {type: string}
+            example: "attachment; filename=\"download.pdf\"; filename*=UTF-8''%E6%B1%87%E6%8A%A5.pdf"
+          Content-Length:
+            required: true
+            schema: {type: integer, format: int64, minimum: 1}
+            example: 8192
+          X-Content-SHA256:
+            required: true
+            schema: {$ref: '#/schemas/Sha256'}
+          X-Content-Type-Options:
+            required: true
+            schema: {type: string, const: nosniff}
+          Cache-Control:
+            required: true
+            schema: {type: string, const: no-store}
+        content:
+          '*/*':
+            schema: {type: string, format: binary}
+      '401': {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
+      '403': {$ref: '#/responses/DownloadForbidden'}
+      '404': {$ref: '#/responses/Hidden'}
+      '422': {$ref: '../openapi.yaml#/components/responses/InvalidFields'}
+attachments:
+  parameters:
+    - {$ref: '#/parameters/Domain'}
+    - {$ref: '#/parameters/OwnerId'}
+    - {$ref: '#/parameters/Purpose'}
+  post:
+    operationId: uploadAttachment
+    summary: 向有写权限的业务记录添加一个文件引用
+    description: >-
+      使用登记的归属和用途检查当前权限及上传策略，在提交前复核。各业务域通过对应的归属适配器管理自己的引用。
+      通过生成客户端上传时，传入 `body: file`、`headers: {'Content-Type': file.type}` 和本次请求的 `bodySerializer: () => file`，直接发送原始字节。
+    parameters:
+      - {$ref: '../openapi.yaml#/components/parameters/Origin'}
+      - {$ref: '#/parameters/Filename'}
+    requestBody: {$ref: '#/requestBodies/FileBytes'}
+    responses:
+      '201': {$ref: '#/responses/Metadata'}
+      '401': {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
+      '403': {$ref: '../openapi.yaml#/components/responses/Forbidden'}
+      '404': {$ref: '#/responses/Hidden'}
+      '409': {$ref: '#/responses/Conflict'}
+      '413': {$ref: '#/responses/TooLarge'}
+      '415': {$ref: '#/responses/Unsupported'}
+      '422': {$ref: '#/responses/InvalidUpload'}
+attachment:
+  parameters:
+    - {$ref: '#/parameters/Domain'}
+    - {$ref: '#/parameters/OwnerId'}
+    - {$ref: '#/parameters/Purpose'}
+    - {$ref: '#/parameters/FileId'}
+    - {$ref: '../openapi.yaml#/components/parameters/Origin'}
+  put:
+    operationId: replaceAttachment
+    summary: 用新的不可变文件替换指定业务引用
+    description: >-
+      路径中的 fileId 标识预期被替换的文件。切换引用成功后返回新文件，当旧文件已无可读引用时旧下载链接失效。
+      通过生成客户端替换时，传入 `body: file`、`headers: {'Content-Type': file.type}` 和本次请求的 `bodySerializer: () => file`，直接发送新文件字节。
+    parameters:
+      - {$ref: '#/parameters/Filename'}
+    requestBody: {$ref: '#/requestBodies/FileBytes'}
+    responses:
+      '200': {$ref: '#/responses/Metadata'}
+      '401': {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
+      '403': {$ref: '../openapi.yaml#/components/responses/Forbidden'}
+      '404': {$ref: '#/responses/Hidden'}
+      '409': {$ref: '#/responses/Conflict'}
+      '413': {$ref: '#/responses/TooLarge'}
+      '415': {$ref: '#/responses/Unsupported'}
+      '422': {$ref: '#/responses/InvalidUpload'}
+  delete:
+    operationId: unlinkAttachment
+    summary: 解除业务记录对指定文件的引用
+    description: 逐次核对归属及文件。历史版本、导出和备份保留的对象继续按各自的授权和留存范围处理。
+    responses:
+      '204': {description: 已解除该引用。}
+      '401': {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
+      '403': {$ref: '../openapi.yaml#/components/responses/Forbidden'}
+      '404': {$ref: '#/responses/Hidden'}
+      '409': {$ref: '#/responses/Conflict'}
+      '422': {$ref: '../openapi.yaml#/components/responses/InvalidFields'}
+parameters:
+  Domain:
+    in: path
+    name: domain
+    required: true
+    description: 由业务域注册的归属类型标识。
+    schema: {$ref: '#/schemas/DomainKey'}
+  OwnerId:
+    in: path
+    name: ownerId
+    required: true
+    description: 业务记录的稳定 ID。
+    schema: {type: string, format: uuid}
+  Purpose:
+    in: path
+    name: purpose
+    required: true
+    description: 由该归属类型注册的附件用途。
+    schema: {$ref: '#/schemas/DomainKey'}
+  FileId:
+    in: path
+    name: fileId
+    required: true
+    schema: {type: string, format: uuid}
+  Filename:
+    in: query
+    name: filename
+    required: true
+    description: UTF-8 显示名，按查询参数编码。空白名、路径分隔符、点目录及控制字符返回 422。
+    schema: {type: string, minLength: 1, maxLength: 255}
+    example: 汇报.pdf
+requestBodies:
+  FileBytes:
+    required: true
+    description: 原始文件字节；Content-Type 声明该文件的具体 MIME 类型，允许的类型和长度上限来自归属、用途的环境配置。浏览器直接发送 File 或 Blob 作为请求体。
+    content:
+      '*/*':
+        schema:
+          description: 二进制请求体，直接传送文件内容。
+schemas:
+  DomainKey:
+    type: string
+    pattern: '^[a-z][a-z0-9_-]*$'
+  Sha256:
+    type: string
+    pattern: '^[0-9a-f]{64}$'
+  FileOwner:
+    type: object
+    additionalProperties: false
+    required: [domain, id, purpose]
+    properties:
+      domain: {$ref: '#/schemas/DomainKey'}
+      id: {type: string, format: uuid}
+      purpose: {$ref: '#/schemas/DomainKey'}
+  FileMetadata:
+    type: object
+    additionalProperties: false
+    required: [id, owner, filename, mediaType, byteLength, sha256, uploaderId]
+    properties:
+      id: {type: string, format: uuid}
+      owner: {$ref: '#/schemas/FileOwner'}
+      filename: {type: string}
+      mediaType: {type: string, description: 验证后的具体 MIME 类型。}
+      byteLength: {type: integer, format: int64, minimum: 1}
+      sha256: {$ref: '#/schemas/Sha256'}
+      uploaderId: {type: string, format: uuid, description: 上传时的有效账号 ID。}
+responses:
+  Metadata:
+    description: 新文件及当前归属。使用返回的 id 通过受保护的下载接口读取。
+    content:
+      application/json:
+        schema: {$ref: '#/schemas/FileMetadata'}
+        example:
+          id: cc10f89a-7c90-457a-8ac2-ee887e175db3
+          owner: {domain: presentation, id: f044e96c-4d00-4bd9-b706-24f4c66317ec, purpose: slides}
+          filename: 汇报.pdf
+          mediaType: application/pdf
+          byteLength: 8192
+          sha256: '19624b41dee421d6cbfbe9b08b7433db83ab33ce8188d2fd714325ce6bebe114'
+          uploaderId: 9ebb8cac-01aa-46a3-bdec-19a151b11341
+  Hidden:
+    description: 归属或用途未注册、记录或引用不存在，或业务权限不允许访问；统一隐藏对象是否存在。
+    content:
+      application/json:
+        schema: {$ref: '../openapi.yaml#/components/schemas/ApiError'}
+        example: {code: NOT_FOUND, message: 记录不存在}
+  DownloadForbidden:
+    description: 会话的首登资料尚未补齐。
+    content:
+      application/json:
+        schema: {$ref: '../openapi.yaml#/components/schemas/ApiError'}
+        example: {code: PROFILE_REQUIRED, message: 请先补齐本人资料}
+  Conflict:
+    description: 提交时归属状态或预期引用已改变。
+    content:
+      application/json:
+        schema: {$ref: '../openapi.yaml#/components/schemas/ApiError'}
+        example: {code: FILE_REFERENCE_CONFLICT, message: 文件引用已改变，请刷新}
+  TooLarge:
+    description: 声明长度或实际字节数超过当前用途允许的上限。
+    content:
+      application/json:
+        schema: {$ref: '../openapi.yaml#/components/schemas/ApiError'}
+        example: {code: FILE_TOO_LARGE, message: 文件超过此用途的大小限制}
+  Unsupported:
+    description: 未声明具体 MIME、该用途不允许该类型，或文件实际格式与声明类型不符。
+    content:
+      application/json:
+        schema: {$ref: '../openapi.yaml#/components/schemas/ApiError'}
+        example: {code: FILE_TYPE_UNSUPPORTED, message: 文件类型不受支持或与内容不符}
+  InvalidUpload:
+    description: 归属标识或文件名格式无效，或文件内容为空。
+    content:
+      application/json:
+        schema: {$ref: '../openapi.yaml#/components/schemas/ApiError'}
+        examples:
+          field: {value: {code: INVALID_FIELDS, message: 请核对填写的字段}}
+          empty: {value: {code: FILE_EMPTY, message: 文件内容为空}}

@@ -27,6 +27,12 @@ paths:
     $ref: './domains/people.yaml#/profile'
   /api/me/contact:
     $ref: './domains/people.yaml#/contact'
+  /api/files/{fileId}:
+    $ref: './domains/files.yaml#/file'
+  /api/file-owners/{domain}/{ownerId}/{purpose}/files:
+    $ref: './domains/files.yaml#/attachments'
+  /api/file-owners/{domain}/{ownerId}/{purpose}/files/{fileId}:
+    $ref: './domains/files.yaml#/attachment'
 security:
   - sessionCookie: []
 components:
