@@ -65,6 +65,29 @@ impl Lease {
         Ok(owned.map(|_| tx))
     }
 
+    /// A restore publishes its recovery archive mid-job. The publication lock fences other
+    /// claimants even when this transaction outlives the original lease deadline.
+    pub async fn continue_after_publication(
+        &self,
+        svc: &Service,
+        mut tx: Transaction<'_, Postgres>,
+    ) -> ApiResult<()> {
+        let renewed = sqlx::query(
+            "UPDATE labtrack.job SET lease_until=clock_timestamp()+make_interval(secs=>$3)
+             WHERE id=$1 AND lease_token=$2",
+        )
+        .bind(self.job.id)
+        .bind(self.token)
+        .bind(svc.settings.lease_seconds as f64)
+        .execute(&mut *tx)
+        .await?;
+        if renewed.rows_affected() != 1 {
+            return Err(ApiError::internal());
+        }
+        tx.commit().await?;
+        Ok(())
+    }
+
     pub async fn succeed(
         &self,
         mut tx: Transaction<'_, Postgres>,

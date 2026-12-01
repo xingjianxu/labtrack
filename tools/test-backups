@@ -10,8 +10,10 @@ import subprocess
 import sys
 import time
 from urllib.error import URLError
+from urllib.parse import urlsplit
+from uuid import uuid4
 
-from host_db import query
+from host_db import database_name, query
 
 tools = Path(__file__).parent
 evidence = runpy.run_path(str(tools / "test-evidence"))
@@ -59,8 +61,37 @@ def failed_restore(admin, job):
     return evidence["wait_for"](done)["error"]["code"]
 
 
+def invalid_configuration(binary):
+    from tempfile import TemporaryDirectory
+    parent = Path(os.environ["LABTRACK_UPLOAD_DIR"]).parent
+    with TemporaryDirectory(dir=parent) as scratch:
+        root = Path(scratch)
+        uploads = root / "uploads"
+        managed = root / ".labtrack-uploads"
+        nested = managed / "child"
+        uploads.mkdir(mode=0o700)
+        managed.mkdir(mode=0o700)
+        nested.mkdir()
+        (nested / "index.html").write_text("<!doctype html>")
+        original = dict(os.environ, LABTRACK_UPLOAD_DIR=str(uploads))
+        cases = [
+            ({"LABTRACK_BACKUP_DIR": str(managed)}, "受管文件根"),
+            ({"LABTRACK_OUTPUT_DIR": str(nested)}, "受管文件根"),
+            ({"LABTRACK_WEB_DIR": str(nested)}, "受管文件根"),
+            ({"LABTRACK_DATABASE_URL": "postgresql://localhost/app?host=/first-socket",
+              "LABTRACK_RESTORE_ADMIN_URL": "postgresql://localhost/postgres?host=/other-socket"}, "恢复管理连接"),
+        ]
+        for changes, diagnostic in cases:
+            try:
+                result = subprocess.run([binary, "serve"], env=original | changes, timeout=3, capture_output=True)
+            except subprocess.TimeoutExpired as exc:
+                raise AssertionError(f"server accepted conflicting settings for {list(changes)}") from exc
+            assert result.returncode != 0 and diagnostic in result.stderr.decode(), result.stderr
+
+
 def integration(binary, db, origin):
     subprocess.run([binary, "migrate"], check=True)
+    invalid_configuration(binary)
     email, password = "backup@example.test", secrets.token_urlsafe(24)
     admin, visitor = Client(origin), Client(origin)
     directory = Path(os.environ["LABTRACK_BACKUP_DIR"])
@@ -126,10 +157,32 @@ def integration(binary, db, origin):
         obj.write_bytes(payload)
         request_file(admin, "PUT", source + "/" + metadata["id"] + "?filename=monday.pdf", 200, files["pdf"]("monday"))
 
+    # Reserve the exact candidate path before starting the worker. No restore owns
+    # this directory. A conflict must preserve the existing owner's contents.
+    collision = str(uuid4())
+    managed = uploads.parent / ".labtrack-uploads"
+    managed.mkdir(mode=0o700, exist_ok=True)
+    occupied = managed / collision
+    occupied.mkdir(mode=0o700)
+    sentinel = occupied / "keep"
+    sentinel.write_bytes(b"pre-existing")
+    query(db, f"""INSERT INTO labtrack.job(id, kind, requester_id, request_key, input)
+        VALUES ('{collision}', 'restore', '{account}', '{collision}',
+                jsonb_build_object('realActor','{account}'::text,'restore',jsonb_build_object(
+                'targetBackupId','{archive["id"]}'::text,'targetSnapshotAt','{archive["snapshotAt"]}'::text,
+                'preRestoreBackupId',NULL)))""")
+    with server(binary, origin):
+        assert failed_restore(admin, {"id": collision}) == "RESTORE_INTERRUPTED"
+        assert sentinel.read_bytes() == b"pre-existing"
+        assert not (directory / "switch.json").exists()
+
     def present(value):
         actual = query(db, f"SELECT EXISTS(SELECT 1 FROM labtrack.book WHERE id='{monday}')")
         assert actual == ("t" if value else "f"), actual
 
+    # SQLx decodes the URL path. Journal replay must match that same actual DB name.
+    parsed = urlsplit(db)
+    os.environ["LABTRACK_DATABASE_URL"] = parsed._replace(path=parsed.path.replace("/l", "/%6C", 1)).geturl()
     for fault in ("database", "uploads", "committed"):
         with server(binary, origin, fault) as child:
             restore_job = admin.request("POST", restore, confirm, status=202)
@@ -152,10 +205,29 @@ def integration(binary, db, origin):
             assert next(j for j in listed if j["id"] == actual["id"]) == actual
             assert not (directory / "switch.json").exists()
 
+    # Hold the fenced pre-restore publication beyond both the heartbeat and the lease TTL.
+    # Query pg_stat_activity through the maintenance DB to avoid pinning either swap participant.
+    os.environ["LABTRACK_JOB_LEASE_SECONDS"] = "3"
+    query(db, """CREATE FUNCTION labtrack.delay_pre_restore_archive() RETURNS trigger LANGUAGE plpgsql
+             AS $$BEGIN PERFORM pg_sleep(4); RETURN NEW; END$$;
+             CREATE TRIGGER delay_pre_restore BEFORE INSERT ON labtrack.backup_archive FOR EACH ROW
+             WHEN (NEW.kind='pre_restore') EXECUTE FUNCTION labtrack.delay_pre_restore_archive()""")
+    monitor = os.environ["LABTRACK_TEST_ADMIN_URL"]
+    monitored = f"FROM pg_stat_activity WHERE datname='{database_name(db)}'"
+
     # Exercise a second successful switch with an already managed uploads link and normal exec.
     with server(binary, origin) as child:
         assert uploads.is_symlink()
         job = admin.request("POST", restore, confirm, status=202)
+        sleeping = "SELECT EXISTS(SELECT " + monitored + """ AND wait_event='PgSleep'
+                      AND query LIKE 'INSERT INTO labtrack.backup_archive%')"""
+        evidence["wait_for"](lambda: query(monitor, sleeping) == "t")
+        while query(monitor, sleeping) == "t":
+            blocked = query(monitor, "SELECT EXISTS(SELECT " + monitored + """
+                            AND query LIKE 'UPDATE labtrack.job SET lease_until=%'
+                            AND cardinality(pg_blocking_pids(pid))>0)""")
+            assert blocked == "f", "lease heartbeat blocked on its own pre-restore publication"
+            time.sleep(0.1)
         for _ in range(500):
             try:
                 state = admin.request("GET", "jobs/" + job["id"], status=(200, 401, 503))
@@ -166,7 +238,9 @@ def integration(binary, db, origin):
             time.sleep(0.05)
         ready(child, origin)
         identity["login"](admin, email, password, info["personId"], "full")
-        assert admin.request("GET", "jobs/" + job["id"])["status"] == "succeeded"
+        completed = admin.request("GET", "jobs/" + job["id"])
+        assert completed["status"] == "succeeded" and completed["attempts"] == 1, completed
+        assert completed["restore"]["preRestoreBackupId"]
         assert request_file(admin, "GET", file_url, 200)[0] == payload
         assert query(db, """SELECT (SELECT count(*) FROM labtrack.password_reset)
                        +(SELECT count(*) FROM labtrack.invitation WHERE consumed_at IS NULL AND revoked_at IS NULL)
@@ -196,7 +270,6 @@ def integration(binary, db, origin):
         newest = evidence["wait_for"](scheduled)[0]["id"]
         assert admin.request("GET", "jobs/" + newest)["attempts"] == 2
     with server(binary, origin):
-        from uuid import uuid4
         old = str(uuid4())
         (directory / (old + ".zip")).write_bytes(b"expired")
         query(db, f"""INSERT INTO labtrack.backup_archive(id,kind,snapshot_at,size_bytes)

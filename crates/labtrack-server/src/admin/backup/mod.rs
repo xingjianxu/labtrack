@@ -29,12 +29,38 @@ pub(crate) struct Backup {
 
 pub(crate) struct Config {
     source: String,
+    database: String,
     admin: Option<String>,
     dir: PathBuf,
     uploads: PathBuf,
+    output: PathBuf,
+    web: PathBuf,
     time: NaiveTime,
     zone: String,
     retention: i32,
+}
+
+#[derive(PartialEq)]
+enum Transport {
+    Socket(PathBuf),
+    Tcp(String),
+}
+
+fn transport(options: &PgConnectOptions) -> Transport {
+    // SQLx prefers its explicit socket option, then treats an absolute host as a socket directory.
+    let host = options.get_host();
+    let socket = options
+        .get_socket()
+        .map(PathBuf::as_path)
+        .or_else(|| host.starts_with('/').then(|| Path::new(host)));
+    match socket {
+        Some(dir) => Transport::Socket(dir.canonicalize().unwrap_or_else(|_| dir.to_path_buf())),
+        None => Transport::Tcp(
+            host.trim_start_matches('[')
+                .trim_end_matches(']')
+                .to_ascii_lowercase(),
+        ),
+    }
 }
 
 impl Config {
@@ -42,10 +68,14 @@ impl Config {
         let source = crate::required("LABTRACK_DATABASE_URL")?;
         let admin = env::var("LABTRACK_RESTORE_ADMIN_URL").ok();
         let app = PgConnectOptions::from_str(&source)?;
+        let database = app
+            .get_database()
+            .context("应用连接须指定数据库名")?
+            .to_owned();
         if let Some(url) = &admin {
             let separate = PgConnectOptions::from_str(url)?;
             ensure!(
-                app.get_host() == separate.get_host()
+                transport(&app) == transport(&separate)
                     && app.get_port() == separate.get_port()
                     && separate.get_database() == Some("postgres")
                     && app.get_database() != separate.get_database(),
@@ -56,9 +86,9 @@ impl Config {
         let dir = PathBuf::from(crate::required("LABTRACK_BACKUP_DIR")?).canonicalize()?;
         let output = PathBuf::from(crate::required("LABTRACK_OUTPUT_DIR")?).canonicalize()?;
         let web = PathBuf::from(crate::required("LABTRACK_WEB_DIR")?).canonicalize()?;
-        for path in [output, web, uploads.clone()] {
+        for path in [&output, &web] {
             ensure!(
-                !dir.starts_with(&path) && !path.starts_with(&dir),
+                !dir.starts_with(path) && !path.starts_with(&dir),
                 "备份目录须与其他运行目录独立"
             );
         }
@@ -66,8 +96,11 @@ impl Config {
             .unwrap_or_else(|_| "30".into())
             .parse()?;
         ensure!(retention > 0, "定时备份保留天数须为正整数");
-        Ok(Self {
+        let config = Self {
             source,
+            database,
+            output,
+            web,
             admin,
             dir,
             uploads,
@@ -77,7 +110,13 @@ impl Config {
                 "%H:%M",
             )?,
             zone: env::var("LABTRACK_BACKUP_TIME_ZONE").unwrap_or_else(|_| "Asia/Shanghai".into()),
-        })
+        };
+        config.validate_layout()?;
+        Ok(config)
+    }
+
+    fn validate_layout(&self) -> Result<()> {
+        restore::validate_layout(&self.uploads, [&self.dir, &self.output, &self.web])
     }
 
     pub(crate) fn instance_lock(&self) -> Result<fs::File> {
@@ -103,12 +142,7 @@ impl Config {
     }
 
     pub(crate) fn start(self, svc: Service) -> Result<Router> {
-        let uploads = self.uploads.canonicalize()?;
-        ensure!(
-            !self.dir.starts_with(&uploads) && !uploads.starts_with(&self.dir),
-            "备份和上传目录重叠"
-        );
-        restore::validate_root(&self.uploads)?;
+        self.validate_layout()?;
         let this = Backup {
             svc,
             config: Arc::new(self),
