@@ -94,6 +94,46 @@ export interface MeetingAttendee {
   hasPresentation: boolean;
 }
 
+export interface PresentationScore {
+  value: number;
+  version: number;
+  updatedByName: string | null;
+  updatedAt: string | null;
+}
+
+export interface AdvisorNote {
+  authorAccountId: string;
+  authorName: string;
+  content: string;
+  updatedAt: string;
+  isOwn: boolean;
+}
+
+export interface StatsPresentation {
+  id: string;
+  meetingId: string;
+  meetingTitle: string;
+  heldDate: string;
+  kind: PresentationKind;
+  score?: number;
+}
+
+export interface MemberMeetingStats {
+  personId: string;
+  name: string;
+  isSelf: boolean;
+  effectiveCount: number;
+  dates: string[];
+  averageScore?: number | null;
+  presentations: StatsPresentation[];
+}
+
+export interface MeetingStats {
+  from: string | null;
+  to: string | null;
+  members: MemberMeetingStats[];
+}
+
 export interface PresentationItem {
   id: string;
   version: number;
@@ -105,7 +145,8 @@ export interface PresentationItem {
   slideCount: number;
   hasEffectiveMaterial: boolean;
   qaCount: number;
-  actions: Array<"edit_material" | "reorder_presentation" | "delete_presentation">;
+  score?: PresentationScore;
+  actions: Array<"edit_material" | "edit_score" | "reorder_presentation" | "delete_presentation">;
 }
 
 export interface MeetingDetail {
@@ -156,11 +197,12 @@ export interface PresentationDetail {
   bodyBlocks: Record<string, unknown>[];
   hasEffectiveBody: boolean;
   hasEffectiveMaterial: boolean;
+  score?: PresentationScore;
   slides: PresentationSlide[];
   qaItems: PresentationQa[];
   materialUpdatedByName: string | null;
   materialUpdatedAt: string | null;
-  actions: Array<"edit_material" | "delete_presentation">;
+  actions: Array<"edit_material" | "edit_score" | "view_advisor_notes" | "delete_presentation">;
 }
 
 export interface UploadedFileMetadata {

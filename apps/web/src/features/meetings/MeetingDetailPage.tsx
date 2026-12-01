@@ -102,6 +102,7 @@ export function MeetingDetailPage({ meetingId }: { meetingId: string }) {
 
   const canManage = meeting?.actions.includes("manage_meeting") ?? false;
   const canDeleteMeeting = meeting?.actions.includes("delete_meeting") ?? false;
+  const showScoreColumn = meeting?.presentations.some((p) => p.score !== undefined) ?? false;
 
   const openEditDialog = () => {
     if (!meeting) return;
@@ -406,6 +407,7 @@ export function MeetingDetailPage({ meetingId }: { meetingId: string }) {
                     <th>汇报人</th>
                     <th>类型</th>
                     <th>材料状态</th>
+                    {showScoreColumn && <th>评分</th>}
                     <th>操作</th>
                   </tr>
                 </thead>
@@ -430,6 +432,20 @@ export function MeetingDetailPage({ meetingId }: { meetingId: string }) {
                           {pr.qaCount > 0 && <Tag tone="neutral">问答 {pr.qaCount}</Tag>}
                         </div>
                       </td>
+                      {showScoreColumn && (
+                        <td>
+                          {pr.score !== undefined ? (
+                            <div className="lt-row">
+                              <Tag tone="warning">{pr.score.value} 分</Tag>
+                              {pr.score.updatedByName && (
+                                <Text muted>{pr.score.updatedByName}</Text>
+                              )}
+                            </div>
+                          ) : (
+                            "—"
+                          )}
+                        </td>
+                      )}
                       <td>
                         <div className="lt-row">
                           <Button

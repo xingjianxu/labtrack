@@ -31,10 +31,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           {session?.access === "full" && (
             <NavGroup label="工作区">
               <NavItem
-                active={pathname.startsWith("/meetings")}
+                active={pathname.startsWith("/meetings") || pathname.startsWith("/presentations")}
                 onClick={() => navigate("/meetings")}
               >
                 组会
+              </NavItem>
+              <NavItem
+                active={pathname.startsWith("/meeting-stats")}
+                onClick={() => navigate("/meeting-stats")}
+              >
+                汇报统计
               </NavItem>
               <NavItem
                 active={pathname === "/" || pathname.startsWith("/people")}

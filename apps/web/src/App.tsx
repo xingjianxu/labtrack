@@ -7,6 +7,7 @@ import { LoginPage } from "./features/auth/LoginPage";
 import { SetPasswordPage } from "./features/auth/SetPasswordPage";
 import { MeetingDetailPage } from "./features/meetings/MeetingDetailPage";
 import { MeetingsPage } from "./features/meetings/MeetingsPage";
+import { MeetingStatsPage } from "./features/meetings/MeetingStatsPage";
 import { PresentationDetailPage } from "./features/meetings/PresentationDetailPage";
 import { MyProfilePage } from "./features/people/MyProfilePage";
 import { PeoplePage } from "./features/people/PeoplePage";
@@ -70,6 +71,8 @@ export function App() {
     page = <PresentationDetailPage presentationId={presentationMatch[1]} />;
   } else if (meetingMatch) {
     page = <MeetingDetailPage meetingId={meetingMatch[1]} />;
+  } else if (pathname === "/meeting-stats") {
+    page = <MeetingStatsPage />;
   } else if (pathname === "/meetings") {
     page = <MeetingsPage />;
   }
