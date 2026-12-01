@@ -1,4 +1,5 @@
 mod directions;
+mod membership;
 
 use crate::{
     api::{ApiError, ApiResult, Body, Params, Search},
@@ -26,6 +27,7 @@ pub fn routes() -> Router<App> {
             get(detail).patch(update).delete(remove),
         )
         .merge(directions::routes())
+        .merge(membership::routes())
         .route("/me/student-profile", get(profile).put(complete))
         .route("/me/contact", patch(contact))
 }
@@ -46,6 +48,8 @@ struct PersonView {
     affiliation: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     private: Option<DbJson<Value>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    departure: Option<DbJson<Value>>,
     // Some(JSON null) indicates an administrator is viewing an unopened record.
     #[serde(skip_serializing_if = "Option::is_none")]
     account: Option<DbJson<Value>>,
@@ -67,6 +71,10 @@ async fn views(
     // Select private and account fields only for the viewers entitled to their respective projections.
     let mut rows: Vec<PersonView> = sqlx::query_as("SELECT p.id,p.name,p.version,p.kind,p.in_group,p.advisor_id,p.direction_id,
         p.degree,p.enrollment_month,p.profile_complete,p.affiliation,
+        CASE WHEN $2 AND NOT p.in_group THEN
+            (SELECT jsonb_strip_nulls(jsonb_build_object('kind',d.kind,'recordedAt',d.recorded_at,'note',d.note))
+             FROM labtrack.member_departure d WHERE d.person_id=p.id ORDER BY d.person_version DESC LIMIT 1)
+        END AS departure,
         CASE WHEN $2 OR p.id=$3 THEN jsonb_build_object('loginEmail',a.login_email,'studentNumber',p.student_number,
             'phone',p.phone,'homeAddress',p.home_address) END AS private,
         CASE WHEN $4 THEN CASE WHEN a.id IS NULL THEN 'null'::jsonb ELSE jsonb_build_object('id',a.id,'version',a.version,
@@ -83,6 +91,13 @@ async fn views(
     for row in &mut rows {
         if privileged || (row.kind == "external" && manages_external) {
             row.actions.extend(["edit_person", "delete_person"]);
+        }
+        if row.kind != "external" {
+            if privileged && row.in_group {
+                row.actions.push("record_departure");
+            } else if admin && !row.in_group {
+                row.actions.push("reinstate_member");
+            }
         }
         if let Some(account) = &row.account {
             if !account.0.is_null() {

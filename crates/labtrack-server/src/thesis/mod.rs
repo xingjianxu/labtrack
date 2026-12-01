@@ -503,6 +503,7 @@ async fn todos(State(app): State<App>, headers: HeaderMap) -> ApiResult<Json<Vec
     .fetch_all(&mut *tx)
     .await?;
     if p.advisor_or_admin().is_ok() {
+        rows.extend(crate::tasks::departed_assignee_todos(&mut tx).await?);
         rows.extend(crate::tasks::deadline_todos(&mut tx).await?);
     }
     Ok(Json(rows))

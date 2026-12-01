@@ -66,6 +66,10 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
           if (error?.code === "UNAUTHENTICATED" || error?.code === "IMPERSONATION_INVALID") {
             setSession(null);
             setInvalidSwitch(error.code === "IMPERSONATION_INVALID");
+          } else if (error?.code === "FORBIDDEN") {
+            // A form opened before departure must drop its full-access view on the next denial.
+            const current = await api.GET("/api/session");
+            if (current.data?.access === "departed_read_only") setSession(current.data);
           }
         }
       },
