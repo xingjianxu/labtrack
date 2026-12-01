@@ -243,7 +243,7 @@ export interface paths {
         put?: never;
         /**
          * 管理员在当前真实会话内切换有效身份
-         * @description 仅服务端会话决定真实身份，切换绑定该会话。每次访问按目标当前资格授权，已离组目标只读。真实账号失去在组管理员资格，或目标被强制下线、禁用或获管理员角色，均使该切换失效。业务接口与 GET /api/session 返回 403 IMPERSONATION_INVALID，拒绝原请求，直到显式退出切换。真实会话本身过期、被撤销或禁用时返回 401。
+         * @description 仅本人持有 full 访问范围的在组管理员会话可发起切换。兼任管理员但首登资料未齐的在组学生收到 403 PROFILE_REQUIRED。仅服务端会话决定真实身份，切换绑定该会话。每次访问按目标当前资格授权，已离组目标只读。真实账号失去在组管理员资格，或目标被强制下线、禁用或获管理员角色，均使该切换失效。业务接口与 GET /api/session 返回 403 IMPERSONATION_INVALID，拒绝原请求，直到显式退出切换。真实会话本身过期、被撤销或禁用时返回 401。
          */
         post: operations["startImpersonation"];
         /**
@@ -2513,7 +2513,7 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized"];
-            /** @description 非在组管理员、嵌套、自切换、禁用目标、管理员目标或无效请求来源。 */
+            /** @description 真实会话首登资料待补、非在组管理员、嵌套、自切换、禁用目标、管理员目标或无效请求来源。 */
             403: {
                 headers: {
                     [name: string]: unknown;
