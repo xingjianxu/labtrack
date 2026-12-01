@@ -169,3 +169,17 @@ git -C "$project_root" merge-base --is-ancestor "$branch" "$base"
 ```
 
 确认无待保留的未提交／忽略文件且祖先检查成功，再顺序执行 `git -C "$project_root" worktree remove "$tree"`、`git -C "$project_root" branch -d "$branch"`、`git -C "$project_root" worktree list`。检查远程已合并分支是否按仓库策略清理。删除失败先调查，不强制删除或清理其他任务资源。
+
+### 备份与隔离恢复
+
+在运行配置中用 `LABTRACK_BACKUP_TIME`（24 小时制 `HH:MM`）、`LABTRACK_BACKUP_TIME_ZONE`（PostgreSQL 时区名）和 `LABTRACK_BACKUP_RETENTION_DAYS` 设置每天的执行时刻和定时归档保留天数。默认分别为 `03:00`、`Asia/Shanghai`、`30`。服务在当日时刻到达后补领当日计划；重启沿用该时段的作业 ID。每轮清理保留最新成功的定时包及全部手动包、恢复前包。宿主须提供与数据库兼容的 `pg_dump` 与 `pg_restore`。
+
+原地回退使用独立配置 `LABTRACK_RESTORE_ADMIN_URL`，连接同一 PostgreSQL 集群的 `postgres` 维护库。该角色需要 LOGIN、CREATEDB，以及为现用库主创建候选库、重命名和删除本次交换库的权限。应用连接使用 `LABTRACK_DATABASE_URL`，须能读取全库进行转储；候选库以原库主创建并由应用角色还原。缺少维护连接时，管理员仍可创建并下载备份。备份目录保存私有归档、实例锁与切换日志，应与上传、临时产物及 Web 目录分离。首次回退将现有 `uploads` 实目录原子交换为私有 `.labtrack-uploads/<UUID>` 下的受管链接，后续回退原子更新此链接。
+
+单独取回资料时，提前分配独立空数据库与空文件根，设置目标环境的 `LABTRACK_DATABASE_URL`、`LABTRACK_UPLOAD_DIR`，以该数据库所有者执行以下命令。工具校验包格式、清单、表和不可变文件，成功后可从目标根的 `objects/<storage_key>` 取回文件，或以独立的备份及输出目录启动该副本。失败的临时目标可由其分配者按原所有权与标记回收。
+
+```bash
+bin/labtrack-server restore-into "$archive"
+```
+
+完整验收在加载测试维护配置后运行 `tools/test-run tools/test-backups`。该入口额外租用一个独立目标库进行单项取回；原地回退、实际中断和 PDF 再生成均在测试租约内完成。源库与候选库改名在一个维护事务内执行；程序重启先按备份目录中的 `switch.json` 核验数据库 OID 和文件根标记，完成回滚或已提交切换，再开放业务请求。若宿主在建候选库和持久登记其 OID 之间中断，程序保留无法证明归属的候选库并输出其名称，运维者可从日志和库主核实后回收。

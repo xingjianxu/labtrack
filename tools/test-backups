@@ -1,0 +1,229 @@
+#!/usr/bin/env -S python3 -B
+"""Exercise full instance restore only within an allocated LabTrack test lease."""
+from contextlib import contextmanager
+import json
+import os
+from pathlib import Path
+import runpy
+import secrets
+import subprocess
+import sys
+import time
+from urllib.error import URLError
+
+from host_db import query
+
+tools = Path(__file__).parent
+evidence = runpy.run_path(str(tools / "test-evidence"))
+identity, files = evidence["identity"], evidence["files"]
+Client, request_file = identity["Client"], files["request"]
+
+
+@contextmanager
+def server(binary, origin, fault=None):
+    env = os.environ.copy()
+    if fault:
+        env["LABTRACK_RESTORE_FAULT"] = fault
+    child = subprocess.Popen([binary, "serve"], env=env)
+    try:
+        ready(child, origin)
+        yield child
+    finally:
+        child.terminate()
+        try:
+            child.wait(timeout=5)
+        except subprocess.TimeoutExpired:
+            child.kill()
+            child.wait()
+
+
+def ready(child, origin):
+    observer = Client(origin)
+    for _ in range(300):
+        assert child.poll() is None, child.returncode
+        try:
+            if observer.request("GET", "health", status=(200, 503)).get("status") == "ok":
+                return
+        except (URLError, ConnectionError):
+            pass
+        time.sleep(0.1)
+    raise AssertionError("server failed to become ready")
+
+
+def failed_restore(admin, job):
+    def done():
+        state = admin.request("GET", "jobs/" + job["id"], status=(200, 503))
+        if state.get("status") == "succeeded":
+            raise AssertionError(state)
+        return state if state.get("status") == "failed" else None
+    return evidence["wait_for"](done)["error"]["code"]
+
+
+def integration(binary, db, origin):
+    subprocess.run([binary, "migrate"], check=True)
+    email, password = "backup@example.test", secrets.token_urlsafe(24)
+    admin, visitor = Client(origin), Client(origin)
+    directory = Path(os.environ["LABTRACK_BACKUP_DIR"])
+    uploads = Path(os.environ["LABTRACK_UPLOAD_DIR"])
+    with server(binary, origin):
+        info = identity["bootstrap"](binary, "--new", "备份管理员", email)
+        admin.request("POST", "password-setup", identity["setup_payload"](info, password, origin), status=204)
+        identity["login"](admin, email, password, info["personId"], "full")
+        member, _, _ = evidence["member"](admin, origin, "reader", "staff")
+        visitor.request("GET", "admin/backups", status=401)
+        member.request("POST", "admin/backups", status=403)
+        listing = admin.request("GET", "admin/backups")
+        assert set(listing) == {"backups", "jobs"}, listing
+        book = evidence["add_book"](admin, info["personId"], "周日佐证", None)
+        source = f"/api/file-owners/book/{book}/cover/files"
+        payload = files["pdf"]("sunday")
+        metadata = json.loads(request_file(admin, "POST", source + "?filename=sunday.pdf", 201, payload)[0])
+        file_url = "/api/files/" + metadata["id"]
+        selection = {"subjectId": info["personId"], "period": "all", "bookIds": [book], "bookMaterials": ["cover"],
+                     "publicationIds": [], "publicationMaterials": [], "projectIds": [], "includeProjects": False}
+        preview = admin.request("POST", "evidence/previews", selection)
+        pdf = evidence["confirm"](admin, preview)
+        evidence["terminal"](admin, pdf, "succeeded")
+        account = query(db, f"SELECT id FROM labtrack.account WHERE person_id='{info['personId']}'")
+        query(db, f"""INSERT INTO labtrack.password_reset(token_hash,account_id,expires_at)
+                     VALUES(decode(repeat('01',32),'hex'),'{account}',now()+interval '1 hour');
+                     INSERT INTO labtrack.invitation(person_id,email,token_hash,expires_at)
+                     VALUES('{info['personId']}','sample@example.test',decode(repeat('02',32),'hex'),now()+interval '1 hour');
+                     UPDATE labtrack.password_setup SET consumed_at=NULL,revoked_at=NULL
+                     WHERE account_id='{account}'""")
+        job = admin.request("POST", "admin/backups", status=202)
+        evidence["terminal"](admin, job, "succeeded")
+        member.request("GET", "jobs/" + job["id"], status=404)
+        archive = next(row for row in admin.request("GET", "admin/backups")["backups"] if row["id"] == job["id"])
+        assert archive["kind"] == "manual" and archive["sizeBytes"] > 0
+        download = "/api/admin/backups/" + archive["id"] + "/download"
+        request_file(member, "GET", download, 403)
+        raw, headers = request_file(admin, "GET", download, 200)
+        assert raw[:2] == b"PK" and headers["Cache-Control"] == "no-store"
+        restore = "admin/backups/" + archive["id"] + "/restore"
+        confirm = {"confirmed": True, "snapshotAt": archive["snapshotAt"]}
+        admin.request("POST", restore, {}, status=422)
+        admin.request("POST", restore, confirm | {"confirmed": False}, status=409, code="RESTORE_CONFIRM_REQUIRED")
+        admin.request("POST", restore, confirm | {"snapshotAt": "2000-01-01T00:00:00Z"},
+                      status=409, code="RESTORE_TARGET_MISMATCH")
+        member.request("POST", restore, confirm, status=403)
+        monday = evidence["add_book"](admin, info["personId"], "周一记录", None)
+        package = directory / (archive["id"] + ".zip")
+        isolated = os.environ.copy()
+        del isolated["LABTRACK_DATABASE_URL"]
+        subprocess.run([tools / "test-run", __file__, "--independent", binary, package, metadata["id"], monday],
+                       env=isolated, check=True)
+        assert query(db, f"SELECT id FROM labtrack.book WHERE id='{monday}'") == monday
+        package.write_bytes(raw[:len(raw)//2])
+        invalid = admin.request("POST", restore, confirm, status=202)
+        assert failed_restore(admin, invalid) == "BACKUP_INTEGRITY_FAILED"
+        package.write_bytes(raw)
+        key = query(db, f"SELECT storage_key FROM labtrack.file WHERE id='{metadata['id']}'")
+        obj = uploads / "objects" / key
+        obj.unlink()
+        pre = admin.request("POST", restore, confirm, status=202)
+        assert failed_restore(admin, pre) == "RESTORE_PREBACKUP_FAILED"
+        obj.write_bytes(payload)
+        request_file(admin, "PUT", source + "/" + metadata["id"] + "?filename=monday.pdf", 200, files["pdf"]("monday"))
+
+    def present(value):
+        actual = query(db, f"SELECT EXISTS(SELECT 1 FROM labtrack.book WHERE id='{monday}')")
+        assert actual == ("t" if value else "f"), actual
+
+    for fault in ("database", "uploads", "committed"):
+        with server(binary, origin, fault) as child:
+            restore_job = admin.request("POST", restore, confirm, status=202)
+            assert restore_job["restore"]["preRestoreBackupId"] is None
+            assert child.wait(timeout=60) == 86
+        with server(binary, origin):
+            if fault == "committed":
+                admin.request("GET", "admin/backups", status=401)
+                identity["login"](admin, email, password, info["personId"], "full")
+            actual = admin.request("GET", "jobs/" + restore_job["id"])
+            assert actual["status"] == ("succeeded" if fault == "committed" else "failed"), actual
+            if fault != "committed":
+                assert actual["error"]["code"] == "RESTORE_INTERRUPTED"
+            present(fault != "committed")
+            detail = actual["restore"]
+            assert (detail["targetBackupId"], detail["targetSnapshotAt"]) == (archive["id"], archive["snapshotAt"])
+            pre_url = "/api/admin/backups/" + detail["preRestoreBackupId"] + "/download"
+            assert request_file(admin, "GET", pre_url, 200)[0].startswith(b"PK")
+            listed = admin.request("GET", "admin/backups")["jobs"]
+            assert next(j for j in listed if j["id"] == actual["id"]) == actual
+            assert not (directory / "switch.json").exists()
+
+    # Exercise a second successful switch with an already managed uploads link and normal exec.
+    with server(binary, origin) as child:
+        assert uploads.is_symlink()
+        job = admin.request("POST", restore, confirm, status=202)
+        for _ in range(500):
+            try:
+                state = admin.request("GET", "jobs/" + job["id"], status=(200, 401, 503))
+                if state.get("code") == "UNAUTHENTICATED":
+                    break
+            except (URLError, ConnectionError):
+                pass
+            time.sleep(0.05)
+        ready(child, origin)
+        identity["login"](admin, email, password, info["personId"], "full")
+        assert admin.request("GET", "jobs/" + job["id"])["status"] == "succeeded"
+        assert request_file(admin, "GET", file_url, 200)[0] == payload
+        assert query(db, """SELECT (SELECT count(*) FROM labtrack.password_reset)
+                       +(SELECT count(*) FROM labtrack.invitation WHERE consumed_at IS NULL AND revoked_at IS NULL)
+                       +(SELECT count(*) FROM labtrack.password_setup WHERE consumed_at IS NULL AND revoked_at IS NULL)""") == "0"
+        admin.request("GET", "jobs/" + pdf["id"], status=404)
+        preview = admin.request("POST", "evidence/previews", selection)
+        regenerated = evidence["terminal"](admin, evidence["confirm"](admin, preview), "succeeded")
+        assert request_file(admin, "GET", "/api/jobs/" + regenerated["id"] + "/download", 200)[0].startswith(b"%PDF-")
+        present(False)
+
+    # The same due slot survives a service restart. Rotation only removes older scheduled backups.
+    os.environ["LABTRACK_BACKUP_TIME"] = "00:00"
+    os.environ["LABTRACK_JOB_LEASE_SECONDS"] = "2"
+    query(db, """CREATE FUNCTION labtrack.hold_backup_publication() RETURNS trigger LANGUAGE plpgsql
+             AS $$BEGIN PERFORM pg_sleep(3); RETURN NEW; END$$;
+             CREATE TRIGGER hold_backup_publication BEFORE UPDATE OF status ON labtrack.job FOR EACH ROW
+             WHEN (NEW.kind='backup' AND NEW.status='succeeded') EXECUTE FUNCTION labtrack.hold_backup_publication()""")
+    with server(binary, origin) as child:
+        evidence["wait_for"](lambda: query(db, """SELECT 1 FROM pg_stat_activity WHERE datname=current_database()
+                   AND wait_event='PgSleep' AND query LIKE 'UPDATE labtrack.job SET status=%'""") == "1")
+        child.kill()
+        child.wait(timeout=5)
+    query(db, "DROP TRIGGER hold_backup_publication ON labtrack.job")
+    with server(binary, origin):
+        def scheduled():
+            return [a for a in admin.request("GET", "admin/backups")["backups"] if a["kind"] == "scheduled"]
+        newest = evidence["wait_for"](scheduled)[0]["id"]
+        assert admin.request("GET", "jobs/" + newest)["attempts"] == 2
+    with server(binary, origin):
+        from uuid import uuid4
+        old = str(uuid4())
+        (directory / (old + ".zip")).write_bytes(b"expired")
+        query(db, f"""INSERT INTO labtrack.backup_archive(id,kind,snapshot_at,size_bytes)
+                 VALUES ('{old}','scheduled',now()-interval '90 days',7);
+                 UPDATE labtrack.backup_archive SET snapshot_at=now()-interval '60 days' WHERE id='{newest}'""")
+        evidence["wait_for"](lambda: not (directory / (old + ".zip")).exists())
+        assert [a["id"] for a in scheduled()] == [newest]
+        assert request_file(admin, "GET", download, 200)[0] == raw
+    print("verified protected archives, confirmation, corrupt package, prebackup failure, switch recovery, "
+          "session revocation, restored attachment and regenerated PDF, scheduled retention", origin)
+
+
+if __name__ == "__main__":
+    if len(sys.argv) == 6 and sys.argv[1] == "--independent":
+        _, _, binary, archive, file_id, monday = sys.argv
+        db, _ = identity["lease_config"]()
+        subprocess.run([binary, "restore-into", archive], check=True)
+        assert query(db, "SELECT count(*) FROM labtrack.identity_session") == "0"
+        assert query(db, f"SELECT id FROM labtrack.book WHERE id='{monday}'") == ""
+        key = query(db, f"SELECT storage_key FROM labtrack.file WHERE id='{file_id}'")
+        assert (Path(os.environ["LABTRACK_UPLOAD_DIR"]) / "objects" / key).read_bytes() == files["pdf"]("sunday")
+        print("verified independent restore and original attachment", flush=True)
+        sys.exit(0)
+    binary = Path(sys.argv[1] if len(sys.argv) == 2 else "bin/labtrack-server").resolve(strict=True)
+    db, origin = identity["lease_config"]()
+    os.environ.update(LABTRACK_RESTORE_ADMIN_URL=os.environ["LABTRACK_TEST_ADMIN_URL"],
+                      LABTRACK_BACKUP_TIME="23:59", LABTRACK_BACKUP_TIME_ZONE="UTC",
+                      LABTRACK_FILE_POLICIES=json.dumps({"book.cover": {"maxBytes": 8192, "mediaTypes": ["application/pdf"]}}))
+    os.environ["LABTRACK_EVIDENCE_FONT_PATH"] = subprocess.check_output(["fc-match", "-f", "%{file}", "Unifont"], text=True)
+    integration(binary, db, origin)

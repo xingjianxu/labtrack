@@ -46,6 +46,7 @@ pub(crate) struct Service {
     pub settings: Arc<Settings>,
     pub inspections: Arc<Semaphore>,
     pub pdf_work: Arc<Semaphore>,
+    pub maintenance: Arc<tokio::sync::RwLock<()>>,
 }
 
 fn positive(key: &str, default: i32) -> Result<i32> {
@@ -82,6 +83,7 @@ impl Service {
             store,
             inspections: Arc::new(Semaphore::new(2)),
             pdf_work: Arc::new(Semaphore::new(3)),
+            maintenance: Default::default(),
             settings: Arc::new(Settings {
                 output,
                 font: env::var_os("LABTRACK_EVIDENCE_FONT_PATH").map(PathBuf::from),
@@ -120,7 +122,7 @@ impl Service {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct Job {
     pub id: Uuid,
-    kind: String,
+    pub(crate) kind: String,
     pub subject_id: Option<Uuid>,
     status: String,
     attempts: i32,
@@ -128,10 +130,22 @@ pub(crate) struct Job {
     updated_at: DateTime<Utc>,
     result_expires_at: Option<DateTime<Utc>>,
     error: Option<Value>,
+    #[sqlx(skip)]
+    #[serde(skip_serializing_if = "Option::is_none")]
+    restore: Option<Value>,
     #[serde(skip)]
     pub requester_id: Option<Uuid>,
     #[serde(skip)]
     pub input: Value,
+}
+
+impl Job {
+    pub(crate) fn details(mut self) -> Self {
+        if self.kind == "restore" {
+            self.restore = self.input.get("restore").cloned();
+        }
+        self
+    }
 }
 
 pub(crate) fn routes(svc: Service) -> Router {
@@ -176,6 +190,16 @@ async fn get_job(
 ) -> ApiResult<Json<Job>> {
     let mut tx = svc.app.pool.begin().await?;
     let p = Principal::load(&mut tx, &h).await?;
+    if p.admin().is_ok()
+        && let Some(job) = sqlx::query_as::<_, Job>(
+            "SELECT * FROM labtrack.job WHERE id=$1 AND kind IN ('backup','restore')",
+        )
+        .bind(id)
+        .fetch_optional(&mut *tx)
+        .await?
+    {
+        return Ok(Json(job.details()));
+    }
     Ok(Json(authorized(&mut tx, &p, id).await?))
 }
 

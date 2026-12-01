@@ -17,6 +17,7 @@ scrub_pg
 unset LABTRACK_DATABASE_URL LABTRACK_TLS_CERT LABTRACK_TLS_KEY LABTRACK_FILE_POLICIES
 unset LABTRACK_EVIDENCE_FONT_PATH LABTRACK_EVIDENCE_PREVIEW_TTL_SECONDS LABTRACK_EVIDENCE_RESULT_TTL_SECONDS
 unset LABTRACK_EVIDENCE_MAX_SOURCE_BYTES LABTRACK_JOB_LEASE_SECONDS
+unset LABTRACK_RESTORE_ADMIN_URL LABTRACK_BACKUP_TIME LABTRACK_BACKUP_TIME_ZONE LABTRACK_BACKUP_RETENTION_DAYS LABTRACK_RESTORE_FAULT LABTRACK_RUN_ID
 set -a
 source "$config"
 set +a
@@ -35,7 +36,16 @@ if [[ -z ${LABTRACK_EVIDENCE_FONT_PATH:-} ]] && command -v fc-match >/dev/null; 
     LABTRACK_EVIDENCE_FONT_PATH=$(fc-match -f '%{file}' Unifont)
 fi
 export LABTRACK_WEB_DIR="$PWD/apps/web/dist"
-for folder in "$LABTRACK_UPLOAD_DIR" "$LABTRACK_BACKUP_DIR" "$LABTRACK_OUTPUT_DIR"; do
+if [[ -L $LABTRACK_UPLOAD_DIR ]]; then
+    upload_target=$(realpath -e "$LABTRACK_UPLOAD_DIR")
+    [[ $upload_target =~ ^/data/labtrack/dev/\.labtrack-uploads/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$ && -d $upload_target && -w $upload_target ]] || {
+        echo "Expected the managed uploads directory for this instance" >&2
+        exit 1
+    }
+else
+    [[ -d $LABTRACK_UPLOAD_DIR && -w $LABTRACK_UPLOAD_DIR && $(realpath "$LABTRACK_UPLOAD_DIR") == "$LABTRACK_UPLOAD_DIR" ]]
+fi
+for folder in "$LABTRACK_BACKUP_DIR" "$LABTRACK_OUTPUT_DIR"; do
     [[ -d $folder && -w $folder && $(realpath "$folder") == "$folder" ]] || {
         echo "Expected a writable persistent directory at $folder" >&2
         exit 1

@@ -16,7 +16,9 @@ pub(super) async fn run(svc: Service) {
     let collector = svc.clone();
     tokio::spawn(async move {
         loop {
-            if collect(&collector).await.is_err() {
+            if let Ok(_running) = collector.maintenance.try_read()
+                && collect(&collector).await.is_err()
+            {
                 eprintln!("作业产物回收稍后重试");
             }
             tokio::time::sleep(Duration::from_secs(5)).await;
@@ -24,7 +26,9 @@ pub(super) async fn run(svc: Service) {
     });
     loop {
         tokio::time::sleep(Duration::from_millis(250)).await;
-        if let Err(e) = step(&svc).await {
+        if let Ok(_running) = svc.maintenance.try_read()
+            && let Err(e) = step(&svc).await
+        {
             eprintln!("作业执行器稍后重试 ({})", e.code);
         }
     }
