@@ -6,6 +6,7 @@ import {
 import { api, errorMessage, originHeader } from "../../api";
 import { useSession } from "../../auth";
 import { navigate } from "../../router";
+import { TaskHandoff } from "./TaskHandoff";
 import { TaskDialog } from "./TaskDialog";
 import { TaskMaterialsPanel } from "./TaskMaterialsPanel";
 import {
@@ -141,6 +142,10 @@ export function TaskDetailPage({ taskId }: { taskId: string }) {
                 <PropertyItem label="说明"><Text style={{ whiteSpace: "pre-wrap" }}>{detail.task.description}</Text></PropertyItem>
               )}
             </PropertyList>
+            <TaskHandoff detail={detail} manager={manager}
+              isExecutingStudent={session?.effective.kind === "student" && session.effective.personId === detail.task.assignee.id}
+              onSave={(next, message) => { setDetail(next); setError(""); toast.success({ title: message }); }}
+              onConflict={(message) => { toast.error({ title: message }); refresh(); }} />
             <TaskMaterialsPanel taskId={taskId} taskVersion={detail.task.version} refreshTask={refresh} />
             <section aria-label="时间线">
               <Title level={3}>时间线</Title>
@@ -151,6 +156,9 @@ export function TaskDetailPage({ taskId }: { taskId: string }) {
                 content: (
                   <div className="lt-stack lt-stack--sm">
                     <Text muted>{event.actor.name}{event.assignee.id !== detail.task.assignee.id && ` · 执行人 ${event.assignee.name}`}</Text>
+                    {event.deadline && <Text>申请改至 {event.deadline.requestedDueDate} · 截止日期 {event.deadline.beforeDueDate ?? "未设置"} → {event.deadline.afterDueDate ?? "未设置"}</Text>}
+                    {event.reassignment && <Text>{event.reassignment.previousAssignee.name} → {event.reassignment.newAssignee.name}
+                      {event.reassignment.closedRequestId && " · 待审改期因转派结束"}</Text>}
                     {event.note && <Text style={{ whiteSpace: "pre-wrap" }}>{event.note}</Text>}
                   </div>
                 ),

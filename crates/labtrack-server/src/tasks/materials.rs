@@ -1,7 +1,7 @@
 mod attachments;
 mod logs;
 
-use super::{EventChange, TaskRow, TaskStatus, record_event_with_material};
+use super::{EventChange, EventTarget, TaskRow, TaskStatus, record_event_with_target};
 use crate::{
     api::{ApiError, ApiResult, Params},
     identity::{App, Principal},
@@ -107,7 +107,7 @@ async fn record_change(
     .fetch_one(&mut *db)
     .await?;
     let directed = [task.assignee_id];
-    record_event_with_material(
+    record_event_with_target(
         db,
         principal,
         task,
@@ -120,7 +120,7 @@ async fn record_change(
             message,
             directed: if notify_assignee { &directed } else { &[] },
         },
-        Some(target),
+        Some(EventTarget::Material(target)),
     )
     .await
 }

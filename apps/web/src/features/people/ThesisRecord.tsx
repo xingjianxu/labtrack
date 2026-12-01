@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Alert, Button, Card, Form, Input, Link, List, ListItem, PropertyItem, PropertyList, Spinner, Tag, Upload, useToast } from "@bixlab/mtone";
+import { Alert, Button, Card, Form, Input, List, ListItem, PropertyItem, PropertyList, Spinner, Tag, Upload, useToast } from "@bixlab/mtone";
 import type { components } from "@labtrack/api-client";
 import { api, errorMessage, originHeader, replaceOwnedFile, uploadOwnedFile } from "../../api";
 
@@ -112,23 +112,4 @@ export function ThesisRecord({ personId, revision = 0 }: { personId: string; rev
       </>}
     </div>
   </Card>;
-}
-
-export function ThesisTodos() {
-  const [items, setItems] = useState<components["schemas"]["ThesisTodo"][]>([]);
-  const [error, setError] = useState("");
-  useEffect(() => {
-    const controller = new AbortController();
-    void api.GET("/api/todos", { signal: controller.signal }).then((response) => {
-      if (controller.signal.aborted) return;
-      if (response.data) setItems(response.data.filter((item) => item.kind === "thesis_request"));
-      else setError(errorMessage(response.error, "无法加载待审题目"));
-    }).catch(() => { if (!controller.signal.aborted) setError("无法加载待审题目"); });
-    return () => controller.abort();
-  }, []);
-  if (error) return <Alert tone="error" title={error} />;
-  if (!items.length) return null;
-  return <Card title="待审题目"><List>{items.map((item) => <ListItem key={item.requestId} description={item.student.name}>
-    <Link href={`/people/${item.student.id}`}>{item.title}</Link>
-  </ListItem>)}</List></Card>;
 }

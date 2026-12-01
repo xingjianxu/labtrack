@@ -34,6 +34,7 @@ pub(crate) struct Delivery<'a> {
     pub occurred_at: DateTime<Utc>,
     pub broadcast_advisors: bool,
     pub directed_people: &'a [Uuid],
+    pub include_departed_direct: bool,
 }
 
 /// Call in the transaction that writes the business event. A direct and broadcast
@@ -48,8 +49,8 @@ pub(crate) async fn dispatch(
             (event_id, recipient_account_id, source_kind, source_id, message, created_at)
          SELECT $1, a.id, $2, $3, $4, $5
          FROM labtrack.account a JOIN labtrack.person p ON p.id = a.person_id
-         WHERE a.enabled AND p.in_group
-         AND (p.id = ANY($6) OR ($7 AND p.kind = 'advisor' AND a.id <> $8))
+         WHERE a.enabled AND ((p.id = ANY($6) AND (p.in_group OR $9))
+              OR ($7 AND p.in_group AND p.kind = 'advisor' AND a.id <> $8))
          ON CONFLICT (event_id, recipient_account_id) DO NOTHING",
     )
     .bind(delivery.event_id)
@@ -60,6 +61,7 @@ pub(crate) async fn dispatch(
     .bind(delivery.directed_people)
     .bind(delivery.broadcast_advisors)
     .bind(principal.effective.account_id)
+    .bind(delivery.include_departed_direct)
     .execute(db)
     .await?;
     Ok(())

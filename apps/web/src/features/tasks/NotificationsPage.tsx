@@ -1,8 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
-import { Alert, Button, Empty, List, ListItem, PageLayout, Spinner, Tag, Text } from "@bixlab/mtone";
+import { Alert, Button, Card, Link, Empty, List, ListItem, PageLayout, Spinner, Tag, Text } from "@bixlab/mtone";
 import type { components } from "@labtrack/api-client";
 import { api, errorMessage, originHeader } from "../../api";
-import { ThesisTodos } from "../people/ThesisRecord";
 import { useSession } from "../../auth";
 import { navigate } from "../../router";
 
@@ -64,7 +63,7 @@ export function NotificationsPage() {
         </Button>
       </div>
     )}>
-      {(session?.effective.kind === "advisor" || session?.effective.roles.includes("admin")) && <ThesisTodos />}
+      {(session?.effective.kind === "advisor" || session?.effective.roles.includes("admin")) && <ApprovalTodos />}
       {error && <Alert tone="error" title={error} />}
       {!inbox ? !error && <Spinner label="加载通知" /> : inbox.items.length === 0 ? <Empty title="暂无通知" /> : (
         <List aria-label="通知">
@@ -96,4 +95,31 @@ export function NotificationsPage() {
       )}
     </PageLayout>
   );
+}
+
+function ApprovalTodos() {
+  const [items, setItems] = useState<(components["schemas"]["ThesisTodo"] | components["schemas"]["DeadlineTodo"])[]>([]);
+  const [error, setError] = useState("");
+  useEffect(() => {
+    const controller = new AbortController();
+    void api.GET("/api/todos", { signal: controller.signal }).then((response) => {
+      if (controller.signal.aborted) return;
+      if (response.data) setItems(response.data);
+      else setError(errorMessage(response.error, "无法加载待办"));
+    }).catch(() => { if (!controller.signal.aborted) setError("无法加载待办"); });
+    return () => controller.abort();
+  }, []);
+  if (error) return <Alert tone="error" title={error} />;
+  if (!items.length) return null;
+  const theses = items.filter((item) => item.kind === "thesis_request");
+  const deadlines = items.filter((item) => item.kind === "task_deadline_request");
+  return <>
+    {theses.length > 0 && <Card title="待审题目"><List>{theses.map((item) => <ListItem key={item.requestId} description={item.student.name}>
+      <Link href={`/people/${item.student.id}`}>{item.title}</Link>
+    </ListItem>)}</List></Card>}
+    {deadlines.length > 0 && <Card title="待审改期"><List>{deadlines.map((item) => <ListItem key={item.requestId}
+      description={`${item.student.name} · ${item.currentDueDate ?? "未设置"} → ${item.requestedDueDate}`}>
+      <Link href={`/tasks/${item.taskId}`}>{item.title}</Link>
+    </ListItem>)}</List></Card>}
+  </>;
 }
