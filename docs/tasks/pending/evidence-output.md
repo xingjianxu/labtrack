@@ -1,6 +1,6 @@
 # 成员或秘书核缺后导出个人科研佐证
 
-Type：Feature　·　UI：开发　·　slug：`evidence-output`　·　待取得真实 Issue 编号。
+内部 ID：`LT-21`　·　Type：Feature　·　UI：开发　·　slug：`evidence-output`　·　待取得真实 Issue 编号。
 
 ## 目标与范围
 

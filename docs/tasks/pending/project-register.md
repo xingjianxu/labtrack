@@ -1,6 +1,6 @@
 # 维护项目成员、材料与项目查阅权限
 
-Type：Feature　·　UI：开发　·　slug：`project-register`　·　待取得真实 Issue 编号。
+内部 ID：`LT-17`　·　Type：Feature　·　UI：开发　·　slug：`project-register`　·　待取得真实 Issue 编号。
 
 ## 目标与范围
 

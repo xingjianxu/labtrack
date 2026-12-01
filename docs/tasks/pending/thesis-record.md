@@ -1,6 +1,6 @@
 # 审批学位论文题目并归档定稿
 
-Type：Feature　·　UI：开发　·　slug：`thesis-record`　·　待取得真实 Issue 编号。
+内部 ID：`LT-14`　·　Type：Feature　·　UI：开发　·　slug：`thesis-record`　·　待取得真实 Issue 编号。
 
 ## 目标与范围
 

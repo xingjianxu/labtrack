@@ -1,6 +1,6 @@
 # 导师排组会并安排在读学生汇报
 
-Type：Feature　·　UI：开发　·　slug：`meeting-schedule`　·　待取得真实 Issue 编号。
+内部 ID：`LT-05`　·　Type：Feature　·　UI：开发　·　slug：`meeting-schedule`　·　待取得真实 Issue 编号。
 
 ## 目标与范围
 

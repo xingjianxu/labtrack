@@ -1,6 +1,6 @@
 # 从署名草稿登记论文并撤下重复成果
 
-Type：Feature　·　UI：开发　·　slug：`publication-register`　·　待取得真实 Issue 编号。
+内部 ID：`LT-19`　·　Type：Feature　·　UI：开发　·　slug：`publication-register`　·　待取得真实 Issue 编号。
 
 ## 目标与范围
 

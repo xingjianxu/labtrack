@@ -1,6 +1,6 @@
 # 导师评价汇报并按角色查看统计
 
-Type：Feature　·　UI：开发　·　slug：`meeting-review`　·　待取得真实 Issue 编号。
+内部 ID：`LT-07`　·　Type：Feature　·　UI：开发　·　slug：`meeting-review`　·　待取得真实 Issue 编号。
 
 ## 目标与范围
 

@@ -1,6 +1,6 @@
 # 邀请和批量办理成员入组
 
-Type：Feature　·　UI：开发　·　slug：`member-onboard`　·　待取得真实 Issue 编号。
+内部 ID：`LT-09`　·　Type：Feature　·　UI：开发　·　slug：`member-onboard`　·　待取得真实 Issue 编号。
 
 ## 目标与范围
 

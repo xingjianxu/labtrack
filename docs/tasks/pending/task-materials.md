@@ -1,6 +1,6 @@
 # 记录任务进展并交付学生和导师附件
 
-Type：Feature　·　UI：开发　·　slug：`task-materials`　·　待取得真实 Issue 编号。
+内部 ID：`LT-12`　·　Type：Feature　·　UI：开发　·　slug：`task-materials`　·　待取得真实 Issue 编号。
 
 ## 目标与范围
 

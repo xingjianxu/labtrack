@@ -1,6 +1,6 @@
 # 维护论文可复用的期刊、会议与届次
 
-Type：Feature　·　UI：开发　·　slug：`venue-catalog`　·　待取得真实 Issue 编号。
+内部 ID：`LT-18`　·　Type：Feature　·　UI：开发　·　slug：`venue-catalog`　·　待取得真实 Issue 编号。
 
 ## 目标与范围
 

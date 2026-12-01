@@ -1,6 +1,6 @@
 # 验收第一个里程碑的全部模块
 
-Type：Task　·　UI：仅验收　·　slug：`milestone-acceptance`　·　待取得真实 Issue 编号。
+内部 ID：`LT-24`　·　Type：Task　·　UI：仅验收　·　slug：`milestone-acceptance`　·　待取得真实 Issue 编号。
 
 ## 目标与范围
 

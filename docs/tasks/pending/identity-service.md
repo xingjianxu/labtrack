@@ -1,6 +1,6 @@
 # 建立开户、会话与成员权限接口
 
-Type：Task　·　UI：无　·　slug：`identity-service`　·　待取得真实 Issue 编号。
+内部 ID：`LT-02`　·　Type：Task　·　UI：无　·　slug：`identity-service`　·　待取得真实 Issue 编号。
 
 ## 目标与范围
 

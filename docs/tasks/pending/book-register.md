@@ -1,6 +1,6 @@
 # 归集著作教材及有序署名
 
-Type：Feature　·　UI：开发　·　slug：`book-register`　·　待取得真实 Issue 编号。
+内部 ID：`LT-20`　·　Type：Feature　·　UI：开发　·　slug：`book-register`　·　待取得真实 Issue 编号。
 
 ## 目标与范围
 

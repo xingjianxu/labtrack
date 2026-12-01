@@ -1,6 +1,6 @@
 # 按人回顾任务和组会工作
 
-Type：Feature　·　UI：开发　·　slug：`student-activity`　·　待取得真实 Issue 编号。
+内部 ID：`LT-16`　·　Type：Feature　·　UI：开发　·　slug：`student-activity`　·　待取得真实 Issue 编号。
 
 ## 目标与范围
 

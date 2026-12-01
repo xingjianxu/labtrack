@@ -1,6 +1,6 @@
 # 按业务归属上传并取回受保护的文件
 
-Type：Task　·　UI：无　·　slug：`managed-files`　·　待取得真实 Issue 编号。
+内部 ID：`LT-03`　·　Type：Task　·　UI：无　·　slug：`managed-files`　·　待取得真实 Issue 编号。
 
 ## 目标与范围
 

@@ -1,6 +1,6 @@
 # 离组立即只读并交接未结事项
 
-Type：Feature　·　UI：开发　·　slug：`member-exit`　·　待取得真实 Issue 编号。
+内部 ID：`LT-15`　·　Type：Feature　·　UI：开发　·　slug：`member-exit`　·　待取得真实 Issue 编号。
 
 ## 目标与范围
 

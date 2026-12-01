@@ -1,6 +1,6 @@
 # 管理员建档开户，学生补齐资料后进入系统
 
-Type：Feature　·　UI：开发　·　slug：`member-access`　·　待取得真实 Issue 编号。
+内部 ID：`LT-04`　·　Type：Feature　·　UI：开发　·　slug：`member-access`　·　待取得真实 Issue 编号。
 
 ## 目标与范围
 

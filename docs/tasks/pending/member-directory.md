@@ -1,6 +1,6 @@
 # 维护成员、指导关系与研究方向
 
-Type：Feature　·　UI：开发　·　slug：`member-directory`　·　待取得真实 Issue 编号。
+内部 ID：`LT-08`　·　Type：Feature　·　UI：开发　·　slug：`member-directory`　·　待取得真实 Issue 编号。
 
 ## 目标与范围
 

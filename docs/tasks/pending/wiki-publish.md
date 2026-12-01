@@ -1,6 +1,6 @@
 # 发布团队规程，修订期间维持已发表版本
 
-Type：Feature　·　UI：开发　·　slug：`wiki-publish`　·　待取得真实 Issue 编号。
+内部 ID：`LT-22`　·　Type：Feature　·　UI：开发　·　slug：`wiki-publish`　·　待取得真实 Issue 编号。
 
 ## 目标与范围
 

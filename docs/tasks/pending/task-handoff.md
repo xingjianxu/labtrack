@@ -1,6 +1,6 @@
 # 审批改期并完整转派未结任务
 
-Type：Feature　·　UI：开发　·　slug：`task-handoff`　·　待取得真实 Issue 编号。
+内部 ID：`LT-13`　·　Type：Feature　·　UI：开发　·　slug：`task-handoff`　·　待取得真实 Issue 编号。
 
 ## 目标与范围
 

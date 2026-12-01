@@ -1,6 +1,6 @@
 # 学生提交汇报课件，成员查阅问答与纪要
 
-Type：Feature　·　UI：开发　·　slug：`meeting-report`　·　待取得真实 Issue 编号。
+内部 ID：`LT-06`　·　Type：Feature　·　UI：开发　·　slug：`meeting-report`　·　待取得真实 Issue 编号。
 
 ## 目标与范围
 

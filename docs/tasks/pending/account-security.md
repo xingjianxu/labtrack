@@ -1,6 +1,6 @@
 # 撤销会话、找回密码及审计身份切换
 
-Type：Feature　·　UI：开发　·　slug：`account-security`　·　待取得真实 Issue 编号。
+内部 ID：`LT-10`　·　Type：Feature　·　UI：开发　·　slug：`account-security`　·　待取得真实 Issue 编号。
 
 ## 目标与范围
 

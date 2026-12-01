@@ -1,6 +1,6 @@
 # 自动备份、取回附件和整体回退实例
 
-Type：Feature　·　UI：开发　·　slug：`backup-restore`　·　待取得真实 Issue 编号。
+内部 ID：`LT-23`　·　Type：Feature　·　UI：开发　·　slug：`backup-restore`　·　待取得真实 Issue 编号。
 
 ## 目标与范围
 

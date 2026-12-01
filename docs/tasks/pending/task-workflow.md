@@ -1,6 +1,6 @@
 # 交办任务、提交验收并接收通知
 
-Type：Feature　·　UI：开发　·　slug：`task-workflow`　·　待取得真实 Issue 编号。
+内部 ID：`LT-11`　·　Type：Feature　·　UI：开发　·　slug：`task-workflow`　·　待取得真实 Issue 编号。
 
 ## 目标与范围
 

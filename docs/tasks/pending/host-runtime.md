@@ -1,6 +1,6 @@
 # 宿主机上部署和验证新版开发实例
 
-Type：Task　·　UI：无　·　slug：`host-runtime`　·　待取得真实 Issue 编号。
+内部 ID：`LT-01`　·　Type：Task　·　UI：无　·　slug：`host-runtime`　·　待取得真实 Issue 编号。
 
 ## 目标与范围
 
