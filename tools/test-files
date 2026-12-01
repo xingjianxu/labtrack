@@ -1,5 +1,6 @@
 #!/usr/bin/env -S python3 -B
 """Exercise the cfg(test) file-domain adapter over HTTP inside a tools/test-run lease."""
+from base64 import b64decode, b64encode
 from concurrent.futures import ThreadPoolExecutor
 from hashlib import sha256
 from http.client import HTTPConnection
@@ -8,6 +9,7 @@ import os
 from pathlib import Path
 import runpy
 import secrets
+import shutil
 import subprocess
 import sys
 import time
@@ -42,9 +44,11 @@ class Server:
     def __init__(self, binary, origin):
         self.binary, self.origin, self.child = binary, origin, None
 
-    def start(self):
+    def start(self, mismatched_root=None):
         policy = {"fixture.material": {"maxBytes": LIMIT, "mediaTypes": ["application/pdf", "image/png"]}}
         env = {**os.environ, "LABTRACK_FILE_POLICIES": json.dumps(policy)}
+        if mismatched_root is not None:
+            env.update(LABTRACK_TEST_MISMATCHED_STORE="1", LABTRACK_UPLOAD_DIR=str(mismatched_root))
         self.child = subprocess.Popen([self.binary, "--exact", TEST, "--ignored", "--nocapture"], env=env)
         deadline = time.monotonic() + 15
         while time.monotonic() < deadline:
@@ -299,14 +303,75 @@ def exercise(db, root, server):
     assert set(audit.splitlines()) >= {"file_upload", "file_replace", "file_unlink", "file_download"}
 
 
+def binding_sample(db, root):
+    key, digest = query(db, "SELECT f.storage_key,f.sha256 FROM labtrack.file f "
+                        "JOIN file_fixture.reference r ON r.file_id=f.id LIMIT 1").split("|")
+    data = (root / "objects" / str(UUID(key))).read_bytes()
+    assert sha256(data).hexdigest() == digest
+    return json.dumps({"marker": (root / ".files-identity").read_text(), "key": key,
+                       "bytes": b64encode(data).decode()}).encode()
+
+
+def check_mismatched_root(db, root, server, sample):
+    # The parent hands over one verified demo attachment and its marker on stdin.
+    # All intentional mismatches use copies inside this child's own lease.
+    candidate = root.parent / "output" / "pair-check"
+    loose = candidate / "objects" / str(uuid4())
+    loose.parent.mkdir(parents=True)
+    loose.write_bytes(b"pre-existing file")
+    server.start(mismatched_root=candidate)
+    assert loose.read_bytes() == b"pre-existing file" and not (candidate / ".files-identity").exists()
+    server.stop()
+    shutil.rmtree(candidate)
+    server.start()
+    client, account_id, _, owner = account(db, server.origin, "pairing")
+    data = pdf("second database")
+    file_id = upload(client, owner, account_id, data)
+    key = str(UUID(query(db, f"SELECT storage_key FROM labtrack.file WHERE id='{file_id}'")))
+    server.stop()
+    (candidate / "objects").mkdir(parents=True)
+    (candidate / ".files-identity").write_text(sample["marker"])
+    original = {str(UUID(sample["key"])): b64decode(sample["bytes"], validate=True)}
+    for name, content in original.items():
+        (candidate / "objects" / name).write_bytes(content)
+    foreign = b"x" * len(data)
+    (candidate / "objects" / key).write_bytes(foreign)
+    server.start(mismatched_root=candidate)
+    request(client, "GET", "/api/files/" + file_id, 500, error="INTERNAL_ERROR")
+    request(client, "POST", collection(owner) + "?filename=mismatch.pdf", 500, data, error="INTERNAL_ERROR")
+    assert query(db, "SELECT count(*) FROM labtrack.file") == "1"
+    after = {p.name: p.read_bytes() for p in (candidate / "objects").iterdir()}
+    assert after == {**original, key: foreign}
+    assert not artifacts(candidate / "staging")
+    server.stop()
+    # Dropping the root marker cannot turn a populated DB into a new store.
+    shutil.rmtree(candidate)
+    candidate.mkdir()
+    server.start(mismatched_root=candidate)
+    request(client, "POST", collection(owner) + "?filename=mismatch.pdf", 500, data, error="INTERNAL_ERROR")
+    assert query(db, "SELECT count(*) FROM labtrack.file") == "1"
+    assert not artifacts(candidate / "objects")
+
+
 if __name__ == "__main__":
-    if len(sys.argv) > 2 or not __debug__:
+    pairing = len(sys.argv) == 3 and sys.argv[1] == "--check-binding"
+    if (len(sys.argv) > 2 and not pairing) or not __debug__:
         sys.exit("usage: tools/test-run tools/test-files [RUST_TEST_EXECUTABLE] (Python assertions enabled)")
     db, origin = identity["lease_config"]()
-    server = Server(test_executable(), origin)
+    binary = Path(sys.argv[2]).resolve(strict=True) if pairing else test_executable()
+    server = Server(binary, origin)
     try:
-        server.start()
-        exercise(db, Path(os.environ["LABTRACK_UPLOAD_DIR"]), server)
-        print("verified protected files, rollback and restart", server.sha, origin)
+        root = Path(os.environ["LABTRACK_UPLOAD_DIR"])
+        if pairing:
+            check_mismatched_root(db, root, server, json.load(sys.stdin))
+            print("verified file root binding", server.sha, origin)
+        else:
+            server.start()
+            exercise(db, root, server)
+            child_env = os.environ.copy()
+            del child_env["LABTRACK_DATABASE_URL"]
+            subprocess.run([Path(__file__).with_name("test-run"), Path(__file__).resolve(),
+                            "--check-binding", server.binary], input=binding_sample(db, root), env=child_env, check=True)
+            print("verified protected files, rollback and restart", server.sha, origin)
     finally:
         server.stop()

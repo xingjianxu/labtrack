@@ -3,8 +3,10 @@ use crate::api::{ApiError, ApiResult};
 use anyhow::{Context, Result, ensure};
 use axum::body::Body;
 use futures_util::StreamExt;
+use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use sqlx::{PgConnection, PgPool};
+use std::io::Read;
 use std::{
     collections::{HashMap, HashSet},
     env,
@@ -14,10 +16,18 @@ use std::{
     path::{Path, PathBuf},
     sync::Arc,
 };
+use tempfile::NamedTempFile;
 use tokio::io::AsyncWriteExt;
 use uuid::Uuid;
 
 const GC_LOCK: i64 = 0x4c545f46494c45;
+
+#[derive(Debug, Serialize, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+struct Binding {
+    database_id: Uuid,
+    root_id: Uuid,
+}
 
 struct Storage {
     root: PathBuf,
@@ -53,6 +63,7 @@ impl Store {
                 "文件子目录必须是独立目录"
             );
         }
+        File::open(&root)?.sync_all()?;
         for (key, policy) in &policies {
             let (domain, purpose) = key.split_once('.').context("文件用途应为 domain.purpose")?;
             ensure!(
@@ -119,14 +130,140 @@ impl Store {
         .await?
     }
 
+    fn marker(&self) -> Result<Option<Binding>> {
+        let file = match OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+            .open(self.0.root.join(".files-identity"))
+        {
+            Ok(f) => f,
+            Err(e) if e.kind() == io::ErrorKind::NotFound => return Ok(None),
+            Err(e) => return Err(e.into()),
+        };
+        ensure!(file.metadata()?.is_file(), "文件根目录标识无效");
+        let mut data = Vec::new();
+        file.take(257).read_to_end(&mut data)?;
+        ensure!(data.len() <= 256, "文件根目录标识无效");
+        Ok(Some(serde_json::from_slice(&data)?))
+    }
+
+    fn write_marker(&self, binding: &Binding) -> Result<()> {
+        let mut temporary = NamedTempFile::new_in(&self.0.root)?;
+        serde_json::to_writer(&mut temporary, binding)?;
+        temporary.as_file().sync_all()?;
+        temporary.persist_noclobber(self.0.root.join(".files-identity"))?;
+        Ok(())
+    }
+
+    /// Caller holds the exclusive filesystem lock. Serialize root selection across all
+    /// processes sharing this DB, even if a misconfigured process uses a different path.
+    async fn bind(&self, db: &mut PgConnection) -> Result<()> {
+        let (database_id, registered): (Uuid, Option<Uuid>) = sqlx::query_as(
+            "SELECT database_id,root_id FROM labtrack.file_store WHERE singleton FOR UPDATE",
+        )
+        .fetch_one(&mut *db)
+        .await?;
+        let marker = self.marker()?;
+        if let Some(root_id) = registered {
+            ensure!(
+                marker
+                    == Some(Binding {
+                        database_id,
+                        root_id
+                    }),
+                "数据库与文件根目录不匹配"
+            );
+            return Ok(());
+        }
+        let has_files: bool = sqlx::query_scalar("SELECT EXISTS(SELECT FROM labtrack.file)")
+            .fetch_one(&mut *db)
+            .await?;
+        ensure!(!has_files, "已有文件记录的数据库需要原有根目录标识");
+        for dir in ["objects", "staging"] {
+            ensure!(
+                fs::read_dir(self.0.root.join(dir))?.next().is_none(),
+                "不能登记已有文件的未知根目录"
+            );
+        }
+        let root_id = match marker {
+            // The marker was fsynced before the previous transaction could commit.
+            Some(marker) => {
+                ensure!(
+                    marker.database_id == database_id,
+                    "文件根目录属于其他数据库"
+                );
+                marker.root_id
+            }
+            None => {
+                let root_id = Uuid::new_v4();
+                self.write_marker(&Binding {
+                    database_id,
+                    root_id,
+                })?;
+                root_id
+            }
+        };
+        // Also sync a marker recovered from an interrupted earlier bootstrap.
+        File::open(&self.0.root)?.sync_all()?;
+        sqlx::query("UPDATE labtrack.file_store SET root_id=$1 WHERE singleton")
+            .bind(root_id)
+            .execute(db)
+            .await?;
+        Ok(())
+    }
+
+    async fn matches_database(&self, db: &mut PgConnection) -> Result<bool> {
+        let Some(marker) = self.marker()? else {
+            return Ok(false);
+        };
+        Ok(sqlx::query_scalar("SELECT EXISTS(SELECT FROM labtrack.file_store WHERE singleton AND database_id=$1 AND root_id=$2)")
+            .bind(marker.database_id).bind(marker.root_id).fetch_one(db).await?)
+    }
+
+    pub(super) async fn verify(&self, db: &mut PgConnection) -> ApiResult<()> {
+        if self
+            .matches_database(db)
+            .await
+            .map_err(|_| ApiError::internal())?
+        {
+            Ok(())
+        } else {
+            Err(ApiError::internal())
+        }
+    }
+
+    async fn upload_lock(&self, pool: &PgPool) -> Result<File> {
+        let shared = self.lock(false).await?;
+        if self.matches_database(&mut *pool.acquire().await?).await? {
+            return Ok(shared);
+        }
+        drop(shared);
+        {
+            let _exclusive = self.lock(true).await?;
+            let mut tx = pool.begin().await?;
+            self.bind(&mut tx).await?;
+            tx.commit().await?;
+        }
+        let shared = self.lock(false).await?;
+        ensure!(
+            self.matches_database(&mut *pool.acquire().await?).await?,
+            "数据库与文件根目录不匹配"
+        );
+        Ok(shared)
+    }
+
     pub(super) async fn receive(
         &self,
+        pool: &PgPool,
         body: Body,
         limit: i64,
         mime: &str,
         declared: Option<u64>,
     ) -> ApiResult<Staged> {
-        let lock = self.lock(false).await.map_err(|_| ApiError::internal())?;
+        let lock = self
+            .upload_lock(pool)
+            .await
+            .map_err(|_| ApiError::internal())?;
         let key = Uuid::new_v4();
         let stage = self.0.root.join("staging").join(key.to_string());
         let file = OpenOptions::new()
@@ -231,6 +368,7 @@ impl Store {
             .bind(GC_LOCK)
             .execute(&mut *tx)
             .await?;
+        self.bind(&mut tx).await?;
         let keys: Vec<Uuid> = sqlx::query_scalar("SELECT storage_key FROM labtrack.file")
             .fetch_all(&mut *tx)
             .await?;

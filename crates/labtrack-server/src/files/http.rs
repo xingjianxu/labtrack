@@ -181,11 +181,12 @@ async fn write_file(
     }
     let mut staged = state
         .store
-        .receive(body, policy.max_bytes, &mime, declared)
+        .receive(&state.app.pool, body, policy.max_bytes, &mime, declared)
         .await?;
     state.store.publish(&mut staged)?;
     let mut tx = state.app.pool.begin().await?;
     Store::publishing(&mut tx).await?;
+    state.store.verify(&mut tx).await?;
     let p = writer(&mut tx, &headers).await?;
     let adapter = authorized(&state.store, &mut tx, &p, &owner, access).await?;
     let id = Uuid::new_v4();
@@ -234,6 +235,7 @@ async fn unlink(
     let mut tx = state.app.pool.begin().await?;
     let p = writer(&mut tx, &headers).await?;
     let adapter = authorized(&state.store, &mut tx, &p, &owner, Access::Unlink(file)).await?;
+    state.store.verify(&mut tx).await?;
     adapter.change(&mut tx, &owner, Some(file), None).await?;
     audit::record(
         &mut tx,
@@ -322,6 +324,7 @@ async fn download(
         purpose: stored.purpose,
     };
     authorized(&state.store, &mut tx, &p, &owner, Access::Read(id)).await?;
+    state.store.verify(&mut tx).await?;
     let file = state
         .store
         .open(stored.storage_key, stored.byte_length)

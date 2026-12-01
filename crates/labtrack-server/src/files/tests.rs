@@ -82,7 +82,13 @@ async fn lease_server() -> Result<()> {
     ensure!(run_id.len() == 32 && run_id.bytes().all(|b| b.is_ascii_hexdigit()));
     let root = PathBuf::from("/data/labtrack/test").join(&run_id);
     let uploads = PathBuf::from(env::var("LABTRACK_UPLOAD_DIR")?).canonicalize()?;
-    ensure!(uploads == root.join("uploads"));
+    let mismatched = env::var_os("LABTRACK_TEST_MISMATCHED_STORE").is_some();
+    let expected = if mismatched {
+        root.join("output/pair-check")
+    } else {
+        root.join("uploads")
+    };
+    ensure!(uploads == expected);
     let bind: SocketAddr = env::var("LABTRACK_BIND")?.parse()?;
     ensure!(bind.ip().is_loopback() && (15102..=15109).contains(&bind.port()));
     let public = env::var("LABTRACK_PUBLIC_URL")?;
@@ -119,7 +125,14 @@ async fn lease_server() -> Result<()> {
     .await?;
     let registry = Registry::default().with("fixture", "material", Arc::new(Fixture));
     let store = Store::from_env(registry)?;
-    store.recover(&pool).await?;
+    if mismatched {
+        ensure!(
+            store.recover(&pool).await.is_err(),
+            "recovery accepted a mismatched root"
+        );
+    } else {
+        store.recover(&pool).await?;
+    }
     let web = PathBuf::from(env::var("LABTRACK_WEB_DIR")?);
     let app = crate::router(pool, web, Settings::new(&public)?, store);
     axum::serve(tokio::net::TcpListener::bind(bind).await?, app).await?;

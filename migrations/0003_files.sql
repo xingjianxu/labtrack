@@ -1,3 +1,10 @@
+CREATE TABLE labtrack.file_store (
+    singleton boolean PRIMARY KEY DEFAULT true CHECK (singleton),
+    database_id uuid NOT NULL DEFAULT gen_random_uuid(),
+    root_id uuid
+);
+INSERT INTO labtrack.file_store DEFAULT VALUES;
+
 CREATE TABLE labtrack.file (
     id uuid PRIMARY KEY,
     storage_key uuid NOT NULL UNIQUE,
