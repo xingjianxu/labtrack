@@ -1,20 +1,22 @@
 import * as React from "react";
 import { Alert, Button, Card, Form, Input, Result, Title } from "@bixlab/mtone";
 import { api, errorMessage, originHeader } from "../../api";
+import { useSession } from "../../auth";
 import { navigate, useRoute } from "../../router";
 
-function parseSetupFragment(hash: string): { personId: string; token: string } | null {
+function parseSetupFragment(hash: string, reset: boolean): { personId: string; token: string } | null {
   const raw = hash.startsWith("#") ? hash.slice(1) : hash;
   const params = new URLSearchParams(raw);
   const personId = params.get("personId")?.trim() ?? "";
   const token = params.get("token")?.trim() ?? "";
-  if (!personId || !token) return null;
+  if ((!reset && !personId) || !token) return null;
   return { personId, token };
 }
 
-export function SetPasswordPage() {
+export function SetPasswordPage({ reset = false }: { reset?: boolean }) {
   const { hash } = useRoute();
-  const setup = React.useMemo(() => parseSetupFragment(hash), [hash]);
+  const { refreshSession } = useSession();
+  const setup = React.useMemo(() => parseSetupFragment(hash, reset), [hash, reset]);
   const [password, setPassword] = React.useState("");
   const [confirm, setConfirm] = React.useState("");
   const [submitting, setSubmitting] = React.useState(false);
@@ -38,12 +40,15 @@ export function SetPasswordPage() {
     }
     setSubmitting(true);
     try {
-      const res = await api.POST("/api/password-setup", {
+      const res = reset ? await api.POST("/api/password-resets", {
+        params: { header: originHeader() }, body: { token: setup.token, newPassword: password },
+      }) : await api.POST("/api/password-setup", {
         params: { header: originHeader() },
         body: { personId: setup.personId, token: setup.token, password },
       });
       if (res.response.status === 204) {
-        window.history.replaceState(null, "", "/set-password");
+        window.history.replaceState(null, "", reset ? "/reset-password" : "/set-password");
+        if (reset) await refreshSession();
         setDone(true);
       } else {
         setError(errorMessage(res.error, "设密失败"));
@@ -77,7 +82,7 @@ export function SetPasswordPage() {
         className="lt-auth-card"
         title={
           <Title level={3} style={{ margin: 0 }}>
-            设置初始密码
+            {reset ? "重置密码" : "设置初始密码"}
           </Title>
         }
       >

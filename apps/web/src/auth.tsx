@@ -9,6 +9,8 @@ export interface RuntimeStatus {
 interface SessionContextValue {
   session: SessionInfo | null;
   loading: boolean;
+  invalidSwitch: boolean;
+  restore: () => Promise<void>;
   runtime: RuntimeStatus;
   refreshSession: () => Promise<SessionInfo | null>;
   setSession: React.Dispatch<React.SetStateAction<SessionInfo | null>>;
@@ -19,11 +21,13 @@ const SessionContext = React.createContext<SessionContextValue | null>(null);
 
 export function SessionProvider({ children }: { children: React.ReactNode }) {
   const [session, setSession] = React.useState<SessionInfo | null>(null);
+  const [invalidSwitch, setInvalidSwitch] = React.useState(false);
   const [loading, setLoading] = React.useState(true);
   const [runtime, setRuntime] = React.useState<RuntimeStatus>({ sha: null, healthy: null });
 
   const refreshSession = React.useCallback(async (): Promise<SessionInfo | null> => {
     const res = await api.GET("/api/session");
+    setInvalidSwitch(res.error?.code === "IMPERSONATION_INVALID");
     if (res.data) {
       const next = res.data as SessionInfo;
       setSession(next);
@@ -54,14 +58,46 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     };
   }, [refreshSession, refreshRuntime]);
 
+  React.useEffect(() => {
+    const middleware = {
+      async onResponse({ response }: { response: Response }) {
+        if (response.status === 401 || response.status === 403) {
+          const error = await response.clone().json().catch(() => null);
+          if (error?.code === "UNAUTHENTICATED" || error?.code === "IMPERSONATION_INVALID") {
+            setSession(null);
+            setInvalidSwitch(error.code === "IMPERSONATION_INVALID");
+          }
+        }
+      },
+    };
+    api.use(middleware);
+    return () => api.eject(middleware);
+  }, []);
+
+  const restore = React.useCallback(async () => {
+    const res = await api.DELETE("/api/session/impersonation", { params: { header: originHeader() } });
+    if (res.data) {
+      setSession(res.data);
+      setInvalidSwitch(false);
+    } else {
+      throw new Error(res.error?.message ?? "退出切换失败");
+    }
+  }, []);
+
+  React.useEffect(() => {
+    const refresh = () => { void refreshSession(); };
+    window.addEventListener("focus", refresh);
+    return () => window.removeEventListener("focus", refresh);
+  }, [refreshSession]);
+
   const logout = React.useCallback(async () => {
     await api.DELETE("/api/session", { params: { header: originHeader() } });
     setSession(null);
   }, []);
 
   const value = React.useMemo(
-    () => ({ session, loading, runtime, refreshSession, setSession, logout }),
-    [session, loading, runtime, refreshSession, logout],
+    () => ({ session, loading, invalidSwitch, restore, runtime, refreshSession, setSession, logout }),
+    [session, loading, invalidSwitch, restore, runtime, refreshSession, logout],
   );
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;

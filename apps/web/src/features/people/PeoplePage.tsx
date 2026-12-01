@@ -1,3 +1,4 @@
+import { navigate } from "../../router";
 import * as React from "react";
 import {
   Alert,
@@ -352,7 +353,7 @@ export function PeoplePage() {
                         <td>
                           {person.account ? (
                             <div className="lt-row">
-                              <Tag tone="processing">已开户</Tag>
+                              <Tag tone={person.account.enabled === false ? "neutral" : "processing"}>{person.account.enabled === false ? "已禁用" : "已开户"}</Tag>
                               {person.account.roles.map((r) => (
                                 <Tag key={r} tone="info">
                                   {ROLE_LABELS[r]}
@@ -378,6 +379,9 @@ export function PeoplePage() {
                               >
                                 开户
                               </Button>
+                            )}
+                            {person.account && (
+                              <Button size="sm" variant="outline" onClick={() => navigate(`/people/${person.id}/account`)}>账号管理</Button>
                             )}
                             {person.actions.includes("manage_roles") && (
                               <Button

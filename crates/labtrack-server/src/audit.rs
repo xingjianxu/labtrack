@@ -3,6 +3,7 @@ use serde_json::Value;
 use sqlx::PgConnection;
 use uuid::Uuid;
 
+#[derive(Clone, Copy, PartialEq, Eq)]
 pub struct Actors {
     pub real: Uuid,
     pub effective: Uuid,

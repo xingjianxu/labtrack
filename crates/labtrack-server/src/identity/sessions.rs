@@ -20,7 +20,7 @@ struct Session<'a> {
     access: &'static str,
 }
 
-fn session(p: &Principal) -> Response {
+pub(super) fn session(p: &Principal) -> Response {
     Json(Session {
         real: &p.real,
         effective: &p.effective,
@@ -73,23 +73,24 @@ pub async fn login(State(app): State<App>, Body(input): Body<Login>) -> ApiResul
     if input.password.is_empty() {
         return Err(ApiError::invalid());
     }
-    let credential: Option<(Uuid, String)> = sqlx::query_as(
-        "SELECT id,password_hash FROM labtrack.account
-        WHERE login_email=$1 AND enabled AND password_hash IS NOT NULL",
+    let credential: Option<(Uuid, Option<String>)> = sqlx::query_as(
+        "SELECT id,CASE WHEN enabled THEN password_hash END FROM labtrack.account
+        WHERE login_email=$1",
     )
     .bind(normalized)
     .fetch_optional(&app.pool)
     .await?;
     let hash = credential
         .as_ref()
-        .map_or(credentials::DUMMY_HASH, |(_, hash)| hash.as_str());
+        .and_then(|(_, hash)| hash.as_deref())
+        .unwrap_or(credentials::DUMMY_HASH);
     let verified = credentials::verify(input.password, hash.to_owned()).await?;
     let Some((id, encoded)) = credential else {
         return denied(&app, None).await;
     };
-    if !verified {
+    let Some(encoded) = encoded.filter(|_| verified) else {
         return denied(&app, Some(id)).await;
-    }
+    };
     let mut tx = app.write().await?;
     let current: Option<String> = sqlx::query_scalar("SELECT password_hash FROM labtrack.account WHERE id=$1 AND enabled AND password_hash IS NOT NULL")
         .bind(id).fetch_optional(&mut *tx).await?;
@@ -133,16 +134,19 @@ pub async fn login(State(app): State<App>, Body(input): Body<Login>) -> ApiResul
 
 pub async fn logout(State(app): State<App>, headers: HeaderMap) -> ApiResult<Response> {
     let mut tx = app.write().await?;
-    let p = Principal::load(&mut tx, &headers).await?;
+    let (p, target, _) = Principal::bound_session(&mut tx, &headers).await?;
     sqlx::query("DELETE FROM labtrack.identity_session WHERE token_hash=$1")
         .bind(&p.digest)
         .execute(&mut *tx)
         .await?;
     audit::record(
         &mut tx,
-        Some(p.actors()),
+        Some(Actors {
+            real: p.real.account_id,
+            effective: target.unwrap_or(p.real.account_id),
+        }),
         "logout",
-        Some(p.effective.account_id),
+        Some(p.real.account_id),
         "success",
         json!({}),
     )

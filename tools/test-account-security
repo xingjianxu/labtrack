@@ -1,0 +1,300 @@
+#!/usr/bin/env -S python3 -B
+"""Verify account lifecycle and audit against this run's isolated service."""
+
+from concurrent.futures import ThreadPoolExecutor
+import os
+import json
+from http.client import HTTPConnection
+from pathlib import Path
+import runpy
+import secrets
+import sys
+from urllib.parse import urlsplit, parse_qs
+from host_db import query
+
+identity = runpy.run_path(str(Path(__file__).with_name("test-identity")))
+Client = identity["Client"]
+db, origin = identity["lease_config"]()
+binary = Path(sys.argv[1] if len(sys.argv) > 1 else "bin/labtrack-server").resolve(strict=True)
+switch = "session/impersonation"
+
+
+def credential(opened, email):
+    password = secrets.token_urlsafe(24)
+    client = Client(origin)
+    client.request(
+        "POST",
+        "password-setup",
+        identity["setup_payload"](opened, password, origin),
+        status=204,
+    )
+    client.request("POST", "session", {"email": email, "password": password})
+    return client, password
+
+
+def account(kind, name, fields=None):
+    person = identity["create"](admin, name, kind, **(fields or {}))
+    email = name + "@example.test"
+    opened = identity["open_account"](admin, person, email)
+    client, password = credential(opened, email)
+    return person["id"], opened["account"]["id"], client, password
+
+
+report = runpy.run_path(str(Path(__file__).with_name("test-meeting-report")))
+os.environ["LABTRACK_FILE_POLICIES"] = json.dumps(
+    {"presentation.slides": {"maxBytes": 65536, "mediaTypes": ["application/pdf"]}}
+)
+with identity["running"](binary, origin) as sha:
+    email = "owner@example.test"
+    owner = identity["bootstrap"](binary, "--new", "管理员", email)
+    admin, admin_password = credential(owner, email)
+    admin_id = owner["account"]["id"]
+    other_admin = Client(origin)
+    other_admin.request("POST", "session", {"email": email, "password": admin_password})
+    pid, aid, student, password = account(
+        "student",
+        "student",
+        {
+            "studentNumber": "X26",
+            "degree": "master",
+            "enrollmentMonth": "2026-09",
+            "phone": "13900000001",
+            "homeAddress": "保密地址",
+        },
+    )
+    prefix = "admin/accounts/" + aid
+    request = {"targetAccountId": aid}
+    teacher_pid, teacher_id, teacher, _ = account("advisor", "teacher")
+    meeting = teacher.request(
+        "POST",
+        "meetings",
+        {"heldDate": "2026-12-01", "title": "审计组会", "attendeeIds": [teacher_pid]},
+        status=201,
+    )
+    meeting = teacher.request(
+        "POST",
+        f"meetings/{meeting['id']}/presentations",
+        {"presenterId": pid, "kind": "work"},
+        status=201,
+    )
+    presentation = meeting["presentations"][0]["id"]
+    notes = f"presentations/{presentation}/advisor-notes"
+    admin.request("GET", notes, status=403)
+    admin.request("POST", switch, {"targetAccountId": teacher_id})
+    admin.request("PUT", notes + "/me", {"content": "导师保密正文"})
+    admin.request("DELETE", switch)
+    switched = admin.request("POST", switch, request)
+    assert switched["real"]["accountId"] == admin_id and switched["effective"]["accountId"] == aid
+    assert other_admin.request("GET", "session")["effective"]["accountId"] == admin_id
+    admin.request("GET", notes, status=403)
+    pdf = report["make_pdf"]("security")
+    uploaded, _ = report["raw_request"](
+        admin,
+        "POST",
+        f"/api/file-owners/presentation/{presentation}/slides/files?filename=slides.pdf",
+        201,
+        pdf,
+    )
+    file_id = json.loads(uploaded)["id"]
+    admin.request("GET", "admin/audit", status=403)
+    admin.request("POST", switch, request, status=403)
+    admin.request(
+        "PUT",
+        "me/password",
+        {"currentPassword": password, "newPassword": "example-only"},
+        status=403,
+    )
+    admin.request(
+        "POST",
+        "password-resets",
+        {"token": "sample", "newPassword": "example-only"},
+        status=403,
+    )
+    admin.request(
+        "POST",
+        "password-setup",
+        {"token": "sample", "personId": pid, "password": "example-only"},
+        status=403,
+    )
+    contact = admin.request("GET", "people/" + pid)
+    admin.request("PATCH", "me/contact", {"version": contact["version"], "phone": "13900000009"})
+
+    def audit(path):
+        return other_admin.request("GET", "admin/audit?" + path)
+
+    filtered = audit(f"kind=operation&result=success&realAccountId={admin_id}&effectiveAccountId={aid}")
+    assert any(e["action"] == "update_contact" for e in filtered["items"])
+    assert any(e["action"] == "file_upload" for e in filtered["items"])
+    assert any(
+        e["action"] == "save_advisor_note"
+        for e in audit(f"effectiveAccountId={teacher_id}&realAccountId={admin_id}")["items"]
+    )
+    assert audit(f"result=denied&effectiveAccountId={aid}&realAccountId={admin_id}")["items"]
+    assert "导师保密正文" not in query(db, "SELECT string_agg(details::text,' ') FROM labtrack.audit_event")
+    assert admin.request("DELETE", switch)["real"] == admin.request("GET", "session")["effective"]
+    admin.request("POST", switch, {"targetAccountId": admin_id}, status=403)
+    # A request started as a student must not finish writing as the administrator.
+    admin.request("POST", switch, request)
+    host = urlsplit(origin)
+    connection = HTTPConnection(host.hostname, host.port, timeout=8)
+    fixture = runpy.run_path(str(Path(__file__).with_name("test-files")))
+    try:
+        connection.putrequest(
+            "POST", f"/api/file-owners/presentation/{presentation}/slides/files?filename=pending.pdf"
+        )
+        connection.putheader("Origin", origin)
+        connection.putheader("Cookie", "labtrack_session=" + next(iter(admin.cookies)).value)
+        connection.putheader("Content-Type", "application/pdf")
+        connection.putheader("Content-Length", str(len(pdf)))
+        connection.endheaders(pdf[:32])
+        staging = Path(os.environ["LABTRACK_UPLOAD_DIR"]) / "staging"
+        fixture["wait_for"]("pending upload", lambda: any(staging.iterdir()))
+        admin.request("DELETE", switch)
+        connection.send(pdf[32:])
+        with connection.getresponse() as response:
+            assert response.status == 403
+    finally:
+        connection.close()
+    assert query(db, "SELECT count(*) FROM labtrack.file WHERE filename='pending.pdf'") == "0"
+
+    def invalidated():
+        for method, path, body in [
+            ("GET", "session", None),
+            ("GET", "meetings", None),
+            ("POST", "people", {"name": "无效代办", "kind": "staff"}),
+            ("GET", "files/" + file_id, None),
+        ]:
+            admin.request(method, path, body, status=403, code="IMPERSONATION_INVALID")
+        assert admin.request("DELETE", switch)["real"]["accountId"] == admin_id
+
+    def version():
+        return other_admin.request("GET", "people/" + pid)["account"]["version"]
+
+    admin.request("POST", switch, request)
+    other_admin.request("DELETE", prefix + "/sessions", status=204)
+    invalidated()
+    student.request("GET", "session", status=401)
+    admin.request("POST", switch, request)
+    other_admin.request("PUT", prefix + "/status", {"enabled": False, "version": version()})
+    invalidated()
+    student.request(
+        "POST",
+        "session",
+        {"email": "student@example.test", "password": password},
+        status=401,
+    )
+    admin.request("POST", switch, request, status=403)
+    admin.request(
+        "PUT",
+        prefix + "/status",
+        {"enabled": True, "version": version() - 1},
+        status=409,
+    )
+    admin.request("PUT", prefix + "/status", {"enabled": True, "version": version()})
+    admin.request(
+        "PUT",
+        "admin/accounts/" + admin_id + "/status",
+        {"enabled": False, "version": owner["account"]["version"]},
+        status=409,
+        code="ACCOUNT_PROTECTED",
+    )
+    admin.request("POST", switch, request)
+    other_admin.request("PUT", prefix + "/roles/admin?version=" + str(version()))
+    invalidated()
+    admin.request("POST", switch, request, status=403)
+    other_admin.request("DELETE", prefix + "/roles/admin?version=" + str(version()))
+    for update, restore in [
+        (
+            f"UPDATE labtrack.person SET in_group=false WHERE id='{owner['personId']}'",
+            f"UPDATE labtrack.person SET in_group=true WHERE id='{owner['personId']}'",
+        ),
+        (
+            f"DELETE FROM labtrack.account_role WHERE account_id='{admin_id}' AND role='admin'",
+            f"INSERT INTO labtrack.account_role VALUES ('{admin_id}','admin')",
+        ),
+    ]:
+        admin.request("POST", switch, request)
+        query(db, update)
+        invalidated()
+        query(db, restore)
+
+    query(db, f"UPDATE labtrack.person SET in_group=false WHERE id='{pid}'")
+    assert admin.request("POST", switch, request)["access"] == "departed_read_only"
+    admin.request("GET", "files/" + file_id, status=404)
+    admin.request("DELETE", switch)
+    login_body = {"email": "student@example.test", "password": password}
+    second = Client(origin)
+    for browser in (student, second):
+        browser.request("POST", "session", login_body)
+    new_password = secrets.token_urlsafe(24)
+    student.request(
+        "PUT",
+        "me/password",
+        {"currentPassword": "incorrect", "newPassword": new_password},
+        status=403,
+    )
+    second.request("GET", "session")
+    student.request(
+        "PUT",
+        "me/password",
+        {"currentPassword": password, "newPassword": new_password},
+        status=204,
+    )
+    second.request("GET", "session", status=401)
+    assert student.request("GET", "session")["access"] == "departed_read_only"
+
+    def issue():
+        link = urlsplit(admin.request("POST", prefix + "/password-resets", status=201)["resetUrl"])
+        assert (
+            link.scheme + "://" + link.netloc == origin and link.path == "/reset-password" and not link.query
+        )
+        return {
+            "token": parse_qs(link.fragment)["token"][0],
+            "newPassword": secrets.token_urlsafe(24),
+        }
+
+    old, active = issue(), issue()
+    second.request("POST", "password-resets", old, status=409)
+    query(db, "UPDATE labtrack.password_reset SET expires_at=now()")
+    second.request("POST", "password-resets", active, status=409)
+    active = issue()
+
+    def redeem(i):
+        client = Client(origin)
+        client.request("POST", "password-resets", active, status=(204, 409))
+        return client.status
+
+    with ThreadPoolExecutor(2) as pool:
+        assert sorted(pool.map(redeem, range(2))) == [204, 409]
+    student.request("GET", "session", status=401)
+    student.request("POST", "session", {**login_body, "password": active["newPassword"]})
+    student.request("POST", "session", login_body, status=401)
+    assert audit("kind=login&result=denied&targetId=" + aid)["items"]
+    page = audit("limit=1")
+    next_page = audit("beforeId=" + page["nextBeforeId"] + "&limit=1")
+    assert int(next_page["items"][0]["id"]) < int(page["items"][0]["id"])
+    assert audit("from=2090-01-01T00:00:00Z")["items"] == []
+    for path in [
+        "limit=0",
+        "beforeId=-1",
+        "kind=bad",
+        "from=2026-01-01T00:00:00Z&until=2025-01-01T00:00:00Z",
+    ]:
+        other_admin.request("GET", "admin/audit?" + path, status=422)
+    _, pending_id, pending, pending_pw = account("student", "pending")
+    admin.request("PUT", f"admin/accounts/{pending_id}/roles/admin?version=1")
+    pending.request("POST", switch, request, status=403, code="PROFILE_REQUIRED")
+    pending.request(
+        "PUT",
+        "me/password",
+        {"currentPassword": pending_pw, "newPassword": new_password},
+        status=403,
+        code="PROFILE_REQUIRED",
+    )
+    admin.request("POST", switch, request)
+    other_admin.request("DELETE", f"admin/accounts/{admin_id}/sessions", status=204)
+    for client in (admin, other_admin):
+        client.request("GET", "meetings", status=401)
+        client.request("POST", "people", {"name": "已撤销", "kind": "staff"}, status=401)
+        client.request("DELETE", switch, status=401)
+print("verified account lifecycle, dual identities, audit and revocation", sha, origin)
