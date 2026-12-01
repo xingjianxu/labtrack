@@ -5,7 +5,7 @@
 ## 接手顺序
 
 1. 读[开发准则](../../AGENTS.md)、本页、所领卡引用的[业务规则](../business.md)和[架构](../architecture.md)。
-2. 由协调者核验[仓库启动条件](../development-workflow.md#bootstrap)，先取真实 Issue 编号，再建正式卡和 Worktree。卡片的英文 slug 不是 Issue 号。所有实施任务当前待启动；本轮文档交付不构成建单、提交或实施授权。
+2. 由协调者核验[仓库启动条件](../development-workflow.md#bootstrap)，先取真实 Issue 编号，再建正式卡和 Worktree。卡片的英文 slug 不是 Issue 号。各卡领取、合并和验收状态见[任务索引](../tasks/README.md)及对应 Issue。
 3. 从[宿主运行基础卡](../tasks/README.md#host-runtime)开始，按[实施任务索引](../tasks/README.md)的顺序领取并追踪各卡进度。优先交付可独立验收的非 UI 任务，再接入业务界面。实际开工取决于卡内直接前置与共享文件的写入安排。
 4. 改变业务结果时在业务规则维护唯一口径，变更跨域实现决定时更新架构，单卡实施细节和验收维护在该卡。计划索引管理生命周期，Issue 记录进度，PR 记录本轮验证。
 

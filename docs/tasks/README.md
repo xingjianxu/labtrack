@@ -1,6 +1,6 @@
 # 实施任务索引
 
-**里程碑进度：已验收 0 / 24 张任务卡，基础批次 3 张卡已取得 GitHub Issue 编号。** 协调者在批次复核时根据各卡的验收记录更新此处汇总。每个批次的交付目标见[里程碑计划](../plans/rebuild-v1.md)。
+**里程碑进度：已验收 3 / 24 张任务卡。** 非 UI 基础批次已完成共享开发验收。参见[运行基础 #1](https://github.com/xingjianxu/labtrack/issues/1#issuecomment-7310057175)、[身份服务 #2](https://github.com/xingjianxu/labtrack/issues/2#issuecomment-7310610433)和[受控文件 #3](https://github.com/xingjianxu/labtrack/issues/3#issuecomment-7311169848)。 协调者在批次复核时根据各卡的验收记录更新此处汇总。每个批次的交付目标见[里程碑计划](../plans/rebuild-v1.md)。
 
 内部 ID 仅供个人引用。取得正式编号、移动卡片或调整顺序时沿用原 ID。领取、依赖、分支、Worktree、提交与 PR 均使用正式的 GitHub Issue 编号。
 
