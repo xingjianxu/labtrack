@@ -665,6 +665,164 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 按当前权限列出任务
+         * @description 在组导师和管理员读取全组任务。在组学生读取当前分配给本人的任务。最近变更的任务排在前面。
+         */
+        get: operations["listTasks"];
+        put?: never;
+        /**
+         * 导师或管理员交办任务，学生自建任务
+         * @description 导师或管理员须选择一名账号已开通并启用的在组学生。尚未设密或补齐资料的学生可入选。
+         *     学生省略执行人或填写本人，选其他执行人时返回 403。
+         *     新任务的初始状态为待开始，省略优先级时使用中等优先级。
+         *     创建与事件、通知一并提交。每次实际操作广播给除操作者外、账号已启用的全体在组导师。
+         *     交办及导师或管理员进行的任务变更另提醒执行人，同一事件对同一账号只发一条。
+         */
+        post: operations["createTask"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tasks/{taskId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                taskId: components["parameters"]["TaskId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * 读取任务详情和时间线
+         * @description 以当前执行人及当前权限授权。其他学生请求此任务时返回 404。
+         */
+        get: operations["getTask"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * 编辑任务资料
+         * @description 导师和管理员可修改标题、说明、优先级和截止日期。
+         *     学生仅可修改本人自建、仍分配给本人且未完成任务的标题、说明与优先级，提交截止日期返回 403。
+         *     省略字段保留原值，截止日期填 null 表示清除。状态和执行人由独立操作管理。
+         *     提交值与当前值相同且操作获权时返回当前详情，不追加事件或通知，也不递增版本。
+         *     确有变更但版本过旧时返回 409。实际修改记录事件并派发通知。
+         */
+        patch: operations["updateTask"];
+        trace?: never;
+    };
+    "/api/tasks/{taskId}/status": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                taskId: components["parameters"]["TaskId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 开始、提交、撤回、退回或验收任务
+         * @description 在组导师或管理员可以切换至任一其他状态，可附备注。
+         *     学生须为当前执行人，且只能提交下列流转。仅兼任秘书不增加验收权限。
+         *
+         *     | 学生当前状态 | 可到达状态 |
+         *     | --- | --- |
+         *     | not_started 或 returned | in_progress、pending_review |
+         *     | in_progress | pending_review |
+         *     | pending_review | in_progress |
+         *     | completed | 无 |
+         *
+         *     学生提交备注或导师或管理员专属的目标状态时返回 403。可由学生设置的目标
+         *     与当前状态不匹配时返回 409 INVALID_TASK_TRANSITION。
+         *     操作获权且目标已是当前状态时直接返回详情，重试不更改备注、完成时间或版本，也不追加事件或通知。
+         *     有实际变更时检查版本，进入完成态写入完成时间，离开完成态清空完成时间。
+         *     状态、时间线和收件记录同事务提交。任何拒绝均不改变这些记录。
+         */
+        post: operations["changeTaskStatus"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/notifications": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 读取本人通知与未读计数
+         * @description 最新通知排在前面，含已读和未读。仅返回当前有效账号的收件记录。
+         *     来源须按当前权限重新授权。失去来源访问权后仅保留不含私密内容的通知提示，来源为 null。
+         *     通过历史链接打开来源时，来源接口仍按当前权限鉴权。
+         */
+        get: operations["listMyNotifications"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/notifications/{notificationId}/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                notificationId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * 将本人一条通知标为已读
+         * @description 首次操作写入已读时间，重试保留原时间。其他账号的通知返回 404。
+         */
+        put: operations["markMyNotificationRead"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/notifications/read-all": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * 将本人通知全部标为已读
+         * @description 只更新当前账号的未读收件记录，不改变业务对象、审批或待办。
+         */
+        put: operations["markAllMyNotificationsRead"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
@@ -934,6 +1092,82 @@ export interface components {
             from: components["schemas"]["MeetingDate"] | null;
             to: components["schemas"]["MeetingDate"] | null;
             members: components["schemas"]["MemberMeetingStats"][];
+        };
+        /** @description 去除首尾空白后须非空。 */
+        TaskTitle: string;
+        /** @enum {string} */
+        TaskPriority: "low" | "medium" | "high";
+        /** Format: date */
+        TaskDueDate: string | null;
+        /** @enum {string} */
+        TaskStatus: "not_started" | "in_progress" | "pending_review" | "returned" | "completed";
+        TaskPermissions: {
+            edit: boolean;
+            editDueDate: boolean;
+            /** @description 按当前状态可发起的实际流转。 */
+            transitions: components["schemas"]["TaskStatus"][];
+        };
+        TaskView: {
+            /** Format: uuid */
+            id: string;
+            title: components["schemas"]["TaskTitle"];
+            description: string;
+            priority: components["schemas"]["TaskPriority"];
+            dueDate: components["schemas"]["TaskDueDate"];
+            status: components["schemas"]["TaskStatus"];
+            /** Format: date-time */
+            completedAt: string | null;
+            /** @description 按服务配置的业务时区计算。任务未完成且当前日期晚于截止日期时为 true。 */
+            overdue: boolean;
+            createdBy: components["schemas"]["PersonRef"];
+            assignee: components["schemas"]["PersonRef"];
+            /** Format: date-time */
+            updatedAt: string;
+            version: components["schemas"]["Revision"];
+            permissions: components["schemas"]["TaskPermissions"];
+        };
+        TaskEvent: {
+            /** Format: uuid */
+            id: string;
+            /** @enum {string} */
+            kind: "created" | "updated" | "status_changed";
+            actor: components["schemas"]["PersonRef"];
+            /** @description 事件发生时的执行人，用于追溯和活动归属。 */
+            assignee: components["schemas"]["PersonRef"];
+            /** Format: date-time */
+            occurredAt: string;
+            /** @description 创建事件为 null。 */
+            beforeStatus: components["schemas"]["TaskStatus"] | null;
+            afterStatus: components["schemas"]["TaskStatus"];
+            /** @description 编辑任务资料时实际变更的字段。 */
+            changedFields: ("title" | "description" | "priority" | "dueDate")[];
+            note: string | null;
+        };
+        TaskDetail: {
+            task: components["schemas"]["TaskView"];
+            timeline: components["schemas"]["TaskEvent"][];
+        };
+        NotificationSource: {
+            /** @enum {string} */
+            kind: "task";
+            /** Format: uuid */
+            id: string;
+        };
+        NotificationView: {
+            /** Format: uuid */
+            id: string;
+            /** @description 可安全直接展示的操作提示。 */
+            message: string;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            readAt: string | null;
+            source: components["schemas"]["NotificationSource"] | null;
+        };
+        UnreadCount: number;
+        NotificationInbox: {
+            items: components["schemas"]["NotificationView"][];
+            unreadCount: components["schemas"]["UnreadCount"];
         };
     };
     responses: {
@@ -1251,6 +1485,31 @@ export interface components {
                 "application/json": components["schemas"]["PresentationDetail"];
             };
         };
+        /** @description 当前任务与按事件写入先后排列的时间线。 */
+        TaskDetail: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["TaskDetail"];
+            };
+        };
+        /** @description 写入后本人的未读条数。 */
+        UnreadCount: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "unreadCount": 0
+                 *     }
+                 */
+                "application/json": {
+                    unreadCount: components["schemas"]["UnreadCount"];
+                };
+            };
+        };
     };
     parameters: {
         /**
@@ -1273,6 +1532,7 @@ export interface components {
         MeetingId: string;
         PresentationId: string;
         QaId: string;
+        TaskId: string;
     };
     requestBodies: {
         /** @description 原始文件字节；Content-Type 声明该文件的具体 MIME 类型，允许的类型和长度上限来自归属、用途的环境配置。浏览器直接发送 File 或 Blob 作为请求体。 */
@@ -2758,6 +3018,321 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             422: components["responses"]["InvalidFields"];
+        };
+    };
+    listTasks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 可见任务及当前身份可执行的操作。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskView"][];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    createTask: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    title: components["schemas"]["TaskTitle"];
+                    /** @default  */
+                    description?: string;
+                    /** @default medium */
+                    priority?: components["schemas"]["TaskPriority"];
+                    dueDate?: components["schemas"]["TaskDueDate"];
+                    assigneeId?: components["schemas"]["PersonId"];
+                };
+            };
+        };
+        responses: {
+            /** @description 已创建任务及首条事件。 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "task": {
+                     *         "id": "532b7e93-af36-48f3-b0be-397b2dbd514b",
+                     *         "title": "整理实验记录",
+                     *         "description": "",
+                     *         "priority": "medium",
+                     *         "dueDate": "2026-12-08",
+                     *         "status": "not_started",
+                     *         "completedAt": null,
+                     *         "overdue": false,
+                     *         "createdBy": {
+                     *           "id": "dbeaeddb-80eb-4221-b305-3b7ca898e042",
+                     *           "name": "周文"
+                     *         },
+                     *         "assignee": {
+                     *           "id": "7e20680e-e8f4-4a08-a3ba-f3c4d318f721",
+                     *           "name": "林宁"
+                     *         },
+                     *         "updatedAt": "2026-12-01T10:00:00Z",
+                     *         "version": 1,
+                     *         "permissions": {
+                     *           "edit": true,
+                     *           "editDueDate": true,
+                     *           "transitions": [
+                     *             "in_progress",
+                     *             "pending_review",
+                     *             "returned",
+                     *             "completed"
+                     *           ]
+                     *         }
+                     *       },
+                     *       "timeline": [
+                     *         {
+                     *           "id": "a645f68f-3bb3-42d4-8026-60f34c252484",
+                     *           "kind": "created",
+                     *           "actor": {
+                     *             "id": "dbeaeddb-80eb-4221-b305-3b7ca898e042",
+                     *             "name": "周文"
+                     *           },
+                     *           "assignee": {
+                     *             "id": "7e20680e-e8f4-4a08-a3ba-f3c4d318f721",
+                     *             "name": "林宁"
+                     *           },
+                     *           "occurredAt": "2026-12-01T10:00:00Z",
+                     *           "beforeStatus": null,
+                     *           "afterStatus": "not_started",
+                     *           "changedFields": [],
+                     *           "note": null
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["TaskDetail"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description 字段无效，或执行人不存在、已离组、未开户或账号禁用。拒绝时不写任务、事件或通知。 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    getTask: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                taskId: components["parameters"]["TaskId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["TaskDetail"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    updateTask: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path: {
+                taskId: components["parameters"]["TaskId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    version: components["schemas"]["Revision"];
+                    title?: components["schemas"]["TaskTitle"];
+                    description?: string;
+                    priority?: components["schemas"]["TaskPriority"];
+                    dueDate?: components["schemas"]["TaskDueDate"];
+                };
+            };
+        };
+        responses: {
+            200: components["responses"]["TaskDetail"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["VersionConflict"];
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    changeTaskStatus: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path: {
+                taskId: components["parameters"]["TaskId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    version: components["schemas"]["Revision"];
+                    status: components["schemas"]["TaskStatus"];
+                    /** @description 导师或管理员的可选流转备注。 */
+                    note?: string;
+                };
+            };
+        };
+        responses: {
+            200: components["responses"]["TaskDetail"];
+            401: components["responses"]["Unauthorized"];
+            /** @description 当前身份不能执行此操作。仅兼任秘书的学生尝试验收也返回 FORBIDDEN。 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: components["responses"]["NotFound"];
+            /** @description 版本过旧或当前状态不支持请求的流转。 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    listMyNotifications: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 本人的收件记录及未读总数。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "unreadCount": 1,
+                     *       "items": [
+                     *         {
+                     *           "id": "27698073-ca98-43d6-8c2b-1b70b396a136",
+                     *           "message": "任务待验收",
+                     *           "createdAt": "2026-12-01T11:00:00Z",
+                     *           "readAt": null,
+                     *           "source": {
+                     *             "kind": "task",
+                     *             "id": "532b7e93-af36-48f3-b0be-397b2dbd514b"
+                     *           }
+                     *         },
+                     *         {
+                     *           "id": "025d266b-d75d-4717-ad1a-8d651c4a5232",
+                     *           "message": "任务已转派",
+                     *           "createdAt": "2026-11-30T11:00:00Z",
+                     *           "readAt": "2026-11-30T12:00:00Z",
+                     *           "source": null
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["NotificationInbox"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    markMyNotificationRead: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path: {
+                notificationId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["UnreadCount"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    markAllMyNotificationsRead: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["UnreadCount"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
         };
     };
 }

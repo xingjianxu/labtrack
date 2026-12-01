@@ -1,0 +1,287 @@
+tasks:
+  get:
+    operationId: listTasks
+    summary: 按当前权限列出任务
+    description: 在组导师和管理员读取全组任务。在组学生读取当前分配给本人的任务。最近变更的任务排在前面。
+    responses:
+      '200':
+        description: 可见任务及当前身份可执行的操作。
+        content:
+          application/json:
+            schema: {type: array, items: {$ref: '#/schemas/TaskView'}}
+      '401': {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
+      '403': {$ref: '../openapi.yaml#/components/responses/Forbidden'}
+  post:
+    operationId: createTask
+    summary: 导师或管理员交办任务，学生自建任务
+    description: |
+      导师或管理员须选择一名账号已开通并启用的在组学生。尚未设密或补齐资料的学生可入选。
+      学生省略执行人或填写本人，选其他执行人时返回 403。
+      新任务的初始状态为待开始，省略优先级时使用中等优先级。
+      创建与事件、通知一并提交。每次实际操作广播给除操作者外、账号已启用的全体在组导师。
+      交办及导师或管理员进行的任务变更另提醒执行人，同一事件对同一账号只发一条。
+    parameters:
+      - {$ref: '../openapi.yaml#/components/parameters/Origin'}
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [title]
+            properties:
+              title: {$ref: '#/schemas/TaskTitle'}
+              description: {type: string, default: ''}
+              priority:
+                $ref: '#/schemas/TaskPriority'
+                default: medium
+              dueDate: {$ref: '#/schemas/TaskDueDate'}
+              assigneeId: {$ref: '../openapi.yaml#/components/schemas/PersonId'}
+          examples:
+            assigned:
+              value: {title: 整理实验记录, dueDate: '2026-12-08', assigneeId: 7e20680e-e8f4-4a08-a3ba-f3c4d318f721}
+            selfCreated:
+              value: {title: 复现实验, description: 记录用于复现的参数}
+    responses:
+      '201':
+        description: 已创建任务及首条事件。
+        content:
+          application/json:
+            schema: {$ref: '#/schemas/TaskDetail'}
+            example:
+              task:
+                id: 532b7e93-af36-48f3-b0be-397b2dbd514b
+                title: 整理实验记录
+                description: ''
+                priority: medium
+                dueDate: '2026-12-08'
+                status: not_started
+                completedAt: null
+                overdue: false
+                createdBy: {id: dbeaeddb-80eb-4221-b305-3b7ca898e042, name: 周文}
+                assignee: {id: 7e20680e-e8f4-4a08-a3ba-f3c4d318f721, name: 林宁}
+                updatedAt: '2026-12-01T10:00:00Z'
+                version: 1
+                permissions: {edit: true, editDueDate: true, transitions: [in_progress, pending_review, returned, completed]}
+              timeline:
+                - id: a645f68f-3bb3-42d4-8026-60f34c252484
+                  kind: created
+                  actor: {id: dbeaeddb-80eb-4221-b305-3b7ca898e042, name: 周文}
+                  assignee: {id: 7e20680e-e8f4-4a08-a3ba-f3c4d318f721, name: 林宁}
+                  occurredAt: '2026-12-01T10:00:00Z'
+                  beforeStatus: null
+                  afterStatus: not_started
+                  changedFields: []
+                  note: null
+      '401': {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
+      '403': {$ref: '../openapi.yaml#/components/responses/Forbidden'}
+      '422':
+        description: 字段无效，或执行人不存在、已离组、未开户或账号禁用。拒绝时不写任务、事件或通知。
+        content:
+          application/json:
+            schema: {$ref: '../openapi.yaml#/components/schemas/ApiError'}
+            examples:
+              candidate: {value: {code: ASSIGNEE_INELIGIBLE, message: 请选择已开户且账号启用的在组学生}}
+              fields: {value: {code: INVALID_FIELDS, message: 请核对填写的字段}}
+task:
+  parameters:
+    - {$ref: '#/parameters/TaskId'}
+  get:
+    operationId: getTask
+    summary: 读取任务详情和时间线
+    description: 以当前执行人及当前权限授权。其他学生请求此任务时返回 404。
+    responses:
+      '200': {$ref: '#/responses/TaskDetail'}
+      '401': {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
+      '403': {$ref: '../openapi.yaml#/components/responses/Forbidden'}
+      '404': {$ref: '../openapi.yaml#/components/responses/NotFound'}
+  patch:
+    operationId: updateTask
+    summary: 编辑任务资料
+    description: |
+      导师和管理员可修改标题、说明、优先级和截止日期。
+      学生仅可修改本人自建、仍分配给本人且未完成任务的标题、说明与优先级，提交截止日期返回 403。
+      省略字段保留原值，截止日期填 null 表示清除。状态和执行人由独立操作管理。
+      提交值与当前值相同且操作获权时返回当前详情，不追加事件或通知，也不递增版本。
+      确有变更但版本过旧时返回 409。实际修改记录事件并派发通知。
+    parameters:
+      - {$ref: '../openapi.yaml#/components/parameters/Origin'}
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            minProperties: 2
+            required: [version]
+            properties:
+              version: {$ref: '../openapi.yaml#/components/schemas/Revision'}
+              title: {$ref: '#/schemas/TaskTitle'}
+              description: {type: string}
+              priority: {$ref: '#/schemas/TaskPriority'}
+              dueDate: {$ref: '#/schemas/TaskDueDate'}
+          examples:
+            editDetails: {value: {version: 1, title: 整理实验与复现记录, priority: high}}
+            clearDueDate: {value: {version: 2, dueDate: null}}
+    responses:
+      '200': {$ref: '#/responses/TaskDetail'}
+      '401': {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
+      '403': {$ref: '../openapi.yaml#/components/responses/Forbidden'}
+      '404': {$ref: '../openapi.yaml#/components/responses/NotFound'}
+      '409': {$ref: '../openapi.yaml#/components/responses/VersionConflict'}
+      '422': {$ref: '../openapi.yaml#/components/responses/InvalidFields'}
+status:
+  parameters:
+    - {$ref: '#/parameters/TaskId'}
+  post:
+    operationId: changeTaskStatus
+    summary: 开始、提交、撤回、退回或验收任务
+    description: |
+      在组导师或管理员可以切换至任一其他状态，可附备注。
+      学生须为当前执行人，且只能提交下列流转。仅兼任秘书不增加验收权限。
+
+      | 学生当前状态 | 可到达状态 |
+      | --- | --- |
+      | not_started 或 returned | in_progress、pending_review |
+      | in_progress | pending_review |
+      | pending_review | in_progress |
+      | completed | 无 |
+
+      学生提交备注或导师或管理员专属的目标状态时返回 403。可由学生设置的目标
+      与当前状态不匹配时返回 409 INVALID_TASK_TRANSITION。
+      操作获权且目标已是当前状态时直接返回详情，重试不更改备注、完成时间或版本，也不追加事件或通知。
+      有实际变更时检查版本，进入完成态写入完成时间，离开完成态清空完成时间。
+      状态、时间线和收件记录同事务提交。任何拒绝均不改变这些记录。
+    parameters:
+      - {$ref: '../openapi.yaml#/components/parameters/Origin'}
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [version, status]
+            properties:
+              version: {$ref: '../openapi.yaml#/components/schemas/Revision'}
+              status: {$ref: '#/schemas/TaskStatus'}
+              note:
+                type: string
+                description: 导师或管理员的可选流转备注。
+          examples:
+            submit: {value: {version: 1, status: pending_review}}
+            return: {value: {version: 2, status: returned, note: 补齐对照组的实验记录}}
+            complete: {value: {version: 4, status: completed}}
+    responses:
+      '200': {$ref: '#/responses/TaskDetail'}
+      '401': {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
+      '403':
+        description: 当前身份不能执行此操作。仅兼任秘书的学生尝试验收也返回 FORBIDDEN。
+        content:
+          application/json:
+            schema: {$ref: '../openapi.yaml#/components/schemas/ApiError'}
+            examples:
+              permission: {value: {code: FORBIDDEN, message: 无权执行此操作}}
+              firstLogin: {value: {code: PROFILE_REQUIRED, message: 请先补齐本人资料}}
+              origin: {value: {code: ORIGIN_DENIED, message: 请求来源无效}}
+      '404': {$ref: '../openapi.yaml#/components/responses/NotFound'}
+      '409':
+        description: 版本过旧或当前状态不支持请求的流转。
+        content:
+          application/json:
+            schema: {$ref: '../openapi.yaml#/components/schemas/ApiError'}
+            examples:
+              stale: {value: {code: STALE_VERSION, message: 记录已更新，请刷新}}
+              transition: {value: {code: INVALID_TASK_TRANSITION, message: 当前任务状态不允许此操作}}
+      '422': {$ref: '../openapi.yaml#/components/responses/InvalidFields'}
+parameters:
+  TaskId:
+    in: path
+    name: taskId
+    required: true
+    schema: {type: string, format: uuid}
+responses:
+  TaskDetail:
+    description: 当前任务与按事件写入先后排列的时间线。
+    content:
+      application/json:
+        schema: {$ref: '#/schemas/TaskDetail'}
+schemas:
+  TaskTitle:
+    type: string
+    minLength: 1
+    description: 去除首尾空白后须非空。
+  TaskPriority:
+    type: string
+    enum: [low, medium, high]
+  TaskStatus:
+    type: string
+    enum: [not_started, in_progress, pending_review, returned, completed]
+  TaskDueDate:
+    type: [string, 'null']
+    format: date
+  TaskPermissions:
+    type: object
+    additionalProperties: false
+    required: [edit, editDueDate, transitions]
+    properties:
+      edit: {type: boolean}
+      editDueDate: {type: boolean}
+      transitions:
+        type: array
+        uniqueItems: true
+        description: 按当前状态可发起的实际流转。
+        items: {$ref: '#/schemas/TaskStatus'}
+  TaskView:
+    type: object
+    additionalProperties: false
+    required: [id, title, description, priority, dueDate, status, completedAt, overdue, createdBy, assignee, updatedAt, version, permissions]
+    properties:
+      id: {type: string, format: uuid}
+      title: {$ref: '#/schemas/TaskTitle'}
+      description: {type: string}
+      priority: {$ref: '#/schemas/TaskPriority'}
+      dueDate: {$ref: '#/schemas/TaskDueDate'}
+      status: {$ref: '#/schemas/TaskStatus'}
+      completedAt: {type: [string, 'null'], format: date-time}
+      overdue:
+        type: boolean
+        description: 按服务配置的业务时区计算。任务未完成且当前日期晚于截止日期时为 true。
+      createdBy: {$ref: './people.yaml#/schemas/PersonRef'}
+      assignee: {$ref: './people.yaml#/schemas/PersonRef'}
+      updatedAt: {type: string, format: date-time}
+      version: {$ref: '../openapi.yaml#/components/schemas/Revision'}
+      permissions: {$ref: '#/schemas/TaskPermissions'}
+  TaskEvent:
+    type: object
+    additionalProperties: false
+    required: [id, kind, actor, assignee, occurredAt, beforeStatus, afterStatus, changedFields, note]
+    properties:
+      id: {type: string, format: uuid}
+      kind: {type: string, enum: [created, updated, status_changed]}
+      actor: {$ref: './people.yaml#/schemas/PersonRef'}
+      assignee:
+        $ref: './people.yaml#/schemas/PersonRef'
+        description: 事件发生时的执行人，用于追溯和活动归属。
+      occurredAt: {type: string, format: date-time}
+      beforeStatus:
+        oneOf:
+          - {$ref: '#/schemas/TaskStatus'}
+          - {type: 'null'}
+        description: 创建事件为 null。
+      afterStatus: {$ref: '#/schemas/TaskStatus'}
+      changedFields:
+        type: array
+        uniqueItems: true
+        description: 编辑任务资料时实际变更的字段。
+        items: {type: string, enum: [title, description, priority, dueDate]}
+      note: {type: [string, 'null']}
+  TaskDetail:
+    type: object
+    additionalProperties: false
+    required: [task, timeline]
+    properties:
+      task: {$ref: '#/schemas/TaskView'}
+      timeline: {type: array, items: {$ref: '#/schemas/TaskEvent'}}
