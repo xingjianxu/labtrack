@@ -45,7 +45,7 @@ pub struct Open {
     email: String,
 }
 
-async fn issue_link(
+pub(super) async fn issue_link(
     app: &App,
     db: &mut PgConnection,
     id: Uuid,
@@ -54,7 +54,7 @@ async fn issue_link(
     let token = credentials::token()?;
     let expires = sqlx::query_scalar("INSERT INTO labtrack.password_setup(token_hash,account_id,expires_at)
         VALUES($1,$2,clock_timestamp()+make_interval(secs => $3::int)) ON CONFLICT (account_id)
-        DO UPDATE SET token_hash=excluded.token_hash, expires_at=excluded.expires_at, consumed_at=NULL RETURNING expires_at")
+        DO UPDATE SET token_hash=excluded.token_hash, expires_at=excluded.expires_at, consumed_at=NULL, revoked_at=NULL RETURNING expires_at")
         .bind(credentials::digest(&token)).bind(id).bind(app.settings.setup_seconds).fetch_one(db).await?;
     let mut url = app
         .settings
@@ -157,7 +157,7 @@ pub async fn set_password(
     super::passwords::allow_link(&mut tx, &headers).await?;
     // Reject dead links before running Argon2, then consume under the same transaction as the password.
     let eligible: bool = sqlx::query_scalar("SELECT EXISTS(SELECT FROM labtrack.password_setup s JOIN labtrack.account a ON a.id=s.account_id
-        WHERE s.token_hash=$1 AND a.person_id=$2 AND a.enabled AND a.password_hash IS NULL AND s.consumed_at IS NULL AND s.expires_at>clock_timestamp())")
+        WHERE s.token_hash=$1 AND a.person_id=$2 AND a.enabled AND a.password_hash IS NULL AND s.consumed_at IS NULL AND s.revoked_at IS NULL AND s.expires_at>clock_timestamp())")
         .bind(&digest).bind(input.person_id).fetch_one(&mut *tx).await?;
     if !eligible {
         return Err(unavailable());
@@ -168,7 +168,7 @@ pub async fn set_password(
     super::passwords::allow_link(&mut tx, &headers).await?;
     let id: Uuid = sqlx::query_scalar("UPDATE labtrack.password_setup s SET consumed_at=clock_timestamp()
         FROM labtrack.account a WHERE s.token_hash=$1 AND s.account_id=a.id AND a.person_id=$2
-        AND a.enabled AND a.password_hash IS NULL AND s.consumed_at IS NULL AND s.expires_at>clock_timestamp() RETURNING a.id")
+        AND a.enabled AND a.password_hash IS NULL AND s.consumed_at IS NULL AND s.revoked_at IS NULL AND s.expires_at>clock_timestamp() RETURNING a.id")
         .bind(digest).bind(input.person_id).fetch_optional(&mut *tx).await?.ok_or_else(unavailable)?;
     sqlx::query("UPDATE labtrack.account SET password_hash=$1 WHERE id=$2")
         .bind(hash)
@@ -271,7 +271,7 @@ pub async fn bootstrap_admin(app: App, args: Vec<String>) -> Result<()> {
     let mut tx = app.write().await.map_err(cli_error)?;
     let exists:bool=sqlx::query_scalar("SELECT EXISTS(SELECT FROM labtrack.account a JOIN labtrack.person p ON p.id=a.person_id
         JOIN labtrack.account_role r ON r.account_id=a.id WHERE a.enabled AND p.in_group AND p.profile_complete AND r.role='admin'
-        AND (a.password_hash IS NOT NULL OR EXISTS(SELECT FROM labtrack.password_setup s WHERE s.account_id=a.id AND s.consumed_at IS NULL AND s.expires_at>clock_timestamp())))")
+        AND (a.password_hash IS NOT NULL OR EXISTS(SELECT FROM labtrack.password_setup s WHERE s.account_id=a.id AND s.consumed_at IS NULL AND s.revoked_at IS NULL AND s.expires_at>clock_timestamp())))")
         .fetch_one(&mut *tx).await?;
     ensure!(!exists, "已有可用的在组管理员");
     let (person, email) = match args.as_slice() {

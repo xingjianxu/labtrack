@@ -13,7 +13,7 @@ function parseSetupFragment(hash: string, reset: boolean): { personId: string; t
   return { personId, token };
 }
 
-export function SetPasswordPage({ reset = false }: { reset?: boolean }) {
+export function SetPasswordPage({ reset = false, invitation = false }: { reset?: boolean; invitation?: boolean }) {
   const { hash } = useRoute();
   const { refreshSession } = useSession();
   const setup = React.useMemo(() => parseSetupFragment(hash, reset), [hash, reset]);
@@ -42,17 +42,19 @@ export function SetPasswordPage({ reset = false }: { reset?: boolean }) {
     try {
       const res = reset ? await api.POST("/api/password-resets", {
         params: { header: originHeader() }, body: { token: setup.token, newPassword: password },
-      }) : await api.POST("/api/password-setup", {
+      }) : await api.POST(invitation ? "/api/invitations/accept" : "/api/password-setup", {
         params: { header: originHeader() },
         body: { personId: setup.personId, token: setup.token, password },
       });
       if (res.response.status === 204) {
-        window.history.replaceState(null, "", reset ? "/reset-password" : "/set-password");
+        window.history.replaceState(null, "", window.location.pathname);
         if (reset) await refreshSession();
         setDone(true);
       } else {
         setError(errorMessage(res.error, "设密失败"));
       }
+    } catch {
+      setError("无法提交，请稍后重试");
     } finally {
       setSubmitting(false);
     }
@@ -82,7 +84,7 @@ export function SetPasswordPage({ reset = false }: { reset?: boolean }) {
         className="lt-auth-card"
         title={
           <Title level={3} style={{ margin: 0 }}>
-            {reset ? "重置密码" : "设置初始密码"}
+            {reset ? "重置密码" : invitation ? "接受成员邀请并设密" : "设置初始密码"}
           </Title>
         }
       >

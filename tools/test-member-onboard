@@ -1,0 +1,121 @@
+#!/usr/bin/env -S python3 -B
+"""Exercise LT-09 against the current isolated HTTP/DB lease."""
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+import runpy
+import secrets
+import sys
+from urllib.parse import parse_qs, urlsplit
+
+from host_db import query
+
+helpers = runpy.run_path(str(Path(__file__).with_name("test-meetings")))
+identity = helpers["identity"]
+Client = identity["Client"]
+INVITES = "admin/invitations"
+ACCEPT = "invitations/accept"
+BATCH = "admin/batch-accounts"
+HEADER = "person_id,name,kind,email\r\n"
+
+
+def exercise(binary, db, origin):
+    admin, _ = helpers["bootstrap_admin"](binary, origin)
+    visitor = Client(origin)
+    visitor.request("GET", INVITES, status=401)
+    a, b = [identity["create"](admin, "同名学生", "student") for _ in range(2)]
+    request = identity["opening"](b, "  Student.B@Example.test ")
+    admin.request("POST", INVITES, request, headers={"Origin": "https://invalid.test"}, status=403)
+    link = admin.request("POST", INVITES, request, status=201)
+    assert link["invitation"]["email"] == "student.b@example.test"
+    path = f"{INVITES}/{link['invitation']['id']}"
+    list_path = f"{INVITES}?personId={b['id']}"
+    assert admin.request("GET", list_path) == [link["invitation"]]
+    admin.request("POST", INVITES, request, status=409, code="INVITATION_EXISTS")
+    password = secrets.token_urlsafe(18)
+    def payload(link):
+        url = urlsplit(link["invitationUrl"])
+        assert f"{url.scheme}://{url.netloc}" == origin and url.path == "/accept-invitation"
+        fragment = parse_qs(url.fragment)
+        assert fragment["personId"] == [b["id"]]
+        return {"personId": b["id"], "token": fragment["token"][0], "password": password}
+    old = payload(link)
+    visitor.request("POST", ACCEPT, {**old, "personId": a["id"]}, status=409, code="INVITATION_UNAVAILABLE")
+    admin.request("DELETE", path, status=204)
+    visitor.request("POST", ACCEPT, old, status=409, code="INVITATION_REVOKED")
+    new = payload(admin.request("POST", path+"/reissue"))
+    visitor.request("POST", ACCEPT, old, status=409, code="INVITATION_UNAVAILABLE")
+    query(db, "UPDATE labtrack.invitation SET expires_at=now()")
+    visitor.request("POST", ACCEPT, new, status=409, code="INVITATION_EXPIRED")
+    active = payload(admin.request("POST", path+"/reissue"))
+    with ThreadPoolExecutor(2) as pool:
+        outcomes = list(pool.map(lambda _: Client(origin).request("POST", ACCEPT, active, status=(204,409)), range(2)))
+    assert outcomes.count(None) == 1 and any(x and x["code"] == "INVITATION_CONSUMED" for x in outcomes)
+    identity["login"](visitor, request["email"], password, b["id"], "complete_profile")
+    assert not admin.request("GET", f"people/{a['id']}").get("account")
+    admin.request("POST", BATCH+"/preview", {"csv": ""}, status=422, code="INVALID_FIELDS")
+    csv = HEADER + ',"张,三",advisor,first@example.test\r\n' + f"{a['id']},,student,second@example.test"
+    def preview(csv):
+        return admin.request("POST", BATCH+"/preview", {"csv":csv})
+    assert preview(csv)["valid"]
+    invalid = HEADER + ',"张\n三",advisor,First@example.test\r\n,李四,admin,FIRST@example.test'
+    report = preview(invalid)
+    assert not report["valid"] and len(next(r for r in report["rows"] if r["line"] == 4)["errors"]) >= 2
+    for malformed in [HEADER + ',"unclosed,student,a@example.test', HEADER + ',a"b,student,a@example.test', HEADER]:
+        assert not preview(malformed)["valid"]
+    pending = admin.request("POST", INVITES, identity["opening"](a, "future@example.test"), status=201)
+    bound_token = parse_qs(urlsplit(pending["invitationUrl"]).fragment)["token"][0]
+    direct = identity["open_account"](admin, a, "direct@example.test")
+    visitor.request("POST", ACCEPT, {"personId": a["id"], "token": bound_token, "password": password},
+                    status=409, code="PERSON_ACCOUNT_EXISTS")
+    assert admin.request("GET", f"{INVITES}?personId={a['id']}")[0]["status"] == "unavailable"
+    failed = admin.request("POST", BATCH, {"csv":csv}, status=422, code="BATCH_INVALID")
+    assert failed["report"]["rows"][1]["line"] == 3
+    assert query(db, "SELECT count(*) FROM labtrack.person WHERE name='张,三'") == "0"
+    csv = csv.replace(a["id"]+",,", ",同名学生,")
+    rows = admin.request("POST", BATCH, {"csv":csv}, status=201)["accounts"]
+    assert len(rows) == 2 and rows[0]["email"] == "first@example.test"
+    tokens = []
+    for item in [direct, *rows]:
+        person = admin.request("GET", f"people/{item['personId']}")
+        setup = f"admin/accounts/{person['account']['id']}/password-setup"
+        assert admin.request("GET", setup) == {"status":"active","expiresAt":item["expiresAt"]}
+        old_setup = identity["setup_payload"](item, password, origin)
+        admin.request("DELETE", setup, status=204)
+        assert admin.request("GET", setup)["status"] == "revoked"
+        replacement = admin.request("POST", setup)
+        fresh = identity["setup_payload"]({**replacement,"personId":item["personId"]},password,origin)
+        Client(origin).request("POST", "password-setup", old_setup, status=409)
+        Client(origin).request("POST", "password-setup", fresh, status=204)
+        assert admin.request("GET", setup)["status"] == "consumed"
+        admin.request("POST", setup, status=409)
+        tokens.extend([old_setup["token"],fresh["token"]])
+        if "email" in item:
+            identity["login"](Client(origin), item["email"], password, item["personId"],
+                              "full" if person["kind"]=="advisor" else "complete_profile")
+    advisor = Client(origin)
+    advisor.request("POST", "session", {"email": rows[0]["email"], "password": password})
+    advisor.request("GET", INVITES, status=403)
+    advisor.request("POST", BATCH, {"csv":csv}, status=403)
+    racing = identity["create"](admin, "并发开户", "advisor")
+    invite = admin.request("POST", INVITES, identity["opening"](racing, "race@example.test"), status=201)
+    token = parse_qs(urlsplit(invite["invitationUrl"]).fragment)["token"][0]
+    with ThreadPoolExecutor(2) as pool:
+        accept = pool.submit(Client(origin).request, "POST", ACCEPT,
+                             {"personId":racing["id"],"token":token,"password":password}, status=(204,409))
+        direct = pool.submit(admin.request, "POST", "admin/accounts",
+                             identity["opening"](racing, "race.direct@example.test"), status=(201,409))
+        accepted, opened = accept.result(), direct.result()
+    assert (accepted is None) != ("setupUrl" in opened)
+    assert query(db, f"SELECT count(*) FROM labtrack.account WHERE person_id='{racing['id']}'") == "1"
+    audit = query(db, "SELECT row_to_json(e)::text FROM labtrack.audit_event e")
+    assert all(secret not in audit for secret in [password, old["token"], active["token"], *tokens])
+
+
+if __name__ == "__main__":
+    if len(sys.argv) > 2 or not __debug__:
+        sys.exit("usage: tools/test-run tools/test-member-onboard [SERVER_BINARY] (Python assertions enabled)")
+    db, origin = identity["lease_config"]()
+    binary = Path(sys.argv[1] if len(sys.argv)>1 else "bin/labtrack-server").resolve(strict=True)
+    with identity["running"](binary, origin) as sha:
+        exercise(binary, db, origin)
+    print("verified member onboarding", sha, origin)

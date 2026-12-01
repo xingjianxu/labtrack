@@ -24,6 +24,7 @@ import {
 } from "../../api";
 import { useSession } from "../../auth";
 import { navigate } from "../../router";
+import { InvitationPanel } from "./InvitationPanel";
 import { ThesisRecord } from "./ThesisRecord";
 import { PersonEditorDialog } from "./PersonEditorDialog";
 
@@ -113,6 +114,9 @@ export function PersonDetailPage({ personId }: { personId: string }) {
         {loading ? <Spinner label="加载成员档案" /> : person && (
           <Card>
             <PropertyList>
+              {person.kind !== "external" && actor?.roles.includes("admin") && (
+                <PropertyItem label="人员标识"><Text code copyable={{ text: person.id }}>{person.id}</Text></PropertyItem>
+              )}
               <PropertyItem label="类别">{KIND_LABELS[person.kind]}</PropertyItem>
               {person.kind === "external" ? (
                 <>
@@ -149,6 +153,9 @@ export function PersonDetailPage({ personId }: { personId: string }) {
         )}
         {showActions && person?.kind === "student" && (canManageGroup || person.id === actor?.personId) && (
           <ThesisRecord personId={personId} revision={revision} />
+        )}
+        {person && !loading && person.kind !== "external" && actor?.roles.includes("admin") && (
+          <InvitationPanel person={person} />
         )}
       </div>
       {edit && person && (

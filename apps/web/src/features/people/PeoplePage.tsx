@@ -192,9 +192,12 @@ export function PeoplePage() {
       title="成员名册"
       bordered={false}
       actions={canCreate && (
-        <Button variant="solid" tone="accent" onClick={() => setCreateOpen(true)}>
-          {canManageGroup ? "新建人员" : "补建外部作者"}
-        </Button>
+        <div className="lt-row">
+          {actor?.roles.includes("admin") && <Button onClick={() => navigate("/people/batch-accounts")}>批量开户</Button>}
+          <Button variant="solid" tone="accent" onClick={() => setCreateOpen(true)}>
+            {canManageGroup ? "新建人员" : "补建外部作者"}
+          </Button>
+        </div>
       )}
     >
       <div className="lt-stack">
