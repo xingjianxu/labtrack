@@ -2,6 +2,7 @@ import * as React from "react";
 import { Spinner } from "@bixlab/mtone";
 import { WikiPage } from "./features/wiki/WikiPage";
 import { WikiDirectory } from "./features/wiki/WikiDirectory";
+import { BatchAccountsPage } from "./features/people/BatchAccountsPage";
 import { AppShell } from "./app-shell";
 import { useSession } from "./auth";
 import { CompleteProfilePage } from "./features/auth/CompleteProfilePage";
@@ -29,7 +30,7 @@ export function App() {
   const { pathname } = useRoute();
 
   React.useEffect(() => {
-    if (loading || invalidSwitch || pathname === "/set-password" || pathname === "/reset-password") return;
+    if (loading || invalidSwitch || pathname === "/set-password" || pathname === "/reset-password" || pathname === "/accept-invitation") return;
     if (!session) {
       if (pathname !== "/login") {
         navigate("/login", { replace: true });
@@ -54,8 +55,8 @@ export function App() {
   }, [loading, pathname, session, invalidSwitch]);
 
   if (invalidSwitch) return <main className="lt-auth-page"><SwitchBanner /></main>;
-  if (pathname === "/set-password" || pathname === "/reset-password") {
-    return <><SwitchBanner /><SetPasswordPage key={pathname} reset={pathname === "/reset-password"} /></>;
+  if (pathname === "/set-password" || pathname === "/reset-password" || pathname === "/accept-invitation") {
+    return <><SwitchBanner /><SetPasswordPage key={pathname} reset={pathname === "/reset-password"} invitation={pathname === "/accept-invitation"} /></>;
   }
 
   if (loading) {
@@ -90,6 +91,8 @@ export function App() {
     page = <OwnPasswordPage />;
   } else if (admin && accountMatch) {
     page = <AccountPage key={accountMatch[1]} personId={accountMatch[1]} />;
+  } else if (admin && pathname === "/people/batch-accounts") {
+    page = <BatchAccountsPage />;
   } else if (admin && pathname === "/audit") {
     page = <AuditPage />;
   } else if (session.access === "departed_read_only" || pathname === "/profile") {

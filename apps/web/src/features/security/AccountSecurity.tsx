@@ -2,6 +2,7 @@ import * as React from "react";
 import { Alert, Button, Card, Form, Input, Text, Title } from "@bixlab/mtone";
 import { api, errorMessage, originHeader, type PersonView } from "../../api";
 import { useSession } from "../../auth";
+import { SetupPanel } from "../people/SetupPanel";
 import { navigate } from "../../router";
 
 export function SwitchBanner() {
@@ -164,6 +165,7 @@ export function AccountPage({ personId }: { personId: string }) {
       <Title level={2}>{person?.name} 账号管理</Title>
       {error && <Alert tone="error" title={error} />}
       {notice && <Alert tone="success" title={notice} />}
+      {person && acct && <SetupPanel accountId={acct.id} enabled={Boolean(acct.enabled && person.inGroup)} />}
       {person && acct && (
         <Card title={acct.enabled ? "账号已启用" : "账号已禁用"}>
           <div className="lt-stack">

@@ -1,6 +1,7 @@
 mod accounts;
 mod audit_log;
 mod credentials;
+mod onboarding;
 mod passwords;
 mod security;
 mod sessions;
@@ -343,6 +344,7 @@ pub fn routes(app: App) -> Router {
         )
         .route("/admin/audit", get(audit_log::list))
         .route("/password-setup", post(accounts::set_password))
+        .merge(onboarding::routes())
         .merge(crate::people::routes())
         .with_state(app.clone());
     protected(routes, app)
