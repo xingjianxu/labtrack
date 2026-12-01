@@ -1,3 +1,5 @@
+mod directions;
+
 use crate::{
     api::{ApiError, ApiResult, Body, Params, Search},
     audit,
@@ -18,7 +20,12 @@ pub fn routes() -> Router<App> {
     Router::new()
         .route("/people", get(list).post(create))
         .route("/people/student-candidates", get(candidates))
-        .route("/people/{personId}", get(detail))
+        .route("/people/contributor-candidates", get(contributors))
+        .route(
+            "/people/{personId}",
+            get(detail).patch(update).delete(remove),
+        )
+        .merge(directions::routes())
         .route("/me/student-profile", get(profile).put(complete))
         .route("/me/contact", patch(contact))
 }
@@ -36,6 +43,8 @@ struct PersonView {
     degree: Option<String>,
     enrollment_month: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    affiliation: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     private: Option<DbJson<Value>>,
     // Some(JSON null) indicates an administrator is viewing an unopened record.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -50,22 +59,31 @@ async fn views(
     db: &mut PgConnection,
     p: &Principal,
     id: Option<Uuid>,
-    name: Option<&str>,
+    filter: &Filter,
 ) -> ApiResult<Vec<PersonView>> {
     let admin = p.is_admin();
-    let privileged = admin || (p.effective.in_group && p.effective.kind == "advisor");
+    let privileged = p.advisor_or_admin().is_ok();
+    let manages_external = privileged || is_secretary(p);
     // Select private and account fields only for the viewers entitled to their respective projections.
     let mut rows: Vec<PersonView> = sqlx::query_as("SELECT p.id,p.name,p.version,p.kind,p.in_group,p.advisor_id,p.direction_id,
-        p.degree,p.enrollment_month,p.profile_complete,
+        p.degree,p.enrollment_month,p.profile_complete,p.affiliation,
         CASE WHEN $2 OR p.id=$3 THEN jsonb_build_object('loginEmail',a.login_email,'studentNumber',p.student_number,
             'phone',p.phone,'homeAddress',p.home_address) END AS private,
         CASE WHEN $4 THEN CASE WHEN a.id IS NULL THEN 'null'::jsonb ELSE jsonb_build_object('id',a.id,'version',a.version,
             'enabled',a.enabled,'roles',ARRAY(SELECT role FROM labtrack.account_role WHERE account_id=a.id ORDER BY role)) END END AS account
         FROM labtrack.person p LEFT JOIN labtrack.account a ON a.person_id=p.id AND ($2 OR p.id=$3)
         WHERE ($1::uuid IS NULL OR p.id=$1) AND ($5::text IS NULL OR strpos(p.name,$5)>0)
+        AND ($6::text IS NULL OR p.kind=$6) AND ($7::bool IS NULL OR p.in_group=$7)
+        AND ($8::uuid IS NULL OR p.advisor_id=$8) AND ($9::uuid IS NULL OR p.direction_id=$9)
+        AND ($10::text IS NULL OR p.degree=$10)
         ORDER BY p.name,p.id")
-        .bind(id).bind(privileged).bind(p.effective.person_id).bind(admin).bind(name).fetch_all(db).await?;
+        .bind(id).bind(privileged).bind(p.effective.person_id).bind(admin).bind(&filter.name)
+        .bind(&filter.kind).bind(filter.in_group).bind(filter.advisor_id).bind(filter.direction_id)
+        .bind(&filter.degree).fetch_all(db).await?;
     for row in &mut rows {
+        if privileged || (row.kind == "external" && manages_external) {
+            row.actions.extend(["edit_person", "delete_person"]);
+        }
         if let Some(account) = &row.account {
             if !account.0.is_null() {
                 row.actions.push("manage_roles");
@@ -85,16 +103,27 @@ async fn views(
 }
 
 async fn view(db: &mut PgConnection, p: &Principal, id: Uuid) -> ApiResult<Json<PersonView>> {
-    views(db, p, Some(id), None)
+    views(db, p, Some(id), &Filter::default())
         .await?
         .pop()
         .map(Json)
         .ok_or_else(ApiError::missing)
 }
 
+#[derive(Default, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Filter {
+    name: Option<String>,
+    kind: Option<String>,
+    in_group: Option<bool>,
+    advisor_id: Option<Uuid>,
+    direction_id: Option<Uuid>,
+    degree: Option<String>,
+}
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
-struct Filter {
+struct NameFilter {
     name: Option<String>,
 }
 
@@ -106,9 +135,11 @@ async fn list(
     let mut tx = app.pool.begin().await?;
     let p = Principal::load(&mut tx, &headers).await?;
     p.full()?;
-    Ok(Json(
-        views(&mut tx, &p, None, filter.name.as_deref()).await?,
-    ))
+    if filter.kind.as_deref().is_some_and(|kind| !is_kind(kind)) {
+        return Err(ApiError::invalid());
+    }
+    filter.degree.as_deref().map(degree).transpose()?;
+    Ok(Json(views(&mut tx, &p, None, &filter).await?))
 }
 
 async fn detail(
@@ -146,6 +177,42 @@ async fn candidates(State(app): State<App>, headers: HeaderMap) -> ApiResult<Jso
     .fetch_all(&mut *tx)
     .await?;
     Ok(Json(rows))
+}
+
+#[derive(sqlx::FromRow, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Contributor {
+    id: Uuid,
+    name: String,
+    kind: String,
+    in_group: bool,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    affiliation: Option<String>,
+}
+
+async fn contributors(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Search(filter): Search<NameFilter>,
+) -> ApiResult<Json<Vec<Contributor>>> {
+    let mut tx = app.pool.begin().await?;
+    Principal::load(&mut tx, &headers).await?.full()?;
+    let rows = sqlx::query_as(
+        "SELECT id,name,kind,in_group,affiliation FROM labtrack.person
+        WHERE ($1::text IS NULL OR strpos(name,$1)>0) ORDER BY name,id",
+    )
+    .bind(filter.name)
+    .fetch_all(&mut *tx)
+    .await?;
+    Ok(Json(rows))
+}
+
+fn is_secretary(p: &Principal) -> bool {
+    p.access() == "full" && p.effective.roles.iter().any(|role| role == "secretary")
+}
+
+fn is_kind(kind: &str) -> bool {
+    matches!(kind, "student" | "advisor" | "staff" | "external")
 }
 
 fn text(v: &str) -> ApiResult<&str> {
@@ -187,6 +254,10 @@ struct Create {
     #[serde(default, deserialize_with = "present")]
     advisor_id: Option<Uuid>,
     #[serde(default, deserialize_with = "present")]
+    direction_id: Option<Uuid>,
+    #[serde(default, deserialize_with = "present")]
+    affiliation: Option<String>,
+    #[serde(default, deserialize_with = "present")]
     student_number: Option<String>,
     #[serde(default, deserialize_with = "present")]
     degree: Option<String>,
@@ -198,7 +269,7 @@ struct Create {
     home_address: Option<String>,
 }
 
-// Optional request properties may be absent, but the contract does not allow explicit null.
+// Deserializing T first distinguishes a missing property from one supplied with an inner null.
 fn present<'de, T: Deserialize<'de>, D: serde::Deserializer<'de>>(
     deserializer: D,
 ) -> Result<Option<T>, D::Error> {
@@ -212,31 +283,39 @@ async fn create(
 ) -> ApiResult<(StatusCode, Json<PersonView>)> {
     let mut tx = app.write().await?;
     let p = Principal::load(&mut tx, &headers).await?;
-    p.admin()?;
-    if !matches!(
-        input.kind.as_str(),
-        "student" | "advisor" | "staff" | "external"
-    ) || (input.kind != "student"
-        && (input.advisor_id.is_some()
-            || input.student_number.is_some()
-            || input.degree.is_some()
-            || input.enrollment_month.is_some()))
-    {
-        return Err(ApiError::invalid());
+    p.full()?;
+    let group_manager = p.advisor_or_admin().is_ok();
+    if !group_manager && (!is_secretary(&p) || input.kind != "external") {
+        return Err(ApiError::forbidden());
     }
-    if let Some(advisor) = input.advisor_id {
-        let valid:bool=sqlx::query_scalar("SELECT EXISTS(SELECT FROM labtrack.person WHERE id=$1 AND kind='advisor' AND in_group)")
-            .bind(advisor).fetch_one(&mut *tx).await?;
-        if !valid {
-            return Err(ApiError::invalid());
-        }
+    let school_fields = input.advisor_id.is_some()
+        || input.direction_id.is_some()
+        || input.student_number.is_some()
+        || input.degree.is_some()
+        || input.enrollment_month.is_some();
+    validate_kind_fields(&input.kind, school_fields, input.affiliation.is_some())?;
+    if !group_manager && (input.phone.is_some() || input.home_address.is_some()) {
+        return Err(ApiError::forbidden());
     }
-    let id:Uuid=sqlx::query_scalar("INSERT INTO labtrack.person(name,kind,in_group,advisor_id,student_number,degree,enrollment_month,phone,home_address)
-        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id")
-        .bind(text(&input.name)?).bind(&input.kind).bind(input.kind!="external").bind(input.advisor_id)
-        .bind(input.student_number.as_deref().map(text).transpose()?).bind(input.degree.as_deref().map(degree).transpose()?)
-        .bind(input.enrollment_month.as_deref().map(month).transpose()?).bind(input.phone.as_deref().map(text).transpose()?)
-        .bind(input.home_address.as_deref().map(text).transpose()?).fetch_one(&mut *tx).await?;
+    validate_references(&mut tx, input.advisor_id, input.direction_id).await?;
+    let id: Uuid = sqlx::query_scalar(
+        "INSERT INTO labtrack.person(name,kind,in_group,advisor_id,direction_id,affiliation,
+        student_number,degree,enrollment_month,phone,home_address)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id",
+    )
+    .bind(text(&input.name)?)
+    .bind(&input.kind)
+    .bind(input.kind != "external")
+    .bind(input.advisor_id)
+    .bind(input.direction_id)
+    .bind(input.affiliation.as_deref().map(text).transpose()?)
+    .bind(input.student_number.as_deref().map(text).transpose()?)
+    .bind(input.degree.as_deref().map(degree).transpose()?)
+    .bind(input.enrollment_month.as_deref().map(month).transpose()?)
+    .bind(input.phone.as_deref().map(text).transpose()?)
+    .bind(input.home_address.as_deref().map(text).transpose()?)
+    .fetch_one(&mut *tx)
+    .await?;
     audit::record(
         &mut tx,
         Some(p.actors()),
@@ -249,6 +328,193 @@ async fn create(
     let row = view(&mut tx, &p, id).await?;
     tx.commit().await?;
     Ok((StatusCode::CREATED, row))
+}
+
+fn validate_kind_fields(kind: &str, school_fields: bool, affiliation: bool) -> ApiResult<()> {
+    if !is_kind(kind) || (kind != "student" && school_fields) || (kind != "external" && affiliation)
+    {
+        return Err(ApiError::invalid());
+    }
+    Ok(())
+}
+
+async fn validate_references(
+    db: &mut PgConnection,
+    advisor: Option<Uuid>,
+    direction: Option<Uuid>,
+) -> ApiResult<()> {
+    if advisor.is_none() && direction.is_none() {
+        return Ok(());
+    }
+    let valid: bool = sqlx::query_scalar("SELECT
+        ($1::uuid IS NULL OR EXISTS(SELECT FROM labtrack.person WHERE id=$1 AND kind='advisor' AND in_group))
+        AND ($2::uuid IS NULL OR EXISTS(SELECT FROM labtrack.direction WHERE id=$2))")
+        .bind(advisor).bind(direction).fetch_one(db).await?;
+    if !valid {
+        return Err(ApiError::invalid());
+    }
+    Ok(())
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Update {
+    version: i64,
+    #[serde(default, deserialize_with = "present")]
+    name: Option<String>,
+    #[serde(default, deserialize_with = "present")]
+    advisor_id: Option<Option<Uuid>>,
+    #[serde(default, deserialize_with = "present")]
+    direction_id: Option<Option<Uuid>>,
+    #[serde(default, deserialize_with = "present")]
+    affiliation: Option<Option<String>>,
+    #[serde(default, deserialize_with = "present")]
+    student_number: Option<String>,
+    #[serde(default, deserialize_with = "present")]
+    degree: Option<String>,
+    #[serde(default, deserialize_with = "present")]
+    enrollment_month: Option<String>,
+    #[serde(default, deserialize_with = "present")]
+    phone: Option<String>,
+    #[serde(default, deserialize_with = "present")]
+    home_address: Option<String>,
+}
+
+async fn editable_person(
+    db: &mut PgConnection,
+    p: &Principal,
+    id: Uuid,
+    version: i64,
+) -> ApiResult<String> {
+    p.full()?;
+    let group_manager = p.advisor_or_admin().is_ok();
+    if !group_manager && !is_secretary(p) {
+        return Err(ApiError::forbidden());
+    }
+    let (kind, current): (String, i64) =
+        sqlx::query_as("SELECT kind,version FROM labtrack.person WHERE id=$1 FOR UPDATE")
+            .bind(id)
+            .fetch_optional(db)
+            .await?
+            .ok_or_else(ApiError::missing)?;
+    if !group_manager && kind != "external" {
+        return Err(ApiError::forbidden());
+    }
+    if version < 1 {
+        return Err(ApiError::invalid());
+    }
+    if version != current {
+        return Err(ApiError::stale());
+    }
+    Ok(kind)
+}
+
+async fn update(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Params(id): Params<Uuid>,
+    Body(input): Body<Update>,
+) -> ApiResult<Json<PersonView>> {
+    let mut tx = app.write().await?;
+    let p = Principal::load(&mut tx, &headers).await?;
+    let kind = editable_person(&mut tx, &p, id, input.version).await?;
+    let school_fields = input.advisor_id.is_some()
+        || input.direction_id.is_some()
+        || input.student_number.is_some()
+        || input.degree.is_some()
+        || input.enrollment_month.is_some();
+    let contact_fields = input.phone.is_some() || input.home_address.is_some();
+    if !school_fields && !contact_fields && input.name.is_none() && input.affiliation.is_none() {
+        return Err(ApiError::invalid());
+    }
+    validate_kind_fields(&kind, school_fields, input.affiliation.is_some())?;
+    if contact_fields {
+        p.advisor_or_admin()?;
+    }
+    validate_references(
+        &mut tx,
+        input.advisor_id.flatten(),
+        input.direction_id.flatten(),
+    )
+    .await?;
+    sqlx::query(
+        "UPDATE labtrack.person SET name=COALESCE($1,name),
+        advisor_id=CASE WHEN $2 THEN $3 ELSE advisor_id END,
+        direction_id=CASE WHEN $4 THEN $5 ELSE direction_id END,
+        affiliation=CASE WHEN $6 THEN $7 ELSE affiliation END,
+        student_number=COALESCE($8,student_number),degree=COALESCE($9,degree),
+        enrollment_month=COALESCE($10,enrollment_month),phone=COALESCE($11,phone),
+        home_address=COALESCE($12,home_address),version=version+1 WHERE id=$13",
+    )
+    .bind(input.name.as_deref().map(text).transpose()?)
+    .bind(input.advisor_id.is_some())
+    .bind(input.advisor_id.flatten())
+    .bind(input.direction_id.is_some())
+    .bind(input.direction_id.flatten())
+    .bind(input.affiliation.is_some())
+    .bind(
+        input
+            .affiliation
+            .as_ref()
+            .and_then(|value| value.as_deref())
+            .map(text)
+            .transpose()?,
+    )
+    .bind(input.student_number.as_deref().map(text).transpose()?)
+    .bind(input.degree.as_deref().map(degree).transpose()?)
+    .bind(input.enrollment_month.as_deref().map(month).transpose()?)
+    .bind(input.phone.as_deref().map(text).transpose()?)
+    .bind(input.home_address.as_deref().map(text).transpose()?)
+    .bind(id)
+    .execute(&mut *tx)
+    .await?;
+    audit::record(&mut tx, Some(p.actors()), "update_person", Some(id), "success",
+        json!({"version":input.version+1,"advisorChanged":input.advisor_id.is_some(),"directionChanged":input.direction_id.is_some()})).await?;
+    let row = view(&mut tx, &p, id).await?;
+    tx.commit().await?;
+    Ok(row)
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Version {
+    version: i64,
+}
+
+async fn remove(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Params(id): Params<Uuid>,
+    Search(input): Search<Version>,
+) -> ApiResult<StatusCode> {
+    let mut tx = app.write().await?;
+    let p = Principal::load(&mut tx, &headers).await?;
+    editable_person(&mut tx, &p, id, input.version).await?;
+    sqlx::query("DELETE FROM labtrack.person WHERE id=$1")
+        .bind(id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|error| {
+            if error
+                .as_database_error()
+                .is_some_and(|error| error.is_foreign_key_violation())
+            {
+                ApiError::conflict("PERSON_REFERENCED", "档案仍被引用，不可删除")
+            } else {
+                error.into()
+            }
+        })?;
+    audit::record(
+        &mut tx,
+        Some(p.actors()),
+        "delete_person",
+        Some(id),
+        "success",
+        json!({"version":input.version}),
+    )
+    .await?;
+    tx.commit().await?;
+    Ok(StatusCode::NO_CONTENT)
 }
 
 #[derive(Deserialize)]
