@@ -62,6 +62,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               >
                 项目台账
               </NavItem>
+              <NavItem active={pathname === "/evidence"} onClick={() => navigate("/evidence")}>
+                个人科研佐证
+              </NavItem>
               <NavItem
                 active={pathname === "/venues" || pathname.startsWith("/venues/")}
                 onClick={() => navigate("/venues")}
@@ -80,6 +83,11 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </NavGroup>
           )}
           <NavGroup label="账号">
+            {session?.access === "departed_read_only" && (
+              <NavItem active={pathname === "/evidence"} onClick={() => navigate("/evidence")}>
+                个人科研佐证
+              </NavItem>
+            )}
             {session?.access === "full" && (
               <NavItem active={pathname === "/notifications"} onClick={() => navigate("/notifications")}>
                 个人通知
