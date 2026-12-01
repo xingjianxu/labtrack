@@ -1,5 +1,5 @@
 use std::{
-    collections::HashSet,
+    collections::{HashMap, HashSet, hash_map::Entry},
     fs::File,
     io::{Seek, SeekFrom},
     path::Path,
@@ -14,7 +14,7 @@ use krilla::{
     surface::Surface,
     text::{Font, TextDirection},
 };
-use lopdf::{Document, Object, ObjectId, dictionary};
+use lopdf::{Dictionary, Document, Object, ObjectId, content::Content, dictionary};
 use ttf_parser::Face;
 
 pub(super) struct PdfMaterial {
@@ -170,14 +170,24 @@ fn keep_first_page(doc: &mut Document) -> Result<()> {
     let mut pages = doc.page_iter();
     let mut child = pages.next().context("PDF 没有页面")?;
     let omitted: HashSet<_> = pages.collect();
+    let page = child;
+    let mut resources = doc.get_dictionary(page)?.get(b"Resources").ok().cloned();
     let root = page_root(doc)?;
     while child != root {
         let parent = doc.get_dictionary(child)?.get(b"Parent")?.as_reference()?;
         let node = doc.get_dictionary_mut(parent)?;
+        let ancestor_resources = node.remove(b"Resources");
+        if resources.is_none() {
+            resources = ancestor_resources;
+        }
         node.set("Kids", vec![Object::Reference(child)]);
         node.set("Count", 1);
         child = parent;
     }
+    doc.get_dictionary_mut(page)?.set(
+        "Resources",
+        resources.unwrap_or_else(|| Dictionary::new().into()),
+    );
     // Internal links on the retained page can point to a discarded page.
     // Sever those references before pruning or its content would still ship.
     doc.traverse_objects(|object| {
@@ -188,7 +198,204 @@ fn keep_first_page(doc: &mut Document) -> Result<()> {
         }
     });
     doc.prune_objects();
+    prune_page_resources(doc, page)?;
+    doc.prune_objects();
     Ok(())
+}
+
+// A resource dictionary is a lookup table. Following every reference in it
+// would copy unused scans from other pages. Keep bindings used by drawing
+// operators, including those inside nested forms, patterns and appearances.
+fn prune_page_resources(doc: &mut Document, page: ObjectId) -> Result<()> {
+    let mut tables = Vec::new();
+    for object in doc.objects.values_mut() {
+        indirect_resource_tables(object, &mut doc.max_id, &mut tables)?;
+    }
+    doc.objects.extend(tables);
+    let scope = doc
+        .get_dictionary(page)?
+        .get(b"Resources")?
+        .as_reference()?;
+    let mut usage = ResourceUsage {
+        doc,
+        tables: HashMap::new(),
+        visited: HashSet::new(),
+    };
+    usage.visit(&page.into(), scope, 0)?;
+    for (id, table) in usage.tables {
+        doc.objects.insert(id, table.into());
+    }
+    Ok(())
+}
+
+// Give inline tables the same stable identity as indirect tables. Two drawn
+// objects sharing a table contribute their bindings to the same result.
+fn indirect_resource_tables(
+    object: &mut Object,
+    max_id: &mut u32,
+    tables: &mut Vec<(ObjectId, Object)>,
+) -> Result<()> {
+    let dict = match object {
+        Object::Dictionary(dict) => dict,
+        Object::Stream(stream) => &mut stream.dict,
+        Object::Array(items) => {
+            for item in items {
+                indirect_resource_tables(item, max_id, tables)?;
+            }
+            return Ok(());
+        }
+        _ => return Ok(()),
+    };
+    for (name, value) in dict.iter_mut() {
+        indirect_resource_tables(value, max_id, tables)?;
+        if name == b"Resources" && matches!(value, Object::Dictionary(_)) {
+            *max_id = max_id.checked_add(1).context("PDF 对象过多")?;
+            let id = (*max_id, 0);
+            tables.push((id, std::mem::replace(value, id.into())));
+        }
+    }
+    Ok(())
+}
+
+struct ResourceUsage<'a> {
+    doc: &'a Document,
+    tables: HashMap<ObjectId, Dictionary>,
+    visited: HashSet<(ObjectId, ObjectId)>,
+}
+
+impl ResourceUsage<'_> {
+    fn retain(
+        &mut self,
+        scope: ObjectId,
+        category: &[u8],
+        name: &[u8],
+        depth: usize,
+    ) -> Result<()> {
+        let Some(value) = self
+            .doc
+            .get_dictionary(scope)?
+            .get_deref(category, self.doc)
+            .ok()
+            .and_then(|table| table.as_dict().ok())
+            .and_then(|table| table.get(name).ok())
+        else {
+            return Ok(());
+        };
+        let table = self.tables.entry(scope).or_default();
+        if !table.has(category) {
+            table.set(category, Dictionary::new());
+        }
+        let bindings = table.get_mut(category)?.as_dict_mut()?;
+        if !bindings.has(name) {
+            bindings.set(name, value.clone());
+            self.visit(value, scope, depth + 1)?;
+        }
+        Ok(())
+    }
+
+    fn content(&mut self, bytes: &[u8], scope: ObjectId, depth: usize) -> Result<()> {
+        for op in Content::decode_strict(bytes)?.operations {
+            let (category, operand): (&[u8], _) = match op.operator.as_str() {
+                "Do" => (b"XObject", op.operands.first()),
+                "Tf" => (b"Font", op.operands.first()),
+                "gs" => (b"ExtGState", op.operands.first()),
+                "CS" | "cs" => (b"ColorSpace", op.operands.first()),
+                "SCN" | "scn" => (b"Pattern", op.operands.last()),
+                "sh" => (b"Shading", op.operands.first()),
+                "BDC" | "DP" => (b"Properties", op.operands.get(1)),
+                "BI" => {
+                    if let Some(Object::Stream(image)) = op.operands.first() {
+                        self.color_spaces(&image.dict, scope, depth)?;
+                    }
+                    continue;
+                }
+                _ => continue,
+            };
+            if let Some(Object::Name(name)) = operand {
+                self.retain(scope, category, name, depth)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn color_spaces(&mut self, dict: &Dictionary, scope: ObjectId, depth: usize) -> Result<()> {
+        for key in [b"ColorSpace".as_slice(), b"CS"] {
+            if let Ok(Object::Name(name)) = dict.get_deref(key, self.doc) {
+                self.retain(scope, b"ColorSpace", name, depth)?;
+            }
+        }
+        Ok(())
+    }
+
+    fn visit(&mut self, object: &Object, inherited: ObjectId, depth: usize) -> Result<()> {
+        ensure!(depth < 256, "PDF 资源嵌套过深");
+        let (id, object) = self.doc.dereference(object)?;
+        if let Some(id) = id
+            && !self.visited.insert((id, inherited))
+        {
+            return Ok(());
+        }
+        let dict = match object {
+            Object::Dictionary(dict) => dict,
+            Object::Stream(stream) => &stream.dict,
+            Object::Array(items) => {
+                for item in items {
+                    self.visit(item, inherited, depth + 1)?;
+                }
+                return Ok(());
+            }
+            _ => return Ok(()),
+        };
+        let mut scope = inherited;
+        if let Ok(resources) = dict.get(b"Resources") {
+            scope = resources.as_reference()?;
+            if let Entry::Vacant(entry) = self.tables.entry(scope) {
+                entry.insert(Dictionary::new());
+                // Device colour operators and images implicitly consult these.
+                for name in [b"DefaultGray".as_slice(), b"DefaultRGB", b"DefaultCMYK"] {
+                    self.retain(scope, b"ColorSpace", name, depth)?;
+                }
+            }
+        }
+        self.color_spaces(dict, scope, depth)?;
+        let subtype = dict
+            .get(b"Subtype")
+            .and_then(Object::as_name)
+            .unwrap_or_default();
+        if dict.has_type(b"Page") {
+            let data = self.doc.get_page_content_with_limit(
+                id.context("PDF 页面无效")?,
+                lopdf::DEFAULT_MAX_DECOMPRESSED_SIZE,
+            )?;
+            self.content(&data, scope, depth)?;
+        } else if let Object::Stream(stream) = object
+            && (subtype == b"Form"
+                || dict.get(b"PatternType").and_then(Object::as_i64).ok() == Some(1))
+        {
+            self.content(
+                &stream.decompressed_content_with_limit(lopdf::DEFAULT_MAX_DECOMPRESSED_SIZE)?,
+                scope,
+                depth,
+            )?;
+        } else if subtype == b"Type3" {
+            let glyphs = dict.get_deref(b"CharProcs", self.doc)?.as_dict()?;
+            for (_, glyph) in glyphs.iter() {
+                let stream = self.doc.dereference(glyph)?.1.as_stream()?;
+                self.content(
+                    &stream
+                        .decompressed_content_with_limit(lopdf::DEFAULT_MAX_DECOMPRESSED_SIZE)?,
+                    scope,
+                    depth,
+                )?;
+            }
+        }
+        for (key, value) in dict.iter() {
+            if key != b"Resources" && !(key == b"Parent" && dict.has_type(b"Page")) {
+                self.visit(value, scope, depth + 1)?;
+            }
+        }
+        Ok(())
+    }
 }
 
 fn append_tree(merged: &mut Document, mut source: Document, root: ObjectId) -> Result<Object> {

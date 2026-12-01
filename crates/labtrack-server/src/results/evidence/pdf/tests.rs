@@ -155,3 +155,68 @@ fn broken_page_tree_is_rejected() {
     doc.save_to(&mut bytes).unwrap();
     assert!(validate_source(&bytes).is_err());
 }
+
+#[test]
+fn retained_forms_resolve_scan_names_in_their_own_or_inherited_resources() {
+    let mut doc = Document::load_mem(&source(&["first", "second"])).unwrap();
+    let mut image = |bytes: &[u8]| {
+        doc.add_object(Stream::new(
+            dictionary! {
+                "Type" => "XObject", "Subtype" => "Image", "Width" => 5, "Height" => 1,
+                "ColorSpace" => "DeviceRGB", "BitsPerComponent" => 8,
+            },
+            bytes.to_vec(),
+        ))
+    };
+    let kept = b"selected-scan-1";
+    let omitted = b"excluded-scan-2";
+    let another = b"another-scan--1";
+    let first = image(kept);
+    let second = image(omitted);
+    let detail = image(another);
+    let form = doc.add_object(Stream::new(
+        dictionary! {
+            "Type" => "XObject", "Subtype" => "Form",
+            "BBox" => vec![0.into(), 0.into(), 200.into(), 200.into()],
+        },
+        b"q 200 0 0 200 0 0 cm /Scan1 Do Q".to_vec(),
+    ));
+    let detail_form = doc.add_object(Stream::new(dictionary! {
+        "Type" => "XObject", "Subtype" => "Form",
+        "BBox" => vec![0.into(), 0.into(), 200.into(), 200.into()],
+        "Resources" => dictionary! { "XObject" => dictionary! { "Scan1" => detail, "Unused" => second }},
+    }, b"q 200 0 0 200 0 0 cm /Scan1 Do Q".to_vec()));
+    let resources = doc.add_object(dictionary! {
+        "XObject" => dictionary! { "Delivery" => form, "Detail" => detail_form, "Scan1" => first, "Scan2" => second },
+    });
+    let root = page_root(&doc).unwrap();
+    doc.get_dictionary_mut(root)
+        .unwrap()
+        .set("Resources", resources);
+    for (&number, &page) in &doc.get_pages() {
+        let bytes = if number == 1 {
+            b"/Delivery Do q 1 0 0 1 180 180 cm /Detail Do Q".as_slice()
+        } else {
+            b"q 200 0 0 200 0 0 cm /Scan2 Do Q"
+        };
+        let content = doc.add_object(Stream::new(dictionary! {}, bytes.to_vec()));
+        doc.get_dictionary_mut(page)
+            .unwrap()
+            .set("Contents", content);
+    }
+    keep_first_page(&mut doc).unwrap();
+    let mut bytes = Vec::new();
+    doc.save_to(&mut bytes).unwrap();
+    let reopened = Document::load_mem(&bytes).unwrap();
+    let images: Vec<_> = reopened
+        .objects
+        .values()
+        .filter_map(|obj| obj.as_stream().ok())
+        .filter(|stream| {
+            stream.dict.get(b"Subtype").and_then(Object::as_name).ok() == Some(b"Image")
+        })
+        .map(|stream| stream.decompressed_content().unwrap())
+        .collect();
+    assert_eq!(images, [kept.as_slice(), another.as_slice()]);
+    assert!(!bytes.windows(omitted.len()).any(|window| window == omitted));
+}
