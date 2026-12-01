@@ -1,5 +1,8 @@
 mod accounts;
+mod audit_log;
 mod credentials;
+mod passwords;
+mod security;
 mod sessions;
 
 pub use accounts::bootstrap_admin;
@@ -11,7 +14,7 @@ use crate::{
 use anyhow::{Context, Result, ensure};
 use axum::{
     Router,
-    extract::{Request, State},
+    extract::{MatchedPath, Request, State},
     http::{HeaderMap, Method, StatusCode, header},
     middleware::{self, Next},
     response::{IntoResponse, Response},
@@ -19,7 +22,7 @@ use axum::{
 };
 use serde::Serialize;
 use sqlx::{PgConnection, PgPool, Postgres, Transaction};
-use std::{env, sync::Arc};
+use std::{cell::Cell, env, sync::Arc};
 use url::Url;
 use uuid::Uuid;
 
@@ -28,6 +31,7 @@ pub struct Settings {
     base: Url,
     origin: String,
     setup_seconds: i32,
+    reset_seconds: i32,
     session_seconds: i32,
 }
 
@@ -57,6 +61,7 @@ impl Settings {
             origin: base.origin().ascii_serialization(),
             base,
             setup_seconds: ttl("LABTRACK_SETUP_TTL_SECONDS", 86400)?,
+            reset_seconds: ttl("LABTRACK_RESET_TTL_SECONDS", 3600)?,
             session_seconds: ttl("LABTRACK_SESSION_TTL_SECONDS", 604800)?,
         })
     }
@@ -115,6 +120,28 @@ fn unauthorized() -> ApiError {
 impl Principal {
     /// Hold the caller's transaction open through the authorized operation (including file writes).
     pub async fn load(tx: &mut Transaction<'_, Postgres>, headers: &HeaderMap) -> ApiResult<Self> {
+        let (principal, target, invalid) = Self::bound_session(tx, headers).await?;
+        let Some(id) = target else {
+            return Ok(principal);
+        };
+        if invalid || !principal.is_admin() {
+            return Err(invalid_switch());
+        }
+        let effective = load_actor(tx, id)
+            .await?
+            .filter(|a| !a.roles.iter().any(|r| r == "admin"))
+            .ok_or_else(invalid_switch)?;
+        Ok(Self {
+            effective,
+            ..principal
+        })
+    }
+
+    /// Only explicit exit and logout may act on a bound session without resolving the switch.
+    async fn bound_session(
+        tx: &mut Transaction<'_, Postgres>,
+        headers: &HeaderMap,
+    ) -> ApiResult<(Self, Option<Uuid>, bool)> {
         sqlx::query("SELECT pg_advisory_xact_lock_shared($1)")
             .bind(AUTH_LOCK)
             .execute(&mut **tx)
@@ -130,14 +157,31 @@ impl Principal {
             return Err(unauthorized());
         }
         let digest = credentials::digest(token);
-        let id: Uuid = sqlx::query_scalar("SELECT account_id FROM labtrack.identity_session WHERE token_hash=$1 AND expires_at > clock_timestamp()")
-            .bind(&digest).fetch_optional(&mut **tx).await?.ok_or_else(unauthorized)?;
+        let (id, target, invalid): (Uuid, Option<Uuid>, bool) = sqlx::query_as(
+            "SELECT account_id,target_account_id,switch_invalid
+            FROM labtrack.identity_session WHERE token_hash=$1 AND expires_at>clock_timestamp()",
+        )
+        .bind(&digest)
+        .fetch_optional(&mut **tx)
+        .await?
+        .ok_or_else(unauthorized)?;
         let actor = load_actor(tx, id).await?.ok_or_else(unauthorized)?;
-        Ok(Self {
-            real: actor.clone(),
-            effective: actor,
-            digest,
-        })
+        // Capture the server-resolved actors while their authorization lock is held.
+        let _ = REQUEST_ACTORS.try_with(|slot| {
+            slot.set(Some(Actors {
+                real: id,
+                effective: target.unwrap_or(id),
+            }))
+        });
+        Ok((
+            Self {
+                real: actor.clone(),
+                effective: actor,
+                digest,
+            },
+            target,
+            invalid,
+        ))
     }
 
     pub fn actors(&self) -> Actors {
@@ -194,12 +238,56 @@ impl Principal {
     }
 }
 
+fn invalid_switch() -> ApiError {
+    ApiError::new(
+        StatusCode::FORBIDDEN,
+        "IMPERSONATION_INVALID",
+        "当前代办身份已失效，请退出切换",
+    )
+}
+
 async fn load_actor(db: &mut PgConnection, account: Uuid) -> ApiResult<Option<Actor>> {
     Ok(sqlx::query_as("SELECT a.id AS account_id,p.id AS person_id,p.name,p.kind,p.in_group,
         ARRAY(SELECT role FROM labtrack.account_role WHERE account_id=a.id ORDER BY role) AS roles,
         p.profile_complete AS complete
         FROM labtrack.account a JOIN labtrack.person p ON p.id=a.person_id WHERE a.id=$1 AND a.enabled")
         .bind(account).fetch_optional(db).await?)
+}
+
+tokio::task_local! {
+    static REQUEST_ACTORS: Cell<Option<Actors>>;
+}
+
+async fn run_with_denial_audit(app: &App, req: Request, next: Next) -> ApiResult<Response> {
+    let route = req
+        .extensions()
+        .get::<MatchedPath>()
+        .map(|path| format!("{} {}", req.method(), path.as_str()));
+    let target = req
+        .uri()
+        .path()
+        .split('/')
+        .rev()
+        .find_map(|part| Uuid::parse_str(part).ok());
+    REQUEST_ACTORS
+        .scope(Cell::new(None), async {
+            let response = next.run(req).await;
+            if response.status().is_client_error()
+                && let (Some(actors), Some(route)) = (REQUEST_ACTORS.with(Cell::get), route)
+            {
+                crate::audit::record(
+                    &mut *app.pool.acquire().await?,
+                    Some(actors),
+                    &route,
+                    target,
+                    "denied",
+                    serde_json::json!({}),
+                )
+                .await?;
+            }
+            Ok(response)
+        })
+        .await
 }
 
 async fn protect(State(app): State<App>, req: Request, next: Next) -> Response {
@@ -211,7 +299,9 @@ async fn protect(State(app): State<App>, req: Request, next: Next) -> Response {
     {
         ApiError::new(StatusCode::FORBIDDEN, "ORIGIN_DENIED", "请求来源无效").into_response()
     } else {
-        next.run(req).await
+        run_with_denial_audit(&app, req, next)
+            .await
+            .unwrap_or_else(IntoResponse::into_response)
     };
     response
         .headers_mut()
@@ -236,6 +326,22 @@ pub fn routes(app: App) -> Router {
             "/admin/accounts/{accountId}/roles/{role}",
             put(accounts::assign_role).delete(accounts::remove_role),
         )
+        .route("/admin/accounts/{accountId}/status", put(security::status))
+        .route(
+            "/admin/accounts/{accountId}/sessions",
+            axum::routing::delete(security::revoke),
+        )
+        .route(
+            "/admin/accounts/{accountId}/password-resets",
+            post(passwords::issue),
+        )
+        .route("/password-resets", post(passwords::reset))
+        .route("/me/password", put(passwords::change))
+        .route(
+            "/session/impersonation",
+            post(security::start).delete(security::end),
+        )
+        .route("/admin/audit", get(audit_log::list))
         .route("/password-setup", post(accounts::set_password))
         .merge(crate::people::routes())
         .with_state(app.clone());

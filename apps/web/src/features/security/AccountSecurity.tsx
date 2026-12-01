@@ -1,0 +1,208 @@
+import * as React from "react";
+import { Alert, Button, Card, Form, Input, Text, Title } from "@bixlab/mtone";
+import { api, errorMessage, originHeader, type PersonView } from "../../api";
+import { useSession } from "../../auth";
+import { navigate } from "../../router";
+
+export function SwitchBanner() {
+  const { session, invalidSwitch, restore } = useSession();
+  const [error, setError] = React.useState("");
+  if (
+    !invalidSwitch &&
+    (!session || session.real.accountId === session.effective.accountId)
+  )
+    return null;
+  async function exit() {
+    try {
+      await restore();
+      navigate("/", { replace: true });
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "退出切换失败");
+    }
+  }
+  return (
+    <div className="lt-row" role="status">
+      <Text strong>
+        {invalidSwitch
+          ? "当前代办身份已失效"
+          : `${session!.real.name} 正在代办 ${session!.effective.name}`}
+      </Text>
+      <Button onClick={() => void exit()}>退出切换</Button>
+      {error && <Alert tone="error" title={error} />}
+    </div>
+  );
+}
+
+export function OwnPasswordPage() {
+  const [currentPassword, setCurrent] = React.useState("");
+  const [newPassword, setNext] = React.useState("");
+  const [error, setError] = React.useState("");
+  const [saved, setSaved] = React.useState(false);
+  const [busy, setBusy] = React.useState(false);
+  async function save(e: React.FormEvent) {
+    e.preventDefault();
+    setBusy(true);
+    setError("");
+    setSaved(false);
+    try {
+      const res = await api.PUT("/api/me/password", {
+        params: { header: originHeader() },
+        body: { currentPassword, newPassword },
+      });
+      if (res.error) throw new Error(errorMessage(res.error));
+      setSaved(true);
+      setCurrent("");
+      setNext("");
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "修改密码失败");
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Card title="修改密码">
+      <Form onSubmit={save} className="lt-stack">
+        {error && <Alert tone="error" title={error} />}
+        {saved && <Alert tone="success" title="密码已更新，其他会话已下线" />}
+        <Form.Item label="当前密码" required>
+          <Input.Password
+            required
+            autoComplete="current-password"
+            value={currentPassword}
+            onChange={(e) => setCurrent(e.target.value)}
+          />
+        </Form.Item>
+        <Form.Item label="新密码（8–128 位）" required>
+          <Input.Password
+            required
+            minLength={8}
+            maxLength={128}
+            autoComplete="new-password"
+            value={newPassword}
+            onChange={(e) => setNext(e.target.value)}
+          />
+        </Form.Item>
+        <Button type="submit" loading={busy}>
+          保存密码
+        </Button>
+      </Form>
+    </Card>
+  );
+}
+
+export function AccountPage({ personId }: { personId: string }) {
+  const { session, setSession, refreshSession } = useSession();
+  const [person, setPerson] = React.useState<PersonView | null>(null);
+  const [error, setError] = React.useState("");
+  const [notice, setNotice] = React.useState("");
+  const [link, setLink] = React.useState<{
+    resetUrl: string;
+    expiresAt: string;
+  } | null>(null);
+  const [busy, setBusy] = React.useState(false);
+  const load = React.useCallback(async () => {
+    const res = await api.GET("/api/people/{personId}", {
+      params: { path: { personId } },
+    });
+    if (res.data) setPerson(res.data as PersonView);
+    else setError(errorMessage(res.error));
+  }, [personId]);
+  React.useEffect(() => {
+    void load();
+  }, [load]);
+  const acct = person?.account;
+  const own = acct?.id === session?.real.accountId;
+  async function act(action: "status" | "revoke" | "reset" | "switch") {
+    if (!acct || busy) return;
+    setBusy(true);
+    setError("");
+    setNotice("");
+    setLink(null);
+    const params = { path: { accountId: acct.id }, header: originHeader() };
+    try {
+      if (action === "status") {
+        const res = await api.PUT("/api/admin/accounts/{accountId}/status", {
+          params,
+          body: { enabled: !acct.enabled, version: acct.version },
+        });
+        if (res.error) throw new Error(errorMessage(res.error));
+        await load();
+        setNotice(res.data.enabled ? "账号已启用" : "账号已禁用，原会话已撤销");
+      } else if (action === "revoke") {
+        const res = await api.DELETE(
+          "/api/admin/accounts/{accountId}/sessions",
+          { params },
+        );
+        if (res.error) throw new Error(errorMessage(res.error));
+        if (own) await refreshSession();
+        else setNotice("全部会话已下线");
+      } else if (action === "reset") {
+        const res = await api.POST(
+          "/api/admin/accounts/{accountId}/password-resets",
+          { params },
+        );
+        if (res.error) throw new Error(errorMessage(res.error));
+        setLink(res.data);
+      } else {
+        const res = await api.POST("/api/session/impersonation", {
+          params: { header: originHeader() },
+          body: { targetAccountId: acct.id },
+        });
+        if (res.error) throw new Error(errorMessage(res.error));
+        setSession(res.data);
+        navigate("/", { replace: true });
+      }
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "账号操作失败");
+      await load();
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <div className="lt-stack">
+      <Title level={2}>{person?.name} 账号管理</Title>
+      {error && <Alert tone="error" title={error} />}
+      {notice && <Alert tone="success" title={notice} />}
+      {person && acct && (
+        <Card title={acct.enabled ? "账号已启用" : "账号已禁用"}>
+          <div className="lt-stack">
+            <Text>{person.private?.loginEmail}</Text>
+            <div className="lt-row">
+              {!own && (
+                <Button disabled={busy} onClick={() => void act("status")}>
+                  {acct.enabled ? "禁用账号" : "启用账号"}
+                </Button>
+              )}
+              {acct.enabled && (
+                <>
+                  <Button disabled={busy} onClick={() => void act("revoke")}>
+                    强制下线
+                  </Button>
+                  <Button disabled={busy} onClick={() => void act("reset")}>
+                    生成密码重置链接
+                  </Button>
+                  {!own && !acct.roles.includes("admin") && (
+                    <Button disabled={busy} onClick={() => void act("switch")}>
+                      切换至此身份
+                    </Button>
+                  )}
+                </>
+              )}
+            </div>
+            {link && (
+              <div className="lt-stack">
+                <Text>
+                  重置链接有效至 {new Date(link.expiresAt).toLocaleString()}
+                </Text>
+                <Text code copyable={{ text: link.resetUrl }}>
+                  {link.resetUrl}
+                </Text>
+              </div>
+            )}
+          </div>
+        </Card>
+      )}
+    </div>
+  );
+}

@@ -62,6 +62,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
                 个人通知
               </NavItem>
             )}
+            {session?.real.accountId === actor?.accountId && (
+              <NavItem active={pathname === "/password"} onClick={() => navigate("/password")}>修改密码</NavItem>
+            )}
+            {session?.access === "full" && actor?.roles.includes("admin") && (
+              <NavItem active={pathname === "/audit"} onClick={() => navigate("/audit")}>登录与操作日志</NavItem>
+            )}
             <NavItem active={pathname === "/profile"} onClick={() => navigate("/profile")}>
               我的资料
             </NavItem>

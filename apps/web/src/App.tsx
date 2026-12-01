@@ -11,17 +11,19 @@ import { MeetingStatsPage } from "./features/meetings/MeetingStatsPage";
 import { PresentationDetailPage } from "./features/meetings/PresentationDetailPage";
 import { MyProfilePage } from "./features/people/MyProfilePage";
 import { PeoplePage } from "./features/people/PeoplePage";
+import { AccountPage, OwnPasswordPage, SwitchBanner } from "./features/security/AccountSecurity";
+import { AuditPage } from "./features/security/AuditPage";
 import { NotificationsPage } from "./features/tasks/NotificationsPage";
 import { TaskDetailPage } from "./features/tasks/TaskDetailPage";
 import { TasksPage } from "./features/tasks/TasksPage";
 import { navigate, useRoute } from "./router";
 
 export function App() {
-  const { session, loading } = useSession();
+  const { session, loading, invalidSwitch } = useSession();
   const { pathname } = useRoute();
 
   React.useEffect(() => {
-    if (loading || pathname === "/set-password") return;
+    if (loading || invalidSwitch || pathname === "/set-password" || pathname === "/reset-password") return;
     if (!session) {
       if (pathname !== "/login") {
         navigate("/login", { replace: true });
@@ -35,7 +37,7 @@ export function App() {
       return;
     }
     if (session.access === "departed_read_only") {
-      if (pathname !== "/profile") {
+      if (pathname !== "/profile" && pathname !== "/password") {
         navigate("/profile", { replace: true });
       }
       return;
@@ -43,10 +45,11 @@ export function App() {
     if (pathname === "/" || pathname === "/login" || pathname === "/complete-profile") {
       navigate("/people", { replace: true });
     }
-  }, [loading, pathname, session]);
+  }, [loading, pathname, session, invalidSwitch]);
 
-  if (pathname === "/set-password") {
-    return <SetPasswordPage />;
+  if (invalidSwitch) return <main className="lt-auth-page"><SwitchBanner /></main>;
+  if (pathname === "/set-password" || pathname === "/reset-password") {
+    return <><SwitchBanner /><SetPasswordPage key={pathname} reset={pathname === "/reset-password"} /></>;
   }
 
   if (loading) {
@@ -62,14 +65,23 @@ export function App() {
   }
 
   if (session.access === "complete_profile") {
-    return <CompleteProfilePage />;
+    return <><SwitchBanner /><CompleteProfilePage /></>;
   }
 
   let page: React.ReactNode = <PeoplePage />;
   const meetingMatch = /^\/meetings\/([0-9a-f-]{36})$/i.exec(pathname);
   const presentationMatch = /^\/presentations\/([0-9a-f-]{36})$/i.exec(pathname);
   const taskMatch = /^\/tasks\/([0-9a-f-]{36})$/i.exec(pathname);
-  if (session.access === "departed_read_only" || pathname === "/profile") {
+  const accountMatch = /^\/people\/([0-9a-f-]{36})\/account$/i.exec(pathname);
+  const own = session.real.accountId === session.effective.accountId;
+  const admin = session.access === "full" && session.effective.roles.includes("admin");
+  if (own && pathname === "/password") {
+    page = <OwnPasswordPage />;
+  } else if (admin && accountMatch) {
+    page = <AccountPage key={accountMatch[1]} personId={accountMatch[1]} />;
+  } else if (admin && pathname === "/audit") {
+    page = <AuditPage />;
+  } else if (session.access === "departed_read_only" || pathname === "/profile") {
     page = <MyProfilePage />;
   } else if (taskMatch) {
     page = <TaskDetailPage key={taskMatch[1]} taskId={taskMatch[1]} />;
@@ -87,5 +99,5 @@ export function App() {
     page = <MeetingsPage />;
   }
 
-  return <AppShell>{page}</AppShell>;
+  return <AppShell key={session.effective.accountId}><SwitchBanner />{page}</AppShell>;
 }

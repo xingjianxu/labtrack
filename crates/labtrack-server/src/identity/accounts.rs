@@ -20,10 +20,11 @@ pub(crate) struct Account {
     pub id: Uuid,
     pub version: i64,
     pub roles: Vec<String>,
+    pub enabled: bool,
 }
 
 pub(crate) async fn account(db: &mut PgConnection, id: Uuid) -> ApiResult<Account> {
-    sqlx::query_as("SELECT a.id,a.version,ARRAY(SELECT role FROM labtrack.account_role WHERE account_id=a.id ORDER BY role) AS roles
+    sqlx::query_as("SELECT a.id,a.version,a.enabled,ARRAY(SELECT role FROM labtrack.account_role WHERE account_id=a.id ORDER BY role) AS roles
         FROM labtrack.account a WHERE a.id=$1").bind(id).fetch_optional(db).await?.ok_or_else(ApiError::missing)
 }
 
@@ -145,21 +146,26 @@ fn unavailable() -> ApiError {
 
 pub async fn set_password(
     State(app): State<App>,
+    headers: HeaderMap,
     Body(input): Body<Setup>,
 ) -> ApiResult<StatusCode> {
     if input.token.is_empty() {
         return Err(ApiError::invalid());
     }
     let digest = credentials::digest(&input.token);
+    let mut tx = app.pool.begin().await?;
+    super::passwords::allow_link(&mut tx, &headers).await?;
     // Reject dead links before running Argon2, then consume under the same transaction as the password.
     let eligible: bool = sqlx::query_scalar("SELECT EXISTS(SELECT FROM labtrack.password_setup s JOIN labtrack.account a ON a.id=s.account_id
         WHERE s.token_hash=$1 AND a.person_id=$2 AND a.enabled AND a.password_hash IS NULL AND s.consumed_at IS NULL AND s.expires_at>clock_timestamp())")
-        .bind(&digest).bind(input.person_id).fetch_one(&app.pool).await?;
+        .bind(&digest).bind(input.person_id).fetch_one(&mut *tx).await?;
     if !eligible {
         return Err(unavailable());
     }
+    tx.commit().await?;
     let hash = credentials::hash(input.password).await?;
     let mut tx = app.write().await?;
+    super::passwords::allow_link(&mut tx, &headers).await?;
     let id: Uuid = sqlx::query_scalar("UPDATE labtrack.password_setup s SET consumed_at=clock_timestamp()
         FROM labtrack.account a WHERE s.token_hash=$1 AND s.account_id=a.id AND a.person_id=$2
         AND a.enabled AND a.password_hash IS NULL AND s.consumed_at IS NULL AND s.expires_at>clock_timestamp() RETURNING a.id")

@@ -40,6 +40,7 @@ export type PersonView = {
     homeAddress: string | null;
   };
   account?: {
+    enabled?: boolean;
     id: string;
     version: number;
     roles: Array<"admin" | "secretary">;

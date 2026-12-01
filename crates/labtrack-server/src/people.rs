@@ -60,7 +60,7 @@ async fn views(
         CASE WHEN $2 OR p.id=$3 THEN jsonb_build_object('loginEmail',a.login_email,'studentNumber',p.student_number,
             'phone',p.phone,'homeAddress',p.home_address) END AS private,
         CASE WHEN $4 THEN CASE WHEN a.id IS NULL THEN 'null'::jsonb ELSE jsonb_build_object('id',a.id,'version',a.version,
-            'roles',ARRAY(SELECT role FROM labtrack.account_role WHERE account_id=a.id ORDER BY role)) END END AS account
+            'enabled',a.enabled,'roles',ARRAY(SELECT role FROM labtrack.account_role WHERE account_id=a.id ORDER BY role)) END END AS account
         FROM labtrack.person p LEFT JOIN labtrack.account a ON a.person_id=p.id AND ($2 OR p.id=$3)
         WHERE ($1::uuid IS NULL OR p.id=$1) AND ($5::text IS NULL OR strpos(p.name,$5)>0)
         ORDER BY p.name,p.id")

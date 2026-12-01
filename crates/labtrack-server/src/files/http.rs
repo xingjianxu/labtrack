@@ -156,12 +156,13 @@ async fn write_file(
     body: Body,
 ) -> ApiResult<Metadata> {
     let access = previous.map_or(Access::Add, Access::Replace);
-    {
+    let originating_actors = {
         let mut tx = state.app.pool.begin().await?;
         let p = writer(&mut tx, &headers).await?;
         authorized(&state.store, &mut tx, &p, &owner, access).await?;
         tx.commit().await?;
-    }
+        p.actors()
+    };
     if !filename_valid(&filename) {
         return Err(ApiError::invalid());
     }
@@ -188,6 +189,9 @@ async fn write_file(
     Store::publishing(&mut tx).await?;
     state.store.verify(&mut tx).await?;
     let p = writer(&mut tx, &headers).await?;
+    if p.actors() != originating_actors {
+        return Err(ApiError::forbidden());
+    }
     let adapter = authorized(&state.store, &mut tx, &p, &owner, access).await?;
     let id = Uuid::new_v4();
     sqlx::query("INSERT INTO labtrack.file(id,storage_key,domain,owner_id,purpose,filename,media_type,byte_length,sha256,uploader_id)
