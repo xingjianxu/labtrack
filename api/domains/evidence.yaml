@@ -1,0 +1,221 @@
+candidates:
+  get:
+    operationId: listEvidenceCandidates
+    summary: 选择目标成员在指定期间的署名成果和主持项目
+    description: |
+      本人（含毕业／离组）可查本人。具备完整业务访问权的在组导师、管理员或秘书可代办任一组内或历史成员。
+      在组学生须满足首登资料门槛。每步按有效身份重查资格，外部人员不能作为目标。
+      论文按正式发表的所有署名取数，著作按全部署名取数，项目仅按负责人取数。
+      使用业务时区当前年月，有限期间包含起始月和当前月，未知年月仅在全部期间出现。
+      章内按年月降序（空年月最后）、同月按记录 ID 升序排列，预览和 PDF 沿用此序。
+    parameters:
+      - {in: query, name: subjectId, required: true, schema: &personId {$ref: '../openapi.yaml#/components/schemas/PersonId'}}
+      - {in: query, name: period, schema: {$ref: '#/schemas/EvidencePeriod'}}
+    responses:
+      '200':
+        description: 2026 年 12 月的近三年候选包括第二作者的论文、2023 年 12 月的著作。2023 年 11 月的著作与普通参与项目排除。
+        content:
+          application/json:
+            schema: {$ref: '#/schemas/EvidenceCandidates'}
+            example:
+              subjectId: &subject 51d19fa7-778a-4e41-af1f-aa43667cf951
+              period: three_years
+              publications: [{id: &paper 272aaeed-b626-48ca-9fe3-a9a078409220, title: 联合观测方法, month: '2026-10'}]
+              books: [{id: &book 77e728d7-8163-4313-8407-446528972b20, title: 观测数据手册, month: '2023-12'}]
+              projects:
+                - {id: &closed 2c34d5bc-b7bc-48e4-be04-ba7b023afa4c, title: 数据归档, month: '2026-07'}
+                - {id: &ongoing c3d8ecdb-d624-4f62-a895-50e9973bb018, title: 河流观测, month: '2024-05'}
+      '401': &unauthorized {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
+      '403': &forbidden {$ref: '../openapi.yaml#/components/responses/Forbidden'}
+      '404': &missing {$ref: '../openapi.yaml#/components/responses/NotFound'}
+      '422': &invalid {$ref: '../openapi.yaml#/components/responses/InvalidFields'}
+previews:
+  post:
+    operationId: previewEvidence
+    summary: 核对已选条目的适用材料并保存限时预览
+    description: |
+      按候选接口重新鉴权。验证所有传入 ID 的章节、期间及归属，任一不符即拒绝整次预览。
+      勾选的材料类型适用于该章全部已选条目。空选或关闭章节跳过；至少选择一项适用材料。
+      主持项目只接收整章开关。有当前结题证明归档引用即取立项通知和结题证明全文，即使证明文件无法读取也保留本分支并列缺件；
+      无该引用时取立项通知全文及任务书、合同各自首页。著作的正文第一页取首页，其余选中的论文与著作材料取全文。
+      按章、候选条目、业务表中的材料顺序返回。按受控归属读取当前引用，核对文件内容、摘要与可合并性。
+      每次生成独立预览 ID，服务端绑定有效发起账号、目标、期间、选择、实际选中条目／标题、适用分支、当前引用、内容摘要与缺件状态。
+      返回的每行仅包含用户核对所需的信息。
+    parameters:
+      - &origin {$ref: '../openapi.yaml#/components/parameters/Origin'}
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema: {$ref: '#/schemas/EvidenceSelection'}
+          example:
+            subjectId: *subject
+            period: three_years
+            publicationIds: [*paper]
+            publicationMaterials: [full_text]
+            bookIds: [*book]
+            bookMaterials: [cover]
+            projectIds: [*closed, *ongoing]
+            includeProjects: true
+    responses:
+      '200':
+        description: 论文缺全文、著作封面有效；一项主持项目结题证明已归档但字节不可读，另一项使用立项和两份首页。
+        content:
+          application/json:
+            schema: {$ref: '#/schemas/EvidencePreview'}
+            example:
+              previewId: &preview 5a36d833-5f7b-4a32-9e45-f273e54caeb3
+              expiresAt: '2026-12-02T06:20:00Z'
+              readiness: partial
+              materials:
+                - {chapter: publication, itemId: *paper, title: 联合观测方法, purpose: full_text, pages: all, availability: not_uploaded}
+                - {chapter: book, itemId: *book, title: 观测数据手册, purpose: cover, pages: all, availability: available}
+                - {chapter: project, itemId: *closed, title: 数据归档, purpose: approval_notice, pages: all, availability: available}
+                - {chapter: project, itemId: *closed, title: 数据归档, purpose: completion_certificate, pages: all, availability: unreadable}
+                - {chapter: project, itemId: *ongoing, title: 河流观测, purpose: approval_notice, pages: all, availability: available}
+                - {chapter: project, itemId: *ongoing, title: 河流观测, purpose: task_statement, pages: first, availability: available}
+                - {chapter: project, itemId: *ongoing, title: 河流观测, purpose: contract, pages: first, availability: available}
+      '401': *unauthorized
+      '403': *forbidden
+      '404':
+        description: 目标无此档案，或条目不属于该目标、章节或期间（含被撤下论文）。
+        content:
+          application/json:
+            schema: &error {$ref: '../openapi.yaml#/components/schemas/ApiError'}
+            example: {code: NOT_FOUND, message: 记录不存在}
+      '422': *invalid
+createJob:
+  post:
+    operationId: createEvidenceJob
+    summary: 按已核对预览持久排队生成佐证
+    description: |
+      提交时重查有效发起账号、目标资格及预览期限，重新计算所选材料快照并比较。
+      部分缺件时用户须针对这个预览显式选择仅导出已有材料。全缺、过期、条目失效或快照变化均不能创建。
+      即使清单仍为部分缺件，替换文件、补传、归档丢失或项目切换分支也须重新预览。
+      每个预览至多产生一个作业；并发或重试相同已受理请求返回同一作业，仍检查所有者和当前目标权限。
+      作业执行时再次检查当前发起账号、目标和所选快照。期限内成功入队的任务可在预览过期后执行。
+      作业绝不静默跳过新增缺件。重做从新预览开始。
+    parameters:
+      - *origin
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [previewId, confirmMissing]
+            properties:
+              previewId: &id {type: string, format: uuid}
+              confirmMissing: {type: boolean, description: 仅代表用户对这份预览已有缺件清单的明确确认。}
+          example: {previewId: *preview, confirmMissing: true}
+    responses:
+      '202':
+        description: 作业已入队，按返回的 ID 查询进度。
+        content:
+          application/json:
+            schema: {$ref: './jobs.yaml#/schemas/Job'}
+            example:
+              id: a0e9228e-308c-4923-bd99-aa3a728ee5c8
+              kind: evidence
+              subjectId: *subject
+              status: queued
+              attempts: 0
+              createdAt: '2026-12-02T06:10:00Z'
+              updatedAt: '2026-12-02T06:10:00Z'
+              resultExpiresAt: null
+              error: null
+      '401': *unauthorized
+      '403': *forbidden
+      '404': *missing
+      '409':
+        description: 需要核对当前预览；没有新作业入队。
+        content:
+          application/json:
+            schema: *error
+            examples:
+              confirmationRequired: {value: {code: EVIDENCE_CONFIRM_MISSING, message: 请确认仅导出已有材料}}
+              allMissing: {value: {code: EVIDENCE_ALL_MISSING, message: 所选材料全部缺失}}
+              expired: {value: {code: EVIDENCE_PREVIEW_EXPIRED, message: 预览已过期，请重新核对}}
+              changed: {value: {code: EVIDENCE_PREVIEW_CHANGED, message: 所选成果或材料已变化，请重新核对}}
+      '422': *invalid
+schemas:
+  EvidencePeriod:
+    type: string
+    enum: [one_year, three_years, five_years, all]
+    default: three_years
+  EvidenceCandidate:
+    type: object
+    additionalProperties: false
+    required: [id, title, month]
+    properties:
+      id: *id
+      title: {type: string}
+      month: {oneOf: [{$ref: './people.yaml#/schemas/Month'}, {type: 'null'}]}
+  EvidenceCandidates:
+    type: object
+    additionalProperties: false
+    required: [subjectId, period, publications, books, projects]
+    properties:
+      subjectId: *personId
+      period: {$ref: '#/schemas/EvidencePeriod'}
+      publications: &items {type: array, items: {$ref: '#/schemas/EvidenceCandidate'}}
+      books: *items
+      projects: *items
+  EvidencePublicationPurpose:
+    type: string
+    enum: [full_text, front_cover, back_cover, copyright_page, contents]
+  EvidenceBookPurpose:
+    type: string
+    enum: [cover, back_cover, copyright_page, contents, first_page]
+  EvidenceProjectPurpose:
+    type: string
+    enum: [approval_notice, completion_certificate, task_statement, contract]
+  EvidenceSelection:
+    type: object
+    additionalProperties: false
+    required: [subjectId, period, publicationIds, publicationMaterials, bookIds, bookMaterials, projectIds, includeProjects]
+    properties:
+      subjectId: *personId
+      period: {$ref: '#/schemas/EvidencePeriod'}
+      publicationIds: &ids {type: array, uniqueItems: true, items: *id}
+      publicationMaterials:
+        type: array
+        uniqueItems: true
+        items: {$ref: '#/schemas/EvidencePublicationPurpose'}
+        default: [full_text]
+      bookIds: *ids
+      bookMaterials:
+        type: array
+        uniqueItems: true
+        items: {$ref: '#/schemas/EvidenceBookPurpose'}
+        default: [cover]
+      projectIds: *ids
+      includeProjects: {type: boolean, default: true}
+  EvidenceMaterial:
+    type: object
+    additionalProperties: false
+    required: [chapter, itemId, title, purpose, pages, availability]
+    properties:
+      chapter: {type: string, enum: [publication, book, project]}
+      itemId: *id
+      title: {type: string}
+      purpose:
+        anyOf:
+          - {$ref: '#/schemas/EvidencePublicationPurpose'}
+          - {$ref: '#/schemas/EvidenceBookPurpose'}
+          - {$ref: '#/schemas/EvidenceProjectPurpose'}
+      pages: {type: string, enum: [all, first]}
+      availability:
+        type: string
+        enum: [available, not_uploaded, unreadable]
+        description: 尚无引用为 not_uploaded；有引用但文件丢失、内容不符或 PDF 无法拼入为 unreadable。
+  EvidencePreview:
+    type: object
+    additionalProperties: false
+    required: [previewId, expiresAt, readiness, materials]
+    properties:
+      previewId: *id
+      expiresAt: {type: string, format: date-time}
+      readiness: {type: string, enum: [ready, partial, all_missing]}
+      materials: {type: array, minItems: 1, items: {$ref: '#/schemas/EvidenceMaterial'}}

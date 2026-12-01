@@ -169,6 +169,16 @@ paths:
     $ref: './domains/notifications.yaml#/read'
   /api/notifications/read-all:
     $ref: './domains/notifications.yaml#/readAll'
+  /api/evidence/candidates:
+    $ref: './domains/evidence.yaml#/candidates'
+  /api/evidence/previews:
+    $ref: './domains/evidence.yaml#/previews'
+  /api/evidence/jobs:
+    $ref: './domains/evidence.yaml#/createJob'
+  /api/jobs/{jobId}:
+    $ref: './domains/jobs.yaml#/job'
+  /api/jobs/{jobId}/download:
+    $ref: './domains/jobs.yaml#/download'
   /api/wiki/pages:
     $ref: './domains/wiki.yaml#/pages'
   /api/wiki/pages/{pageId}:

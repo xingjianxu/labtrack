@@ -1,0 +1,109 @@
+job:
+  parameters:
+    - &jobId {in: path, name: jobId, required: true, schema: &id {type: string, format: uuid}}
+  get:
+    operationId: getJob
+    summary: 查询当前身份获准访问的持久作业
+    description: |
+      evidence 作业绑定发起时的有效账号与目标人员。每次查询与下载都要求同一有效账号且仍有当前目标办理权。
+      秘书撤权或离组后不能凭原链接取回代办结果。被代办者及其他管理员也不能凭作业 ID 领取他人发起的作业。
+      生成前身份失效或所选成果、材料变化时以失败结束；成功产物保留至到期，后续成果撤下按产物原有效期处理。
+      持久状态由 queued 进入 running，再进入 succeeded 或 failed；服务重启可回收过期租约重新领取，attempts 累计实际领取次数。
+      失败原因以可展示的错误码和中文消息返回。租约及输入快照保存在服务端。
+    responses:
+      '200':
+        description: 作业当前状态。终态成功时可按本作业的下载接口取回 PDF，过期后需按最新成果重新生成。
+        content:
+          application/json:
+            schema: {$ref: '#/schemas/Job'}
+            examples:
+              ready:
+                value:
+                  id: &sampleId a0e9228e-308c-4923-bd99-aa3a728ee5c8
+                  kind: evidence
+                  subjectId: &sampleSubject 51d19fa7-778a-4e41-af1f-aa43667cf951
+                  status: succeeded
+                  attempts: 2
+                  createdAt: &created '2026-12-02T06:10:00Z'
+                  updatedAt: &finished '2026-12-02T06:12:00Z'
+                  resultExpiresAt: '2026-12-03T06:12:00Z'
+                  error: null
+              changedAtExecution:
+                value:
+                  id: *sampleId
+                  kind: evidence
+                  subjectId: *sampleSubject
+                  status: failed
+                  attempts: 1
+                  createdAt: *created
+                  updatedAt: *finished
+                  resultExpiresAt: null
+                  error: {code: EVIDENCE_PREVIEW_CHANGED, message: 所选成果或材料已变化，请重新核对}
+      '401': &unauthorized {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
+      '403': &forbidden {$ref: '../openapi.yaml#/components/responses/Forbidden'}
+      '404': &hidden
+        description: 作业不存在、有效发起账号不符或已失去对目标的办理权。
+        content:
+          application/json:
+            schema: &error {$ref: '../openapi.yaml#/components/schemas/ApiError'}
+            example: {code: NOT_FOUND, message: 记录不存在}
+      '422': &invalid {$ref: '../openapi.yaml#/components/responses/InvalidFields'}
+download:
+  parameters:
+    - *jobId
+  get:
+    operationId: downloadJobResult
+    summary: 在结果有效期内取回已生成的文件
+    description: |
+      下载按查询作业的规则再次鉴权，仅提供本作业已原子发布且仍在期限内的受控产物。
+      到期即失去下载资格，即使物理回收尚未执行。客户端以 Blob 或 ArrayBuffer 读取。
+    responses:
+      '200':
+        description: 含中文封面、按实际材料列出的目录、页码及所选来源页的科研佐证 PDF。
+        headers:
+          Content-Disposition:
+            required: true
+            schema: {type: string}
+            example: 'attachment; filename="evidence.pdf"'
+          Cache-Control:
+            required: true
+            schema: {type: string, const: no-store}
+          X-Content-Type-Options:
+            required: true
+            schema: {type: string, const: nosniff}
+        content:
+          application/pdf:
+            schema: {type: string, format: binary}
+      '401': *unauthorized
+      '403': *forbidden
+      '404': *hidden
+      '409':
+        description: 排队、执行中或执行失败，暂无成功产物。
+        content:
+          application/json:
+            schema: *error
+            example: {code: JOB_RESULT_UNAVAILABLE, message: 作业尚无可下载的结果}
+      '410':
+        description: 已超出本次产物取回期限。
+        content:
+          application/json:
+            schema: *error
+            example: {code: JOB_RESULT_EXPIRED, message: 结果已过期，请重新生成}
+      '422': *invalid
+schemas:
+  Job:
+    type: object
+    additionalProperties: false
+    required: [id, kind, subjectId, status, attempts, createdAt, updatedAt, resultExpiresAt, error]
+    properties:
+      id: *id
+      kind: {type: string, minLength: 1, description: 作业领域标识，个人佐证为 evidence。}
+      subjectId: {type: [string, 'null'], format: uuid, description: 佐证目标人员 ID。实例级作业可为空。}
+      status: {type: string, enum: [queued, running, succeeded, failed]}
+      attempts: {type: integer, minimum: 0}
+      createdAt: &instant {type: string, format: date-time}
+      updatedAt: *instant
+      resultExpiresAt: {type: [string, 'null'], format: date-time, description: 成功的临时产物到期时刻；其他作业此字段可为空。}
+      error:
+        description: 失败作业返回可展示的错误，其他状态为 null。
+        oneOf: [*error, {type: 'null'}]

@@ -1976,6 +1976,130 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/evidence/candidates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 选择目标成员在指定期间的署名成果和主持项目
+         * @description 本人（含毕业／离组）可查本人。具备完整业务访问权的在组导师、管理员或秘书可代办任一组内或历史成员。
+         *     在组学生须满足首登资料门槛。每步按有效身份重查资格，外部人员不能作为目标。
+         *     论文按正式发表的所有署名取数，著作按全部署名取数，项目仅按负责人取数。
+         *     使用业务时区当前年月，有限期间包含起始月和当前月，未知年月仅在全部期间出现。
+         *     章内按年月降序（空年月最后）、同月按记录 ID 升序排列，预览和 PDF 沿用此序。
+         */
+        get: operations["listEvidenceCandidates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/evidence/previews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 核对已选条目的适用材料并保存限时预览
+         * @description 按候选接口重新鉴权。验证所有传入 ID 的章节、期间及归属，任一不符即拒绝整次预览。
+         *     勾选的材料类型适用于该章全部已选条目。空选或关闭章节跳过；至少选择一项适用材料。
+         *     主持项目只接收整章开关。有当前结题证明归档引用即取立项通知和结题证明全文，即使证明文件无法读取也保留本分支并列缺件；
+         *     无该引用时取立项通知全文及任务书、合同各自首页。著作的正文第一页取首页，其余选中的论文与著作材料取全文。
+         *     按章、候选条目、业务表中的材料顺序返回。按受控归属读取当前引用，核对文件内容、摘要与可合并性。
+         *     每次生成独立预览 ID，服务端绑定有效发起账号、目标、期间、选择、实际选中条目／标题、适用分支、当前引用、内容摘要与缺件状态。
+         *     返回的每行仅包含用户核对所需的信息。
+         */
+        post: operations["previewEvidence"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/evidence/jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 按已核对预览持久排队生成佐证
+         * @description 提交时重查有效发起账号、目标资格及预览期限，重新计算所选材料快照并比较。
+         *     部分缺件时用户须针对这个预览显式选择仅导出已有材料。全缺、过期、条目失效或快照变化均不能创建。
+         *     即使清单仍为部分缺件，替换文件、补传、归档丢失或项目切换分支也须重新预览。
+         *     每个预览至多产生一个作业；并发或重试相同已受理请求返回同一作业，仍检查所有者和当前目标权限。
+         *     作业执行时再次检查当前发起账号、目标和所选快照。期限内成功入队的任务可在预览过期后执行。
+         *     作业绝不静默跳过新增缺件。重做从新预览开始。
+         */
+        post: operations["createEvidenceJob"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/jobs/{jobId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                jobId: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * 查询当前身份获准访问的持久作业
+         * @description evidence 作业绑定发起时的有效账号与目标人员。每次查询与下载都要求同一有效账号且仍有当前目标办理权。
+         *     秘书撤权或离组后不能凭原链接取回代办结果。被代办者及其他管理员也不能凭作业 ID 领取他人发起的作业。
+         *     生成前身份失效或所选成果、材料变化时以失败结束；成功产物保留至到期，后续成果撤下按产物原有效期处理。
+         *     持久状态由 queued 进入 running，再进入 succeeded 或 failed；服务重启可回收过期租约重新领取，attempts 累计实际领取次数。
+         *     失败原因以可展示的错误码和中文消息返回。租约及输入快照保存在服务端。
+         */
+        get: operations["getJob"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/jobs/{jobId}/download": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                jobId: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * 在结果有效期内取回已生成的文件
+         * @description 下载按查询作业的规则再次鉴权，仅提供本作业已原子发布且仍在期限内的受控产物。
+         *     到期即失去下载资格，即使物理回收尚未执行。客户端以 Blob 或 ArrayBuffer 读取。
+         */
+        get: operations["downloadJobResult"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/wiki/pages": {
         parameters: {
             query?: never;
@@ -3030,6 +3154,100 @@ export interface components {
         NotificationInbox: {
             items: components["schemas"]["NotificationView"][];
             unreadCount: components["schemas"]["UnreadCount"];
+        };
+        /**
+         * @default three_years
+         * @enum {string}
+         */
+        EvidencePeriod: "one_year" | "three_years" | "five_years" | "all";
+        EvidenceCandidate: {
+            /** Format: uuid */
+            id: string;
+            title: string;
+            month: components["schemas"]["Month"] | null;
+        };
+        EvidenceCandidates: {
+            subjectId: components["schemas"]["PersonId"];
+            period: components["schemas"]["EvidencePeriod"];
+            publications: components["schemas"]["EvidenceCandidate"][];
+            books: components["schemas"]["EvidenceCandidate"][];
+            projects: components["schemas"]["EvidenceCandidate"][];
+        };
+        /** @enum {string} */
+        EvidencePublicationPurpose: "full_text" | "front_cover" | "back_cover" | "copyright_page" | "contents";
+        /** @enum {string} */
+        EvidenceBookPurpose: "cover" | "back_cover" | "copyright_page" | "contents" | "first_page";
+        EvidenceSelection: {
+            subjectId: components["schemas"]["PersonId"];
+            period: components["schemas"]["EvidencePeriod"];
+            publicationIds: string[];
+            /**
+             * @default [
+             *       "full_text"
+             *     ]
+             */
+            publicationMaterials: components["schemas"]["EvidencePublicationPurpose"][];
+            bookIds: string[];
+            /**
+             * @default [
+             *       "cover"
+             *     ]
+             */
+            bookMaterials: components["schemas"]["EvidenceBookPurpose"][];
+            projectIds: string[];
+            /** @default true */
+            includeProjects: boolean;
+        };
+        /** @enum {string} */
+        EvidenceProjectPurpose: "approval_notice" | "completion_certificate" | "task_statement" | "contract";
+        EvidenceMaterial: {
+            /** @enum {string} */
+            chapter: "publication" | "book" | "project";
+            /** Format: uuid */
+            itemId: string;
+            title: string;
+            purpose: components["schemas"]["EvidencePublicationPurpose"] | components["schemas"]["EvidenceBookPurpose"] | components["schemas"]["EvidenceProjectPurpose"];
+            /** @enum {string} */
+            pages: "all" | "first";
+            /**
+             * @description 尚无引用为 not_uploaded；有引用但文件丢失、内容不符或 PDF 无法拼入为 unreadable。
+             * @enum {string}
+             */
+            availability: "available" | "not_uploaded" | "unreadable";
+        };
+        EvidencePreview: {
+            /** Format: uuid */
+            previewId: string;
+            /** Format: date-time */
+            expiresAt: string;
+            /** @enum {string} */
+            readiness: "ready" | "partial" | "all_missing";
+            materials: components["schemas"]["EvidenceMaterial"][];
+        };
+        Job: {
+            /** Format: uuid */
+            id: string;
+            /** @description 作业领域标识，个人佐证为 evidence。 */
+            kind: string;
+            /**
+             * Format: uuid
+             * @description 佐证目标人员 ID。实例级作业可为空。
+             */
+            subjectId: string | null;
+            /** @enum {string} */
+            status: "queued" | "running" | "succeeded" | "failed";
+            attempts: number;
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date-time */
+            updatedAt: string;
+            /**
+             * Format: date-time
+             * @description 成功的临时产物到期时刻；其他作业此字段可为空。
+             */
+            resultExpiresAt: string | null;
+            /** @description 失败作业返回可展示的错误，其他状态为 null。 */
+            error: components["schemas"]["ApiError"] | null;
         };
         /** Format: uuid */
         Id: string;
@@ -8436,6 +8654,382 @@ export interface operations {
             200: components["responses"]["UnreadCount"];
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+        };
+    };
+    listEvidenceCandidates: {
+        parameters: {
+            query: {
+                subjectId: components["schemas"]["PersonId"];
+                period?: components["schemas"]["EvidencePeriod"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 2026 年 12 月的近三年候选包括第二作者的论文、2023 年 12 月的著作。2023 年 11 月的著作与普通参与项目排除。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "subjectId": "51d19fa7-778a-4e41-af1f-aa43667cf951",
+                     *       "period": "three_years",
+                     *       "publications": [
+                     *         {
+                     *           "id": "272aaeed-b626-48ca-9fe3-a9a078409220",
+                     *           "title": "联合观测方法",
+                     *           "month": "2026-10"
+                     *         }
+                     *       ],
+                     *       "books": [
+                     *         {
+                     *           "id": "77e728d7-8163-4313-8407-446528972b20",
+                     *           "title": "观测数据手册",
+                     *           "month": "2023-12"
+                     *         }
+                     *       ],
+                     *       "projects": [
+                     *         {
+                     *           "id": "2c34d5bc-b7bc-48e4-be04-ba7b023afa4c",
+                     *           "title": "数据归档",
+                     *           "month": "2026-07"
+                     *         },
+                     *         {
+                     *           "id": "c3d8ecdb-d624-4f62-a895-50e9973bb018",
+                     *           "title": "河流观测",
+                     *           "month": "2024-05"
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["EvidenceCandidates"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    previewEvidence: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "subjectId": "51d19fa7-778a-4e41-af1f-aa43667cf951",
+                 *       "period": "three_years",
+                 *       "publicationIds": [
+                 *         "272aaeed-b626-48ca-9fe3-a9a078409220"
+                 *       ],
+                 *       "publicationMaterials": [
+                 *         "full_text"
+                 *       ],
+                 *       "bookIds": [
+                 *         "77e728d7-8163-4313-8407-446528972b20"
+                 *       ],
+                 *       "bookMaterials": [
+                 *         "cover"
+                 *       ],
+                 *       "projectIds": [
+                 *         "2c34d5bc-b7bc-48e4-be04-ba7b023afa4c",
+                 *         "c3d8ecdb-d624-4f62-a895-50e9973bb018"
+                 *       ],
+                 *       "includeProjects": true
+                 *     }
+                 */
+                "application/json": components["schemas"]["EvidenceSelection"];
+            };
+        };
+        responses: {
+            /** @description 论文缺全文、著作封面有效；一项主持项目结题证明已归档但字节不可读，另一项使用立项和两份首页。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "previewId": "5a36d833-5f7b-4a32-9e45-f273e54caeb3",
+                     *       "expiresAt": "2026-12-02T06:20:00Z",
+                     *       "readiness": "partial",
+                     *       "materials": [
+                     *         {
+                     *           "chapter": "publication",
+                     *           "itemId": "272aaeed-b626-48ca-9fe3-a9a078409220",
+                     *           "title": "联合观测方法",
+                     *           "purpose": "full_text",
+                     *           "pages": "all",
+                     *           "availability": "not_uploaded"
+                     *         },
+                     *         {
+                     *           "chapter": "book",
+                     *           "itemId": "77e728d7-8163-4313-8407-446528972b20",
+                     *           "title": "观测数据手册",
+                     *           "purpose": "cover",
+                     *           "pages": "all",
+                     *           "availability": "available"
+                     *         },
+                     *         {
+                     *           "chapter": "project",
+                     *           "itemId": "2c34d5bc-b7bc-48e4-be04-ba7b023afa4c",
+                     *           "title": "数据归档",
+                     *           "purpose": "approval_notice",
+                     *           "pages": "all",
+                     *           "availability": "available"
+                     *         },
+                     *         {
+                     *           "chapter": "project",
+                     *           "itemId": "2c34d5bc-b7bc-48e4-be04-ba7b023afa4c",
+                     *           "title": "数据归档",
+                     *           "purpose": "completion_certificate",
+                     *           "pages": "all",
+                     *           "availability": "unreadable"
+                     *         },
+                     *         {
+                     *           "chapter": "project",
+                     *           "itemId": "c3d8ecdb-d624-4f62-a895-50e9973bb018",
+                     *           "title": "河流观测",
+                     *           "purpose": "approval_notice",
+                     *           "pages": "all",
+                     *           "availability": "available"
+                     *         },
+                     *         {
+                     *           "chapter": "project",
+                     *           "itemId": "c3d8ecdb-d624-4f62-a895-50e9973bb018",
+                     *           "title": "河流观测",
+                     *           "purpose": "task_statement",
+                     *           "pages": "first",
+                     *           "availability": "available"
+                     *         },
+                     *         {
+                     *           "chapter": "project",
+                     *           "itemId": "c3d8ecdb-d624-4f62-a895-50e9973bb018",
+                     *           "title": "河流观测",
+                     *           "purpose": "contract",
+                     *           "pages": "first",
+                     *           "availability": "available"
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["EvidencePreview"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description 目标无此档案，或条目不属于该目标、章节或期间（含被撤下论文）。 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "NOT_FOUND",
+                     *       "message": "记录不存在"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    createEvidenceJob: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "previewId": "5a36d833-5f7b-4a32-9e45-f273e54caeb3",
+                 *       "confirmMissing": true
+                 *     }
+                 */
+                "application/json": {
+                    /** Format: uuid */
+                    previewId: string;
+                    /** @description 仅代表用户对这份预览已有缺件清单的明确确认。 */
+                    confirmMissing: boolean;
+                };
+            };
+        };
+        responses: {
+            /** @description 作业已入队，按返回的 ID 查询进度。 */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "id": "a0e9228e-308c-4923-bd99-aa3a728ee5c8",
+                     *       "kind": "evidence",
+                     *       "subjectId": "51d19fa7-778a-4e41-af1f-aa43667cf951",
+                     *       "status": "queued",
+                     *       "attempts": 0,
+                     *       "createdAt": "2026-12-02T06:10:00Z",
+                     *       "updatedAt": "2026-12-02T06:10:00Z",
+                     *       "resultExpiresAt": null,
+                     *       "error": null
+                     *     }
+                     */
+                    "application/json": components["schemas"]["Job"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description 需要核对当前预览；没有新作业入队。 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    getJob: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                jobId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 作业当前状态。终态成功时可按本作业的下载接口取回 PDF，过期后需按最新成果重新生成。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Job"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description 作业不存在、有效发起账号不符或已失去对目标的办理权。 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "NOT_FOUND",
+                     *       "message": "记录不存在"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    downloadJobResult: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                jobId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 含中文封面、按实际材料列出的目录、页码及所选来源页的科研佐证 PDF。 */
+            200: {
+                headers: {
+                    /** @example attachment; filename="evidence.pdf" */
+                    "Content-Disposition": string;
+                    "Cache-Control": "no-store";
+                    "X-Content-Type-Options": "nosniff";
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/pdf": string;
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description 作业不存在、有效发起账号不符或已失去对目标的办理权。 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "NOT_FOUND",
+                     *       "message": "记录不存在"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description 排队、执行中或执行失败，暂无成功产物。 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "JOB_RESULT_UNAVAILABLE",
+                     *       "message": "作业尚无可下载的结果"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description 已超出本次产物取回期限。 */
+            410: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "JOB_RESULT_EXPIRED",
+                     *       "message": "结果已过期，请重新生成"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: components["responses"]["InvalidFields"];
         };
     };
     listWikiPages: {
