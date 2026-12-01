@@ -21,7 +21,7 @@ requests:
     operationId: requestThesisTitle
     summary: 在组学生为本人申请拟定或修改题目
     description: |
-      题目去除首尾空白并合并连续空白后比较。有当前指导导师且无待审申请时可提交新题目，当前生效题目保持原值。成功后通知指定导师。
+      题目去除首尾空白并合并连续空白后比较，纯空白题目返回 422。有当前指导导师且无待审申请时可提交新题目，当前生效题目保持原值。成功后通知指定导师。
     parameters:
       - &origin {$ref: '../openapi.yaml#/components/parameters/Origin'}
     requestBody:
@@ -33,7 +33,7 @@ requests:
             additionalProperties: false
             required: [title]
             properties:
-              title: &title {type: string, minLength: 1, maxLength: 300}
+              title: &title {type: string, minLength: 1, maxLength: 300, pattern: '\S'}
           example: {title: 中文学术文本检索}
     responses:
       '201': *record
@@ -48,7 +48,9 @@ directTitle:
   put:
     operationId: setThesisTitle
     summary: 当前指定指导导师或管理员直接维护生效题目
-    description: 校验当前题目版本，同一事务记录前值、规范化新题目、实际操作者、时间及可选意见。保留待审申请和此前历史。
+    description: |
+      校验当前题目版本，生效题目、含前值和实际操作者等信息的变更历史与在组学生的定向通知在同一事务完成，通知来源为 thesis_record。
+      保留待审申请和此前历史。
     parameters:
       - *origin
     requestBody:
@@ -112,7 +114,8 @@ todos:
     operationId: listTodos
     summary: 列出本人当前有权处理的未结待办
     description: |
-      基于当前待审事实及指导关系查询。当前指导导师和管理员看到可裁决题目；换导师立即移交。没有可处理项时返回空列表。
+      仅在组且有完整业务权限的账号可读。当前指导导师和管理员按当前待审事实看到可裁决题目。
+      换导师时同事务移交待办和通知接收人。原指导关系产生的访问权立即失效，新导师收到定向提醒，原申请时间和历史保留。没有可处理项时返回空列表。
       未读数和已读状态独立在通知接口，标已读后待审事项仍可查。
     responses:
       '200':

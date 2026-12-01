@@ -97,8 +97,8 @@ person:
               name: {$ref: '#/schemas/Text'}
               advisorId:
                 description: |
-                  学位论文模块接入后，待审题目的处理权限与待办交接随指导关系在同一事务生效。
-                  原导师立即失去裁决权。有新导师时由其接手，原申请时间和流转历史保留。
+                  待审题目的处理权限、待办及通知接收人随指导关系在同一事务变更。
+                  原指导关系授予的裁决与通知来源读取权立即失效。有新导师时定向提醒其接手，原申请时间和流转历史保留。
                 oneOf: [{$ref: '../openapi.yaml#/components/schemas/PersonId'}, {type: 'null'}]
               directionId: {oneOf: [{$ref: './directions.yaml#/schemas/DirectionId'}, {type: 'null'}]}
               affiliation: {oneOf: [{$ref: '#/schemas/Text'}, {type: 'null'}]}

@@ -371,7 +371,8 @@ export interface paths {
         get?: never;
         /**
          * 当前指定指导导师或管理员直接维护生效题目
-         * @description 校验当前题目版本，同一事务记录前值、规范化新题目、实际操作者、时间及可选意见。保留待审申请和此前历史。
+         * @description 校验当前题目版本，生效题目、含前值和实际操作者等信息的变更历史与在组学生的定向通知在同一事务完成，通知来源为 thesis_record。
+         *     保留待审申请和此前历史。
          */
         put: operations["setThesisTitle"];
         post?: never;
@@ -394,7 +395,7 @@ export interface paths {
         put?: never;
         /**
          * 在组学生为本人申请拟定或修改题目
-         * @description 题目去除首尾空白并合并连续空白后比较。有当前指导导师且无待审申请时可提交新题目，当前生效题目保持原值。成功后通知指定导师。
+         * @description 题目去除首尾空白并合并连续空白后比较，纯空白题目返回 422。有当前指导导师且无待审申请时可提交新题目，当前生效题目保持原值。成功后通知指定导师。
          */
         post: operations["requestThesisTitle"];
         delete?: never;
@@ -459,7 +460,8 @@ export interface paths {
         };
         /**
          * 列出本人当前有权处理的未结待办
-         * @description 基于当前待审事实及指导关系查询。当前指导导师和管理员看到可裁决题目；换导师立即移交。没有可处理项时返回空列表。
+         * @description 仅在组且有完整业务权限的账号可读。当前指导导师和管理员按当前待审事实看到可裁决题目。
+         *     换导师时同事务移交待办和通知接收人。原指导关系产生的访问权立即失效，新导师收到定向提醒，原申请时间和历史保留。没有可处理项时返回空列表。
          *     未读数和已读状态独立在通知接口，标已读后待审事项仍可查。
          */
         get: operations["listTodos"];
@@ -1436,6 +1438,7 @@ export interface paths {
          * @description 最新通知排在前面，含已读和未读。仅返回当前有效账号的收件记录。
          *     来源须按当前权限重新授权。失去来源访问权后仅保留不含私密内容的通知提示，来源为 null。
          *     通过历史链接打开来源时，来源接口仍按当前权限鉴权。
+         *     题目申请来源按该申请及其历史权限授权。失去指导关系而无其他历史权限的原导师，其旧通知来源为 null。
          */
         get: operations["listMyNotifications"];
         put?: never;
@@ -2248,9 +2251,12 @@ export interface components {
             /** Format: uuid */
             id: string;
         } | {
-            /** @constant */
-            kind: "thesis_request";
-            /** Format: uuid */
+            /** @enum {string} */
+            kind: "thesis_request" | "thesis_record";
+            /**
+             * Format: uuid
+             * @description 申请记录 ID 或直接维护的变更历史 ID。
+             */
             id: string;
             personId: components["schemas"]["PersonId"];
         };
@@ -3826,8 +3832,8 @@ export interface operations {
                     version: components["schemas"]["Revision"];
                     name?: components["schemas"]["Text"];
                     /**
-                     * @description 学位论文模块接入后，待审题目的处理权限与待办交接随指导关系在同一事务生效。
-                     *     原导师立即失去裁决权。有新导师时由其接手，原申请时间和流转历史保留。
+                     * @description 待审题目的处理权限、待办及通知接收人随指导关系在同一事务变更。
+                     *     原指导关系授予的裁决与通知来源读取权立即失效。有新导师时定向提醒其接手，原申请时间和流转历史保留。
                      */
                     advisorId?: components["schemas"]["PersonId"] | null;
                     directionId?: components["schemas"]["DirectionId"] | null;
