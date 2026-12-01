@@ -1,0 +1,92 @@
+import * as React from "react";
+import { Alert, Button, Card, Form, Input, Status, Text, Title } from "@bixlab/mtone";
+import { api, errorMessage, originHeader, type SessionInfo } from "../../api";
+import { useSession } from "../../auth";
+import { navigate } from "../../router";
+
+export function LoginPage() {
+  const { setSession, runtime } = useSession();
+  const [email, setEmail] = React.useState("");
+  const [password, setPassword] = React.useState("");
+  const [submitting, setSubmitting] = React.useState(false);
+  const [error, setError] = React.useState<string | null>(null);
+
+  const onSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    if (!email.trim() || !password) {
+      setError("请输入邮箱和密码");
+      return;
+    }
+    setSubmitting(true);
+    try {
+      const res = await api.POST("/api/session", {
+        params: { header: originHeader() },
+        body: { email: email.trim(), password },
+      });
+      if (res.data) {
+        const next = res.data as SessionInfo;
+        setSession(next);
+        if (next.access === "complete_profile") {
+          navigate("/complete-profile", { replace: true });
+        } else if (next.access === "departed_read_only") {
+          navigate("/profile", { replace: true });
+        } else {
+          navigate("/people", { replace: true });
+        }
+      } else {
+        setError(errorMessage(res.error, "登录失败"));
+      }
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  return (
+    <main className="lt-auth-page">
+      <Card
+        className="lt-auth-card"
+        title={
+          <Title level={3} style={{ margin: 0 }}>
+            登录 LabTrack
+          </Title>
+        }
+      >
+        <Form onSubmit={onSubmit} className="lt-stack">
+          {error && <Alert tone="error" title={error} />}
+          <Form.Item label="登录邮箱" required>
+            <Input
+              type="email"
+              name="email"
+              autoComplete="username"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+              placeholder="name@example.org"
+            />
+          </Form.Item>
+          <Form.Item label="密码" required>
+            <Input.Password
+              name="password"
+              autoComplete="current-password"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+            />
+          </Form.Item>
+          <Button type="submit" variant="solid" tone="accent" loading={submitting}>
+            登录
+          </Button>
+        </Form>
+      </Card>
+      <div className="lt-row" data-testid="runtime-version">
+        <Status tone={runtime.healthy ? "green" : runtime.healthy === false ? "red" : "neutral"}>
+          {runtime.healthy ? "服务正常" : runtime.healthy === false ? "数据库异常" : "检查中"}
+        </Status>
+        {runtime.sha && (
+          <Text muted code copyable={{ text: runtime.sha }}>
+            {runtime.sha.slice(0, 12)}
+          </Text>
+        )}
+      </div>
+    </main>
+  );
+}

@@ -48,3 +48,41 @@ async fn database_failure_is_bounded_and_version_stays_available() {
         assert_eq!(serde_json::from_slice::<Value>(&body).unwrap(), expected);
     }
 }
+
+#[tokio::test]
+async fn spa_routes_fall_back_to_index_while_api_returns_not_found() {
+    let pool = PgPoolOptions::new()
+        .connect_lazy("postgresql://localhost/labtrack_test")
+        .unwrap();
+    let root = tempfile::tempdir().unwrap();
+    let web = tempfile::tempdir().unwrap();
+    std::fs::write(
+        web.path().join("index.html"),
+        b"<!doctype html><div id=root></div>",
+    )
+    .unwrap();
+    let app = router(
+        pool,
+        web.path().to_path_buf(),
+        identity::Settings::new(PUBLIC_URL).unwrap(),
+        files::Store::empty(root.path()).unwrap(),
+    );
+    let page = app
+        .clone()
+        .oneshot(Request::get("/set-password").body(Body::empty()).unwrap())
+        .await
+        .unwrap();
+    assert_eq!(page.status(), StatusCode::OK);
+    let body = to_bytes(page.into_body(), 1024).await.unwrap();
+    assert_eq!(&body[..], b"<!doctype html><div id=root></div>");
+
+    let missing_api = app
+        .oneshot(
+            Request::get("/api/does-not-exist")
+                .body(Body::empty())
+                .unwrap(),
+        )
+        .await
+        .unwrap();
+    assert_eq!(missing_api.status(), StatusCode::NOT_FOUND);
+}

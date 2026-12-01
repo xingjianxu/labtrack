@@ -11,7 +11,7 @@ use axum::{Json, Router, extract::State, http::StatusCode, routing::get};
 use axum_server::tls_rustls::RustlsConfig;
 use serde::Serialize;
 use sqlx::{PgPool, postgres::PgPoolOptions};
-use tower_http::services::ServeDir;
+use tower_http::services::{ServeDir, ServeFile};
 
 const BUILD_SHA: &str = env!("LABTRACK_BUILD_SHA");
 const PUBLIC_URL: &str = "https://wlab.132140.xyz:15101/";
@@ -60,9 +60,9 @@ fn router(
         .merge(files::routes(identity, store))
         .fallback(|| async { StatusCode::NOT_FOUND });
 
-    Router::new()
-        .nest("/api", api)
-        .fallback_service(ServeDir::new(web_dir))
+    let spa = ServeDir::new(&web_dir).fallback(ServeFile::new(web_dir.join("index.html")));
+
+    Router::new().nest("/api", api).fallback_service(spa)
 }
 
 fn required(name: &str) -> Result<String> {
