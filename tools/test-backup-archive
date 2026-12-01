@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# The outer lease holds the source. The nested lease supplies an independently owned,
+# empty restore destination and cleans it up even when an assertion fails.
+set -euo pipefail
+export ARCHIVE_SOURCE_ID="${LABTRACK_RUN_ID:?run with tools/test-run}"
+export ARCHIVE_SOURCE_URL="${LABTRACK_DATABASE_URL:?run with tools/test-run}"
+unset LABTRACK_DATABASE_URL
+exec tools/test-run cargo test --locked --test backup_archive leased_roundtrip -- --ignored --exact
