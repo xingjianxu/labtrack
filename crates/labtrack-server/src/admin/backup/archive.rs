@@ -4,7 +4,10 @@ use chrono::{DateTime, Utc};
 use percent_encoding::percent_decode_str;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
-use sqlx::{Connection, PgConnection};
+use sqlx::{
+    Connection, PgConnection,
+    postgres::{PgConnectOptions, PgSslMode},
+};
 use std::{
     collections::BTreeMap,
     env, fmt,
@@ -211,16 +214,68 @@ async fn inventory(db: &mut PgConnection) -> Result<Snapshot> {
 
 /// Use only the libpq connection fields supported by the host tools. Never include a
 /// connection string or child stderr (which can contain row data) in errors or argv.
-fn postgres(program: &str, url: &str) -> Result<Command> {
-    let url = Url::parse(url).map_err(|_| ArchiveError::Io)?;
-    let db = url
-        .path()
-        .strip_prefix('/')
-        .filter(|s| !s.is_empty())
-        .ok_or(ArchiveError::Io)?;
-    if !matches!(url.scheme(), "postgres" | "postgresql") {
+fn postgres(program: &str, connection_url: &str) -> Result<(PgConnectOptions, Command)> {
+    let url = Url::parse(connection_url).map_err(|_| ArchiveError::Io)?;
+    if !matches!(url.scheme(), "postgres" | "postgresql")
+        || url.path().trim_start_matches('/').is_empty()
+        || url.fragment().is_some()
+    {
         return Err(ArchiveError::Io);
     }
+    let mut query = BTreeMap::new();
+    for (key, value) in url.query_pairs() {
+        if !matches!(key.as_ref(), "host" | "port" | "sslmode" | "sslrootcert")
+            || value.is_empty()
+            || query.insert(key, value).is_some()
+        {
+            return Err(ArchiveError::Io);
+        }
+    }
+    // SQLx silently substitutes 5432 for an invalid inherited port. A service name or
+    // a libpq host list also cannot identify one SQLx endpoint. Fail before connecting.
+    if url.port().is_none()
+        && !query.contains_key("port")
+        && let Some(port) = env::var_os("PGPORT")
+        && port.to_str().and_then(|s| s.parse::<u16>().ok()).is_none()
+    {
+        return Err(ArchiveError::Io);
+    }
+    if env::var_os("PGSERVICE").is_some_and(|s| !s.is_empty())
+        || env::var_os("PGTARGETSESSIONATTRS").is_some_and(|s| !s.is_empty() && s != "any")
+        || env::var_os("PGLOADBALANCEHOSTS").is_some_and(|s| !s.is_empty() && s != "disable")
+    {
+        return Err(ArchiveError::Io);
+    }
+    let mut opts: PgConnectOptions = connection_url.parse()?;
+    if opts.get_socket().is_some() && query.get("host").is_some_and(|s| !s.starts_with('/')) {
+        return Err(ArchiveError::Io);
+    }
+    let host = match opts.get_socket() {
+        Some(socket) => socket.to_str().ok_or(ArchiveError::Io)?,
+        None => opts.get_host(),
+    }
+    .to_owned();
+    let host = if let Some(ipv6) = host.strip_prefix('[').and_then(|s| s.strip_suffix(']')) {
+        ipv6.parse::<std::net::Ipv6Addr>()
+            .map_err(|_| ArchiveError::Io)?
+            .to_string()
+    } else {
+        host
+    };
+    let db = opts.get_database().ok_or(ArchiveError::Io)?;
+    if opts.get_port() == 0
+        || db.contains('=')
+        || db.starts_with("postgres://")
+        || db.starts_with("postgresql://")
+        || host.contains(',')
+        || host.starts_with('@')
+        || [&host, opts.get_username(), db]
+            .iter()
+            .any(|s| s.is_empty() || s.contains('\0'))
+    {
+        return Err(ArchiveError::Io);
+    }
+
     let mut cmd = Command::new(program);
     for (key, _) in env::vars_os() {
         if key.as_encoded_bytes().starts_with(b"PG")
@@ -229,42 +284,48 @@ fn postgres(program: &str, url: &str) -> Result<Command> {
             cmd.env_remove(key);
         }
     }
-    for (key, escaped) in [
-        ("PGDATABASE", db),
-        ("PGUSER", url.username()),
-        ("PGPASSWORD", url.password().unwrap_or("")),
-    ] {
-        if !escaped.is_empty() {
-            cmd.env(
-                key,
-                percent_decode_str(escaped)
-                    .decode_utf8()
-                    .map_err(|_| ArchiveError::Io)?
-                    .as_ref(),
-            );
-        }
-    }
-    if let Some(host) = url.host() {
-        cmd.env(
-            "PGHOST",
-            match host {
-                url::Host::Ipv6(ip) => ip.to_string(),
-                other => other.to_string(),
+    // Explicitly pin every endpoint field; both clients use this exact resolved socket
+    // or host, port, database, and login even when inherited from the server environment.
+    cmd.env("PGHOST", &host)
+        .env("PGPORT", opts.get_port().to_string())
+        .env("PGDATABASE", db)
+        .env("PGUSER", opts.get_username())
+        .env(
+            "PGSSLMODE",
+            match opts.get_ssl_mode() {
+                PgSslMode::Allow => "allow",
+                PgSslMode::Disable => "disable",
+                PgSslMode::Prefer => "prefer",
+                PgSslMode::Require => "require",
+                PgSslMode::VerifyCa => "verify-ca",
+                PgSslMode::VerifyFull => "verify-full",
             },
         );
+    for key in [
+        "PGPASSWORD",
+        "PGPASSFILE",
+        "PGSSLROOTCERT",
+        "PGSSLCERT",
+        "PGSSLKEY",
+    ] {
+        if let Some(value) = env::var_os(key) {
+            cmd.env(key, value);
+        }
     }
-    if let Some(port) = url.port() {
-        cmd.env("PGPORT", port.to_string());
+    if let Some(password) = url.password() {
+        cmd.env(
+            "PGPASSWORD",
+            percent_decode_str(password)
+                .decode_utf8()
+                .map_err(|_| ArchiveError::Io)?
+                .as_ref(),
+        );
     }
-    for (name, value) in url.query_pairs() {
-        let key = match name.as_ref() {
-            "host" => "PGHOST",
-            "port" => "PGPORT",
-            "sslmode" => "PGSSLMODE",
-            "sslrootcert" => "PGSSLROOTCERT",
-            _ => return Err(ArchiveError::Io),
-        };
-        cmd.env(key, value.as_ref());
+    if let Some(cert) = query.get("sslrootcert") {
+        cmd.env("PGSSLROOTCERT", cert.as_ref());
+    }
+    if let Some(options) = opts.get_options() {
+        cmd.env("PGOPTIONS", options);
     }
     cmd.env("PGCONNECT_TIMEOUT", "5")
         .env("PGCLIENTENCODING", "UTF8")
@@ -272,7 +333,8 @@ fn postgres(program: &str, url: &str) -> Result<Command> {
         .stdin(Stdio::null())
         .stdout(Stdio::null())
         .stderr(Stdio::null());
-    Ok(cmd)
+    opts = opts.host(&host);
+    Ok((opts, cmd))
 }
 
 fn transfer(mut src: impl Read, mut dst: impl Write) -> Result<Fingerprint> {
@@ -318,7 +380,8 @@ pub(super) async fn create_archive(
     let target = new_temp_archive.to_owned();
     let lock_root = root.clone();
     let guard = tokio::task::spawn_blocking(move || shared_guard(&lock_root)).await??;
-    let mut db = PgConnection::connect(source_url).await?;
+    let (options, mut pg_dump) = postgres("pg_dump", source_url)?;
+    let mut db = PgConnection::connect_with(&options).await?;
     let mut tx = db.begin().await?;
     sqlx::query("SET TRANSACTION ISOLATION LEVEL REPEATABLE READ, READ ONLY")
         .execute(&mut *tx)
@@ -331,7 +394,6 @@ pub(super) async fn create_archive(
     if read_binding(&root)? != snapshot.binding() {
         return Err(ArchiveError::Mismatch);
     }
-    let mut pg_dump = postgres("pg_dump", source_url)?;
     let mut dump = tempfile::tempfile_in(&parent)?;
     pg_dump
         .args([
@@ -603,7 +665,8 @@ pub(super) async fn restore_into(
     if fs::read_dir(&root)?.next().is_some() {
         return Err(ArchiveError::Mismatch);
     }
-    let mut db = PgConnection::connect(isolated_empty_db_url).await?;
+    let (options, mut restore) = postgres("pg_restore", isolated_empty_db_url)?;
+    let mut db = PgConnection::connect_with(&options).await?;
     let locked: bool = sqlx::query_scalar("SELECT pg_try_advisory_lock(4915400232571)")
         .fetch_one(&mut db)
         .await?;
@@ -613,7 +676,6 @@ pub(super) async fn restore_into(
     ensure_empty_database(&mut db).await?;
     let stage = tempfile::tempdir_in(&root)?;
     let archive = archive.to_owned();
-    let mut restore = postgres("pg_restore", isolated_empty_db_url)?;
     // A fixed conninfo field selects direct restore mode; libpq takes the real dbname
     // and all credentials from the same environment as pg_dump.
     restore
@@ -648,4 +710,85 @@ pub(super) async fn restore_into(
     drop(stage);
     root_lock.sync_all()?;
     Ok(manifest)
+}
+
+#[cfg(test)]
+mod endpoint_tests {
+    use super::*;
+    use std::ffi::OsStr;
+
+    #[test]
+    fn resolves_identical_libpq_and_sqlx_endpoints() {
+        // Run in a fresh process so other parallel tests never see these PG defaults.
+        if env::var_os("LABTRACK_ARCHIVE_ENDPOINT_TEST").is_none() {
+            let mut test = Command::new(env::current_exe().unwrap());
+            for (name, _) in env::vars_os() {
+                if name.as_encoded_bytes().starts_with(b"PG") {
+                    test.env_remove(name);
+                }
+            }
+            let status = test
+                .arg("--exact")
+                .arg(std::thread::current().name().unwrap())
+                .env("LABTRACK_ARCHIVE_ENDPOINT_TEST", "1")
+                .env("PGHOST", "/isolated/socket")
+                .env("PGPORT", "25432")
+                .env("PGUSER", "default_user")
+                .status()
+                .unwrap();
+            assert!(status.success());
+            return;
+        }
+        for (url, expected_host, expected_port, expected_user) in [
+            (
+                "postgres:///leased",
+                "/isolated/socket",
+                "25432",
+                "default_user",
+            ),
+            (
+                "postgres://url_user@127.0.0.1:35432/leased",
+                "127.0.0.1",
+                "35432",
+                "url_user",
+            ),
+            (
+                "postgres://url_user@127.0.0.1/leased?host=/other/socket&port=45432",
+                "/other/socket",
+                "45432",
+                "url_user",
+            ),
+        ] {
+            let (opts, cmd) = postgres("pg_restore", url).unwrap();
+            for (key, value) in [
+                ("PGHOST", expected_host),
+                ("PGPORT", expected_port),
+                ("PGUSER", expected_user),
+                ("PGDATABASE", "leased"),
+            ] {
+                let field = cmd
+                    .get_envs()
+                    .find(|(name, _)| *name == key)
+                    .and_then(|(_, value)| value);
+                assert_eq!(field, Some(OsStr::new(value)), "{key}");
+            }
+            let host = opts
+                .get_socket()
+                .map(|s| s.to_str().unwrap())
+                .unwrap_or(opts.get_host());
+            assert_eq!(host, expected_host);
+            assert_eq!(opts.get_port().to_string(), expected_port);
+            assert_eq!(opts.get_username(), expected_user);
+            assert_eq!(opts.get_database(), Some("leased"));
+        }
+        for url in [
+            "postgres:///leased?host=first,second",
+            "postgres:///leased?port=32101&port=32102",
+            "postgres:///leased?service=other",
+            "postgres:///host%3Dother",
+            "postgres://%2Fsocket/leased?host=localhost",
+        ] {
+            assert!(postgres("pg_restore", url).is_err());
+        }
+    }
 }
