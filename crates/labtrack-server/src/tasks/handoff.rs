@@ -303,3 +303,14 @@ pub(crate) async fn deadline_todos(db: &mut PgConnection) -> ApiResult<Vec<Value
     .fetch_all(db)
     .await?)
 }
+
+pub(crate) async fn departed_assignee_todos(db: &mut PgConnection) -> ApiResult<Vec<Value>> {
+    Ok(sqlx::query_scalar(
+        "SELECT jsonb_build_object('kind','departed_assignee_task','taskId',t.id,'title',t.title,
+             'student',jsonb_build_object('id',p.id,'name',p.name),'status',t.status)
+         FROM labtrack.task t JOIN labtrack.person p ON p.id=t.assignee_id
+         WHERE NOT p.in_group AND t.status<>'completed' ORDER BY t.updated_at DESC,t.id",
+    )
+    .fetch_all(db)
+    .await?)
+}

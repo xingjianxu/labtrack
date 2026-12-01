@@ -111,9 +111,13 @@ function ApprovalTodos() {
   }, []);
   if (error) return <Alert tone="error" title={error} />;
   if (!items.length) return null;
+  const handoffs = items.filter((item) => item.kind === "departed_assignee_task");
   const theses = items.filter((item) => item.kind === "thesis_request");
   const deadlines = items.filter((item) => item.kind === "task_deadline_request");
   return <>
+    {handoffs.length > 0 && <Card title="离组成员的未结任务"><List>{handoffs.map((item) => <ListItem key={item.taskId} description={item.student.name}>
+      <Link href={`/tasks/${item.taskId}`}>{item.title}</Link>
+    </ListItem>)}</List></Card>}
     {theses.length > 0 && <Card title="待审题目"><List>{theses.map((item) => <ListItem key={item.requestId} description={item.student.name}>
       <Link href={`/people/${item.student.id}`}>{item.title}</Link>
     </ListItem>)}</List></Card>}

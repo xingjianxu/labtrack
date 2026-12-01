@@ -1,6 +1,6 @@
 mod handoff;
 mod materials;
-pub(crate) use handoff::deadline_todos;
+pub(crate) use handoff::{deadline_todos, departed_assignee_todos};
 pub use materials::register_files;
 
 use crate::{

@@ -1,0 +1,166 @@
+#!/usr/bin/env -S python3 -B
+"""Exercise roster membership commands and their effects on existing authorized sessions."""
+from concurrent.futures import ThreadPoolExecutor
+import json
+import os
+from pathlib import Path
+import runpy
+import secrets
+import sys
+
+from host_db import query
+
+fixtures = runpy.run_path(str(Path(__file__).with_name("test-meeting-report")))
+identity = fixtures["identity"]
+
+
+def exercise(binary, db, origin):
+    admin, admin_id = fixtures["bootstrap_admin"](binary, origin)
+
+    def member(name, kind):
+        person = admin.request("POST", "people", {"name": name, "kind": kind}, status=201)
+        actor, account = fixtures["setup_account"](admin, origin, person["id"], person["version"],
+                                                  name + "@example.test", complete_student=kind == "student")
+        return person["id"], actor, account
+
+    email = "student@example.test"
+    row = identity["create"](admin, "学生甲", "student", studentNumber="退出验收", degree="master",
+                             enrollmentMonth="2026-09", phone="13900000001", homeAddress="示例地址")
+    opened = identity["open_account"](admin, row, email)
+    student_id, student_account = row["id"], opened["account"]["id"]
+    password = secrets.token_urlsafe(24)
+    student, other_browser = (identity["Client"](origin) for _ in range(2))
+    student.request("POST", "password-setup", identity["setup_payload"](opened, password, origin), status=204)
+    for actor in (student, other_browser):
+        actor.request("POST", "session", {"email": email, "password": password})
+    admin_account = admin.request("GET", "session")["real"]["accountId"]
+    successor_id, successor, _ = member("successor", "student")
+    mentor_id, mentor, mentor_account = member("mentor", "advisor")
+    peer_id, peer, peer_account = member("peer", "advisor")
+    person = "people/" + student_id
+    route = person + "/departure"
+    profile = admin.request("GET", person)
+    admin.request("PATCH", person, {"version": profile["version"], "advisorId": mentor_id})
+    admin.request("PUT", f"admin/accounts/{student_account}/roles/secretary?version=1")
+    pending = student.request("POST", person + "/thesis-requests", {"title": "离组期间裁决"}, status=201)["history"][0]
+    meeting = mentor.request("POST", "meetings", {"title": "保留历史参会", "heldDate": "2026-12-01",
+                                                 "attendeeIds": [student_id]}, status=201)
+    meeting_path = "meetings/" + meeting["id"]
+    student.request("GET", meeting_path)
+    pdf = fixtures["make_pdf"]("before-exit")
+    def upload(actor, owner):
+        body, _ = fixtures["raw_request"](actor, "POST", f"/api/file-owners/{owner}/files?filename=file.pdf", 201, pdf)
+        return "/api/files/" + json.loads(body)["id"]
+    thesis = upload(student, f"thesis/{student_id}/final")
+    other_thesis = upload(successor, f"thesis/{successor_id}/final")
+    def task(title):
+        return mentor.request("POST", "tasks", {"title": title, "assigneeId": student_id}, status=201)["task"]["id"]
+    handoff_id, second_id = task("留待转派"), task("仍需验收")
+    completed_path = "tasks/" + task("此前已完成")
+    mentor.request("POST", completed_path + "/status", {"version": 1, "status": "completed"})
+    handoff = "tasks/" + handoff_id
+    student.request("POST", handoff + "/status", {"version": 1, "status": "in_progress"})
+    material = upload(student, f"task/{handoff_id}/student_material")
+    def version():
+        return mentor.request("GET", handoff)["task"]["version"]
+    deadline = student.request("POST", handoff + "/deadline-requests",
+                               {"version": version(), "requestedDueDate": "2026-12-12"}, status=201)["pendingDeadlineRequest"]
+    student.request("GET", handoff)
+    assert fixtures["raw_request"](student, "GET", material, 200)[0] == pdf
+    profile = mentor.request("GET", person)
+    body = {"version": profile["version"], "kind": "graduated", "note": "已核实"}
+    admin.request("POST", "session/impersonation", {"targetAccountId": student_account})
+    student.request("POST", route, body, status=403, code="FORBIDDEN")
+    def depart(actor):
+        actor.request("POST", route, body, status=(204, 409))
+        return actor.status
+    with ThreadPoolExecutor(2) as workers:
+        assert sorted(workers.map(depart, (mentor, peer))) == [204, 409]
+    for actor in (student, other_browser, admin):
+        assert actor.request("GET", "session")["access"] == "departed_read_only"
+        for target in ("todos", handoff, meeting_path):
+            actor.request("GET", target, status=403, code="FORBIDDEN")
+        actor.request("PATCH", "me/contact", {"version": body["version"], "phone": "13900001111"}, status=403)
+        assert fixtures["raw_request"](actor, "GET", thesis, 200)[0] == pdf
+        fixtures["raw_request"](actor, "GET", other_thesis, 404)
+        fixtures["raw_request"](actor, "GET", material, 404)
+    admin.request("DELETE", "session/impersonation")
+    profile = admin.request("GET", person)
+    assert profile["version"] == body["version"] + 1 and not profile["inGroup"]
+    assert profile["departure"]["kind"] == "graduated" and profile["departure"]["note"] == "已核实"
+    assert "reinstate_member" in profile["actions"] and "departure" not in successor.request("GET", person)
+    assert student_id not in {r["id"] for r in mentor.request("GET", "people/student-candidates")}
+    for actor in (mentor, peer, admin):
+        actor.request("PUT", "notifications/read-all")
+        todos = actor.request("GET", "todos")
+        assert {row["taskId"] for row in todos if row["kind"] == "departed_assignee_task"} == {second_id, handoff_id}
+        assert [r["requestId"] for r in todos if r["kind"] == "task_deadline_request"] == [deadline["id"]]
+        assert bool([r for r in todos if r["kind"] == "thesis_request"]) == (actor != peer)
+    mentor.request("POST", route, {**body, "version": profile["version"]}, status=409, code="MEMBERSHIP_CONFLICT")
+    assert any(r["personId"] == student_id for r in mentor.request("GET", meeting_path)["attendees"])
+    mentor.request("POST", person + "/reinstatement", {"version": profile["version"]}, status=403)
+    transfer = peer.request("POST", handoff + "/reassign", {"version": version(), "assigneeId": successor_id})
+    assert transfer["timeline"][-1]["reassignment"]["closedRequestId"] == deadline["id"]
+    mentor.request("POST", person + "/thesis-requests/" + pending["id"] + "/decision", {"outcome": "approved"})
+    assert [r["taskId"] for r in mentor.request("GET", "todos")] == [second_id]
+    admin.request("POST", person + "/reinstatement", {"version": profile["version"]}, status=204)
+    assert student.request("GET", "session")["access"] == "full" and not mentor.request("GET", "todos")
+    assert student_id in {r["id"] for r in mentor.request("GET", "people/student-candidates")}
+    assert "departure" not in admin.request("GET", person)
+    result = mentor.request("GET", handoff)
+    assert result["task"]["assignee"]["id"] == successor_id and "pendingDeadlineRequest" not in result
+    assert fixtures["raw_request"](successor, "GET", material, 200)[0] == pdf
+    student.request("GET", handoff, status=404)
+    events = admin.request("GET", "admin/audit?targetId=" + student_id)["items"]
+    restored = next(e for e in events if e["action"] == "person.reinstatement" and e["result"] == "success")
+    assert restored["realAccountId"] == restored["effectiveAccountId"] == admin_account
+    details = json.loads(query(db, f"SELECT details FROM labtrack.audit_event WHERE id={int(restored['id'])}"))
+    assert details["before"]["inGroup"] is False and details["after"]["inGroup"] is True
+    legacy = admin.request("POST", "people", {"name": "旧档案", "kind": "staff"}, status=201)
+    query(db, f"UPDATE labtrack.person SET in_group=false WHERE id='{legacy['id']}'")
+    legacy_path = "people/" + legacy["id"]
+    assert "departure" not in admin.request("GET", legacy_path)
+    admin.request("POST", legacy_path + "/reinstatement", {"version": legacy["version"]}, status=204)
+    admin.request("POST", "session/impersonation", {"targetAccountId": mentor_account})
+    admin.request("POST", legacy_path + "/departure", {"version": legacy["version"] + 1, "kind": "departed"}, status=204)
+    admin.request("DELETE", "session/impersonation")
+    events = admin.request("GET", "admin/audit?realAccountId=" + admin_account + "&effectiveAccountId=" + mentor_account)["items"]
+    assert any(e["action"] == "person.departure" and e["targetId"] == legacy["id"] for e in events)
+    external = admin.request("POST", "people", {"name": "外部", "kind": "external"}, status=201)
+    for command in ("departure", "reinstatement"):
+        fields = {"kind": "departed"} if command == "departure" else {}
+        admin.request("POST", "people/" + external["id"] + "/" + command, {"version": 1, **fields}, status=422)
+    request = student.request("POST", person + "/thesis-requests", {"title": "导师离组后交接"}, status=201)["history"][0]
+    advisor = admin.request("GET", "people/" + mentor_id)
+    peer.request("POST", "people/" + mentor_id + "/departure", {"version": advisor["version"], "kind": "departed"}, status=204)
+    mentor.request("GET", "todos", status=403)
+    decision = person + "/thesis-requests/" + request["id"] + "/decision"
+    mentor.request("POST", decision, {"outcome": "approved"}, status=403)
+    assert any(r.get("requestId") == request["id"] for r in admin.request("GET", "todos"))
+    current = admin.request("GET", person)
+    admin.request("PATCH", person, {"version": current["version"], "advisorId": peer_id})
+    assert any(r.get("requestId") == request["id"] for r in peer.request("GET", "todos"))
+    peer.request("POST", decision, {"outcome": "approved"})
+    admin_person = "people/" + admin_id
+    admin_version = admin.request("GET", admin_person)["version"]
+    peer.request("POST", admin_person + "/departure", {"version": admin_version, "kind": "graduated"}, status=422)
+    admin.request("PUT", f"admin/accounts/{peer_account}/roles/admin?version=1")
+    admin.request("POST", "session/impersonation", {"targetAccountId": mentor_account})
+    peer.request("POST", admin_person + "/departure", {"version": admin_version, "kind": "departed"}, status=204)
+    admin.request("GET", "session", status=403, code="IMPERSONATION_INVALID")
+    peer.request("POST", admin_person + "/reinstatement", {"version": admin_version + 1}, status=204)
+    admin.request("GET", "session", status=403, code="IMPERSONATION_INVALID")
+    assert admin.request("DELETE", "session/impersonation")["access"] == "full"
+    admin.request("POST", "session/impersonation", {"targetAccountId": mentor_account})
+    peer.request("POST", admin_person + "/departure", {"version": admin_version + 2, "kind": "departed"}, status=204)
+    assert admin.request("DELETE", "session/impersonation")["access"] == "departed_read_only"
+
+
+if __name__ == "__main__":
+    binary = Path(sys.argv[1] if len(sys.argv) == 2 else "bin/labtrack-server").resolve(strict=True)
+    db, origin = identity["lease_config"]()
+    policy = {"mediaTypes": ["application/pdf"], "maxBytes": 1048576}
+    os.environ["LABTRACK_FILE_POLICIES"] = json.dumps({"thesis.final": policy, "task.student_material": policy})
+    with identity["running"](binary, origin) as sha:
+        exercise(binary, db, origin)
+        print("verified membership commands, current scopes, open work and preserved history", sha)

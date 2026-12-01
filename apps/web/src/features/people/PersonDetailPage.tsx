@@ -25,6 +25,7 @@ import {
 import { useSession } from "../../auth";
 import { navigate } from "../../router";
 import { AuthorPublications } from "../results/PublicationsPage";
+import { MembershipDialog } from "./MembershipDialog";
 import { InvitationPanel } from "./InvitationPanel";
 import { ThesisRecord } from "./ThesisRecord";
 import { PersonEditorDialog } from "./PersonEditorDialog";
@@ -38,6 +39,7 @@ export function PersonDetailPage({ personId }: { personId: string }) {
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState<string>();
   const [edit, setEdit] = React.useState(false);
+  const [membership, setMembership] = React.useState<PersonView>();
   const [revision, setRevision] = React.useState(0);
   const actor = session?.effective;
   const canManageGroup = actor?.kind === "advisor" || Boolean(actor?.roles.includes("admin"));
@@ -104,6 +106,9 @@ export function PersonDetailPage({ personId }: { personId: string }) {
           {person?.actions.includes("edit_person") && (
             <Button variant="solid" tone="accent" onClick={() => { setError(undefined); setEdit(true); }}>编辑档案</Button>
           )}
+          {person && (person.actions.includes("record_departure") || person.actions.includes("reinstate_member")) && (
+            <Button variant="outline" onClick={() => setMembership(person)}>{person.inGroup ? "办理离组" : "恢复在组"}</Button>
+          )}
           {person?.actions.includes("delete_person") && (
             <ConfirmDialog title={`删除「${person.name}」的档案？`} confirmText="删除" danger onConfirm={remove}
               trigger={<Button variant="outline" tone="danger">删除档案</Button>} />
@@ -126,9 +131,13 @@ export function PersonDetailPage({ personId }: { personId: string }) {
                 </>
               ) : (
                 <PropertyItem label="在组状态">
-                  <Tag tone={person.inGroup ? "success" : "neutral"}>{person.inGroup ? "在组" : "已离组"}</Tag>
+                  <Tag tone={person.inGroup ? "success" : "neutral"}>{person.inGroup ? "在组" : person.departure?.kind === "graduated" ? "已毕业" : "已离组"}</Tag>
                 </PropertyItem>
               )}
+              {person.departure && <>
+                <PropertyItem label="办理时间">{new Date(person.departure.recordedAt).toLocaleString("zh-CN")}</PropertyItem>
+                {person.departure.note && <PropertyItem label="办理说明">{person.departure.note}</PropertyItem>}
+              </>}
               {person.kind === "student" && (
                 <>
                   <PropertyItem label="指导导师">
@@ -160,6 +169,12 @@ export function PersonDetailPage({ personId }: { personId: string }) {
           <InvitationPanel person={person} />
         )}
       </div>
+      {membership && <MembershipDialog person={membership} onClose={() => setMembership(undefined)} onSaved={() => {
+        setMembership(undefined);
+        setRevision((value) => value + 1);
+        toast.success({ title: membership.inGroup ? "已办理离组" : "已恢复在组" });
+        if (membership.id === actor?.personId) void refreshSession();
+      }} />}
       {edit && person && (
         <PersonEditorDialog person={person} canManageGroup={canManageGroup} onClose={() => setEdit(false)} onSaved={(updated) => {
           setPerson(updated);
