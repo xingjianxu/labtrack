@@ -1,0 +1,220 @@
+#!/usr/bin/env -S python3 -B
+"""Exercise canonical books, ordered credit and current PDFs through leased HTTP."""
+from base64 import b64decode
+from concurrent.futures import ThreadPoolExecutor
+import json
+import os
+from pathlib import Path
+import runpy
+import sys
+from urllib.parse import quote
+from uuid import uuid4
+
+from host_db import query
+
+tools = Path(__file__).parent
+identity = runpy.run_path(str(tools / "test-identity"))
+meetings = runpy.run_path(str(tools / "test-meetings"))
+files = runpy.run_path(str(tools / "test-files"))
+Client = identity["Client"]
+request_file = files["request"]
+purposes = ("cover", "back_cover", "copyright_page", "contents", "first_page")
+
+
+def member(admin, origin, name, kind, *, pending=False):
+    entry = identity["create"](admin, name, kind)
+    client, account = meetings["setup_account"](
+        admin, origin, entry["id"], entry["version"], f"{name}@example.test",
+        complete_student=kind == "student" and not pending,
+    )
+    return client, account, entry
+
+
+def author(entry):
+    return {field: entry[field] for field in ("id", "name", "kind")}
+
+
+def summary(book):
+    return {field: value for field, value in book.items() if field != "materials"}
+
+
+def download(client, metadata, expected):
+    body, headers = request_file(client, "GET", "/api/files/" + metadata["id"], 200)
+    assert body == expected
+    assert headers["Content-Type"] == "application/pdf"
+    assert headers["X-Content-SHA256"] == metadata["sha256"]
+    assert headers["Cache-Control"] == "no-store"
+
+
+def register_books(binary, db, origin):
+    Client(origin).request("GET", "books", status=401, code="UNAUTHENTICATED")
+    admin, _ = meetings["bootstrap_admin"](binary, origin)
+    secretary, secretary_account, staff = member(admin, origin, "secretary", "staff")
+    advisor, _, teacher = member(admin, origin, "advisor", "advisor")
+    student, student_account, writer = member(admin, origin, "writer", "student")
+    reader, _, _ = member(admin, origin, "reader", "student")
+    pending, _, _ = member(admin, origin, "pending", "student", pending=True)
+    external = identity["create"](admin, "外部合作者", "external")
+    admin.request("PUT", f"admin/accounts/{secretary_account}/roles/secretary?version=1")
+
+    data = {
+        "kind": "textbook", "title": "\tLiterature 研习教材 ", "publisher": "\u3000Lab Press ",
+        "publicationMonth": "2026-09", "authorIds": [writer["id"], external["id"], staff["id"], teacher["id"]],
+    }
+    reader.request("GET", "books", status=200)
+    pending.request("GET", "books", status=403, code="PROFILE_REQUIRED")
+    reader.request("POST", "books", data, status=403)
+    for changes in (
+        {"title": " \t\u3000"}, {"publisher": "X" * 201}, {"kind": "paper"}, {"version": 1},
+        {"authorIds": []}, {"authorIds": [writer["id"], writer["id"]]},
+        {"authorIds": [writer["id"], str(uuid4())]}, {"publicationMonth": "2026-00"},
+    ):
+        secretary.request("POST", "books", data | changes, status=422, code="INVALID_FIELDS")
+    assert query(db, "SELECT count(*) FROM labtrack.book") == "0"
+    assert query(db, "SELECT count(*) FROM labtrack.book_author") == "0"
+
+    created = secretary.request("POST", "books", data, status=201)
+    book_id = created["id"]
+    path = f"books/{book_id}"
+    expected = {
+        "id": book_id, "kind": "textbook", "title": "Literature 研习教材", "publisher": "Lab Press",
+        "publicationMonth": "2026-09", "authors": [author(x) for x in (writer, external, staff, teacher)],
+        "version": 1, "canManage": True, "materials": [],
+    }
+    assert created == expected
+    assert reader.request("GET", path) == expected | {"canManage": False}
+    pending.request("GET", path, status=403, code="PROFILE_REQUIRED")
+    assert reader.request("GET", "books?authorId=" + writer["id"]) == [summary(expected) | {"canManage": False}]
+    assert reader.request("GET", "books?authorId=" + teacher["id"]) == [summary(expected) | {"canManage": False}]
+    assert reader.request("GET", "books?authorId=" + str(uuid4())) == []
+    assert secretary.request("GET", "books?q=PRESS") == [summary(expected)]
+    assert secretary.request("GET", "books?q=" + quote("研习")) == [summary(expected)]
+    assert secretary.request("GET", "books?q=" + quote("%")) == []
+    secretary.request("GET", "books?authorId=invalid", status=422, code="INVALID_FIELDS")
+    secretary.request("GET", "books?q=" + "X" * 201, status=422, code="INVALID_FIELDS")
+    secretary.request("GET", "books/" + str(uuid4()), status=404)
+
+    duplicate = data | {"kind": "book", "title": " LITERATURE 研习教材\n", "publisher": " lab press\t"}
+    secretary.request("POST", "books", duplicate, status=409, code="BOOK_EXISTS")
+    missing_month = data | {"publicationMonth": None, "authorIds": [teacher["id"]]}
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        def create_without_month(client):
+            result = client.request("POST", "books", missing_month, status=(201, 409))
+            return client.status, result
+        results = list(pool.map(create_without_month, (advisor, secretary)))
+    assert sorted(status for status, _ in results) == [201, 409]
+    other = next(result for status, result in results if status == 201)
+    assert next(result for status, result in results if status == 409)["code"] == "BOOK_EXISTS"
+    secretary.request("POST", "books", {key: value for key, value in duplicate.items() if key != "publicationMonth"},
+                      status=409, code="BOOK_EXISTS")
+    assert query(db, "SELECT count(*) FROM labtrack.book") == "2"
+
+    admin.request("DELETE", f"people/{external['id']}?version={external['version']}",
+                  status=409, code="PERSON_REFERENCED")
+    reader.request("PUT", path, data | {"version": 1}, status=403)
+    student.request("PUT", path, data | {"version": 1}, status=403)
+    advisor.request("PUT", path, data | {"version": 1, "authorIds": []}, status=422)
+    advisor.request("PUT", path, data | {"version": 1, "publicationMonth": None}, status=409, code="BOOK_EXISTS")
+    assert advisor.request("GET", path) == expected
+    return path, data, expected, other, (admin, secretary, advisor, student, reader, pending, student_account, staff)
+
+
+def archive_and_edit(db, path, data, book, other, people):
+    admin, secretary, advisor, student, reader, pending, student_account, staff = people
+    book_id = book["id"]
+
+    def collection(purpose):
+        return f"/api/file-owners/book/{book_id}/{purpose}/files"
+
+    cover_route = collection("cover") + "?filename=cover.pdf"
+    request_file(secretary, "POST", collection("unknown") + "?filename=unknown.pdf", 404, files["pdf"]("unknown"))
+    request_file(reader, "POST", cover_route, 404, files["pdf"]("blocked"))
+    request_file(student, "POST", cover_route, 404, files["pdf"]("blocked"))
+    png = b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a7ioAAAAASUVORK5CYII=")
+    request_file(secretary, "POST", cover_route, 415, png, media="image/png", error="FILE_TYPE_UNSUPPORTED")
+    request_file(secretary, "POST", cover_route, 415, b"not a PDF", error="FILE_TYPE_UNSUPPORTED")
+    documents = {}
+    for purpose in purposes:
+        payload = files["pdf"](purpose)
+        raw, _ = request_file(secretary, "POST", collection(purpose) + "?filename=" + purpose + ".pdf", 201, payload)
+        item = json.loads(raw)
+        assert item["owner"] == {"domain": "book", "id": book_id, "purpose": purpose}
+        documents[purpose] = item, payload
+        download(reader, item, payload)
+    assert set(item["id"] for item in reader.request("GET", path)["materials"]) == {
+        item["id"] for item, _ in documents.values()
+    }
+    assert all("materials" not in item for item in reader.request("GET", "books"))
+    old, old_pdf = documents["cover"]
+    old_url = "/api/files/" + old["id"]
+    request_file(pending, "GET", old_url, 403, error="PROFILE_REQUIRED")
+    admin.request("POST", "session/impersonation", {"targetAccountId": student_account})
+    assert not admin.request("GET", path)["canManage"]
+    download(admin, old, old_pdf)
+    request_file(admin, "POST", cover_route, 404, files["pdf"]("blocked"))
+    admin.request("DELETE", "session/impersonation")
+
+    replacement = collection("cover") + "/" + old["id"] + "?filename=replacement.pdf"
+    request_file(student, "PUT", replacement, 404, old_pdf)
+    request_file(reader, "DELETE", collection("cover") + "/" + old["id"], 404)
+    new_pdf = files["pdf"]("replacement")
+    request_file(secretary, "POST", cover_route, 409, new_pdf, error="FILE_REFERENCE_CONFLICT")
+    raw, _ = request_file(secretary, "PUT", replacement, 200, new_pdf)
+    new = json.loads(raw)
+    request_file(secretary, "PUT", replacement, 409, new_pdf, error="FILE_REFERENCE_CONFLICT")
+    request_file(reader, "GET", old_url, 404)
+    documents["cover"] = new, new_pdf
+    assert [file["id"] for file in reader.request("GET", path)["materials"]] == [documents[key][0]["id"] for key in purposes]
+    for item, payload in documents.values():
+        download(reader, item, payload)
+    file_id = documents["first_page"][0]["id"]
+    request_file(secretary, "DELETE", collection("first_page") + "/" + file_id, 204)
+    request_file(reader, "GET", "/api/files/" + file_id, 404)
+    del documents["first_page"]
+
+    reordered = [data["authorIds"][index] for index in (1, 3, 2, 0)]
+    update = {"kind": "book", "publisher": "Lab Press", "authorIds": reordered, "version": 1}
+
+    def edit(job):
+        client, title = job
+        result = client.request("PUT", path, update | {"title": title}, status=(200, 409))
+        return client.status, result
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(edit, ((advisor, "新版教材"), (secretary, "再版教材"))))
+    assert sorted(status for status, _ in results) == [200, 409]
+    assert next(result for status, result in results if status == 409)["code"] == "STALE_VERSION"
+    latest = next(result for status, result in results if status == 200)
+    assert latest["kind"] == "book" and latest["publicationMonth"] is None and latest["version"] == 2
+    assert latest["id"] == book_id and [item["id"] for item in latest["authors"]] == reordered
+    assert latest["materials"] == [documents[key][0] for key in purposes if key in documents]
+    assert reader.request("GET", "books?authorId=" + reordered[-1]) == [summary(latest) | {"canManage": False}]
+
+    query(db, f"UPDATE labtrack.person SET in_group=false WHERE id='{staff['id']}'")
+    read_only = summary(latest) | {"canManage": False}
+    assert secretary.request("GET", "books") == [read_only]
+    assert secretary.request("GET", "books?authorId=" + staff["id"]) == [read_only]
+    assert secretary.request("GET", path) == read_only
+    secretary.request("GET", "books?authorId=" + reordered[0], status=403)
+    secretary.request("GET", "books/" + other["id"], status=404)
+    secretary.request("POST", "books", data, status=403)
+    secretary.request("PUT", path, update | {"title": "阻止编辑", "version": 2}, status=403)
+    request_file(secretary, "POST", cover_route, 403, new_pdf)
+    for item, _ in documents.values():
+        request_file(secretary, "GET", "/api/files/" + item["id"], 404)
+    return advisor, path, latest, documents
+
+
+if __name__ == "__main__":
+    binary = Path(sys.argv[1] if len(sys.argv) == 2 else "bin/labtrack-server").resolve(strict=True)
+    db, origin = identity["lease_config"]()
+    policies = {f"book.{purpose}": {"maxBytes": 8192, "mediaTypes": ["application/pdf"]} for purpose in purposes}
+    policies["book.cover"]["mediaTypes"].append("image/png")
+    os.environ["LABTRACK_FILE_POLICIES"] = json.dumps(policies)
+    with identity["running"](binary, origin):
+        advisor, path, latest, documents = archive_and_edit(db, *register_books(binary, db, origin))
+    with identity["running"](binary, origin) as sha:
+        assert advisor.request("GET", path) == latest
+        for metadata, expected in documents.values():
+            download(advisor, metadata, expected)
+    print("verified unique books, ordered credit, current PDFs, departure and restart", sha, origin)

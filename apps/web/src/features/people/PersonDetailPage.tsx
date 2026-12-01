@@ -24,6 +24,7 @@ import {
 } from "../../api";
 import { useSession } from "../../auth";
 import { navigate } from "../../router";
+import { AuthoredBooks } from "../results/BooksPage";
 import { AuthorPublications } from "../results/PublicationsPage";
 import { MembershipDialog } from "./MembershipDialog";
 import { InvitationPanel } from "./InvitationPanel";
@@ -162,6 +163,7 @@ export function PersonDetailPage({ personId }: { personId: string }) {
           </Card>
         )}
         {showActions && person && <AuthorPublications authorId={person.id} />}
+        {showActions && <AuthoredBooks personId={personId} />}
         {showActions && person?.kind === "student" && (canManageGroup || person.id === actor?.personId) && (
           <ThesisRecord personId={personId} revision={revision} />
         )}

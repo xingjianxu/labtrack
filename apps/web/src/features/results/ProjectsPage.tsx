@@ -11,6 +11,13 @@ import { ResultMaterials } from "./ResultMaterials";
 type Project = components["schemas"]["Project"];
 type ProjectDetail = components["schemas"]["ProjectDetail"];
 
+const projectPurposes = [
+  ["approval_notice", "立项通知"],
+  ["completion_certificate", "结题证明"],
+  ["task_statement", "任务书"],
+  ["contract", "合同"],
+] as const;
+
 export function ProjectsPage() {
   const { session } = useSession();
   const [search, setSearch] = useState("");
@@ -151,7 +158,8 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
             ) : <Empty title="暂无关联论文" />}
           </Card>
           {project.canManage && project.materials && (
-            <ResultMaterials domain="project" editable ownerId={project.id} files={project.materials} refresh={load} />
+            <ResultMaterials domain="project" editable ownerId={project.id} purposes={projectPurposes}
+              files={project.materials} refresh={load} />
           )}
         </div>
       )}

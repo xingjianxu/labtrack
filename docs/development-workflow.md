@@ -122,6 +122,8 @@ LABTRACK_FILE_POLICIES='{"presentation.slides":{"maxBytes":20971520,"mediaTypes"
 
 文件服务支持核对 PDF、PNG、JPEG、GIF、WebP、ZIP 及 Office Open XML 的 DOCX、PPTX、XLSX 文件签名。业务域实现 `FileDomain`，用外键连接实际业务记录和 `labtrack.file`，在当前事务锁定授权所依据的记录并复核有效身份与读写引用。配置仅控制已注册用途的类型及大小；空注册表拒绝所有归属。启用新的用途时在对应领域卡中增加注册、策略和验收场景。
 
+著作证明材料在 `LABTRACK_FILE_POLICIES` 配置 `book.cover`、`book.back_cover`、`book.copyright_page`、`book.contents`、`book.first_page`，每项限 `application/pdf`，大小上限由目标环境提供。宿主隔离验收入口为 `tools/test-run tools/test-books`。
+
 ## 提交、PR 和普通合并
 
 显式暂存本卡路径，核对差异、未跟踪文件和敏感值。提交标题用 `<type>(<scope>): <中文摘要>`，正文末尾用 `Refs: #<编号>` 关联 Issue。Agent 参与提交时，使用真实的 Git 作者，在同一尾注块中依次填写以下三行，尾注之间不留空行。以 Codex 为例，其他代理填写自己的署名，模型名取自实际执行会话。仓库已有提交钩子时检查生成结果，避免重复署名。

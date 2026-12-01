@@ -3,26 +3,14 @@ import { Alert, Button, Card, Link, Popconfirm, Table, Upload, useToast } from "
 import type { components } from "@labtrack/api-client";
 import { replaceOwnedFile, unlinkOwnedFile, uploadOwnedFile } from "../../api";
 
-const projectPurposes = [
-  ["approval_notice", "立项通知"],
-  ["completion_certificate", "结题证明"],
-  ["task_statement", "任务书"],
-  ["contract", "合同"],
-] as const;
-
-const publicationPurposes = [
-  ["full_text", "论文全文"], ["front_cover", "刊物封面"], ["back_cover", "封底"],
-  ["copyright_page", "版权页"], ["contents", "目录"],
-] as const;
-
-export function ResultMaterials({ domain, ownerId, files, refresh, editable }: {
-  domain: "project" | "publication";
+export function ResultMaterials({ domain, ownerId, purposes, files, refresh, editable }: {
+  domain: "book" | "project" | "publication";
   ownerId: string;
+  purposes: ReadonlyArray<readonly [string, string]>;
   editable: boolean;
   files: components["schemas"]["FileMetadata"][];
   refresh: () => Promise<void>;
 }) {
-  const purposes = domain === "publication" ? publicationPurposes : projectPurposes;
   const toast = useToast();
   const [error, setError] = useState("");
 
