@@ -5,6 +5,7 @@ mod identity;
 mod meetings;
 mod notifications;
 mod people;
+mod results;
 mod tasks;
 
 use std::{env, net::SocketAddr, path::PathBuf, time::Duration};
@@ -62,6 +63,7 @@ fn router(
         .merge(identity::routes(identity.clone()))
         .merge(meetings::routes(identity.clone()))
         .merge(tasks::routes(identity.clone()))
+        .merge(results::routes(identity.clone()))
         .merge(notifications::routes(identity.clone()))
         .merge(files::routes(identity, store))
         .fallback(|| async { StatusCode::NOT_FOUND });

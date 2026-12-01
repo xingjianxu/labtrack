@@ -13,6 +13,7 @@ import { DirectionsPage } from "./features/people/DirectionsPage";
 import { PersonDetailPage } from "./features/people/PersonDetailPage";
 import { MyProfilePage } from "./features/people/MyProfilePage";
 import { PeoplePage } from "./features/people/PeoplePage";
+import { VenueDetailPage, VenuesPage } from "./features/results/VenuesPage";
 import { AccountPage, OwnPasswordPage, SwitchBanner } from "./features/security/AccountSecurity";
 import { AuditPage } from "./features/security/AuditPage";
 import { NotificationsPage } from "./features/tasks/NotificationsPage";
@@ -75,6 +76,7 @@ export function App() {
   const directionMatch = /^\/directions\/([0-9a-f-]{36})$/i.exec(pathname);
   const meetingMatch = /^\/meetings\/([0-9a-f-]{36})$/i.exec(pathname);
   const presentationMatch = /^\/presentations\/([0-9a-f-]{36})$/i.exec(pathname);
+  const venueMatch = /^\/venues\/([0-9a-f-]{36})$/i.exec(pathname);
   const taskMatch = /^\/tasks\/([0-9a-f-]{36})$/i.exec(pathname);
   const accountMatch = /^\/people\/([0-9a-f-]{36})\/account$/i.exec(pathname);
   const own = session.real.accountId === session.effective.accountId;
@@ -91,6 +93,10 @@ export function App() {
     page = <PersonDetailPage key={personMatch[1]} personId={personMatch[1]} />;
   } else if (directionMatch || pathname === "/directions") {
     page = <DirectionsPage key={directionMatch?.[1] ?? "list"} directionId={directionMatch?.[1]} />;
+  } else if (venueMatch) {
+    page = <VenueDetailPage key={venueMatch[1]} venueId={venueMatch[1]} />;
+  } else if (pathname === "/venues") {
+    page = <VenuesPage />;
   } else if (taskMatch) {
     page = <TaskDetailPage key={taskMatch[1]} taskId={taskMatch[1]} />;
   } else if (pathname === "/tasks") {
