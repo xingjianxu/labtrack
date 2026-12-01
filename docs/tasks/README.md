@@ -1,6 +1,6 @@
 # 实施任务索引
 
-**里程碑进度：已验收 0 / 24 张任务卡，当前全部待取得 GitHub Issue 编号。** 协调者在批次复核时根据各卡的验收记录更新此处汇总。每个批次的交付目标见[里程碑计划](../plans/rebuild-v1.md)。
+**里程碑进度：已验收 0 / 24 张任务卡，基础批次 3 张卡已取得 GitHub Issue 编号。** 协调者在批次复核时根据各卡的验收记录更新此处汇总。每个批次的交付目标见[里程碑计划](../plans/rebuild-v1.md)。
 
 内部 ID 仅供个人引用。取得正式编号、移动卡片或调整顺序时沿用原 ID。领取、依赖、分支、Worktree、提交与 PR 均使用正式的 GitHub Issue 编号。
 
@@ -14,9 +14,9 @@
 
 | 内部 ID | 任务卡 | Type | UI |
 |---|---|---|---|
-| `LT-01` | <a id="host-runtime"></a>[宿主机上部署和验证新版开发实例](pending/host-runtime.md) | Task | 无 |
-| `LT-02` | <a id="identity-service"></a>[建立开户、会话与成员权限接口](pending/identity-service.md) | Task | 无 |
-| `LT-03` | <a id="managed-files"></a>[按业务归属上传并取回受保护的文件](pending/managed-files.md) | Task | 无 |
+| `LT-01` | <a id="host-runtime"></a>[宿主机上部署和验证新版开发实例](1.md) | Task | 无 |
+| `LT-02` | <a id="identity-service"></a>[建立开户、会话与成员权限接口](2.md) | Task | 无 |
+| `LT-03` | <a id="managed-files"></a>[按业务归属上传并取回受保护的文件](3.md) | Task | 无 |
 
 ## 开户与首次组会演示
 
