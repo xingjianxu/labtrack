@@ -113,6 +113,10 @@ paths:
     $ref: './domains/meetings.yaml#/myAdvisorNote'
   /api/meeting-stats:
     $ref: './domains/meetings.yaml#/meetingStats'
+  /api/books:
+    $ref: './domains/books.yaml#/books'
+  /api/books/{bookId}:
+    $ref: './domains/books.yaml#/book'
   /api/projects:
     $ref: './domains/projects.yaml#/projects'
   /api/projects/{projectId}:
