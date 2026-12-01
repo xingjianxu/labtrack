@@ -1,0 +1,92 @@
+import * as React from "react";
+import { AppLayout, NavGroup, NavItem, Status, Text, Title } from "@bixlab/mtone";
+import { KIND_LABELS, ROLE_LABELS } from "./api";
+import { useSession } from "./auth";
+import { navigate, useRoute } from "./router";
+
+export function AppShell({ children }: { children: React.ReactNode }) {
+  const { session, runtime, logout } = useSession();
+  const { pathname } = useRoute();
+
+  const actor = session?.effective;
+  const roleBadges = actor
+    ? [KIND_LABELS[actor.kind], ...actor.roles.map((r) => ROLE_LABELS[r])].join(" · ")
+    : "";
+
+  const handleLogout = async () => {
+    await logout();
+    navigate("/login", { replace: true });
+  };
+
+  return (
+    <AppLayout
+      fullHeight
+      brand={
+        <Title level={4} style={{ margin: 0 }}>
+          LabTrack
+        </Title>
+      }
+      navigation={
+        <>
+          {session?.access === "full" && (
+            <NavGroup label="工作区">
+              <NavItem
+                active={pathname === "/" || pathname.startsWith("/people")}
+                onClick={() => navigate("/people")}
+              >
+                成员名册
+              </NavItem>
+            </NavGroup>
+          )}
+          <NavGroup label="账号">
+            <NavItem active={pathname === "/profile"} onClick={() => navigate("/profile")}>
+              我的资料
+            </NavItem>
+          </NavGroup>
+        </>
+      }
+      account={
+        actor
+          ? {
+              name: actor.name,
+              description: roleBadges,
+              items: [
+                {
+                  key: "profile",
+                  label: "我的资料",
+                  onSelect: () => navigate("/profile"),
+                },
+                { type: "divider", key: "div-logout" },
+                {
+                  key: "logout",
+                  label: "退出登录",
+                  danger: true,
+                  onSelect: () => {
+                    void handleLogout();
+                  },
+                },
+              ],
+            }
+          : undefined
+      }
+      sidebarFooter={
+        <div className="lt-sha-footer" data-testid="runtime-version">
+          <div className="lt-row">
+            <Status
+              tone={runtime.healthy ? "green" : runtime.healthy === false ? "red" : "neutral"}
+            >
+              {runtime.healthy ? "服务正常" : runtime.healthy === false ? "数据库异常" : "检查中"}
+            </Status>
+          </div>
+          {runtime.sha && (
+            <Text muted code copyable={{ text: runtime.sha }}>
+              {runtime.sha.slice(0, 12)}
+            </Text>
+          )}
+        </div>
+      }
+    >
+      {children}
+    </AppLayout>
+  );
+}
