@@ -1,0 +1,155 @@
+directions:
+  get:
+    operationId: listDirections
+    summary: 在组成员查询研究方向
+    parameters:
+      - {in: query, name: name, description: 按方向名称子串筛选。, schema: {type: string}}
+    responses:
+      '200':
+        description: 符合条件的研究方向。
+        content:
+          application/json:
+            schema: {type: array, items: {$ref: '#/schemas/Direction'}}
+            example:
+              - {id: 7aa52cc0-27b1-44b1-a063-620630686536, name: 语言技术, version: 1}
+      '401': {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
+      '403': {$ref: '../openapi.yaml#/components/responses/Forbidden'}
+      '422': {$ref: '../openapi.yaml#/components/responses/InvalidFields'}
+  post:
+    operationId: createDirection
+    summary: 导师或管理员建立研究方向
+    description: 方向名称去除首尾空白后须唯一。
+    parameters:
+      - {$ref: '../openapi.yaml#/components/parameters/Origin'}
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [name]
+            properties:
+              name: {$ref: './people.yaml#/schemas/Text'}
+          example: {name: 语言技术}
+    responses:
+      '201': {$ref: '#/responses/Direction'}
+      '401': {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
+      '403': {$ref: '../openapi.yaml#/components/responses/Forbidden'}
+      '409':
+        description: 方向名称已存在。
+        content:
+          application/json:
+            schema: {$ref: '../openapi.yaml#/components/schemas/ApiError'}
+            example: {code: DIRECTION_NAME_EXISTS, message: 研究方向名称已存在}
+      '422': {$ref: '../openapi.yaml#/components/responses/InvalidFields'}
+direction:
+  parameters:
+    - {in: path, name: directionId, required: true, schema: {$ref: '#/schemas/DirectionId'}}
+  get:
+    operationId: getDirection
+    summary: 在组成员查看方向详情和所属学生
+    description: 返回仍归属该方向的在读及历史成员。方向详情中的学生只含公开字段。
+    responses:
+      '200':
+        description: 方向及其当前归属，含仍归属本方向的已毕业学生。
+        content:
+          application/json:
+            schema: {$ref: '#/schemas/DirectionDetail'}
+            example:
+              id: 7aa52cc0-27b1-44b1-a063-620630686536
+              name: 语言技术
+              version: 1
+              students:
+                - {id: 7e20680e-e8f4-4a08-a3ba-f3c4d318f721, name: 林宁, inGroup: true}
+                - {id: 01b5ffc4-be79-4fc1-ac45-ccfc60e77338, name: 吴鸣, inGroup: false}
+      '401': {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
+      '403': {$ref: '../openapi.yaml#/components/responses/Forbidden'}
+      '404': {$ref: '../openapi.yaml#/components/responses/NotFound'}
+      '422': {$ref: '../openapi.yaml#/components/responses/InvalidFields'}
+  patch:
+    operationId: updateDirection
+    summary: 导师或管理员修改研究方向名称
+    description: 保留方向 ID 与归属。名称去除首尾空白后须唯一。
+    parameters:
+      - {$ref: '../openapi.yaml#/components/parameters/Origin'}
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [version, name]
+            properties:
+              version: {$ref: '../openapi.yaml#/components/schemas/Revision'}
+              name: {$ref: './people.yaml#/schemas/Text'}
+          example: {version: 1, name: 自然语言技术}
+    responses:
+      '200': {$ref: '#/responses/Direction'}
+      '401': {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
+      '403': {$ref: '../openapi.yaml#/components/responses/Forbidden'}
+      '404': {$ref: '../openapi.yaml#/components/responses/NotFound'}
+      '409':
+        description: 方向名称已存在或版本已经变化。
+        content:
+          application/json:
+            schema: {$ref: '../openapi.yaml#/components/schemas/ApiError'}
+            examples:
+              nameExists: {value: {code: DIRECTION_NAME_EXISTS, message: 研究方向名称已存在}}
+              stale: {value: {code: STALE_VERSION, message: 记录已更新，请刷新}}
+      '422': {$ref: '../openapi.yaml#/components/responses/InvalidFields'}
+  delete:
+    operationId: deleteDirection
+    summary: 导师或管理员删除无学生引用的研究方向
+    description: 仍有归属时保留方向和人员档案，已毕业或离组学生的引用同样受保护。
+    parameters:
+      - {in: query, name: version, required: true, schema: {$ref: '../openapi.yaml#/components/schemas/Revision'}}
+      - {$ref: '../openapi.yaml#/components/parameters/Origin'}
+    responses:
+      '204': {description: 方向已删除。}
+      '401': {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
+      '403': {$ref: '../openapi.yaml#/components/responses/Forbidden'}
+      '404': {$ref: '../openapi.yaml#/components/responses/NotFound'}
+      '409':
+        description: 方向版本已变化或仍被学生档案引用。
+        content:
+          application/json:
+            schema: {$ref: '../openapi.yaml#/components/schemas/ApiError'}
+            examples:
+              referenced: {value: {code: DIRECTION_REFERENCED, message: 研究方向仍有学生归属，不可删除}}
+              stale: {value: {code: STALE_VERSION, message: 记录已更新，请刷新}}
+      '422': {$ref: '../openapi.yaml#/components/responses/InvalidFields'}
+schemas:
+  DirectionId: {type: string, format: uuid}
+  Direction:
+    type: object
+    additionalProperties: false
+    required: [id, name, version]
+    properties: &directionProperties
+      id: {$ref: '#/schemas/DirectionId'}
+      name: {$ref: './people.yaml#/schemas/Text'}
+      version: {$ref: '../openapi.yaml#/components/schemas/Revision'}
+  DirectionDetail:
+    type: object
+    additionalProperties: false
+    required: [id, name, version, students]
+    properties:
+      <<: *directionProperties
+      students:
+        type: array
+        items:
+          type: object
+          additionalProperties: false
+          required: [id, name, inGroup]
+          properties:
+            id: {$ref: '../openapi.yaml#/components/schemas/PersonId'}
+            name: {type: string}
+            inGroup: {type: boolean}
+responses:
+  Direction:
+    description: 方向名称、稳定 ID 与当前版本。
+    content:
+      application/json:
+        schema: {$ref: '#/schemas/Direction'}
+        example: {id: 7aa52cc0-27b1-44b1-a063-620630686536, name: 语言技术, version: 1}

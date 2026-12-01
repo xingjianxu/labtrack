@@ -134,14 +134,14 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * 在组成员查询档案，管理员可按稳定 ID 选人开户
-         * @description 同名者按独立档案返回。各项与详情使用相同的权限裁剪；管理员可读取开户状态、账号 ID 和兼任角色。
+         * 在组成员查询名册，管理员可按稳定 ID 选人开户
+         * @description 含在组、离组及外部档案。同名者按独立档案返回，筛选条件取交集。各项与详情使用相同的权限裁剪；管理员可读取开户状态、账号 ID 和兼任角色。
          */
         get: operations["listPeople"];
         put?: never;
         /**
-         * 管理员创建开户使用的人员档案
-         * @description 最小信息为姓名和类别。组内人员默认在组，外部合作者不在组。学生学籍及联系资料可暂缺。
+         * 导师或管理员建档，秘书可补建外部作者
+         * @description 最小信息为姓名和类别。组内人员默认在组，外部合作者不在组。学生学籍、指导导师、方向及联系资料可暂缺。指导导师须为在组导师，方向须已存在。仅外部合作者可填写署名单位；秘书仅可提交外部合作者的姓名、类别和署名单位。
          */
         post: operations["createPerson"];
         delete?: never;
@@ -159,14 +159,28 @@ export interface paths {
             };
             cookie?: never;
         };
-        /** 按当前权限读取指定档案 */
+        /**
+         * 按当前权限读取指定档案
+         * @description 学生查看他人时仅获公开字段。兼任秘书不会增加对他人私密字段的读取权。
+         */
         get: operations["getPerson"];
         put?: never;
         post?: never;
-        delete?: never;
+        /**
+         * 导师或管理员删除未被引用的档案，秘书仅可删除未被引用的外部档案
+         * @description 账号、指导关系、组会、任务、项目或成果署名等仍引用该档案时保留人员及全部关联记录。
+         */
+        delete: operations["deletePerson"];
         options?: never;
         head?: never;
-        patch?: never;
+        /**
+         * 导师或管理员修订档案，秘书可修订外部作者署名信息
+         * @description 省略的字段沿用原值。学号、学位、入学年月、指导导师和方向限学生档案。
+         *     用 null 解除指导关系或方向归属，用非空 ID 分配在组导师或已有方向。
+         *     仅外部合作者可填写或清空署名单位；秘书仅可修改外部合作者的姓名和署名单位。
+         *     普通学生尝试为自己分配导师或方向时返回 403，原归属保持不变。
+         */
+        patch: operations["updatePerson"];
         trace?: never;
     };
     "/api/people/student-candidates": {
@@ -178,7 +192,7 @@ export interface paths {
         };
         /**
          * 导师或管理员选择任务执行人或组会汇报人
-         * @description 返回在组且账号已开通并启用的学生；尚未设密或首登资料未齐同样入选。尚未开户、账号禁用或已离组者不入选。
+         * @description 返回在组且账号已开通并启用的学生；尚未设密或首登资料未齐同样入选。尚未开户、账号禁用、已离组人员及外部作者均不入选。
          */
         get: operations["listStudentCandidates"];
         put?: never;
@@ -187,6 +201,77 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
+        trace?: never;
+    };
+    "/api/people/contributor-candidates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 在组成员选择成果署名或项目参与人员
+         * @description 含组内成员、历史成员与外部合作者。无需开户，按人员 ID 区分重名；外部合作者可附署名单位。返回公开的选人字段。
+         */
+        get: operations["listContributorCandidates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/directions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 在组成员查询研究方向 */
+        get: operations["listDirections"];
+        put?: never;
+        /**
+         * 导师或管理员建立研究方向
+         * @description 方向名称去除首尾空白后须唯一。
+         */
+        post: operations["createDirection"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/directions/{directionId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                directionId: components["schemas"]["DirectionId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * 在组成员查看方向详情和所属学生
+         * @description 返回仍归属该方向的在读及历史成员。方向详情中的学生只含公开字段。
+         */
+        get: operations["getDirection"];
+        put?: never;
+        post?: never;
+        /**
+         * 导师或管理员删除无学生引用的研究方向
+         * @description 仍有归属时保留方向和人员档案，已毕业或离组学生的引用同样受保护。
+         */
+        delete: operations["deleteDirection"];
+        options?: never;
+        head?: never;
+        /**
+         * 导师或管理员修改研究方向名称
+         * @description 保留方向 ID 与归属。名称去除首尾空白后须唯一。
+         */
+        patch: operations["updateDirection"];
         trace?: never;
     };
     "/api/me/student-profile": {
@@ -887,8 +972,11 @@ export interface components {
         };
         /** @enum {string} */
         Kind: "student" | "advisor" | "staff" | "external";
+        /** Format: uuid */
+        DirectionId: string;
         /** @enum {string} */
         Degree: "bachelor" | "master" | "phd";
+        Text: string;
         Month: string;
         PrivateFields: {
             /** Format: email */
@@ -905,20 +993,42 @@ export interface components {
             inGroup: boolean;
             /** Format: uuid */
             advisorId: string | null;
-            /** Format: uuid */
-            directionId: string | null;
+            directionId: components["schemas"]["DirectionId"] | null;
+            /** @description 外部合作者的公开署名单位，有值时返回。 */
+            affiliation?: components["schemas"]["Text"];
             degree: components["schemas"]["Degree"] | null;
             enrollmentMonth: components["schemas"]["Month"] | null;
             /** @description 仅本人、在组导师或管理员获得该对象；对其他成员整个字段省略。 */
             private?: components["schemas"]["PrivateFields"];
             /** @description 仅管理员获得此字段。未开户返回 null，已开户返回角色、账号 ID 和版本。 */
             account?: components["schemas"]["Account"] | null;
-            actions: ("open_account" | "manage_roles" | "complete_profile" | "edit_contact")[];
+            actions: ("open_account" | "manage_roles" | "complete_profile" | "edit_contact" | "edit_person" | "delete_person")[];
         };
-        Text: string;
         PersonRef: {
             id: components["schemas"]["PersonId"];
             name: string;
+        };
+        ContributorCandidate: {
+            id: components["schemas"]["PersonId"];
+            name: string;
+            kind: components["schemas"]["Kind"];
+            inGroup: boolean;
+            affiliation?: components["schemas"]["Text"];
+        };
+        Direction: {
+            id: components["schemas"]["DirectionId"];
+            name: components["schemas"]["Text"];
+            version: components["schemas"]["Revision"];
+        };
+        DirectionDetail: {
+            id: components["schemas"]["DirectionId"];
+            name: components["schemas"]["Text"];
+            version: components["schemas"]["Revision"];
+            students: {
+                id: components["schemas"]["PersonId"];
+                name: string;
+                inGroup: boolean;
+            }[];
         };
         Sha256: string;
         DomainKey: string;
@@ -1289,6 +1399,22 @@ export interface components {
             };
             content: {
                 "application/json": components["schemas"]["PersonView"];
+            };
+        };
+        /** @description 方向名称、稳定 ID 与当前版本。 */
+        Direction: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "id": "7aa52cc0-27b1-44b1-a063-620630686536",
+                 *       "name": "语言技术",
+                 *       "version": 1
+                 *     }
+                 */
+                "application/json": components["schemas"]["Direction"];
             };
         };
         /** @description 会话的首登资料尚未补齐。 */
@@ -1904,6 +2030,11 @@ export interface operations {
             query?: {
                 /** @description 按姓名子串筛选。 */
                 name?: string;
+                kind?: components["schemas"]["Kind"];
+                inGroup?: boolean;
+                advisorId?: components["schemas"]["PersonId"];
+                directionId?: components["schemas"]["DirectionId"];
+                degree?: components["schemas"]["Degree"];
             };
             header?: never;
             path?: never;
@@ -1922,6 +2053,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            422: components["responses"]["InvalidFields"];
         };
     };
     createPerson: {
@@ -1939,16 +2071,12 @@ export interface operations {
         };
         requestBody: {
             content: {
-                /**
-                 * @example {
-                 *       "name": "林宁",
-                 *       "kind": "student"
-                 *     }
-                 */
                 "application/json": {
                     name: components["schemas"]["Text"];
                     kind: components["schemas"]["Kind"];
                     advisorId?: components["schemas"]["PersonId"];
+                    directionId?: components["schemas"]["DirectionId"];
+                    affiliation?: components["schemas"]["Text"];
                     studentNumber?: components["schemas"]["Text"];
                     degree?: components["schemas"]["Degree"];
                     enrollmentMonth?: components["schemas"]["Month"];
@@ -1979,6 +2107,102 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    deletePerson: {
+        parameters: {
+            query: {
+                version: components["schemas"]["Revision"];
+            };
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path: {
+                personId: components["schemas"]["PersonId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 档案已删除。 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description 档案版本已变化或仍有引用。 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    updatePerson: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path: {
+                personId: components["schemas"]["PersonId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    version: components["schemas"]["Revision"];
+                    name?: components["schemas"]["Text"];
+                    advisorId?: components["schemas"]["PersonId"] | null;
+                    directionId?: components["schemas"]["DirectionId"] | null;
+                    affiliation?: components["schemas"]["Text"] | null;
+                    studentNumber?: components["schemas"]["Text"];
+                    degree?: components["schemas"]["Degree"];
+                    enrollmentMonth?: components["schemas"]["Month"];
+                    phone?: components["schemas"]["Text"];
+                    homeAddress?: components["schemas"]["Text"];
+                };
+            };
+        };
+        responses: {
+            200: components["responses"]["Person"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["VersionConflict"];
+            /** @description 字段无效，例如不存在的方向、非在组导师、非学生档案上的学籍字段或未知字段。 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "INVALID_FIELDS",
+                     *       "message": "请核对填写的字段"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
         };
     };
     listStudentCandidates: {
@@ -2013,6 +2237,263 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+        };
+    };
+    listContributorCandidates: {
+        parameters: {
+            query?: {
+                /** @description 按姓名子串筛选。 */
+                name?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 符合条件的署名对象。外部合作者保留独立的人员 ID 和类别。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example [
+                     *       {
+                     *         "id": "7e20680e-e8f4-4a08-a3ba-f3c4d318f721",
+                     *         "name": "林宁",
+                     *         "kind": "student",
+                     *         "inGroup": true
+                     *       },
+                     *       {
+                     *         "id": "dbeaeddb-80eb-4221-b305-3b7ca898e042",
+                     *         "name": "林宁",
+                     *         "kind": "external",
+                     *         "inGroup": false,
+                     *         "affiliation": "启明大学"
+                     *       }
+                     *     ]
+                     */
+                    "application/json": components["schemas"]["ContributorCandidate"][];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    listDirections: {
+        parameters: {
+            query?: {
+                /** @description 按方向名称子串筛选。 */
+                name?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 符合条件的研究方向。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example [
+                     *       {
+                     *         "id": "7aa52cc0-27b1-44b1-a063-620630686536",
+                     *         "name": "语言技术",
+                     *         "version": 1
+                     *       }
+                     *     ]
+                     */
+                    "application/json": components["schemas"]["Direction"][];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    createDirection: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "name": "语言技术"
+                 *     }
+                 */
+                "application/json": {
+                    name: components["schemas"]["Text"];
+                };
+            };
+        };
+        responses: {
+            201: components["responses"]["Direction"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description 方向名称已存在。 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "DIRECTION_NAME_EXISTS",
+                     *       "message": "研究方向名称已存在"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    getDirection: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                directionId: components["schemas"]["DirectionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 方向及其当前归属，含仍归属本方向的已毕业学生。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "id": "7aa52cc0-27b1-44b1-a063-620630686536",
+                     *       "name": "语言技术",
+                     *       "version": 1,
+                     *       "students": [
+                     *         {
+                     *           "id": "7e20680e-e8f4-4a08-a3ba-f3c4d318f721",
+                     *           "name": "林宁",
+                     *           "inGroup": true
+                     *         },
+                     *         {
+                     *           "id": "01b5ffc4-be79-4fc1-ac45-ccfc60e77338",
+                     *           "name": "吴鸣",
+                     *           "inGroup": false
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["DirectionDetail"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    deleteDirection: {
+        parameters: {
+            query: {
+                version: components["schemas"]["Revision"];
+            };
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path: {
+                directionId: components["schemas"]["DirectionId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 方向已删除。 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description 方向版本已变化或仍被学生档案引用。 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    updateDirection: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path: {
+                directionId: components["schemas"]["DirectionId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "version": 1,
+                 *       "name": "自然语言技术"
+                 *     }
+                 */
+                "application/json": {
+                    version: components["schemas"]["Revision"];
+                    name: components["schemas"]["Text"];
+                };
+            };
+        };
+        responses: {
+            200: components["responses"]["Direction"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description 方向名称已存在或版本已经变化。 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: components["responses"]["InvalidFields"];
         };
     };
     getMyStudentProfile: {

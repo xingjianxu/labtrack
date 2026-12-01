@@ -23,6 +23,12 @@ paths:
     $ref: './domains/people.yaml#/person'
   /api/people/student-candidates:
     $ref: './domains/people.yaml#/candidates'
+  /api/people/contributor-candidates:
+    $ref: './domains/people.yaml#/contributorCandidates'
+  /api/directions:
+    $ref: './domains/directions.yaml#/directions'
+  /api/directions/{directionId}:
+    $ref: './domains/directions.yaml#/direction'
   /api/me/student-profile:
     $ref: './domains/people.yaml#/profile'
   /api/me/contact:
