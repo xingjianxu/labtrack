@@ -38,10 +38,202 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/session": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 读取真实与有效身份及当前访问范围 */
+        get: operations["getSession"];
+        put?: never;
+        /** 使用邮箱和密码建立会话 */
+        post: operations["login"];
+        /** 撤销当前会话并清除浏览器 cookie */
+        delete: operations["logout"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/password-setup": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 使用绑定指定人员的一次性链接设密
+         * @description 页面从链接片段读取 personId 和 token。仅绑定匹配、未过期且未消费的令牌可以设密。成功后使用邮箱密码登录。
+         */
+        post: operations["setInitialPassword"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/accounts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 管理员为所选在组人员直接开户
+         * @description 按 personId 绑定，提交时校验档案版本和占用情况，邮箱去除首尾空白并转小写后判重。设密链接供线下交付。
+         */
+        post: operations["openAccount"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/admin/accounts/{accountId}/roles/{role}": {
+        parameters: {
+            query: {
+                version: components["schemas"]["Revision"];
+            };
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path: {
+                accountId: string;
+                role: components["schemas"]["Role"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        /** 管理员向账号分配固定兼任角色 */
+        put: operations["assignRole"];
+        post?: never;
+        /** 管理员移除兼任角色，已有会话下次请求按新权限执行 */
+        delete: operations["removeRole"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/people": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 在组成员查询档案，管理员可按稳定 ID 选人开户
+         * @description 同名者按独立档案返回。各项与详情使用相同的权限裁剪；管理员可读取开户状态、账号 ID 和兼任角色。
+         */
+        get: operations["listPeople"];
+        put?: never;
+        /**
+         * 管理员创建开户使用的人员档案
+         * @description 最小信息为姓名和类别。组内人员默认在组，外部合作者不在组。学生学籍及联系资料可暂缺。
+         */
+        post: operations["createPerson"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/people/{personId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                personId: components["schemas"]["PersonId"];
+            };
+            cookie?: never;
+        };
+        /** 按当前权限读取指定档案 */
+        get: operations["getPerson"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/people/student-candidates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 导师或管理员选择任务执行人或组会汇报人
+         * @description 返回在组且账号已开通并启用的学生；尚未设密或首登资料未齐同样入选。尚未开户、账号禁用或已离组者不入选。
+         */
+        get: operations["listStudentCandidates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/me/student-profile": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 在组学生读取本人已填字段、档案版本和可执行操作 */
+        get: operations["getMyStudentProfile"];
+        /**
+         * 待补资料的在组学生提交本人全部必填项
+         * @description 校验姓名、学号、学位、入学年月、手机号和家庭住址；指导导师由名册维护者指定，可暂缺。提交后重新读取会话即可进入业务。
+         */
+        put: operations["completeMyStudentProfile"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/me/contact": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** 已补齐资料的在组学生更新本人手机号或家庭住址 */
+        patch: operations["updateMyContact"];
+        trace?: never;
+    };
 }
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /** Format: uuid */
+        PersonId: string;
+        Revision: number;
         /** @description 构建时的完整 Git 提交 SHA。 */
         BuildSha: string;
         ApiError: {
@@ -64,9 +256,204 @@ export interface components {
             /** @constant */
             message?: "数据库暂不可用";
         };
+        /**
+         * @description 兼任角色。学生、导师、专职人员的基础权限来自其人员类别。
+         * @enum {string}
+         */
+        Role: "admin" | "secretary";
+        Roles: components["schemas"]["Role"][];
+        Actor: {
+            /** Format: uuid */
+            accountId: string;
+            personId: components["schemas"]["PersonId"];
+            name: string;
+            /** @enum {string} */
+            kind: "student" | "advisor" | "staff";
+            inGroup: boolean;
+            roles: components["schemas"]["Roles"];
+        };
+        Session: {
+            real: components["schemas"]["Actor"];
+            effective: components["schemas"]["Actor"];
+            /**
+             * @description 离组优先；在组学生资料未齐时仅可读取会话、退出和读取或提交本人首登资料。
+             * @enum {string}
+             */
+            access: "full" | "complete_profile" | "departed_read_only";
+        };
+        /** @description 服务端先去除首尾空白并转小写，再验证邮箱格式。 */
+        EmailInput: string;
+        Account: {
+            /** Format: uuid */
+            id: string;
+            version: components["schemas"]["Revision"];
+            roles: components["schemas"]["Roles"];
+        };
+        /** @enum {string} */
+        Kind: "student" | "advisor" | "staff" | "external";
+        /** @enum {string} */
+        Degree: "bachelor" | "master" | "phd";
+        Month: string;
+        PrivateFields: {
+            /** Format: email */
+            loginEmail: string | null;
+            studentNumber: string | null;
+            phone: string | null;
+            homeAddress: string | null;
+        };
+        PersonView: {
+            id: components["schemas"]["PersonId"];
+            version: components["schemas"]["Revision"];
+            name: string;
+            kind: components["schemas"]["Kind"];
+            inGroup: boolean;
+            /** Format: uuid */
+            advisorId: string | null;
+            /** Format: uuid */
+            directionId: string | null;
+            degree: components["schemas"]["Degree"] | null;
+            enrollmentMonth: components["schemas"]["Month"] | null;
+            /** @description 仅本人、在组导师或管理员获得该对象；对其他成员整个字段省略。 */
+            private?: components["schemas"]["PrivateFields"];
+            /** @description 仅管理员获得此字段。未开户返回 null，已开户返回角色、账号 ID 和版本。 */
+            account?: components["schemas"]["Account"] | null;
+            actions: ("open_account" | "manage_roles" | "complete_profile" | "edit_contact")[];
+        };
+        Text: string;
+        PersonRef: {
+            id: components["schemas"]["PersonId"];
+            name: string;
+        };
     };
-    responses: never;
-    parameters: never;
+    responses: {
+        /** @description 需要有效的已启用账号会话。 */
+        Unauthorized: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "code": "UNAUTHENTICATED",
+                 *       "message": "请先登录"
+                 *     }
+                 */
+                "application/json": components["schemas"]["ApiError"];
+            };
+        };
+        /** @description 权限、资料门槛、离组只读范围或写请求来源不允许此操作。 */
+        Forbidden: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["ApiError"];
+            };
+        };
+        /** @description 指定记录不存在。 */
+        NotFound: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "code": "NOT_FOUND",
+                 *       "message": "记录不存在"
+                 *     }
+                 */
+                "application/json": components["schemas"]["ApiError"];
+            };
+        };
+        /** @description 包含缺失、未知或无效字段。 */
+        InvalidFields: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "code": "INVALID_FIELDS",
+                 *       "message": "请核对填写的字段"
+                 *     }
+                 */
+                "application/json": components["schemas"]["ApiError"];
+            };
+        };
+        /** @description 当前版本已改变，请重新读取。 */
+        VersionConflict: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "code": "STALE_VERSION",
+                 *       "message": "记录已更新，请刷新"
+                 *     }
+                 */
+                "application/json": components["schemas"]["ApiError"];
+            };
+        };
+        /** @description 当前会话的身份与访问范围。 */
+        Session: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["Session"];
+            };
+        };
+        /** @description 写请求来源无效。 */
+        OriginDenied: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "code": "ORIGIN_DENIED",
+                 *       "message": "请求来源无效"
+                 *     }
+                 */
+                "application/json": components["schemas"]["ApiError"];
+            };
+        };
+        /** @description 当前版本与已分配的全部兼任角色。 */
+        Account: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "id": "9ebb8cac-01aa-46a3-bdec-19a151b11341",
+                 *       "version": 2,
+                 *       "roles": [
+                 *         "secretary"
+                 *       ]
+                 *     }
+                 */
+                "application/json": components["schemas"]["Account"];
+            };
+        };
+        /** @description 按当前有效身份裁剪的档案及其版本。 */
+        Person: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["PersonView"];
+            };
+        };
+    };
+    parameters: {
+        /**
+         * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+         * @example https://wlab.132140.xyz:15101
+         */
+        Origin: string;
+    };
     requestBodies: never;
     headers: never;
     pathItems: never;
@@ -135,6 +522,525 @@ export interface operations {
                      *     }
                      */
                     "application/json": components["schemas"]["Version"];
+                };
+            };
+        };
+    };
+    getSession: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["Session"];
+            401: components["responses"]["Unauthorized"];
+        };
+    };
+    login: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "email": "lin@example.org",
+                 *       "password": "example-only-password"
+                 *     }
+                 */
+                "application/json": {
+                    email: components["schemas"]["EmailInput"];
+                    /** Format: password */
+                    password: string;
+                };
+            };
+        };
+        responses: {
+            /** @description 已建立会话。HTTPS 下 cookie 同时带 Secure。 */
+            200: {
+                headers: {
+                    /** @example labtrack_session=sample-only; Path=/; HttpOnly; SameSite=Lax; Secure */
+                    "Set-Cookie"?: string;
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Session"];
+                };
+            };
+            /** @description 邮箱、密码或账号状态不允许登录。 */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "INVALID_CREDENTIALS",
+                     *       "message": "邮箱或密码无效"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            403: components["responses"]["OriginDenied"];
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    logout: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 服务端已撤销当前会话。 */
+            204: {
+                headers: {
+                    /** @example labtrack_session=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0; Secure */
+                    "Set-Cookie"?: string;
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["OriginDenied"];
+        };
+    };
+    setInitialPassword: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "personId": "7e20680e-e8f4-4a08-a3ba-f3c4d318f721",
+                 *       "token": "sample-only",
+                 *       "password": "example-only-password"
+                 *     }
+                 */
+                "application/json": {
+                    personId: components["schemas"]["PersonId"];
+                    token: string;
+                    /** Format: password */
+                    password: string;
+                };
+            };
+        };
+        responses: {
+            /** @description 凭据已设置，链接已消费。 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            403: components["responses"]["OriginDenied"];
+            /** @description 令牌无效、已消费、过期或人员不匹配。原档案和账号保持原绑定。 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "SETUP_UNAVAILABLE",
+                     *       "message": "设密链接无效或已失效"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    openAccount: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "personId": "7e20680e-e8f4-4a08-a3ba-f3c4d318f721",
+                 *       "personVersion": 1,
+                 *       "email": " Lin@Example.org "
+                 *     }
+                 */
+                "application/json": {
+                    personId: components["schemas"]["PersonId"];
+                    personVersion: components["schemas"]["Revision"];
+                    email: components["schemas"]["EmailInput"];
+                };
+            };
+        };
+        responses: {
+            /** @description 账号与档案已绑定，返回以配置中的对外地址生成的一次性设密链接。 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "personId": "7e20680e-e8f4-4a08-a3ba-f3c4d318f721",
+                     *       "account": {
+                     *         "id": "9ebb8cac-01aa-46a3-bdec-19a151b11341",
+                     *         "version": 1,
+                     *         "roles": []
+                     *       },
+                     *       "setupUrl": "https://wlab.132140.xyz:15101/set-password#personId=7e20680e-e8f4-4a08-a3ba-f3c4d318f721&token=sample-only",
+                     *       "expiresAt": "2026-12-02T08:00:00Z"
+                     *     }
+                     */
+                    "application/json": {
+                        personId: components["schemas"]["PersonId"];
+                        account: components["schemas"]["Account"];
+                        /** Format: uri */
+                        setupUrl: string;
+                        /** Format: date-time */
+                        expiresAt: string;
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description 档案状态或版本冲突，或规范化邮箱已占用。 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    assignRole: {
+        parameters: {
+            query: {
+                version: components["schemas"]["Revision"];
+            };
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path: {
+                accountId: string;
+                role: components["schemas"]["Role"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["Account"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["VersionConflict"];
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    removeRole: {
+        parameters: {
+            query: {
+                version: components["schemas"]["Revision"];
+            };
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path: {
+                accountId: string;
+                role: components["schemas"]["Role"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["Account"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["VersionConflict"];
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    listPeople: {
+        parameters: {
+            query?: {
+                /** @description 按姓名子串筛选。 */
+                name?: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 符合条件的档案。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonView"][];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    createPerson: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "name": "林宁",
+                 *       "kind": "student"
+                 *     }
+                 */
+                "application/json": {
+                    name: components["schemas"]["Text"];
+                    kind: components["schemas"]["Kind"];
+                    advisorId?: components["schemas"]["PersonId"];
+                    studentNumber?: components["schemas"]["Text"];
+                    degree?: components["schemas"]["Degree"];
+                    enrollmentMonth?: components["schemas"]["Month"];
+                    phone?: components["schemas"]["Text"];
+                    homeAddress?: components["schemas"]["Text"];
+                };
+            };
+        };
+        responses: {
+            201: components["responses"]["Person"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    getPerson: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                personId: components["schemas"]["PersonId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["Person"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    listStudentCandidates: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 每份符合条件的档案返回一项公开的选人信息。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example [
+                     *       {
+                     *         "id": "7e20680e-e8f4-4a08-a3ba-f3c4d318f721",
+                     *         "name": "林宁"
+                     *       },
+                     *       {
+                     *         "id": "dbeaeddb-80eb-4221-b305-3b7ca898e042",
+                     *         "name": "林宁"
+                     *       }
+                     *     ]
+                     */
+                    "application/json": components["schemas"]["PersonRef"][];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    getMyStudentProfile: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["Person"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    completeMyStudentProfile: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "version": 1,
+                 *       "name": "林宁",
+                 *       "studentNumber": "M26017",
+                 *       "degree": "master",
+                 *       "enrollmentMonth": "2026-09",
+                 *       "phone": "13900000017",
+                 *       "homeAddress": "示例路17号"
+                 *     }
+                 */
+                "application/json": {
+                    version: components["schemas"]["Revision"];
+                    name: components["schemas"]["Text"];
+                    studentNumber: components["schemas"]["Text"];
+                    degree: components["schemas"]["Degree"];
+                    enrollmentMonth: components["schemas"]["Month"];
+                    phone: components["schemas"]["Text"];
+                    homeAddress: components["schemas"]["Text"];
+                };
+            };
+        };
+        responses: {
+            200: components["responses"]["Person"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description 首登资料已完成或档案版本已改变。 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    updateMyContact: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "version": 2,
+                 *       "phone": "13900000027"
+                 *     }
+                 */
+                "application/json": {
+                    version: components["schemas"]["Revision"];
+                    phone?: components["schemas"]["Text"];
+                    homeAddress?: components["schemas"]["Text"];
+                };
+            };
+        };
+        responses: {
+            200: components["responses"]["Person"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            409: components["responses"]["VersionConflict"];
+            /** @description 学号、指导导师、角色等字段均拒绝；手机号和家庭住址至少填写一项且不可清空。 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "INVALID_FIELDS",
+                     *       "message": "仅可更新手机号和家庭住址"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiError"];
                 };
             };
         };
