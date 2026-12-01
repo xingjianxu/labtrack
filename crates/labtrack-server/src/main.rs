@@ -2,6 +2,7 @@ mod api;
 mod audit;
 pub mod files;
 mod identity;
+mod meetings;
 mod people;
 
 use std::{env, net::SocketAddr, path::PathBuf, time::Duration};
@@ -57,6 +58,7 @@ fn router(
         )
         .with_state(pool)
         .merge(identity::routes(identity.clone()))
+        .merge(meetings::routes(identity.clone()))
         .merge(files::routes(identity, store))
         .fallback(|| async { StatusCode::NOT_FOUND });
 

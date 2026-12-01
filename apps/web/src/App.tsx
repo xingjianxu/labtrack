@@ -5,6 +5,8 @@ import { useSession } from "./auth";
 import { CompleteProfilePage } from "./features/auth/CompleteProfilePage";
 import { LoginPage } from "./features/auth/LoginPage";
 import { SetPasswordPage } from "./features/auth/SetPasswordPage";
+import { MeetingDetailPage } from "./features/meetings/MeetingDetailPage";
+import { MeetingsPage } from "./features/meetings/MeetingsPage";
 import { MyProfilePage } from "./features/people/MyProfilePage";
 import { PeoplePage } from "./features/people/PeoplePage";
 import { navigate, useRoute } from "./router";
@@ -59,8 +61,13 @@ export function App() {
   }
 
   let page: React.ReactNode = <PeoplePage />;
+  const meetingMatch = /^\/meetings\/([0-9a-f-]{36})$/i.exec(pathname);
   if (session.access === "departed_read_only" || pathname === "/profile") {
     page = <MyProfilePage />;
+  } else if (meetingMatch) {
+    page = <MeetingDetailPage meetingId={meetingMatch[1]} />;
+  } else if (pathname === "/meetings") {
+    page = <MeetingsPage />;
   }
 
   return <AppShell>{page}</AppShell>;

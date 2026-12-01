@@ -1,0 +1,619 @@
+import * as React from "react";
+import {
+  Alert,
+  Breadcrumb,
+  Button,
+  Card,
+  ConfirmDialog,
+  DatePicker,
+  Dialog,
+  Empty,
+  Form,
+  Input,
+  PageLayout,
+  Popconfirm,
+  Select,
+  Spinner,
+  Switch,
+  Table,
+  Tag,
+  Text,
+  useToast,
+} from "@bixlab/mtone";
+import {
+  api,
+  errorCode,
+  errorMessage,
+  KIND_LABELS,
+  originHeader,
+  PRESENTATION_KIND_LABELS,
+  type MeetingDetail,
+  type PersonView,
+  type PresentationKind,
+} from "../../api";
+import { navigate } from "../../router";
+
+const PRESENTATION_KIND_OPTIONS: Array<{ value: PresentationKind; label: string }> = [
+  { value: "work", label: PRESENTATION_KIND_LABELS.work },
+  { value: "literature", label: PRESENTATION_KIND_LABELS.literature },
+];
+
+export function MeetingDetailPage({ meetingId }: { meetingId: string }) {
+  const toast = useToast();
+  const [meeting, setMeeting] = React.useState<MeetingDetail | null>(null);
+  const [loading, setLoading] = React.useState(true);
+  const [error, setError] = React.useState<string | null>(null);
+  const [actionError, setActionError] = React.useState<string | null>(null);
+
+  const [candidates, setCandidates] = React.useState<Array<{ id: string; name: string }>>([]);
+  const [members, setMembers] = React.useState<PersonView[]>([]);
+
+  // Edit meeting metadata dialog
+  const [editOpen, setEditOpen] = React.useState(false);
+  const [editDate, setEditDate] = React.useState("");
+  const [editTitle, setEditTitle] = React.useState("");
+  const [editing, setEditing] = React.useState(false);
+  const [editError, setEditError] = React.useState<string | null>(null);
+
+  // Add presentation dialog
+  const [addOpen, setAddOpen] = React.useState(false);
+  const [presenterId, setPresenterId] = React.useState<string | null>(null);
+  const [presentationKind, setPresentationKind] = React.useState<PresentationKind>("work");
+  const [adding, setAdding] = React.useState(false);
+  const [addError, setAddError] = React.useState<string | null>(null);
+
+  // Edit attendees dialog
+  const [rosterOpen, setRosterOpen] = React.useState(false);
+  const [rosterIds, setRosterIds] = React.useState<string[]>([]);
+  const [savingRoster, setSavingRoster] = React.useState(false);
+  const [rosterError, setRosterError] = React.useState<string | null>(null);
+
+  // Delete meeting dialog
+  const [deleteOpen, setDeleteOpen] = React.useState(false);
+
+  const loadMeeting = React.useCallback(async () => {
+    setLoading(true);
+    setError(null);
+    try {
+      const res = await api.GET("/api/meetings/{meetingId}", {
+        params: { path: { meetingId } },
+      });
+      if (res.data) {
+        setMeeting(res.data as MeetingDetail);
+      } else {
+        setError(errorMessage(res.error, "无法读取组会详情"));
+      }
+    } finally {
+      setLoading(false);
+    }
+  }, [meetingId]);
+
+  React.useEffect(() => {
+    void loadMeeting();
+  }, [loadMeeting]);
+
+  const canManage = meeting?.actions.includes("manage_meeting") ?? false;
+  const canDeleteMeeting = meeting?.actions.includes("delete_meeting") ?? false;
+
+  const openEditDialog = () => {
+    if (!meeting) return;
+    setEditDate(meeting.heldDate);
+    setEditTitle(meeting.title);
+    setEditError(null);
+    setEditOpen(true);
+  };
+
+  const handleSaveMeeting = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!meeting) return;
+    setEditError(null);
+    if (!editDate.trim() || !editTitle.trim()) {
+      setEditError("请填写日期和主题");
+      return;
+    }
+    setEditing(true);
+    try {
+      const res = await api.PATCH("/api/meetings/{meetingId}", {
+        params: { header: originHeader(), path: { meetingId: meeting.id } },
+        body: {
+          version: meeting.version,
+          heldDate: editDate.trim(),
+          title: editTitle.trim(),
+        },
+      });
+      if (res.data) {
+        setMeeting(res.data as MeetingDetail);
+        setEditOpen(false);
+        toast.success({ title: "组会信息已更新" });
+      } else {
+        if (errorCode(res.error) === "STALE_VERSION") await loadMeeting();
+        setEditError(errorMessage(res.error, "保存失败"));
+      }
+    } finally {
+      setEditing(false);
+    }
+  };
+
+  const openAddPresentation = async () => {
+    setPresenterId(null);
+    setPresentationKind("work");
+    setAddError(null);
+    setAddOpen(true);
+    const res = await api.GET("/api/people/student-candidates");
+    if (res.data) {
+      setCandidates(res.data);
+    }
+  };
+
+  const handleAddPresentation = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!meeting) return;
+    setAddError(null);
+    if (!presenterId) {
+      setAddError("请选择汇报学生");
+      return;
+    }
+    setAdding(true);
+    try {
+      const res = await api.POST("/api/meetings/{meetingId}/presentations", {
+        params: { header: originHeader(), path: { meetingId: meeting.id } },
+        body: { presenterId, kind: presentationKind },
+      });
+      if (res.data) {
+        setMeeting(res.data as MeetingDetail);
+        setAddOpen(false);
+        toast.success({ title: "已安排汇报并同步加入参会名册" });
+      } else {
+        setAddError(errorMessage(res.error, "安排汇报失败"));
+      }
+    } finally {
+      setAdding(false);
+    }
+  };
+
+  const handleMove = async (presentationId: string, direction: "up" | "down") => {
+    if (!meeting) return;
+    setActionError(null);
+    const res = await api.POST("/api/meetings/{meetingId}/presentations/{presentationId}/move", {
+      params: { header: originHeader(), path: { meetingId: meeting.id, presentationId } },
+      body: { direction },
+    });
+    if (res.data) {
+      setMeeting(res.data as MeetingDetail);
+    } else {
+      setActionError(errorMessage(res.error, "调整顺序失败"));
+    }
+  };
+
+  const handleDeletePresentation = async (presentationId: string) => {
+    if (!meeting) return;
+    setActionError(null);
+    const res = await api.DELETE("/api/meetings/{meetingId}/presentations/{presentationId}", {
+      params: { header: originHeader(), path: { meetingId: meeting.id, presentationId } },
+    });
+    if (res.data) {
+      setMeeting(res.data as MeetingDetail);
+      toast.success({ title: "已删除空汇报" });
+    } else {
+      setActionError(errorMessage(res.error, "删除汇报失败"));
+    }
+  };
+
+  const openRosterDialog = async () => {
+    if (!meeting) return;
+    setRosterIds(meeting.attendees.map((a) => a.personId));
+    setRosterError(null);
+    setRosterOpen(true);
+    const res = await api.GET("/api/people");
+    if (res.data) {
+      setMembers((res.data as PersonView[]).filter((p) => p.inGroup && p.kind !== "external"));
+    }
+  };
+
+  const handleSaveRoster = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!meeting) return;
+    setRosterError(null);
+    if (rosterIds.length === 0) {
+      setRosterError("至少保留一位参会成员");
+      return;
+    }
+    setSavingRoster(true);
+    try {
+      const res = await api.PUT("/api/meetings/{meetingId}/attendees", {
+        params: { header: originHeader(), path: { meetingId: meeting.id } },
+        body: { version: meeting.version, attendeeIds: rosterIds },
+      });
+      if (res.data) {
+        setMeeting(res.data as MeetingDetail);
+        setRosterOpen(false);
+        toast.success({ title: "参会名册已更新" });
+      } else {
+        if (errorCode(res.error) === "STALE_VERSION") await loadMeeting();
+        setRosterError(errorMessage(res.error, "更新名册失败"));
+      }
+    } finally {
+      setSavingRoster(false);
+    }
+  };
+
+  const handleToggleAttendance = async (personId: string, attended: boolean) => {
+    if (!meeting) return;
+    setActionError(null);
+    const res = await api.PATCH("/api/meetings/{meetingId}/attendees/{personId}", {
+      params: { header: originHeader(), path: { meetingId: meeting.id, personId } },
+      body: { attended },
+    });
+    if (res.data) {
+      setMeeting(res.data as MeetingDetail);
+    } else {
+      setActionError(errorMessage(res.error, "更新到场状态失败"));
+    }
+  };
+
+  const handleDeleteMeeting = async () => {
+    if (!meeting) return;
+    setActionError(null);
+    const res = await api.DELETE("/api/meetings/{meetingId}", {
+      params: {
+        header: originHeader(),
+        path: { meetingId: meeting.id },
+        query: { version: meeting.version },
+      },
+    });
+    if (res.response.status === 204) {
+      toast.success({ title: "空组会已删除" });
+      navigate("/meetings", { replace: true });
+    } else {
+      if (errorCode(res.error) === "STALE_VERSION") await loadMeeting();
+      setActionError(errorMessage(res.error, "删除组会失败"));
+    }
+  };
+
+  const candidateOptions = React.useMemo(() => {
+    const scheduled = new Set(meeting?.presentations.map((p) => p.presenterId) ?? []);
+    return candidates.map((c) => ({
+      value: c.id,
+      label: `${c.name}（${c.id.slice(0, 6)}）`,
+      disabled: scheduled.has(c.id),
+    }));
+  }, [candidates, meeting]);
+
+  const memberOptions = React.useMemo(
+    () =>
+      members.map((p) => ({
+        value: p.id,
+        label: `${p.name}（${KIND_LABELS[p.kind]} · ${p.id.slice(0, 6)}）`,
+      })),
+    [members],
+  );
+
+  if (loading) {
+    return (
+      <PageLayout title="组会详情" bordered={false}>
+        <Spinner label="加载组会" />
+      </PageLayout>
+    );
+  }
+
+  if (error || !meeting) {
+    return (
+      <PageLayout title="组会详情" bordered={false}>
+        <div className="lt-stack">
+          <Alert tone="error" title={error ?? "组会不存在"} />
+          <Button variant="outline" onClick={() => navigate("/meetings")}>
+            返回组会列表
+          </Button>
+        </div>
+      </PageLayout>
+    );
+  }
+
+  return (
+    <PageLayout
+      title={meeting.title}
+      subtitle={<Tag tone="info">{meeting.heldDate}</Tag>}
+      bordered={false}
+      topbar={
+        <Breadcrumb
+          items={[
+            {
+              label: "组会",
+              href: "/meetings",
+              onClick: (e) => {
+                e.preventDefault();
+                navigate("/meetings");
+              },
+            },
+            { label: meeting.title },
+          ]}
+        />
+      }
+      actions={
+        canManage ? (
+          <div className="lt-row">
+            <Button variant="outline" onClick={openEditDialog}>
+              编辑信息
+            </Button>
+            {canDeleteMeeting && (
+              <Button variant="outline" tone="danger" onClick={() => setDeleteOpen(true)}>
+                删除组会
+              </Button>
+            )}
+          </div>
+        ) : undefined
+      }
+    >
+      <div className="lt-stack">
+        {actionError && <Alert tone="error" title={actionError} />}
+
+        <Card
+          title="汇报议程"
+          extra={
+            canManage ? (
+              <Button
+                size="sm"
+                variant="solid"
+                tone="accent"
+                onClick={() => {
+                  void openAddPresentation();
+                }}
+              >
+                安排汇报
+              </Button>
+            ) : undefined
+          }
+        >
+          {meeting.presentations.length === 0 ? (
+            <Empty title="尚未安排学生汇报" />
+          ) : (
+            <div className="lt-table-wrap">
+              <Table bordered highlightOnHover>
+                <thead>
+                  <tr>
+                    <th>顺位</th>
+                    <th>汇报人</th>
+                    <th>类型</th>
+                    {canManage && <th>操作</th>}
+                  </tr>
+                </thead>
+                <tbody>
+                  {meeting.presentations.map((pr, idx) => (
+                    <tr key={pr.id}>
+                      <td>{pr.position}</td>
+                      <td>
+                        <Text strong>{pr.presenterName}</Text>
+                      </td>
+                      <td>
+                        <Tag tone={pr.kind === "work" ? "processing" : "info"}>
+                          {PRESENTATION_KIND_LABELS[pr.kind]}
+                        </Tag>
+                      </td>
+                      {canManage && (
+                        <td>
+                          <div className="lt-row">
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              disabled={idx === 0}
+                              onClick={() => {
+                                void handleMove(pr.id, "up");
+                              }}
+                            >
+                              上移
+                            </Button>
+                            <Button
+                              size="sm"
+                              variant="outline"
+                              disabled={idx === meeting.presentations.length - 1}
+                              onClick={() => {
+                                void handleMove(pr.id, "down");
+                              }}
+                            >
+                              下移
+                            </Button>
+                            {pr.actions.includes("delete_presentation") && (
+                              <Popconfirm
+                                title="确认删除这条空汇报？"
+                                onConfirm={() => handleDeletePresentation(pr.id)}
+                                trigger={
+                                  <Button size="sm" variant="outline" tone="danger">
+                                    删除
+                                  </Button>
+                                }
+                              />
+                            )}
+                          </div>
+                        </td>
+                      )}
+                    </tr>
+                  ))}
+                </tbody>
+              </Table>
+            </div>
+          )}
+        </Card>
+
+        <Card
+          title="参会与到场"
+          extra={
+            canManage ? (
+              <Button
+                size="sm"
+                variant="outline"
+                onClick={() => {
+                  void openRosterDialog();
+                }}
+              >
+                编辑名册
+              </Button>
+            ) : undefined
+          }
+        >
+          <div className="lt-table-wrap">
+            <Table bordered highlightOnHover>
+              <thead>
+                <tr>
+                  <th>成员</th>
+                  <th>类别</th>
+                  <th>议程身份</th>
+                  <th>实际到场</th>
+                </tr>
+              </thead>
+              <tbody>
+                {meeting.attendees.map((attendee) => (
+                  <tr key={attendee.personId}>
+                    <td>
+                      <Text strong>{attendee.name}</Text>
+                    </td>
+                    <td>{KIND_LABELS[attendee.kind]}</td>
+                    <td>
+                      {attendee.hasPresentation ? <Tag tone="processing">汇报人</Tag> : "—"}
+                    </td>
+                    <td>
+                      {canManage ? (
+                        <Switch
+                          checked={attendee.attended}
+                          label={attendee.attended ? "已到场" : "未到场"}
+                          onCheckedChange={(checked) => {
+                            void handleToggleAttendance(attendee.personId, checked);
+                          }}
+                        />
+                      ) : (
+                        <Tag tone={attendee.attended ? "success" : "neutral"}>
+                          {attendee.attended ? "已到场" : "未到场"}
+                        </Tag>
+                      )}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </Table>
+          </div>
+        </Card>
+      </div>
+
+      <Dialog
+        open={editOpen}
+        onOpenChange={setEditOpen}
+        title="编辑组会信息"
+        footer={
+          <div className="lt-row">
+            <Button variant="ghost" onClick={() => setEditOpen(false)}>
+              取消
+            </Button>
+            <Button
+              variant="solid"
+              tone="accent"
+              loading={editing}
+              onClick={(e) => {
+                void handleSaveMeeting(e);
+              }}
+            >
+              保存
+            </Button>
+          </div>
+        }
+      >
+        <Form onSubmit={handleSaveMeeting} className="lt-stack">
+          {editError && <Alert tone="error" title={editError} />}
+          <Form.Item label="举行日期" required>
+            <DatePicker value={editDate} onValueChange={setEditDate} />
+          </Form.Item>
+          <Form.Item label="主题" required>
+            <Input value={editTitle} onChange={(e) => setEditTitle(e.target.value)} />
+          </Form.Item>
+        </Form>
+      </Dialog>
+
+      <Dialog
+        open={addOpen}
+        onOpenChange={setAddOpen}
+        title="安排学生汇报"
+        footer={
+          <div className="lt-row">
+            <Button variant="ghost" onClick={() => setAddOpen(false)}>
+              取消
+            </Button>
+            <Button
+              variant="solid"
+              tone="accent"
+              loading={adding}
+              onClick={(e) => {
+                void handleAddPresentation(e);
+              }}
+            >
+              添加至议程
+            </Button>
+          </div>
+        }
+      >
+        <Form onSubmit={handleAddPresentation} className="lt-stack">
+          {addError && <Alert tone="error" title={addError} />}
+          <Form.Item label="在读学生（已开户）" required>
+            <Select
+              options={candidateOptions}
+              value={presenterId}
+              onValueChange={setPresenterId}
+              placeholder="选择汇报人"
+            />
+          </Form.Item>
+          <Form.Item label="汇报类型" required>
+            <Select
+              options={PRESENTATION_KIND_OPTIONS}
+              value={presentationKind}
+              onValueChange={(v) => {
+                if (v) setPresentationKind(v as PresentationKind);
+              }}
+            />
+          </Form.Item>
+        </Form>
+      </Dialog>
+
+      <Dialog
+        open={rosterOpen}
+        onOpenChange={setRosterOpen}
+        title="编辑参会名册"
+        footer={
+          <div className="lt-row">
+            <Button variant="ghost" onClick={() => setRosterOpen(false)}>
+              取消
+            </Button>
+            <Button
+              variant="solid"
+              tone="accent"
+              loading={savingRoster}
+              onClick={(e) => {
+                void handleSaveRoster(e);
+              }}
+            >
+              保存名册
+            </Button>
+          </div>
+        }
+      >
+        <Form onSubmit={handleSaveRoster} className="lt-stack">
+          {rosterError && <Alert tone="error" title={rosterError} />}
+          <Form.Item label="参会成员" required>
+            <Select
+              mode="multiple"
+              options={memberOptions}
+              value={rosterIds}
+              onValueChange={setRosterIds}
+            />
+          </Form.Item>
+        </Form>
+      </Dialog>
+
+      <ConfirmDialog
+        open={deleteOpen}
+        onOpenChange={setDeleteOpen}
+        title="确认删除空组会？"
+        confirmText="删除"
+        cancelText="取消"
+        danger
+        onConfirm={handleDeleteMeeting}
+      />
+    </PageLayout>
+  );
+}

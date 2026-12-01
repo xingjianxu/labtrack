@@ -1,0 +1,262 @@
+#!/usr/bin/env -S python3 -B
+"""Exercise meeting scheduling, attendance, ordering, and concurrency over HTTP in one tools/test-run lease."""
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+import runpy
+import secrets
+import subprocess
+import sys
+from urllib.parse import parse_qs, urlsplit
+
+from host_db import query
+
+identity = runpy.run_path(str(Path(__file__).with_name("test-identity")))
+Client = identity["Client"]
+lease_config = identity["lease_config"]
+running = identity["running"]
+
+
+def setup_account(admin, origin, person_id, person_version, email, *, complete_student=False):
+    opened = admin.request(
+        "POST",
+        "admin/accounts",
+        {"personId": person_id, "personVersion": person_version, "email": email},
+        status=201,
+    )
+    fragment = parse_qs(urlsplit(opened["setupUrl"]).fragment)
+    token = fragment["token"][0]
+    password = secrets.token_urlsafe(18)
+    client = Client(origin)
+    client.request(
+        "POST",
+        "password-setup",
+        {"personId": person_id, "token": token, "password": password},
+        status=204,
+    )
+    session = client.request("POST", "session", {"email": email, "password": password}, status=200)
+    if complete_student and session["access"] == "complete_profile":
+        profile = client.request("GET", "me/student-profile", status=200)
+        client.request(
+            "PUT",
+            "me/student-profile",
+            {
+                "version": profile["version"],
+                "name": profile["name"],
+                "studentNumber": "S" + secrets.token_hex(3),
+                "degree": "master",
+                "enrollmentMonth": "2026-09",
+                "phone": "13800001234",
+                "homeAddress": "示例街道 88 号",
+            },
+            status=200,
+        )
+    return client, opened["account"]["id"]
+
+
+def bootstrap_admin(binary, origin):
+    out = subprocess.check_output(
+        [str(binary), "bootstrap-admin", "--new", "管理员", "admin@example.test"],
+        text=True,
+    )
+    info = __import__("json").loads(out)
+    fragment = parse_qs(urlsplit(info["setupUrl"]).fragment)
+    password = secrets.token_urlsafe(18)
+    client = Client(origin)
+    client.request(
+        "POST",
+        "password-setup",
+        {"personId": info["personId"], "token": fragment["token"][0], "password": password},
+        status=204,
+    )
+    client.request("POST", "session", {"email": "admin@example.test", "password": password}, status=200)
+    return client, info["personId"]
+
+
+def exercise(binary, db, origin):
+    admin, _ = bootstrap_admin(binary, origin)
+    adv1_p = admin.request("POST", "people", {"name": "导师甲", "kind": "advisor"}, status=201)
+    adv2_p = admin.request("POST", "people", {"name": "导师乙", "kind": "advisor"}, status=201)
+    stu1_p = admin.request("POST", "people", {"name": "学生甲", "kind": "student"}, status=201)
+    stu2_p = admin.request("POST", "people", {"name": "学生乙", "kind": "student"}, status=201)
+    stu3_p = admin.request("POST", "people", {"name": "未开户生", "kind": "student"}, status=201)
+    ext_p = admin.request("POST", "people", {"name": "外部合作者", "kind": "external"}, status=201)
+    grad_p = admin.request("POST", "people", {"name": "已毕业学生", "kind": "student"}, status=201)
+
+    adv1, _ = setup_account(admin, origin, adv1_p["id"], adv1_p["version"], "adv1@example.test")
+    adv2, _ = setup_account(admin, origin, adv2_p["id"], adv2_p["version"], "adv2@example.test")
+    stu1, _ = setup_account(
+        admin, origin, stu1_p["id"], stu1_p["version"], "stu1@example.test", complete_student=True
+    )
+    # stu2 stays profile_complete=false to verify incomplete-profile students are still schedulable!
+    stu2_open = admin.request(
+        "POST",
+        "admin/accounts",
+        {"personId": stu2_p["id"], "personVersion": stu2_p["version"], "email": "stu2@example.test"},
+        status=201,
+    )
+    assert stu2_open["account"]["id"]
+    # grad_p has an account then departs
+    admin.request(
+        "POST",
+        "admin/accounts",
+        {"personId": grad_p["id"], "personVersion": grad_p["version"], "email": "grad@example.test"},
+        status=201,
+    )
+    query(db, f"UPDATE labtrack.person SET in_group=false WHERE id='{grad_p['id']}'")
+
+    # Ordinary student cannot create meetings
+    stu1.request(
+        "POST",
+        "meetings",
+        {"heldDate": "2026-12-08", "title": "越权组会", "attendeeIds": [stu1_p["id"]]},
+        status=403,
+        code="FORBIDDEN",
+    )
+
+    # Reject empty attendees or external collaborator
+    adv1.request(
+        "POST",
+        "meetings",
+        {"heldDate": "2026-12-08", "title": "空参会", "attendeeIds": []},
+        status=422,
+        code="INVALID_FIELDS",
+    )
+    adv1.request(
+        "POST",
+        "meetings",
+        {"heldDate": "2026-12-08", "title": "含外部", "attendeeIds": [ext_p["id"]]},
+        status=422,
+        code="INVALID_FIELDS",
+    )
+
+    # Create two meetings
+    m1 = adv1.request(
+        "POST",
+        "meetings",
+        {"heldDate": "2026-12-08", "title": "第12周组会", "attendeeIds": [adv1_p["id"]]},
+        status=201,
+    )
+    m2 = adv1.request(
+        "POST",
+        "meetings",
+        {"heldDate": "2026-12-15", "title": "第13周组会", "attendeeIds": [adv1_p["id"], adv2_p["id"]]},
+        status=201,
+    )
+
+    # Schedule two eligible students (including profile-incomplete stu2) into m1; auto-added to attendees
+    m1 = adv1.request(
+        "POST",
+        f"meetings/{m1['id']}/presentations",
+        {"presenterId": stu1_p["id"], "kind": "work"},
+        status=201,
+    )
+    m1 = adv1.request(
+        "POST",
+        f"meetings/{m1['id']}/presentations",
+        {"presenterId": stu2_p["id"], "kind": "literature"},
+        status=201,
+    )
+    assert [p["presenterId"] for p in m1["presentations"]] == [stu1_p["id"], stu2_p["id"]]
+    assert [p["position"] for p in m1["presentations"]] == [1, 2]
+    attendee_ids = {a["personId"] for a in m1["attendees"]}
+    assert {adv1_p["id"], stu1_p["id"], stu2_p["id"]} <= attendee_ids
+
+    # Reorder presentations & verify persistence after reload
+    p1_id, p2_id = m1["presentations"][0]["id"], m1["presentations"][1]["id"]
+    m1 = adv1.request("POST", f"meetings/{m1['id']}/presentations/{p2_id}/move", {"direction": "up"}, status=200)
+    assert [p["id"] for p in m1["presentations"]] == [p2_id, p1_id]
+    reloaded = stu1.request("GET", f"meetings/{m1['id']}", status=200)
+    assert [p["id"] for p in reloaded["presentations"]] == [p2_id, p1_id]
+    assert reloaded["actions"] == []
+
+    # First-up and last-down are no-ops and do not affect other meetings
+    m2 = adv1.request(
+        "POST",
+        f"meetings/{m2['id']}/presentations",
+        {"presenterId": stu1_p["id"], "kind": "work"},
+        status=201,
+    )
+    m2 = adv1.request(
+        "POST",
+        f"meetings/{m2['id']}/presentations",
+        {"presenterId": stu2_p["id"], "kind": "literature"},
+        status=201,
+    )
+    m2_order = [p["id"] for p in m2["presentations"]]
+    m1_top = adv1.request("POST", f"meetings/{m1['id']}/presentations/{p2_id}/move", {"direction": "up"}, status=200)
+    assert [p["id"] for p in m1_top["presentations"]] == [p2_id, p1_id]
+    m1_bot = adv1.request("POST", f"meetings/{m1['id']}/presentations/{p1_id}/move", {"direction": "down"}, status=200)
+    assert [p["id"] for p in m1_bot["presentations"]] == [p2_id, p1_id]
+    m2_after = adv1.request("GET", f"meetings/{m2['id']}", status=200)
+    assert [p["id"] for p in m2_after["presentations"]] == m2_order
+
+    # Unattended presenter retains presentation; removing presenter from attendees is rejected
+    m1 = adv1.request(
+        "PATCH",
+        f"meetings/{m1['id']}/attendees/{stu1_p['id']}",
+        {"attended": False},
+        status=200,
+    )
+    assert any(p["presenterId"] == stu1_p["id"] for p in m1["presentations"])
+    adv1.request(
+        "PUT",
+        f"meetings/{m1['id']}/attendees",
+        {"version": m1["version"], "attendeeIds": [adv1_p["id"], stu2_p["id"]]},
+        status=409,
+        code="PRESENTER_ATTENDEE_REQUIRED",
+    )
+
+    # Direct bypass submissions rejected with agenda unchanged
+    adv1.request(
+        "POST",
+        f"meetings/{m1['id']}/presentations",
+        {"presenterId": stu1_p["id"], "kind": "work"},
+        status=409,
+        code="DUPLICATE_PRESENTER",
+    )
+    for bad_id in (stu3_p["id"], ext_p["id"], grad_p["id"], adv2_p["id"]):
+        adv1.request(
+            "POST",
+            f"meetings/{m1['id']}/presentations",
+            {"presenterId": bad_id, "kind": "work"},
+            status=409,
+            code="PRESENTER_INELIGIBLE",
+        )
+
+    # Concurrent scheduling by two advisors for same student in new meeting -> only 1 presentation!
+    m3 = adv1.request(
+        "POST",
+        "meetings",
+        {"heldDate": "2026-12-22", "title": "并发测试组会", "attendeeIds": [adv1_p["id"], adv2_p["id"]]},
+        status=201,
+    )
+
+    def schedule_with(client):
+        client.request(
+            "POST",
+            f"meetings/{m3['id']}/presentations",
+            {"presenterId": stu1_p["id"], "kind": "work"},
+            status=(201, 409),
+        )
+        return client.status
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        statuses = sorted(pool.map(schedule_with, [adv1, adv2]))
+    assert statuses == [201, 409], statuses
+    m3_detail = adv1.request("GET", f"meetings/{m3['id']}", status=200)
+    assert len(m3_detail["presentations"]) == 1
+
+    # Delete empty presentation & empty meeting
+    p_del = m3_detail["presentations"][0]["id"]
+    m3_detail = adv1.request("DELETE", f"meetings/{m3['id']}/presentations/{p_del}", status=200)
+    assert m3_detail["presentations"] == []
+    adv1.request("DELETE", f"meetings/{m3['id']}?version={m3_detail['version']}", status=204)
+    adv1.request("GET", f"meetings/{m3['id']}", status=404, code="NOT_FOUND")
+
+
+if __name__ == "__main__":
+    binary = Path(sys.argv[1] if len(sys.argv) == 2 else "bin/labtrack-server").resolve(strict=True)
+    db, origin = lease_config()
+    with running(binary, origin) as sha:
+        exercise(binary, db, origin)
+    print("verified meeting schedule", sha, origin)
