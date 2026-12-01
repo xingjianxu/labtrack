@@ -57,6 +57,14 @@ paths:
     $ref: './domains/meetings.yaml#/presentationQaCollection'
   /api/presentations/{presentationId}/qa/{qaId}:
     $ref: './domains/meetings.yaml#/presentationQaItem'
+  /api/presentations/{presentationId}/score:
+    $ref: './domains/meetings.yaml#/presentationScore'
+  /api/presentations/{presentationId}/advisor-notes:
+    $ref: './domains/meetings.yaml#/advisorNotes'
+  /api/presentations/{presentationId}/advisor-notes/me:
+    $ref: './domains/meetings.yaml#/myAdvisorNote'
+  /api/meeting-stats:
+    $ref: './domains/meetings.yaml#/meetingStats'
 security:
   - sessionCookie: []
 components:
