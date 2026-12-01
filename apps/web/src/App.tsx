@@ -1,5 +1,5 @@
 import * as React from "react";
-import { Spinner } from "@bixlab/mtone";
+import { Alert, Spinner } from "@bixlab/mtone";
 import { WikiPage } from "./features/wiki/WikiPage";
 import { WikiDirectory } from "./features/wiki/WikiDirectory";
 import { BatchAccountsPage } from "./features/people/BatchAccountsPage";
@@ -8,6 +8,8 @@ import { useSession } from "./auth";
 import { CompleteProfilePage } from "./features/auth/CompleteProfilePage";
 import { LoginPage } from "./features/auth/LoginPage";
 import { SetPasswordPage } from "./features/auth/SetPasswordPage";
+import { BackupJobPage } from "./features/backups/BackupJobPage";
+import { BackupsPage } from "./features/backups/BackupsPage";
 import { MeetingDetailPage } from "./features/meetings/MeetingDetailPage";
 import { MeetingsPage } from "./features/meetings/MeetingsPage";
 import { MeetingStatsPage } from "./features/meetings/MeetingStatsPage";
@@ -26,18 +28,20 @@ import { AuditPage } from "./features/security/AuditPage";
 import { NotificationsPage } from "./features/tasks/NotificationsPage";
 import { TaskDetailPage } from "./features/tasks/TaskDetailPage";
 import { TasksPage } from "./features/tasks/TasksPage";
-import { navigate, useRoute } from "./router";
+import { backupsPath, navigate, useRoute } from "./router";
 
 export function App() {
-  const { session, loading, invalidSwitch } = useSession();
+  const { session, loading, invalidSwitch, sessionUnavailable } = useSession();
   const { pathname } = useRoute();
   const bookId = /^\/books\/([0-9a-f-]{36})$/i.exec(pathname)?.[1];
   const publicationId = /^\/publications\/([0-9a-f-]{36})$/i.exec(pathname)?.[1];
+  const backupJobId = /^\/backups\/jobs\/([0-9a-f-]{36})$/i.exec(pathname)?.[1];
+  const backupRoute = pathname === backupsPath || Boolean(backupJobId);
 
   React.useEffect(() => {
     if (loading || invalidSwitch || pathname === "/set-password" || pathname === "/reset-password" || pathname === "/accept-invitation") return;
     if (!session) {
-      if (pathname !== "/login") {
+      if (pathname !== "/login" && !backupRoute) {
         navigate("/login", { replace: true });
       }
       return;
@@ -49,7 +53,7 @@ export function App() {
       return;
     }
     if (session.access === "departed_read_only") {
-      if (pathname !== "/profile" && pathname !== "/password" && pathname !== "/evidence" && !publicationId && !bookId) {
+      if (pathname !== "/profile" && pathname !== "/password" && pathname !== "/evidence" && !publicationId && !bookId && !backupRoute) {
         navigate("/profile", { replace: true });
       }
       return;
@@ -57,7 +61,7 @@ export function App() {
     if (pathname === "/" || pathname === "/login" || pathname === "/complete-profile") {
       navigate("/people", { replace: true });
     }
-  }, [loading, pathname, session, invalidSwitch, publicationId, bookId]);
+  }, [loading, pathname, session, invalidSwitch, publicationId, bookId, backupRoute]);
 
   if (invalidSwitch) return <main className="lt-auth-page"><SwitchBanner /></main>;
   if (pathname === "/set-password" || pathname === "/reset-password" || pathname === "/accept-invitation") {
@@ -73,7 +77,10 @@ export function App() {
   }
 
   if (!session) {
-    return <LoginPage />;
+    if (backupRoute && sessionUnavailable) {
+      return <main className="lt-auth-page"><Alert tone="warning" title={sessionUnavailable} /></main>;
+    }
+    return <LoginPage returnTo={backupRoute ? pathname : undefined} />;
   }
 
   if (session.access === "complete_profile") {
@@ -100,6 +107,12 @@ export function App() {
     page = <BatchAccountsPage />;
   } else if (admin && pathname === "/audit") {
     page = <AuditPage />;
+  } else if (backupRoute) {
+    if (!admin || !session.effective.inGroup) {
+      page = <Alert tone="error" title="仅在组管理员可使用备份与恢复" />;
+    } else {
+      page = backupJobId ? <BackupJobPage key={backupJobId} jobId={backupJobId} /> : <BackupsPage />;
+    }
   } else if (publicationId) {
     page = <PublicationDetailPage key={publicationId} publicationId={publicationId} />;
   } else if (bookId) {
