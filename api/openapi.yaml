@@ -99,6 +99,16 @@ paths:
     $ref: './domains/tasks.yaml#/task'
   /api/tasks/{taskId}/status:
     $ref: './domains/tasks.yaml#/status'
+  /api/tasks/{taskId}/materials:
+    $ref: './domains/task-materials.yaml#/materials'
+  /api/tasks/{taskId}/logs:
+    $ref: './domains/task-materials.yaml#/logs'
+  /api/tasks/{taskId}/logs/{logId}:
+    $ref: './domains/task-materials.yaml#/log'
+  /api/tasks/{taskId}/logs/{logId}/versions:
+    $ref: './domains/task-materials.yaml#/versions'
+  /api/tasks/{taskId}/logs/{logId}/versions/{version}:
+    $ref: './domains/task-materials.yaml#/version'
   /api/notifications:
     $ref: './domains/notifications.yaml#/notifications'
   /api/notifications/{notificationId}/read:

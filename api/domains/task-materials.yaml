@@ -1,0 +1,277 @@
+materials:
+  parameters:
+    - {$ref: './tasks.yaml#/parameters/TaskId'}
+  get:
+    operationId: getTaskMaterials
+    summary: 读取任务当前日志和附件
+    description: |
+      仅当前执行学生、在组导师或管理员可读取。其他学生请求返回 404。
+      日志按创建时间从新到旧返回，历史快照通过版本接口读取。
+      附件包含当前学生材料和导师参考文件，均通过受保护的下载接口读取。
+    responses:
+      '200':
+        description: 任务当前版本、可用操作、现行日志与当前附件引用。
+        content:
+          application/json:
+            schema: {$ref: '#/schemas/TaskMaterials'}
+      '401': {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
+      '403': {$ref: '../openapi.yaml#/components/responses/Forbidden'}
+      '404': {$ref: '../openapi.yaml#/components/responses/NotFound'}
+      '422': {$ref: '../openapi.yaml#/components/responses/InvalidFields'}
+logs:
+  parameters:
+    - {$ref: './tasks.yaml#/parameters/TaskId'}
+  post:
+    operationId: createTaskLog
+    summary: 当前执行学生写进度日志
+    description: |
+      任务须处于进行中。校验块结构及正文中受保护的文件引用，引用须为当前任务附件。
+      首次保存同时写入现行正文和 v1 快照。实际材料变更递增任务版本，并与时间线、通知同事务提交。
+    parameters:
+      - {$ref: '../openapi.yaml#/components/parameters/Origin'}
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [blocks]
+            properties:
+              blocks: {$ref: './meetings.yaml#/schemas/BlockDocument'}
+          example:
+            blocks:
+              - {type: paragraph, content: [{type: text, text: 已完成第一轮复现实验。}]}
+    responses:
+      '201': {$ref: '#/responses/TaskLog'}
+      '401': {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
+      '403': {$ref: '../openapi.yaml#/components/responses/Forbidden'}
+      '404': {$ref: '../openapi.yaml#/components/responses/NotFound'}
+      '409': {$ref: '#/responses/MaterialsLocked'}
+      '422': {$ref: '../openapi.yaml#/components/responses/InvalidFields'}
+log:
+  parameters:
+    - {$ref: './tasks.yaml#/parameters/TaskId'}
+    - {$ref: '#/parameters/LogId'}
+    - {$ref: '../openapi.yaml#/components/parameters/Origin'}
+  patch:
+    operationId: updateTaskLog
+    summary: 当前执行学生修改自己撰写的日志
+    description: |
+      当前任务须处于进行中。保护任务状态与日志写入的事务使用同一任务锁。
+      实际修改检查日志版本，写入下一编号的快照并更新现行正文、任务版本、时间线与通知。
+      已删除的快照编号不再使用。权限、状态与正文校验通过且内容相同时返回现行日志，无额外版本、事件或通知。
+      新增的受保护文件引用须为本任务当前附件，仍在现行正文引用的本任务文件可继续保留。
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [version, blocks]
+            properties:
+              version:
+                $ref: '../openapi.yaml#/components/schemas/Revision'
+                description: 页面所载的现行日志版本。
+              blocks: {$ref: './meetings.yaml#/schemas/BlockDocument'}
+          example:
+            version: 1
+            blocks:
+              - {type: paragraph, content: [{type: text, text: 已补齐第二轮实验数据。}]}
+    responses:
+      '200': {$ref: '#/responses/TaskLog'}
+      '401': {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
+      '403': {$ref: '../openapi.yaml#/components/responses/Forbidden'}
+      '404': {$ref: '../openapi.yaml#/components/responses/NotFound'}
+      '409':
+        description: 学生材料当前锁定，或提交的日志版本已过期。
+        content:
+          application/json:
+            schema: {$ref: '../openapi.yaml#/components/schemas/ApiError'}
+            examples:
+              locked: {value: {code: TASK_MATERIALS_LOCKED, message: 任务处于进行中时才能修改学生材料}}
+              stale: {value: {code: STALE_VERSION, message: 记录已更新，请刷新}}
+      '422': {$ref: '../openapi.yaml#/components/responses/InvalidFields'}
+  delete:
+    operationId: deleteTaskLog
+    summary: 导师或管理员删除日志及其全部快照
+    description: |
+      仅有验收权的在组导师或管理员可在任意状态删除。须匹配现行日志版本。
+      删除日志及其历史，保留任务附件关系，并同事务写操作事件与通知。
+    parameters:
+      - in: query
+        name: version
+        required: true
+        description: 页面所载的现行日志版本。
+        schema: {$ref: '../openapi.yaml#/components/schemas/Revision'}
+    responses:
+      '204': {description: 日志及其历史快照已删除。}
+      '401': {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
+      '403': {$ref: '../openapi.yaml#/components/responses/Forbidden'}
+      '404': {$ref: '../openapi.yaml#/components/responses/NotFound'}
+      '409': {$ref: '../openapi.yaml#/components/responses/VersionConflict'}
+      '422': {$ref: '../openapi.yaml#/components/responses/InvalidFields'}
+versions:
+  parameters:
+    - {$ref: './tasks.yaml#/parameters/TaskId'}
+    - {$ref: '#/parameters/LogId'}
+  get:
+    operationId: listTaskLogVersions
+    summary: 按任务当前权限查阅保存的快照
+    description: 按版本从小到大返回仍保留的快照。删除快照可能留下缺号，也可能没有快照。
+    responses:
+      '200':
+        description: 已保存且仍保留的日志历史，包含各版正文、作者和时间。
+        content:
+          application/json:
+            schema: {type: array, items: {$ref: '#/schemas/TaskLogVersion'}}
+            example:
+              - version: 1
+                author: {id: 7e20680e-e8f4-4a08-a3ba-f3c4d318f721, name: 林宁}
+                savedAt: '2026-12-01T10:00:00Z'
+                blocks:
+                  - {type: paragraph, content: [{type: text, text: 已完成第一轮复现实验。}]}
+              - version: 3
+                author: {id: 7e20680e-e8f4-4a08-a3ba-f3c4d318f721, name: 林宁}
+                savedAt: '2026-12-02T10:00:00Z'
+                blocks:
+                  - {type: paragraph, content: [{type: text, text: 已汇总实验结果。}]}
+      '401': {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
+      '403': {$ref: '../openapi.yaml#/components/responses/Forbidden'}
+      '404': {$ref: '../openapi.yaml#/components/responses/NotFound'}
+      '422': {$ref: '../openapi.yaml#/components/responses/InvalidFields'}
+version:
+  parameters:
+    - {$ref: './tasks.yaml#/parameters/TaskId'}
+    - {$ref: '#/parameters/LogId'}
+    - in: path
+      name: version
+      required: true
+      schema: {$ref: '../openapi.yaml#/components/schemas/Revision'}
+  delete:
+    operationId: deleteTaskLogVersion
+    summary: 导师或管理员删除单个历史快照
+    description: |
+      只删除指定快照，保留现行正文、现行日志的版本号与其他快照。
+      当前版本对应的快照也可删除。快照删除不会改变下一次保存所用的版本号。
+      与任务版本递增、删除事件与通知同事务提交。
+    parameters:
+      - {$ref: '../openapi.yaml#/components/parameters/Origin'}
+    responses:
+      '204': {description: 指定快照已删除。}
+      '401': {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
+      '403': {$ref: '../openapi.yaml#/components/responses/Forbidden'}
+      '404': {$ref: '../openapi.yaml#/components/responses/NotFound'}
+      '422': {$ref: '../openapi.yaml#/components/responses/InvalidFields'}
+parameters:
+  LogId:
+    in: path
+    name: logId
+    required: true
+    schema: {type: string, format: uuid}
+responses:
+  TaskLog:
+    description: 保存后的现行日志与当前有效身份可用的操作。
+    content:
+      application/json:
+        schema: {$ref: '#/schemas/TaskLog'}
+        example:
+          id: 208ace46-4dba-476f-ad7c-d0b4577916f0
+          author: {id: 7e20680e-e8f4-4a08-a3ba-f3c4d318f721, name: 林宁}
+          createdAt: '2026-12-01T10:00:00Z'
+          updatedAt: '2026-12-01T10:00:00Z'
+          version: 1
+          blocks:
+            - {type: paragraph, content: [{type: text, text: 已完成第一轮复现实验。}]}
+          permissions: {edit: true, delete: false}
+  MaterialsLocked:
+    description: 当前执行学生只能在进行中状态修改材料。
+    content:
+      application/json:
+        schema: {$ref: '../openapi.yaml#/components/schemas/ApiError'}
+        example: {code: TASK_MATERIALS_LOCKED, message: 任务处于进行中时才能修改学生材料}
+schemas:
+  TaskMaterials:
+    type: object
+    additionalProperties: false
+    required: [taskVersion, permissions, logs, attachments]
+    properties:
+      taskVersion: {$ref: '../openapi.yaml#/components/schemas/Revision'}
+      permissions:
+        type: object
+        additionalProperties: false
+        required: [writeStudentMaterials, addAdvisorReference]
+        properties:
+          writeStudentMaterials:
+            type: boolean
+            description: 当前执行学生可新增日志和上传学生材料。
+          addAdvisorReference:
+            type: boolean
+            description: 在组导师可上传参考文件。
+      logs: {type: array, items: {$ref: '#/schemas/TaskLog'}}
+      attachments: {type: array, items: {$ref: '#/schemas/TaskAttachment'}}
+  TaskLog:
+    type: object
+    additionalProperties: false
+    required: [id, author, createdAt, updatedAt, version, blocks, permissions]
+    properties:
+      id: {type: string, format: uuid}
+      author: {$ref: './people.yaml#/schemas/PersonRef'}
+      createdAt: {type: string, format: date-time}
+      updatedAt: {type: string, format: date-time}
+      version:
+        $ref: '../openapi.yaml#/components/schemas/Revision'
+        description: 现行正文的版本号，删除快照时保留。
+      blocks: {$ref: './meetings.yaml#/schemas/BlockDocument'}
+      permissions:
+        type: object
+        additionalProperties: false
+        required: [edit, delete]
+        properties:
+          edit: {type: boolean}
+          delete:
+            type: boolean
+            description: 可删除整条日志或单个快照。
+  TaskLogVersion:
+    type: object
+    additionalProperties: false
+    required: [version, author, savedAt, blocks]
+    properties:
+      version: {$ref: '../openapi.yaml#/components/schemas/Revision'}
+      author: {$ref: './people.yaml#/schemas/PersonRef'}
+      savedAt: {type: string, format: date-time}
+      blocks: {$ref: './meetings.yaml#/schemas/BlockDocument'}
+  TaskAttachmentPurpose:
+    type: string
+    enum: [student_material, advisor_reference]
+  TaskAttachment:
+    type: object
+    additionalProperties: false
+    required: [file, uploadedBy, uploadedAt, manage]
+    properties:
+      file:
+        $ref: './files.yaml#/schemas/FileMetadata'
+        description: owner.domain 为 task，owner.id 为任务 ID，owner.purpose 为学生材料或导师参考文件。
+      uploadedBy: {$ref: './people.yaml#/schemas/PersonRef'}
+      uploadedAt: {type: string, format: date-time}
+      manage:
+        type: boolean
+        description: 当前有效上传者可替换或解除引用，学生材料还须满足当前执行人和任务状态约束。
+  TaskLogEventTarget:
+    type: object
+    additionalProperties: false
+    required: [logId, version]
+    properties:
+      logId: {type: string, format: uuid}
+      version:
+        $ref: '../openapi.yaml#/components/schemas/Revision'
+        description: 被保存或删除的快照编号，整条日志删除时为最后一次保存的编号。
+  TaskAttachmentEventTarget:
+    type: object
+    additionalProperties: false
+    required: [purpose, fileId, previousFileId]
+    properties:
+      purpose: {$ref: '#/schemas/TaskAttachmentPurpose'}
+      fileId: {type: [string, 'null'], format: uuid, description: 新引用文件，解除时为 null。}
+      previousFileId: {type: [string, 'null'], format: uuid, description: 原引用文件，初次上传时为 null。}

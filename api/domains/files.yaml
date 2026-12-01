@@ -6,6 +6,7 @@ file:
     summary: 按当前会话和业务归属下载文件
     description: >-
       每次读取均检查有效身份和当前可读引用。上传者、文件 ID 或曾经有效的链接本身不授予读取权限。
+      任务文件须有当前附件引用或仍被现行日志、保留快照引用，而且有效身份有当前任务访问权。
       生成客户端用 `parseAs: 'blob'` 或 `parseAs: 'arrayBuffer'` 读取响应字节。
     responses:
       '200':
@@ -46,6 +47,11 @@ attachments:
     summary: 向有写权限的业务记录添加一个文件引用
     description: >-
       使用登记的归属和用途检查当前权限及上传策略，在提交前复核。各业务域通过对应的归属适配器管理自己的引用。
+
+      任务记录的 domain 为 task，ownerId 为任务 ID。student_material 仅由进行中的当前执行学生上传；
+      advisor_reference 由在组导师在任意任务状态上传。
+      实际任务附件变更递增任务版本、记录时间线和通知，任务状态与完成时间保持原值。
+
       通过生成客户端上传时，传入 `body: file`、`headers: {'Content-Type': file.type}` 和本次请求的 `bodySerializer: () => file`，直接发送原始字节。
     parameters:
       - {$ref: '../openapi.yaml#/components/parameters/Origin'}
@@ -72,6 +78,8 @@ attachment:
     summary: 用新的不可变文件替换指定业务引用
     description: >-
       路径中的 fileId 标识预期被替换的文件。切换引用成功后返回新文件，当旧文件已无可读引用时旧下载链接失效。
+      任务附件只有原上传者可替换，且须与当前用途的写入权限匹配。
+      预期引用对应的任务文件仍存在但已不再是当前附件时返回 409 FILE_REFERENCE_CONFLICT。
       通过生成客户端替换时，传入 `body: file`、`headers: {'Content-Type': file.type}` 和本次请求的 `bodySerializer: () => file`，直接发送新文件字节。
     parameters:
       - {$ref: '#/parameters/Filename'}
@@ -88,7 +96,10 @@ attachment:
   delete:
     operationId: unlinkAttachment
     summary: 解除业务记录对指定文件的引用
-    description: 逐次核对归属及文件。历史版本、导出和备份保留的对象继续按各自的授权和留存范围处理。
+    description: |
+      逐次核对归属及文件。任务附件只有原上传者可解除当前引用，且须与当前用途的写入权限匹配。
+      预期引用对应的任务文件仍存在但已不再是当前附件时返回 409 FILE_REFERENCE_CONFLICT。
+      历史版本、导出和备份保留的对象继续按各自的授权和留存范围处理。
     responses:
       '204': {description: 已解除该引用。}
       '401': {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
@@ -113,7 +124,7 @@ parameters:
     in: path
     name: purpose
     required: true
-    description: 由该归属类型注册的附件用途。
+    description: 由该归属类型注册的附件用途。task 注册 student_material 与 advisor_reference。
     schema: {$ref: '#/schemas/DomainKey'}
   FileId:
     in: path
@@ -193,7 +204,9 @@ responses:
     content:
       application/json:
         schema: {$ref: '../openapi.yaml#/components/schemas/ApiError'}
-        example: {code: FILE_REFERENCE_CONFLICT, message: 文件引用已改变，请刷新}
+        examples:
+          reference: {value: {code: FILE_REFERENCE_CONFLICT, message: 文件引用已改变，请刷新}}
+          lockedTaskMaterials: {value: {code: TASK_MATERIALS_LOCKED, message: 任务处于进行中时才能修改学生材料}}
   TooLarge:
     description: 声明长度或实际字节数超过当前用途允许的上限。
     content:
