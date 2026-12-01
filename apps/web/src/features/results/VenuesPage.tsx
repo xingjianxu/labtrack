@@ -3,12 +3,13 @@ import { Alert, Button, Empty, Form, Input, PageLayout, Select, Spinner, Table, 
 import { useSession } from "../../auth";
 import { navigate } from "../../router";
 import { ConferenceEditionSelect } from "./PublicationVenueSelect";
+import { canManageResults } from "./access";
 import { VenueDialog, type VenueChange } from "./VenueDialog";
-import { canManageVenues, useVenueDetail, useVenueList, venueKindLabels, venueKindOptions, type VenueKind } from "./venues";
+import { useVenueDetail, useVenueList, venueKindLabels, venueKindOptions, type VenueKind } from "./venues";
 
 export function VenuesPage() {
   const { session } = useSession();
-  const manager = canManageVenues(session?.effective);
+  const manager = canManageResults(session?.effective);
   const [kind, setKind] = useState<VenueKind | null>(null);
   const [search, setSearch] = useState("");
   const [query, setQuery] = useState("");
@@ -70,7 +71,7 @@ export function VenuesPage() {
 
 export function VenueDetailPage({ venueId }: { venueId: string }) {
   const { session } = useSession();
-  const manager = canManageVenues(session?.effective);
+  const manager = canManageResults(session?.effective);
   const [change, setChange] = useState<VenueChange | null>(null);
   const [editionId, setEditionId] = useState<string | null>(null);
   const [revision, setRevision] = useState(0);

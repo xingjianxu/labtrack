@@ -1,3 +1,4 @@
+use super::{bounded_text, require_manager};
 use crate::{
     api::{ApiError, ApiResult, Body, Params, Search},
     audit,
@@ -105,25 +106,6 @@ struct Version {
     version: i64,
 }
 
-fn maintain(principal: &Principal) -> ApiResult<()> {
-    principal.full()?;
-    let actor = &principal.effective;
-    (actor.kind == "advisor"
-        || actor
-            .roles
-            .iter()
-            .any(|role| matches!(role.as_str(), "admin" | "secretary")))
-    .then_some(())
-    .ok_or_else(ApiError::forbidden)
-}
-
-fn bounded_text(value: &str) -> ApiResult<&str> {
-    if value.chars().count() > 200 || value.contains('\0') {
-        return Err(ApiError::invalid());
-    }
-    Ok(value)
-}
-
 fn name(value: &str) -> ApiResult<&str> {
     let value = bounded_text(value)?.trim();
     if value.is_empty() {
@@ -220,7 +202,7 @@ async fn create_venue(
 ) -> ApiResult<(StatusCode, Json<Venue>)> {
     let mut tx = app.pool.begin().await?;
     let principal = Principal::load(&mut tx, &headers).await?;
-    maintain(&principal)?;
+    require_manager(&principal)?;
     let venue: Venue = sqlx::query_as(
         "INSERT INTO labtrack.venue (kind,name) VALUES ($1,$2) RETURNING id,kind,name,version",
     )
@@ -260,7 +242,7 @@ async fn update_venue(
 ) -> ApiResult<Json<Venue>> {
     let mut tx = app.pool.begin().await?;
     let principal = Principal::load(&mut tx, &headers).await?;
-    maintain(&principal)?;
+    require_manager(&principal)?;
     let name = name(&input.name)?;
     lock_venue(&mut tx, id, input.version).await?;
     let venue: Venue = sqlx::query_as(
@@ -292,7 +274,7 @@ async fn delete_venue(
 ) -> ApiResult<StatusCode> {
     let mut tx = app.pool.begin().await?;
     let principal = Principal::load(&mut tx, &headers).await?;
-    maintain(&principal)?;
+    require_manager(&principal)?;
     lock_venue(&mut tx, id, input.version).await?;
     sqlx::query("DELETE FROM labtrack.venue WHERE id=$1")
         .bind(id)
@@ -320,7 +302,7 @@ async fn create_edition(
 ) -> ApiResult<(StatusCode, Json<Edition>)> {
     let mut tx = app.pool.begin().await?;
     let principal = Principal::load(&mut tx, &headers).await?;
-    maintain(&principal)?;
+    require_manager(&principal)?;
     let kind: VenueKind =
         sqlx::query_scalar("SELECT kind FROM labtrack.venue WHERE id=$1 FOR KEY SHARE")
             .bind(conference_id)
@@ -379,7 +361,7 @@ async fn update_edition(
 ) -> ApiResult<Json<Edition>> {
     let mut tx = app.pool.begin().await?;
     let principal = Principal::load(&mut tx, &headers).await?;
-    maintain(&principal)?;
+    require_manager(&principal)?;
     let name = name(&input.name)?;
     let year = year(input.year)?;
     lock_edition(&mut tx, conference_id, id, input.version).await?;
@@ -414,7 +396,7 @@ async fn delete_edition(
 ) -> ApiResult<StatusCode> {
     let mut tx = app.pool.begin().await?;
     let principal = Principal::load(&mut tx, &headers).await?;
-    maintain(&principal)?;
+    require_manager(&principal)?;
     lock_edition(&mut tx, conference_id, id, input.version).await?;
     sqlx::query("DELETE FROM labtrack.conference_edition WHERE id=$1")
         .bind(id)

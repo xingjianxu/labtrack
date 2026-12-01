@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { components } from "@labtrack/api-client";
-import { api, errorMessage, type ActorInfo } from "../../api";
+import { api, errorMessage } from "../../api";
 
 export type Venue = components["schemas"]["Venue"];
 export type VenueKind = Venue["kind"];
@@ -13,12 +13,6 @@ export const venueKindLabels: Record<VenueKind, string> = {
 };
 
 export const venueKindOptions = Object.entries(venueKindLabels).map(([value, label]) => ({ value, label }));
-
-export function canManageVenues(actor?: ActorInfo) {
-  return Boolean(
-    actor?.inGroup && (actor.kind === "advisor" || actor.roles.includes("admin") || actor.roles.includes("secretary")),
-  );
-}
 
 export function useVenueList(kind?: VenueKind, q?: string) {
   const [data, setData] = useState<Venue[]>();

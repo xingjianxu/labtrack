@@ -1,0 +1,201 @@
+#!/usr/bin/env -S python3 -B
+"""Verify project relationships, effective identity and current PDF references in a host lease."""
+from concurrent.futures import ThreadPoolExecutor
+from base64 import b64decode
+import json
+import os
+from pathlib import Path
+import runpy
+import sys
+from urllib.parse import quote
+from uuid import uuid4
+
+from host_db import query
+
+tools = Path(__file__).parent
+identity = runpy.run_path(str(tools / "test-identity"))
+meetings = runpy.run_path(str(tools / "test-meetings"))
+files = runpy.run_path(str(tools / "test-files"))
+Client = identity["Client"]
+request_file = files["request"]
+purposes = ("approval_notice", "completion_certificate", "task_statement", "contract")
+
+
+def person(admin, name, kind):
+    return identity["create"](admin, name, kind)
+
+
+def member(admin, origin, name, kind, *, pending=False):
+    entry = person(admin, name, kind)
+    client, account = meetings["setup_account"](
+        admin, origin, entry["id"], entry["version"], f"{name}@example.test",
+        complete_student=kind == "student" and not pending,
+    )
+    return client, account, entry
+
+
+def ref(entry):
+    return {key: entry[key] for key in ("id", "name", "kind")}
+
+
+def download(client, metadata, expected):
+    body, headers = request_file(client, "GET", "/api/files/" + metadata["id"], 200)
+    assert body == expected
+    assert headers["Content-Type"] == "application/pdf"
+    assert headers["X-Content-SHA256"] == metadata["sha256"]
+    assert headers["Cache-Control"] == "no-store"
+
+
+def exercise(binary, db, origin):
+    Client(origin).request("GET", "projects", status=401, code="UNAUTHENTICATED")
+    admin, _ = meetings["bootstrap_admin"](binary, origin)
+    advisor, _, teacher = member(admin, origin, "advisor", "advisor")
+    participant, participant_account, student = member(admin, origin, "participant", "student")
+    unrelated, _, _ = member(admin, origin, "unrelated", "student")
+    pending, _, _ = member(admin, origin, "pending", "student", pending=True)
+    secretary, secretary_account, staff = member(admin, origin, "secretary", "staff")
+    external = person(admin, "外部负责人", "external")
+    collaborator = person(admin, "外部合作者", "external")
+    admin.request("PUT", f"admin/accounts/{secretary_account}/roles/secretary?version=1")
+
+    expected_title = "研究论文检索项目"
+    submitted = {
+        "title": expected_title, "leaderId": external["id"],
+        "memberIds": [student["id"], external["id"], collaborator["id"], student["id"], teacher["id"]],
+        "fundingSource": "研究基金", "fundingNumber": "LT-R%26", "startMonth": "2026-09", "endMonth": "2028-08",
+    }
+    participant.request("POST", "projects", submitted, status=403)
+    pending.request("GET", "projects", status=403, code="PROFILE_REQUIRED")
+    for changes in (
+        {"title": " "}, {"leaderId": str(uuid4())}, {"memberIds": [str(uuid4())]},
+        {"startMonth": "2026-13"}, {"endMonth": "2026-08"}, {"fundingNumber": "x" * 201},
+        {"version": 1},
+    ):
+        advisor.request("POST", "projects", submitted | changes, status=422, code="INVALID_FIELDS")
+
+    created = advisor.request("POST", "projects", submitted, status=201)
+    project_id = created["id"]
+    project = "projects/" + project_id
+    summary = {
+        "id": project_id, "title": expected_title, "leader": ref(external), "version": 1, "canManage": True,
+        "fundingSource": "研究基金", "fundingNumber": "LT-R%26", "startMonth": "2026-09", "endMonth": "2028-08",
+    }
+    detail = summary | {"members": [ref(student), ref(collaborator), ref(teacher)], "publications": []}
+    assert created == detail | {"materials": []}
+    assert participant.request("GET", project) == detail | {"canManage": False}
+    assert participant.request("GET", "projects") == [summary | {"canManage": False}]
+    assert secretary.request("GET", "projects?q=" + quote("r%26")) == [summary]
+    assert secretary.request("GET", "projects?q=" + quote("论文")) == [summary]
+    assert secretary.request("GET", "projects?q=" + quote("%missing")) == []
+    assert unrelated.request("GET", "projects") == []
+    unrelated.request("GET", project, status=404, code="NOT_FOUND")
+    participant.request("PUT", project, submitted | {"version": 1}, status=403)
+    advisor.request("PUT", project, submitted | {"version": 1, "extra": True}, status=422)
+    advisor.request("PUT", project, submitted | {"version": 0}, status=422)
+
+    candidates = advisor.request("GET", "people/contributor-candidates")
+    assert all(not item["inGroup"] for item in candidates if item["kind"] == "external")
+    admin.request("DELETE", f"people/{external['id']}?version={external['version']}",
+                  status=409, code="PERSON_REFERENCED")
+    admin.request("DELETE", f"people/{collaborator['id']}?version={collaborator['version']}",
+                  status=409, code="PERSON_REFERENCED")
+    advisor.request("POST", "meetings", {
+        "title": "项目负责人组会资格", "heldDate": "2026-12-08", "attendeeIds": [external["id"]],
+    }, status=422, code="INVALID_FIELDS")
+    student_candidates = advisor.request("GET", "people/student-candidates")
+    assert {external["id"], collaborator["id"]}.isdisjoint(item["id"] for item in student_candidates)
+
+    def collection(purpose):
+        return f"/api/file-owners/project/{project_id}/{purpose}/files"
+
+    documents = {}
+    invalid_route = collection("unsupported") + "?filename=fixture.pdf"
+    request_file(secretary, "POST", invalid_route, 404, files["pdf"]("unknown"))
+    route = collection("contract") + "?filename=contract.pdf"
+    request_file(participant, "POST", route, 404, files["pdf"]("blocked"))
+    png = b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a7ioAAAAASUVORK5CYII=")
+    request_file(advisor, "POST", route, 415, png, media="image/png", error="FILE_TYPE_UNSUPPORTED")
+    request_file(advisor, "POST", route, 415, b"not a PDF", error="FILE_TYPE_UNSUPPORTED")
+    for purpose in purposes:
+        payload = files["pdf"](purpose)
+        raw, _ = request_file(advisor if purpose == "contract" else secretary, "POST",
+                              collection(purpose) + "?filename=" + purpose + ".pdf", 201, payload)
+        item = json.loads(raw)
+        assert item["owner"] == {"domain": "project", "id": project_id, "purpose": purpose}
+        documents[purpose] = item, payload
+        download(secretary, item, payload)
+    assert {item["id"] for item in secretary.request("GET", project)["materials"]} == {
+        item["id"] for item, _ in documents.values()
+    }
+    assert participant.request("GET", project) == detail | {"canManage": False}
+    old, _ = documents["contract"]
+    old_url = "/api/files/" + old["id"]
+    for denied in (participant, unrelated):
+        request_file(denied, "GET", old_url, 404, error="NOT_FOUND")
+    request_file(pending, "GET", old_url, 403, error="PROFILE_REQUIRED")
+    admin.request("POST", "session/impersonation", {"targetAccountId": participant_account})
+    assert admin.request("GET", project) == detail | {"canManage": False}
+    request_file(admin, "GET", old_url, 404, error="NOT_FOUND")
+    admin.request("DELETE", "session/impersonation")
+
+    new_pdf = files["pdf"]("replacement")
+    request_file(secretary, "POST", route, 409, new_pdf, error="FILE_REFERENCE_CONFLICT")
+    replacement = collection("contract") + "/" + old["id"] + "?filename=replacement.pdf"
+    raw, _ = request_file(secretary, "PUT", replacement, 200, new_pdf)
+    new = json.loads(raw)
+    request_file(secretary, "PUT", replacement, 409, new_pdf, error="FILE_REFERENCE_CONFLICT")
+    request_file(secretary, "GET", old_url, 404)
+    request_file(participant, "GET", "/api/files/" + new["id"], 404)
+    documents["contract"] = new, new_pdf
+    for item, data in documents.values():
+        download(advisor, item, data)
+    obsolete = collection("task_statement") + "/" + documents["task_statement"][0]["id"]
+    request_file(secretary, "DELETE", obsolete, 204)
+    request_file(secretary, "GET", "/api/files/" + documents["task_statement"][0]["id"], 404)
+    del documents["task_statement"]
+
+    update = {"title": "已修订项目", "version": 1, "leaderId": student["id"], "memberIds": [collaborator["id"]]}
+    def change_project(edit):
+        client, title = edit
+        response = client.request("PUT", project, update | {"title": title}, status=(200, 409))
+        return client.status, response
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        changes = list(pool.map(change_project, ((advisor, "已修订项目"), (secretary, "更名项目"))))
+    assert sorted(code for code, _ in changes) == [200, 409]
+    assert next(result for code, result in changes if code == 409)["code"] == "STALE_VERSION"
+    updated = next(result for code, result in changes if code == 200)
+    assert updated["version"] == 2 and updated["leader"] == ref(student)
+    assert updated["members"] == [ref(collaborator)]
+    assert all(updated[key] is None for key in ("fundingSource", "fundingNumber", "startMonth", "endMonth"))
+    expected = updated | {"canManage": False}
+    del expected["materials"]
+    assert participant.request("GET", project) == expected
+    request_file(participant, "GET", "/api/files/" + new["id"], 404, error="NOT_FOUND")
+    edited = admin.request("PUT", project, update | {"version": 2, "leaderId": external["id"]})
+    assert edited["version"] == 3
+    participant.request("GET", project, status=404)
+    assert participant.request("GET", "projects") == []
+    query(db, f"UPDATE labtrack.person SET in_group=false WHERE id='{staff['id']}'")
+    secretary.request("GET", project, status=403)
+    request_file(secretary, "GET", "/api/files/" + new["id"], 404)
+    return advisor, project, edited, documents
+
+
+if __name__ == "__main__":
+    binary = Path(sys.argv[1] if len(sys.argv) == 2 else "bin/labtrack-server").resolve(strict=True)
+    db, origin = identity["lease_config"]()
+    policies = {
+        f"project.{purpose}": {"maxBytes": 8192, "mediaTypes": ["application/pdf"]}
+        for purpose in purposes
+    }
+    # Even a broadly configured environment cannot accept image files for a project purpose.
+    policies["project.contract"]["mediaTypes"].append("image/png")
+    os.environ["LABTRACK_FILE_POLICIES"] = json.dumps(policies)
+    with identity["running"](binary, origin):
+        advisor, project, latest, documents = exercise(binary, db, origin)
+    with identity["running"](binary, origin) as sha:
+        assert advisor.request("GET", project) == latest
+        for metadata, expected in documents.values():
+            download(advisor, metadata, expected)
+    print("verified project membership, access, revisions and current PDFs after restart", sha, origin)

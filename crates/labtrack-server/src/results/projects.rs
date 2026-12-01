@@ -1,0 +1,352 @@
+mod materials;
+
+use super::{bounded_text, can_manage, require_manager};
+use crate::{
+    api::{ApiError, ApiResult, Body, Params, Search},
+    audit,
+    files::Metadata,
+    identity::{App, Principal, protected},
+    people::month,
+};
+use axum::{
+    Json, Router,
+    extract::State,
+    http::{HeaderMap, StatusCode},
+    routing::get,
+};
+use serde::{Deserialize, Serialize};
+use serde_json::json;
+use sqlx::PgConnection;
+use std::collections::HashSet;
+use uuid::Uuid;
+
+pub(crate) use materials::register as register_files;
+
+pub(super) fn routes(app: App) -> Router {
+    protected(
+        Router::new()
+            .route("/projects", get(list).post(create))
+            .route("/projects/{projectId}", get(get_project).put(update))
+            .with_state(app.clone()),
+        app,
+    )
+}
+
+#[derive(Deserialize, Serialize, sqlx::FromRow)]
+struct PersonRef {
+    id: Uuid,
+    name: String,
+    kind: String,
+}
+
+#[derive(Serialize, sqlx::FromRow)]
+#[serde(rename_all = "camelCase")]
+struct Project {
+    id: Uuid,
+    title: String,
+    #[sqlx(json)]
+    leader: PersonRef,
+    funding_source: Option<String>,
+    funding_number: Option<String>,
+    start_month: Option<String>,
+    end_month: Option<String>,
+    version: i64,
+    can_manage: bool,
+}
+
+#[derive(Serialize)]
+struct FundedPublication {
+    id: Uuid,
+    title: String,
+    status: String,
+}
+
+#[derive(Serialize)]
+struct ProjectDetail {
+    #[serde(flatten)]
+    project: Project,
+    members: Vec<PersonRef>,
+    publications: Vec<FundedPublication>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    materials: Option<Vec<Metadata>>,
+}
+
+#[derive(Deserialize)]
+struct ProjectSearch {
+    q: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Create {
+    title: String,
+    leader_id: Uuid,
+    member_ids: Vec<Uuid>,
+    funding_source: Option<String>,
+    funding_number: Option<String>,
+    start_month: Option<String>,
+    end_month: Option<String>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Update {
+    version: i64,
+    #[serde(flatten)]
+    input: Create,
+}
+
+fn optional_text(value: Option<&str>) -> ApiResult<Option<&str>> {
+    Ok(value
+        .map(bounded_text)
+        .transpose()?
+        .map(str::trim)
+        .filter(|value| !value.is_empty()))
+}
+
+struct ProjectInput<'a> {
+    title: &'a str,
+    leader_id: Uuid,
+    member_ids: Vec<Uuid>,
+    funding_source: Option<&'a str>,
+    funding_number: Option<&'a str>,
+    start_month: Option<&'a str>,
+    end_month: Option<&'a str>,
+}
+
+impl<'a> ProjectInput<'a> {
+    fn parse(input: &'a Create) -> ApiResult<Self> {
+        let title = bounded_text(&input.title)?.trim();
+        let start_month = input.start_month.as_deref().map(month).transpose()?;
+        let end_month = input.end_month.as_deref().map(month).transpose()?;
+        if title.is_empty()
+            || start_month
+                .zip(end_month)
+                .is_some_and(|(start, end)| start > end)
+        {
+            return Err(ApiError::invalid());
+        }
+        let mut seen = HashSet::from([input.leader_id]);
+        let member_ids = input
+            .member_ids
+            .iter()
+            .copied()
+            .filter(|id| seen.insert(*id))
+            .collect();
+        Ok(Self {
+            title,
+            leader_id: input.leader_id,
+            member_ids,
+            funding_source: optional_text(input.funding_source.as_deref())?,
+            funding_number: optional_text(input.funding_number.as_deref())?,
+            start_month,
+            end_month,
+        })
+    }
+
+    async fn validate_people(&self, db: &mut PgConnection) -> ApiResult<()> {
+        let count: i64 =
+            sqlx::query_scalar("SELECT count(*) FROM labtrack.person WHERE id=$1 OR id=ANY($2)")
+                .bind(self.leader_id)
+                .bind(&self.member_ids)
+                .fetch_one(db)
+                .await?;
+        if count as usize != self.member_ids.len() + 1 {
+            return Err(ApiError::invalid());
+        }
+        Ok(())
+    }
+
+    async fn insert_members(&self, db: &mut PgConnection, id: Uuid) -> ApiResult<()> {
+        sqlx::query(
+            "INSERT INTO labtrack.project_member (project_id, leader_id, person_id, position)
+             SELECT $1, $2, member.person_id, member.position
+             FROM unnest($3::uuid[]) WITH ORDINALITY AS member(person_id, position)",
+        )
+        .bind(id)
+        .bind(self.leader_id)
+        .bind(&self.member_ids)
+        .execute(db)
+        .await?;
+        Ok(())
+    }
+}
+
+const PROJECT_FIELDS: &str = "project.id, project.title,
+    jsonb_build_object('id', leader.id, 'name', leader.name, 'kind', leader.kind) AS leader,
+    project.funding_source, project.funding_number, project.start_month, project.end_month,
+    project.version, $1::boolean AS can_manage
+    FROM labtrack.project JOIN labtrack.person leader ON leader.id=project.leader_id";
+const PROJECT_VISIBLE: &str = "($1 OR project.leader_id=$2 OR EXISTS (
+    SELECT FROM labtrack.project_member WHERE project_id=project.id AND person_id=$2))";
+
+async fn list(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Search(search): Search<ProjectSearch>,
+) -> ApiResult<Json<Vec<Project>>> {
+    let mut tx = app.pool.begin().await?;
+    let principal = Principal::load(&mut tx, &headers).await?;
+    principal.full()?;
+    let projects = sqlx::query_as(&format!(
+        "SELECT {PROJECT_FIELDS}
+         WHERE {PROJECT_VISIBLE} AND (strpos(lower(project.title), lower($3)) > 0
+             OR strpos(lower(project.funding_number), lower($3)) > 0)
+         ORDER BY project.title, project.id",
+    ))
+    .bind(can_manage(&principal))
+    .bind(principal.effective.person_id)
+    .bind(bounded_text(search.q.as_deref().unwrap_or_default())?)
+    .fetch_all(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(Json(projects))
+}
+
+async fn detail(
+    db: &mut PgConnection,
+    id: Uuid,
+    principal: &Principal,
+) -> ApiResult<ProjectDetail> {
+    let can_manage = can_manage(principal);
+    // Lock the project before checking memberships or reading its current attachments.
+    sqlx::query_scalar::<_, Uuid>("SELECT id FROM labtrack.project WHERE id=$1 FOR SHARE")
+        .bind(id)
+        .fetch_optional(&mut *db)
+        .await?
+        .ok_or_else(ApiError::missing)?;
+    let project: Project = sqlx::query_as(&format!(
+        "SELECT {PROJECT_FIELDS} WHERE project.id=$3 AND {PROJECT_VISIBLE}",
+    ))
+    .bind(can_manage)
+    .bind(principal.effective.person_id)
+    .bind(id)
+    .fetch_optional(&mut *db)
+    .await?
+    .ok_or_else(ApiError::missing)?;
+    let members: Vec<PersonRef> = sqlx::query_as(
+        "SELECT person.id, person.name, person.kind
+         FROM labtrack.project_member member JOIN labtrack.person ON person.id=member.person_id
+         WHERE member.project_id=$1 ORDER BY member.position",
+    )
+    .bind(id)
+    .fetch_all(&mut *db)
+    .await?;
+    let materials = if can_manage {
+        Some(materials::current(&mut *db, id).await?)
+    } else {
+        None
+    };
+    Ok(ProjectDetail {
+        project,
+        members,
+        // Issue #36 connects the canonical funding association when papers are registered.
+        publications: Vec::new(),
+        materials,
+    })
+}
+
+async fn get_project(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Params(id): Params<Uuid>,
+) -> ApiResult<Json<ProjectDetail>> {
+    let mut tx = app.pool.begin().await?;
+    let principal = Principal::load(&mut tx, &headers).await?;
+    principal.full()?;
+    let result = detail(&mut tx, id, &principal).await?;
+    tx.commit().await?;
+    Ok(Json(result))
+}
+
+async fn create(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Body(input): Body<Create>,
+) -> ApiResult<(StatusCode, Json<ProjectDetail>)> {
+    let mut tx = app.pool.begin().await?;
+    let principal = Principal::load(&mut tx, &headers).await?;
+    require_manager(&principal)?;
+    let input = ProjectInput::parse(&input)?;
+    input.validate_people(&mut tx).await?;
+    let id = sqlx::query_scalar(
+        "INSERT INTO labtrack.project (title,leader_id,funding_source,funding_number,start_month,end_month)
+         VALUES ($1,$2,$3,$4,$5,$6) RETURNING id",
+    )
+    .bind(input.title)
+    .bind(input.leader_id)
+    .bind(input.funding_source)
+    .bind(input.funding_number)
+    .bind(input.start_month)
+    .bind(input.end_month)
+    .fetch_one(&mut *tx)
+    .await?;
+    input.insert_members(&mut tx, id).await?;
+    audit::record(
+        &mut tx,
+        Some(principal.actors()),
+        "create_project",
+        Some(id),
+        "success",
+        json!({"version":1}),
+    )
+    .await?;
+    let result = detail(&mut tx, id, &principal).await?;
+    tx.commit().await?;
+    Ok((StatusCode::CREATED, Json(result)))
+}
+
+async fn update(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Params(id): Params<Uuid>,
+    Body(update): Body<Update>,
+) -> ApiResult<Json<ProjectDetail>> {
+    let mut tx = app.pool.begin().await?;
+    let principal = Principal::load(&mut tx, &headers).await?;
+    require_manager(&principal)?;
+    if update.version < 1 {
+        return Err(ApiError::invalid());
+    }
+    let input = ProjectInput::parse(&update.input)?;
+    let version: i64 =
+        sqlx::query_scalar("SELECT version FROM labtrack.project WHERE id=$1 FOR UPDATE")
+            .bind(id)
+            .fetch_optional(&mut *tx)
+            .await?
+            .ok_or_else(ApiError::missing)?;
+    if update.version != version {
+        return Err(ApiError::stale());
+    }
+    input.validate_people(&mut tx).await?;
+    sqlx::query("DELETE FROM labtrack.project_member WHERE project_id=$1")
+        .bind(id)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query(
+        "UPDATE labtrack.project SET title=$1,leader_id=$2,funding_source=$3,funding_number=$4,
+         start_month=$5,end_month=$6,version=version+1 WHERE id=$7",
+    )
+    .bind(input.title)
+    .bind(input.leader_id)
+    .bind(input.funding_source)
+    .bind(input.funding_number)
+    .bind(input.start_month)
+    .bind(input.end_month)
+    .bind(id)
+    .execute(&mut *tx)
+    .await?;
+    input.insert_members(&mut tx, id).await?;
+    audit::record(
+        &mut tx,
+        Some(principal.actors()),
+        "update_project",
+        Some(id),
+        "success",
+        json!({"version":version+1}),
+    )
+    .await?;
+    let result = detail(&mut tx, id, &principal).await?;
+    tx.commit().await?;
+    Ok(Json(result))
+}
