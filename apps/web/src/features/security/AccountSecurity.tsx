@@ -38,6 +38,7 @@ export function OwnPasswordPage({ required = false }: { required?: boolean }) {
   const { logout, refreshSession } = useSession();
   const [currentPassword, setCurrent] = React.useState("");
   const [newPassword, setNext] = React.useState("");
+  const [confirmPassword, setConfirmPassword] = React.useState("");
   const [error, setError] = React.useState("");
   const [saved, setSaved] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
@@ -61,6 +62,10 @@ export function OwnPasswordPage({ required = false }: { required?: boolean }) {
         return;
       }
       setSaved(false);
+      if (newPassword !== confirmPassword) {
+        setError("两次输入的密码不一致");
+        return;
+      }
       const res = await api.PUT("/api/me/password", {
         params: { header: originHeader() },
         body: { currentPassword, newPassword },
@@ -69,6 +74,7 @@ export function OwnPasswordPage({ required = false }: { required?: boolean }) {
       setSaved(true);
       setCurrent("");
       setNext("");
+      setConfirmPassword("");
       if (required) await refreshAccess();
     } catch (err) {
       setError(err instanceof Error ? err.message : "修改密码失败");
@@ -119,6 +125,15 @@ export function OwnPasswordPage({ required = false }: { required?: boolean }) {
                 autoComplete="new-password"
                 value={newPassword}
                 onChange={(e) => setNext(e.target.value)}
+              />
+            </Form.Item>
+            <Form.Item label="确认新密码" required>
+              <Input.Password
+                required
+                name="confirmPassword"
+                autoComplete="new-password"
+                value={confirmPassword}
+                onChange={(e) => setConfirmPassword(e.target.value)}
               />
             </Form.Item>
           </>
