@@ -20,7 +20,6 @@ import {
   Presentation,
   ScrollText,
   User,
-  Users,
 } from "lucide-react";
 import {
   AdminLayout,
@@ -39,6 +38,7 @@ import {
 } from "@bixlab/mtone";
 import { KIND_LABELS, ROLE_LABELS } from "./api";
 import { useSession } from "./auth";
+import { peopleRoute } from "./features/people/people-route";
 import { canBrowseTasks } from "./features/tasks/TaskFields";
 import { backupsPath, navigate, useRoute } from "./router";
 
@@ -288,11 +288,11 @@ export function AppShell({ children }: { children: ReactNode }) {
               </NavGroup>
               <NavGroup label="团队成员">
                 <NavItem
-                  icon={<Icon icon={Users} />}
-                  active={pathname === "/" || pathname.startsWith("/people")}
-                  onClick={() => navigate("/people")}
+                  icon={peopleRoute.icon}
+                  active={pathname === "/" || pathname.startsWith(peopleRoute.href)}
+                  onClick={() => navigate(peopleRoute.href)}
                 >
-                  成员名册
+                  {peopleRoute.label}
                 </NavItem>
                 <NavItem
                   icon={<Icon icon={Compass} />}

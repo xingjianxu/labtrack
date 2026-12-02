@@ -3,12 +3,14 @@ import type { ReactNode } from "react";
 import { BreadcrumbProvider, type BreadcrumbItem } from "@bixlab/mtone";
 import { navigate } from "./router";
 
-type BreadcrumbParent = { label: string; href: string };
+type BreadcrumbLabel = Pick<BreadcrumbItem, "label" | "icon">;
+type BreadcrumbParent = { label: string; href: string; icon?: BreadcrumbItem["icon"] };
 
-function breadcrumbLink(label: string, href: string): BreadcrumbItem {
+function breadcrumbLink({ label, href, icon }: BreadcrumbParent): BreadcrumbItem {
   return {
     key: href,
     label: <span title={label}>{label}</span>,
+    icon,
     href,
     onClick(event) {
       if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
@@ -18,8 +20,10 @@ function breadcrumbLink(label: string, href: string): BreadcrumbItem {
   };
 }
 
-export function businessPage(page: ReactNode, label: string, parent?: BreadcrumbParent) {
-  const items = parent ? [breadcrumbLink(parent.label, parent.href), { label }] : [{ label }];
+export function businessPage(page: ReactNode, current: string | BreadcrumbLabel, parent?: BreadcrumbParent) {
+  const { label, icon } = typeof current === "string" ? { label: current, icon: undefined } : current;
+  const currentItem = { label, icon };
+  const items = parent ? [breadcrumbLink(parent), currentItem] : [currentItem];
   return { page, items };
 }
 
@@ -48,7 +52,7 @@ export function RouteBreadcrumbs({ pathname, items, children }: {
     ? [
       ...items.slice(0, -1),
       ...(detail.parent ? [detail.parent] : []),
-      { label: <span title={detail.title}>{detail.title}</span> },
+      { ...items.at(-1), label: <span title={detail.title}>{detail.title}</span> },
     ]
     : items;
 
@@ -63,9 +67,12 @@ export function useDetailBreadcrumb(title?: string | null, parent?: BreadcrumbPa
   const register = useContext(DetailBreadcrumbContext);
   const parentLabel = parent?.label;
   const parentHref = parent?.href;
+  const parentIcon = parent?.icon;
   useLayoutEffect(() => {
     if (register && title) {
-      return register(title, parentLabel && parentHref ? breadcrumbLink(parentLabel, parentHref) : undefined);
+      return register(title, parentLabel && parentHref
+        ? breadcrumbLink({ label: parentLabel, href: parentHref, icon: parentIcon })
+        : undefined);
     }
-  }, [register, title, parentLabel, parentHref]);
+  }, [register, title, parentLabel, parentHref, parentIcon]);
 }
