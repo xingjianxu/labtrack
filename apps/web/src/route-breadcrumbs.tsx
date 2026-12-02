@@ -21,8 +21,9 @@ function breadcrumbLink({ label, href, icon }: BreadcrumbParent): BreadcrumbItem
 }
 
 export function businessPage(page: ReactNode, current: string | BreadcrumbLabel, parent?: BreadcrumbParent) {
-  const { label, icon } = typeof current === "string" ? { label: current, icon: undefined } : current;
-  const currentItem = { label, icon };
+  const currentItem = typeof current === "string"
+    ? { label: current }
+    : { label: <span>{current.label}</span>, icon: current.icon };
   const items = parent ? [breadcrumbLink(parent), currentItem] : [currentItem];
   return { page, items };
 }

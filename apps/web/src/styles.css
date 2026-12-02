@@ -88,6 +88,19 @@ body,
   overflow-wrap: anywhere;
 }
 
+.lt-app-header .mt-breadcrumb-content:has(> .mt-breadcrumb-icon) {
+  display: inline-flex;
+}
+
+.lt-app-header .mt-breadcrumb-content:has(> .mt-breadcrumb-icon) > .mt-breadcrumb-icon {
+  margin-inline-end: 0;
+}
+
+.lt-app-header .mt-breadcrumb-content:has(> .mt-breadcrumb-icon) > span:not(.mt-breadcrumb-icon) {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .lt-app-header .mt-breadcrumb > li:first-child:not(:last-child) {
   flex-shrink: 0;
 }
