@@ -13,7 +13,7 @@ export type ApiErrorBody = components["schemas"]["ApiError"];
 export type SessionInfo = {
   real: ActorInfo;
   effective: ActorInfo;
-  access: "full" | "complete_profile" | "departed_read_only";
+  access: "full" | "change_password" | "complete_profile" | "departed_read_only";
 };
 export type ActorInfo = {
   accountId: string;

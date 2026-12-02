@@ -2,7 +2,7 @@ import * as React from "react";
 import { Alert, Button, Card, Form, Input, Status, Text, Title } from "@bixlab/mtone";
 import { api, errorMessage, originHeader, type SessionInfo } from "../../api";
 import { useSession } from "../../auth";
-import { navigate } from "../../router";
+import { changePasswordPath, navigate } from "../../router";
 
 export function LoginPage({ returnTo }: { returnTo?: string }) {
   const { setSession, runtime } = useSession();
@@ -27,7 +27,9 @@ export function LoginPage({ returnTo }: { returnTo?: string }) {
       if (res.data) {
         const next = res.data as SessionInfo;
         setSession(next);
-        if (next.access === "complete_profile") {
+        if (next.access === "change_password") {
+          navigate(changePasswordPath, { replace: true });
+        } else if (next.access === "complete_profile") {
           navigate("/complete-profile", { replace: true });
         } else if (next.access === "departed_read_only") {
           navigate("/profile", { replace: true });

@@ -34,61 +34,102 @@ export function SwitchBanner() {
   );
 }
 
-export function OwnPasswordPage() {
+export function OwnPasswordPage({ required = false }: { required?: boolean }) {
+  const { logout, refreshSession } = useSession();
   const [currentPassword, setCurrent] = React.useState("");
   const [newPassword, setNext] = React.useState("");
   const [error, setError] = React.useState("");
   const [saved, setSaved] = React.useState(false);
   const [busy, setBusy] = React.useState(false);
+  const retryingSession = required && saved;
+
+  async function refreshAccess() {
+    const next = await refreshSession();
+    if (!next || next.access === "change_password") {
+      setError("暂时无法刷新会话，请重试");
+    }
+  }
+
   async function save(e: React.FormEvent) {
     e.preventDefault();
+    if (busy) return;
     setBusy(true);
     setError("");
-    setSaved(false);
     try {
+      if (retryingSession) {
+        await refreshAccess();
+        return;
+      }
+      setSaved(false);
       const res = await api.PUT("/api/me/password", {
         params: { header: originHeader() },
         body: { currentPassword, newPassword },
       });
-      if (res.error) throw new Error(errorMessage(res.error));
+      if (res.response.status !== 204) throw new Error(errorMessage(res.error, "修改密码失败"));
       setSaved(true);
       setCurrent("");
       setNext("");
+      if (required) await refreshAccess();
     } catch (err) {
       setError(err instanceof Error ? err.message : "修改密码失败");
     } finally {
       setBusy(false);
     }
   }
-  return (
-    <Card title="修改密码">
+  async function exit() {
+    setBusy(true);
+    setError("");
+    try {
+      await logout();
+    } catch {
+      setError("退出登录失败，请重试");
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const card = (
+    <Card
+      className={required ? "lt-auth-card" : undefined}
+      title={required ? <Title level={3} style={{ margin: 0 }}>继续前请修改密码</Title> : "修改密码"}
+      extra={required && (
+        <Button variant="ghost" size="sm" disabled={busy} onClick={() => void exit()}>
+          退出登录
+        </Button>
+      )}
+    >
       <Form onSubmit={save} className="lt-stack">
         {error && <Alert tone="error" title={error} />}
         {saved && <Alert tone="success" title="密码已更新，其他会话已下线" />}
-        <Form.Item label="当前密码" required>
-          <Input.Password
-            required
-            autoComplete="current-password"
-            value={currentPassword}
-            onChange={(e) => setCurrent(e.target.value)}
-          />
-        </Form.Item>
-        <Form.Item label="新密码（8–128 位）" required>
-          <Input.Password
-            required
-            minLength={8}
-            maxLength={128}
-            autoComplete="new-password"
-            value={newPassword}
-            onChange={(e) => setNext(e.target.value)}
-          />
-        </Form.Item>
-        <Button type="submit" loading={busy}>
-          保存密码
+        {!retryingSession && (
+          <>
+            <Form.Item label="当前密码" required>
+              <Input.Password
+                required
+                autoComplete="current-password"
+                value={currentPassword}
+                onChange={(e) => setCurrent(e.target.value)}
+              />
+            </Form.Item>
+            <Form.Item label="新密码（8–128 位）" required>
+              <Input.Password
+                required
+                minLength={8}
+                maxLength={128}
+                autoComplete="new-password"
+                value={newPassword}
+                onChange={(e) => setNext(e.target.value)}
+              />
+            </Form.Item>
+          </>
+        )}
+        <Button type="submit" tone={required ? "accent" : undefined} loading={busy}>
+          {retryingSession ? "重试进入系统" : "保存密码"}
         </Button>
       </Form>
     </Card>
   );
+  return required ? <main className="lt-auth-page">{card}</main> : card;
 }
 
 export function AccountPage({ personId }: { personId: string }) {
