@@ -143,13 +143,25 @@ export function AppShell({ children }: { children: ReactNode }) {
                   aria-label={actor.name}
                   leftSection={<Avatar name={actor.name} size={24} aria-hidden="true" />}
                 >
-                  <Text ellipsis>{actor.name}</Text>
+                  <Text className="lt-app-account-name" ellipsis>{actor.name}</Text>
                 </Button>
               }
               items={[
-                { key: "profile", label: "我的资料", onSelect: () => navigate("/profile") },
-                { type: "divider", key: "div-logout" },
-                { key: "logout", label: "退出登录", danger: true, onSelect: handleLogout },
+                {
+                  type: "group",
+                  key: "identity",
+                  label: (
+                    <div className="lt-app-account-identity">
+                      <Text strong>{actor.name}</Text>
+                      <Text muted>{roleLabel}</Text>
+                    </div>
+                  ),
+                  children: [
+                    { key: "profile", label: "我的资料", onSelect: () => navigate("/profile") },
+                    { type: "divider", key: "div-logout" },
+                    { key: "logout", label: "退出登录", danger: true, onSelect: handleLogout },
+                  ],
+                },
               ]}
             />
           )}
