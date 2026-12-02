@@ -63,7 +63,7 @@ body,
 }
 
 .lt-app-account {
-  max-inline-size: min(50vw, 18rem);
+  max-inline-size: min(24vw, 18rem);
 }
 
 .lt-app-account-name {
@@ -74,6 +74,38 @@ body,
 .lt-app-account-identity {
   display: grid;
   overflow-wrap: anywhere;
+}
+
+.lt-app-header .mt-breadcrumb > li:first-child:not(:last-child) {
+  flex-shrink: 0;
+}
+
+.lt-app-header .mt-breadcrumb > li:not(:first-child) {
+  min-inline-size: 3rem;
+}
+
+@media (max-width: 640px) {
+  .lt-app-header.mt-layout-header {
+    padding-inline: var(--mt-space-4, 4px);
+  }
+
+  .lt-app-header .mt-breadcrumb,
+  .lt-app-header .mt-breadcrumb > li {
+    gap: var(--mt-space-2, 2px);
+  }
+
+  .lt-app-header .mt-breadcrumb > li:not(:first-child) {
+    flex: 1 1 0;
+    min-inline-size: 0;
+  }
+
+  .lt-app-header .mt-breadcrumb-separator svg {
+    inline-size: 8px;
+  }
+
+  .lt-app-account .lt-app-account-name {
+    display: none;
+  }
 }
 
 .lt-sha-footer {

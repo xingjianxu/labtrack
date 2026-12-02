@@ -62,7 +62,7 @@ export function BatchAccountsPage() {
     window.setTimeout(() => URL.revokeObjectURL(url), 1000);
   }
 
-  return <PageLayout title="批量开户" topbar={<Link href="/people">成员名册</Link>}>
+  return <PageLayout title="批量开户">
     <div className="lt-stack">
       <Card title="成员 CSV" extra={<Link href="/api/admin/batch-accounts/template" download>下载模板</Link>}>
         <Form className="lt-stack" onSubmit={preview}>

@@ -8,6 +8,7 @@ import { canManageResults } from "./access";
 import { BookDialog } from "./BookDialog";
 import { ResultMaterials } from "./ResultMaterials";
 import { bookPurposes } from "./material-purposes";
+import { useDetailBreadcrumb } from "../../route-breadcrumbs";
 
 type Book = components["schemas"]["Book"];
 
@@ -87,7 +88,6 @@ export function BooksPage() {
 }
 
 export function BookDetailPage({ bookId }: { bookId: string }) {
-  const { session } = useSession();
   const [book, setBook] = useState<Book>();
   const [editing, setEditing] = useState<Book>();
   const [error, setError] = useState("");
@@ -116,10 +116,9 @@ export function BookDetailPage({ bookId }: { bookId: string }) {
     return () => pending.current?.abort();
   }, [load]);
 
-  const ownOnly = session?.access === "departed_read_only";
+  useDetailBreadcrumb(book?.title);
   return (
     <PageLayout title={book?.title ?? "著作详情"} bordered={false}
-      topbar={ownOnly ? <Link href="/profile">我的资料</Link> : <Link href="/books">著作台账</Link>}
       actions={book?.canManage && <Button variant="outline" onClick={() => setEditing(book)}>编辑著作</Button>}
     >
       {error ? <Alert title={error} tone="error" /> : !book ? <Spinner label="加载著作" /> : (

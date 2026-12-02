@@ -5,7 +5,7 @@ import {
 } from "@bixlab/mtone";
 import { api, errorMessage, originHeader } from "../../api";
 import { useSession } from "../../auth";
-import { navigate, useRoute } from "../../router";
+import { useRoute } from "../../router";
 import { TaskHandoff } from "./TaskHandoff";
 import { TaskDialog } from "./TaskDialog";
 import { TaskMaterialsPanel } from "./TaskMaterialsPanel";
@@ -13,6 +13,7 @@ import {
   canManageTasks, priorityLabels, statusLabels, TaskFields, TaskState,
   type Task, type TaskDetail, type TaskDraft, type TaskStatus,
 } from "./TaskFields";
+import { useDetailBreadcrumb } from "../../route-breadcrumbs";
 
 const fieldLabels = { title: "标题", description: "说明", priority: "优先级", dueDate: "截止日期" };
 const eventLabels = {
@@ -130,10 +131,10 @@ export function TaskDetailPage({ taskId }: { taskId: string }) {
   }
 
   const task = detail?.task;
+  useDetailBreadcrumb(task?.title);
   return (
     <PageLayout title={task?.title ?? "任务详情"} bordered={false} actions={
       <div className="lt-row">
-        <Button variant="ghost" onClick={() => navigate("/tasks")}>返回任务</Button>
         {task?.permissions.edit && <Button variant="outline" onClick={() => setDialog("edit")}>编辑任务</Button>}
         {manager && task && task.permissions.transitions.length > 0 && (
           <Button tone="accent" variant="solid" onClick={() => setDialog("status")}>更改状态</Button>

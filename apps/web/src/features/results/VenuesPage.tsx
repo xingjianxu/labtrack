@@ -6,6 +6,7 @@ import { ConferenceEditionSelect } from "./PublicationVenueSelect";
 import { canManageResults } from "./access";
 import { VenueDialog, type VenueChange } from "./VenueDialog";
 import { useVenueDetail, useVenueList, venueKindLabels, venueKindOptions, type VenueKind } from "./venues";
+import { useDetailBreadcrumb } from "../../route-breadcrumbs";
 
 export function VenuesPage() {
   const { session } = useSession();
@@ -77,22 +78,18 @@ export function VenueDetailPage({ venueId }: { venueId: string }) {
   const [revision, setRevision] = useState(0);
   const { data: venue, error } = useVenueDetail(venueId, revision);
   const refresh = () => setRevision((value) => value + 1);
+  useDetailBreadcrumb(venue?.name);
 
   return (
     <PageLayout
       title={venue?.name ?? "发表载体"}
       bordered={false}
-      actions={
+      actions={manager && venue && (
         <>
-          <Button variant="ghost" onClick={() => navigate("/venues")}>返回载体目录</Button>
-          {manager && venue && (
-            <>
-              <Button variant="outline" onClick={() => setChange({ type: "editVenue", venue })}>编辑载体</Button>
-              <Button variant="outline" tone="danger" onClick={() => setChange({ type: "deleteVenue", venue })}>删除载体</Button>
-            </>
-          )}
+          <Button variant="outline" onClick={() => setChange({ type: "editVenue", venue })}>编辑载体</Button>
+          <Button variant="outline" tone="danger" onClick={() => setChange({ type: "deleteVenue", venue })}>删除载体</Button>
         </>
-      }
+      )}
     >
       <div className="lt-stack">
         {error ? <Alert tone="error" title={error} /> : !venue ? (

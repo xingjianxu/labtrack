@@ -182,11 +182,11 @@ importers:
   apps/web:
     dependencies:
       '@bixlab/mtone':
-        specifier: 2.0.0
-        version: 2.0.0(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+        specifier: 2.1.0
+        version: 2.1.0(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@bixlab/mtone-blockeditor':
         specifier: 1.1.1
-        version: 1.1.1(@bixlab/mtone@2.0.0(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@floating-ui/dom@1.8.0)(@types/hast@3.0.5)(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@5.9.3)
+        version: 1.1.1(@bixlab/mtone@2.1.0(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@floating-ui/dom@1.8.0)(@types/hast@3.0.5)(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@5.9.3)
       '@labtrack/api-client':
         specifier: workspace:*
         version: link:../../packages/api-client
@@ -264,8 +264,8 @@ packages:
       react: ^19.2.0
       react-dom: ^19.2.0
 
-  '@bixlab/mtone@2.0.0':
-    resolution: {integrity: sha512-pGfWyYfu8lyulWjaMEoLpjpDeckydSaLD0Hz8vyt3aEhcWZaM/6afnX7/tsPHzEGN1Na2JI8qc9qkx4Sw4ohrw==}
+  '@bixlab/mtone@2.1.0':
+    resolution: {integrity: sha512-I91W2zKFukqwVxG1roDlEtuluhBGDH3WA7NNb6d95PFv/g1qhYXMvEUpAgu+TF807jrO8jIpWiWCuy/jKOHe1w==}
     peerDependencies:
       react: ^19.2.0
       react-dom: ^19.2.0
@@ -1976,9 +1976,9 @@ snapshots:
     optionalDependencies:
       '@types/react': 19.3.3
 
-  '@bixlab/mtone-blockeditor@1.1.1(@bixlab/mtone@2.0.0(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@floating-ui/dom@1.8.0)(@types/hast@3.0.5)(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@5.9.3)':
+  '@bixlab/mtone-blockeditor@1.1.1(@bixlab/mtone@2.1.0(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1))(@floating-ui/dom@1.8.0)(@types/hast@3.0.5)(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@5.9.3)':
     dependencies:
-      '@bixlab/mtone': 2.0.0(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
+      '@bixlab/mtone': 2.1.0(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@blocknote/core': 0.57.0(@types/hast@3.0.5)
       '@blocknote/react': 0.57.0(@floating-ui/dom@1.8.0)(@types/hast@3.0.5)(@types/react-dom@19.3.0(@types/react@19.3.3))(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)(typescript@5.9.3)
       '@floating-ui/react': 0.27.20(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
@@ -2006,7 +2006,7 @@ snapshots:
       - y-protocols
       - yjs
 
-  '@bixlab/mtone@2.0.0(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
+  '@bixlab/mtone@2.1.0(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)':
     dependencies:
       '@base-ui/react': 1.9.0(@types/react@19.3.3)(react-dom@19.3.1(react@19.3.1))(react@19.3.1)
       '@rc-component/table': 1.12.0(react-dom@19.3.1(react@19.3.1))(react@19.3.1)

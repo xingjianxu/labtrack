@@ -4,6 +4,7 @@ import { api, errorMessage, originHeader, type PersonView } from "../../api";
 import { useSession } from "../../auth";
 import { SetupPanel } from "../people/SetupPanel";
 import { navigate } from "../../router";
+import { useDetailBreadcrumb } from "../../route-breadcrumbs";
 
 export function SwitchBanner() {
   const { session, invalidSwitch, restore } = useSession();
@@ -157,15 +158,25 @@ export function AccountPage({ personId }: { personId: string }) {
     expiresAt: string;
   } | null>(null);
   const [busy, setBusy] = React.useState(false);
-  const load = React.useCallback(async () => {
-    const res = await api.GET("/api/people/{personId}", {
-      params: { path: { personId } },
-    });
-    if (res.data) setPerson(res.data as PersonView);
-    else setError(errorMessage(res.error));
+  const load = React.useCallback(async (signal?: AbortSignal) => {
+    try {
+      const res = await api.GET("/api/people/{personId}", {
+        params: { path: { personId } },
+        signal,
+      });
+      if (signal?.aborted) return;
+      setPerson(res.data ?? null);
+      if (!res.data) setError(errorMessage(res.error, "无法读取成员档案"));
+    } catch {
+      if (signal?.aborted) return;
+      setPerson(null);
+      setError("无法读取成员档案");
+    }
   }, [personId]);
   React.useEffect(() => {
-    void load();
+    const request = new AbortController();
+    void load(request.signal);
+    return () => request.abort();
   }, [load]);
   const acct = person?.account;
   const own = acct?.id === session?.real.accountId;
@@ -216,6 +227,10 @@ export function AccountPage({ personId }: { personId: string }) {
       setBusy(false);
     }
   }
+  useDetailBreadcrumb(person ? "账号管理" : undefined, person ? {
+    label: person.name,
+    href: `/people/${personId}`,
+  } : undefined);
   return (
     <div className="lt-stack">
       <Title level={2}>{person?.name} 账号管理</Title>

@@ -24,6 +24,7 @@ import { canManageResults } from "./access";
 import { PublicationDialog, type Paper } from "./PublicationDialog";
 import { ResultMaterials } from "./ResultMaterials";
 import { publicationPurposes } from "./material-purposes";
+import { useDetailBreadcrumb } from "../../route-breadcrumbs";
 
 const labels = { draft: "草稿", accepted: "已录用", published: "已发表", withdrawn: "已撤下" };
 type View = "ledger" | "drafts" | "withdrawn";
@@ -219,22 +220,16 @@ export function PublicationDetailPage({ publicationId }: { publicationId: string
     }
   }
   const allowed = (action: Paper["actions"][number]) => paper?.actions.includes(action);
+  useDetailBreadcrumb(paper?.title);
   return (
     <PageLayout
       title={paper?.title ?? "论文详情"}
       bordered={false}
-      actions={
-        <div className="lt-row">
-          <Button variant="ghost" onClick={() => navigate(back)}>
-            {back === "/profile" ? "返回我的资料" : "返回论文台账"}
-          </Button>
-          {allowed("edit") && (
-            <Button disabled={busy} variant="outline" onClick={() => setEditing(paper)}>
-              编辑论文
-            </Button>
-          )}
-        </div>
-      }
+      actions={allowed("edit") && (
+        <Button disabled={busy} variant="outline" onClick={() => setEditing(paper)}>
+          编辑论文
+        </Button>
+      )}
     >
       <div className="lt-stack">
         {error && <Alert tone="error" title={error} />}

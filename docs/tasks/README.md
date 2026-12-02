@@ -77,3 +77,4 @@
 | #78 | <a id="confirm-new-password"></a>[修改密码时要求确认新密码](78.md) | Bug | 开发 |
 | #79 | <a id="automatic-delivery"></a>[默认自动交付并清理历史开发版本](79.md) | Task | 无 |
 | #82 | <a id="admin-layout"></a>[将 Web 外层布局迁移到 mtone AdminLayout](82.md) | Task | 开发 |
+| #84 | <a id="header-breadcrumbs"></a>[升级 mtone 并统一全局顶栏面包屑](84.md) | Feature | 开发 |
