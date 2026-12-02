@@ -2,20 +2,10 @@ import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import {
   Bell,
-  BookOpen,
-  BookText,
-  CalendarDays,
-  ChartColumn,
-  Compass,
   DatabaseBackup,
-  FileBadge,
-  FileText,
   FlaskConical,
-  FolderKanban,
   KeyRound,
   Layers,
-  Library,
-  ListTodo,
   LogOut,
   Presentation,
   ScrollText,
@@ -37,9 +27,11 @@ import {
 } from "@bixlab/mtone";
 import { KIND_LABELS, ROLE_LABELS } from "./api";
 import { useSession } from "./auth";
-import { peopleRoute } from "./features/people/people-route";
 import { canBrowseTasks } from "./features/tasks/TaskFields";
+import { navigationRoutes } from "./navigation-routes";
 import { backupsPath, navigate, useRoute } from "./router";
+
+const { books, directions, evidence, meetings, meetingStats, people, projects, publications, tasks, venues, wiki } = navigationRoutes;
 
 function useAutoExpand(active: boolean, defaultOpen = true) {
   const [expanded, setExpanded] = useState(defaultOpen || active);
@@ -64,12 +56,12 @@ export function AppShell({ children }: { children: ReactNode }) {
   const isOwnAccount = Boolean(actor && session?.real.accountId === actor.accountId);
   const isAdmin = Boolean(isFull && actor?.inGroup && actor.roles.includes("admin"));
 
-  const meetingsActive = pathname.startsWith("/meetings") || pathname.startsWith("/presentations");
-  const meetingStatsActive = pathname.startsWith("/meeting-stats");
-  const publicationsActive = pathname.startsWith("/publications");
-  const booksActive = pathname === "/books" || pathname.startsWith("/books/");
-  const projectsActive = pathname === "/projects" || pathname.startsWith("/projects/");
-  const venuesActive = pathname === "/venues" || pathname.startsWith("/venues/");
+  const meetingsActive = pathname.startsWith(meetings.href) || pathname.startsWith("/presentations");
+  const meetingStatsActive = pathname.startsWith(meetingStats.href);
+  const publicationsActive = pathname.startsWith(publications.href);
+  const booksActive = pathname === books.href || pathname.startsWith(`${books.href}/`);
+  const projectsActive = pathname === projects.href || pathname.startsWith(`${projects.href}/`);
+  const venuesActive = pathname === venues.href || pathname.startsWith(`${venues.href}/`);
 
   const [meetingsOpen, setMeetingsOpen] = useAutoExpand(meetingsActive || meetingStatsActive);
   const [resultsOpen, setResultsOpen] = useAutoExpand(
@@ -203,11 +195,11 @@ export function AppShell({ children }: { children: ReactNode }) {
               <NavGroup label="日常协作">
                 {canBrowseTasks(actor) && (
                   <NavItem
-                    icon={<Icon icon={ListTodo} />}
-                    active={pathname === "/tasks" || pathname.startsWith("/tasks/")}
-                    onClick={() => navigate("/tasks")}
+                    icon={tasks.icon}
+                    active={pathname === tasks.href || pathname.startsWith(`${tasks.href}/`)}
+                    onClick={() => navigate(tasks.href)}
                   >
-                    任务
+                    {tasks.label}
                   </NavItem>
                 )}
                 <NavSubmenu
@@ -217,26 +209,26 @@ export function AppShell({ children }: { children: ReactNode }) {
                   onExpandedChange={setMeetingsOpen}
                 >
                   <NavItem
-                    icon={<Icon icon={CalendarDays} />}
+                    icon={meetings.icon}
                     active={meetingsActive}
-                    onClick={() => navigate("/meetings")}
+                    onClick={() => navigate(meetings.href)}
                   >
-                    组会
+                    {meetings.label}
                   </NavItem>
                   <NavItem
-                    icon={<Icon icon={ChartColumn} />}
+                    icon={meetingStats.icon}
                     active={meetingStatsActive}
-                    onClick={() => navigate("/meeting-stats")}
+                    onClick={() => navigate(meetingStats.href)}
                   >
-                    汇报统计
+                    {meetingStats.label}
                   </NavItem>
                 </NavSubmenu>
                 <NavItem
-                  icon={<Icon icon={BookOpen} />}
-                  active={pathname.startsWith("/wiki")}
-                  onClick={() => navigate("/wiki")}
+                  icon={wiki.icon}
+                  active={pathname.startsWith(wiki.href)}
+                  onClick={() => navigate(wiki.href)}
                 >
-                  团队 Wiki
+                  {wiki.label}
                 </NavItem>
               </NavGroup>
               <NavGroup label="科研成果">
@@ -247,56 +239,56 @@ export function AppShell({ children }: { children: ReactNode }) {
                   onExpandedChange={setResultsOpen}
                 >
                   <NavItem
-                    icon={<Icon icon={FileText} />}
+                    icon={publications.icon}
                     active={publicationsActive}
-                    onClick={() => navigate("/publications")}
+                    onClick={() => navigate(publications.href)}
                   >
-                    论文台账
+                    {publications.label}
                   </NavItem>
                   <NavItem
-                    icon={<Icon icon={BookText} />}
+                    icon={books.icon}
                     active={booksActive}
-                    onClick={() => navigate("/books")}
+                    onClick={() => navigate(books.href)}
                   >
-                    著作台账
+                    {books.label}
                   </NavItem>
                   <NavItem
-                    icon={<Icon icon={FolderKanban} />}
+                    icon={projects.icon}
                     active={projectsActive}
-                    onClick={() => navigate("/projects")}
+                    onClick={() => navigate(projects.href)}
                   >
-                    项目台账
+                    {projects.label}
                   </NavItem>
                   <NavItem
-                    icon={<Icon icon={Library} />}
+                    icon={venues.icon}
                     active={venuesActive}
-                    onClick={() => navigate("/venues")}
+                    onClick={() => navigate(venues.href)}
                   >
-                    发表载体
+                    {venues.label}
                   </NavItem>
                 </NavSubmenu>
                 <NavItem
-                  icon={<Icon icon={FileBadge} />}
-                  active={pathname === "/evidence"}
-                  onClick={() => navigate("/evidence")}
+                  icon={evidence.icon}
+                  active={pathname === evidence.href}
+                  onClick={() => navigate(evidence.href)}
                 >
-                  个人科研佐证
+                  {evidence.label}
                 </NavItem>
               </NavGroup>
               <NavGroup label="团队成员">
                 <NavItem
-                  icon={peopleRoute.icon}
-                  active={pathname === "/" || pathname.startsWith(peopleRoute.href)}
-                  onClick={() => navigate(peopleRoute.href)}
+                  icon={people.icon}
+                  active={pathname === "/" || pathname.startsWith(people.href)}
+                  onClick={() => navigate(people.href)}
                 >
-                  {peopleRoute.label}
+                  {people.label}
                 </NavItem>
                 <NavItem
-                  icon={<Icon icon={Compass} />}
-                  active={pathname.startsWith("/directions")}
-                  onClick={() => navigate("/directions")}
+                  icon={directions.icon}
+                  active={pathname.startsWith(directions.href)}
+                  onClick={() => navigate(directions.href)}
                 >
-                  研究方向
+                  {directions.label}
                 </NavItem>
               </NavGroup>
             </>
@@ -304,11 +296,11 @@ export function AppShell({ children }: { children: ReactNode }) {
           {isDeparted && (
             <NavGroup label="科研成果">
               <NavItem
-                icon={<Icon icon={FileBadge} />}
-                active={pathname === "/evidence"}
-                onClick={() => navigate("/evidence")}
+                icon={evidence.icon}
+                active={pathname === evidence.href}
+                onClick={() => navigate(evidence.href)}
               >
-                个人科研佐证
+                {evidence.label}
               </NavItem>
             </NavGroup>
           )}

@@ -7,8 +7,8 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@bixlab/mtone": "2.1.0",
-    "@bixlab/mtone-blockeditor": "1.1.1",
+    "@bixlab/mtone": "3.0.0",
+    "@bixlab/mtone-blockeditor": "1.1.2",
     "@labtrack/api-client": "workspace:*",
     "lucide-react": "1.73.0",
     "react": "19.3.1",

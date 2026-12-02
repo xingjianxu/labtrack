@@ -82,3 +82,4 @@
 | #88 | <a id="people-breadcrumb-icon"></a>[成员名册面包屑显示与侧栏一致的图标](88.md) | Bug | 开发 |
 | #90 | <a id="breadcrumb-icon-alignment"></a>[对齐顶栏成员名册面包屑的图标与文字](90.md) | Bug | 开发 |
 | #93 | <a id="sidebar-runtime-version"></a>[在 AdminLayout 侧栏用版本号颜色显示服务状态](93.md) | Feature | 开发 |
+| #95 | <a id="mtone-breadcrumb-icons"></a>[升级 mtone 并统一侧栏与面包屑图标](95.md) | Task | 开发 |
