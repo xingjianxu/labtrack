@@ -18,7 +18,6 @@ import { DirectionsPage } from "./features/people/DirectionsPage";
 import { PersonDetailPage } from "./features/people/PersonDetailPage";
 import { MyProfilePage } from "./features/people/MyProfilePage";
 import { PeoplePage } from "./features/people/PeoplePage";
-import { peopleRoute } from "./features/people/people-route";
 import { BookDetailPage, BooksPage } from "./features/results/BooksPage";
 import { EvidencePage } from "./features/results/EvidencePage";
 import { PublicationDetailPage, PublicationsPage } from "./features/results/PublicationsPage";
@@ -30,8 +29,11 @@ import { NotificationsPage } from "./features/tasks/NotificationsPage";
 import { TaskDetailPage } from "./features/tasks/TaskDetailPage";
 import { canBrowseTasks } from "./features/tasks/TaskFields";
 import { TasksPage } from "./features/tasks/TasksPage";
+import { navigationRoutes } from "./navigation-routes";
 import { RouteBreadcrumbs, businessPage } from "./route-breadcrumbs";
 import { backupsPath, changePasswordPath, navigate, useRoute } from "./router";
+
+const { books, directions, evidence, meetings, meetingStats, people, projects, publications, tasks, venues, wiki } = navigationRoutes;
 
 export function App() {
   const { session, loading, invalidSwitch, sessionUnavailable } = useSession();
@@ -65,13 +67,13 @@ export function App() {
       return;
     }
     if (session.access === "departed_read_only") {
-      if (pathname !== "/profile" && pathname !== "/password" && pathname !== "/evidence" && !publicationId && !bookId && !backupRoute) {
+      if (pathname !== "/profile" && pathname !== "/password" && pathname !== evidence.href && !publicationId && !bookId && !backupRoute) {
         navigate("/profile", { replace: true });
       }
       return;
     }
     if (pathname === "/" || pathname === "/login" || pathname === "/complete-profile" || pathname === changePasswordPath) {
-      navigate(peopleRoute.href, { replace: true });
+      navigate(people.href, { replace: true });
     }
   }, [loading, pathname, session, invalidSwitch, publicationId, bookId, backupRoute, setupRoute, passwordChangeRequired]);
 
@@ -104,17 +106,9 @@ export function App() {
     return <><SwitchBanner /><CompleteProfilePage /></>;
   }
 
-  const meetings = { label: "组会", href: "/meetings" };
-  const directions = { label: "研究方向", href: "/directions" };
-  const books = { label: "著作台账", href: "/books" };
-  const publications = { label: "论文台账", href: "/publications" };
-  const projects = { label: "项目台账", href: "/projects" };
-  const venues = { label: "发表载体", href: "/venues" };
-  const wiki = { label: "团队 Wiki", href: "/wiki" };
-  const tasks = { label: "任务", href: "/tasks" };
   const profile = { label: "我的资料", href: "/profile" };
   const backups = { label: "备份与恢复", href: backupsPath };
-  let view = businessPage(<PeoplePage />, peopleRoute);
+  let view = businessPage(<PeoplePage />, people);
   const personMatch = /^\/people\/([0-9a-f-]{36})$/i.exec(pathname);
   const directionMatch = /^\/directions\/([0-9a-f-]{36})$/i.exec(pathname);
   const meetingMatch = /^\/meetings\/([0-9a-f-]{36})$/i.exec(pathname);
@@ -130,9 +124,9 @@ export function App() {
   if (own && pathname === "/password") {
     view = businessPage(<OwnPasswordPage />, "修改密码");
   } else if (admin && accountMatch) {
-    view = businessPage(<AccountPage key={accountMatch[1]} personId={accountMatch[1]} />, "账号管理", peopleRoute);
+    view = businessPage(<AccountPage key={accountMatch[1]} personId={accountMatch[1]} />, "账号管理", people);
   } else if (admin && pathname === "/people/batch-accounts") {
-    view = businessPage(<BatchAccountsPage />, "批量开户", peopleRoute);
+    view = businessPage(<BatchAccountsPage />, "批量开户", people);
   } else if (admin && pathname === "/audit") {
     view = businessPage(<AuditPage />, "登录与操作日志");
   } else if (backupRoute) {
@@ -147,46 +141,46 @@ export function App() {
     view = businessPage(<PublicationDetailPage key={publicationId} publicationId={publicationId} />, "论文详情", departed ? profile : publications);
   } else if (bookId) {
     view = businessPage(<BookDetailPage key={bookId} bookId={bookId} />, "著作详情", departed ? profile : books);
-  } else if (pathname === "/evidence") {
-    view = businessPage(<EvidencePage />, "个人科研佐证");
+  } else if (pathname === evidence.href) {
+    view = businessPage(<EvidencePage />, evidence);
   } else if (departed || pathname === profile.href) {
     view = businessPage(<MyProfilePage />, profile.label);
   } else if (personMatch) {
-    view = businessPage(<PersonDetailPage key={personMatch[1]} personId={personMatch[1]} />, "成员档案", peopleRoute);
+    view = businessPage(<PersonDetailPage key={personMatch[1]} personId={personMatch[1]} />, "成员档案", people);
   } else if (directionMatch) {
     view = businessPage(<DirectionsPage key={directionMatch[1]} directionId={directionMatch[1]} />, "方向详情", directions);
   } else if (pathname === directions.href) {
-    view = businessPage(<DirectionsPage key="list" />, directions.label);
+    view = businessPage(<DirectionsPage key="list" />, directions);
   } else if (pathname === books.href) {
-    view = businessPage(<BooksPage />, books.label);
+    view = businessPage(<BooksPage />, books);
   } else if (pathname === publications.href) {
-    view = businessPage(<PublicationsPage />, publications.label);
+    view = businessPage(<PublicationsPage />, publications);
   } else if (projectMatch) {
     view = businessPage(<ProjectDetailPage key={projectMatch[1]} projectId={projectMatch[1]} />, "项目详情", projects);
   } else if (pathname === projects.href) {
-    view = businessPage(<ProjectsPage />, projects.label);
+    view = businessPage(<ProjectsPage />, projects);
   } else if (venueMatch) {
     view = businessPage(<VenueDetailPage key={venueMatch[1]} venueId={venueMatch[1]} />, "载体详情", venues);
   } else if (pathname === venues.href) {
-    view = businessPage(<VenuesPage />, venues.label);
+    view = businessPage(<VenuesPage />, venues);
   } else if (wikiMatch) {
     view = businessPage(<WikiPage key={wikiMatch[1]} pageId={wikiMatch[1]} />, "页面详情", wiki);
   } else if (pathname === wiki.href || pathname === "/wiki/pages") {
-    view = businessPage(<WikiDirectory />, wiki.label);
+    view = businessPage(<WikiDirectory />, wiki);
   } else if (taskMatch) {
     view = businessPage(<TaskDetailPage key={taskMatch[1]} taskId={taskMatch[1]} />, "任务详情", canBrowseTasks(session.effective) ? tasks : undefined);
   } else if (pathname === tasks.href) {
-    view = businessPage(<TasksPage />, tasks.label);
+    view = businessPage(<TasksPage />, tasks);
   } else if (pathname === "/notifications") {
     view = businessPage(<NotificationsPage />, "个人通知");
   } else if (presentationMatch) {
     view = businessPage(<PresentationDetailPage key={presentationMatch[1]} presentationId={presentationMatch[1]} />, "汇报材料", meetings);
   } else if (meetingMatch) {
     view = businessPage(<MeetingDetailPage key={meetingMatch[1]} meetingId={meetingMatch[1]} />, "组会详情", meetings);
-  } else if (pathname === "/meeting-stats") {
-    view = businessPage(<MeetingStatsPage />, "汇报统计");
+  } else if (pathname === meetingStats.href) {
+    view = businessPage(<MeetingStatsPage />, meetingStats);
   } else if (pathname === meetings.href) {
-    view = businessPage(<MeetingsPage />, meetings.label);
+    view = businessPage(<MeetingsPage />, meetings);
   }
 
   const accessKey = [
