@@ -30,7 +30,6 @@ import {
   NavItem,
   NavSubmenu,
   Popover,
-  Status,
   Text,
   Title,
   useToast,
@@ -80,6 +79,8 @@ export function AppShell({ children }: { children: ReactNode }) {
   const roleLabel = actor
     ? [KIND_LABELS[actor.kind], ...actor.roles.map((r) => ROLE_LABELS[r])].join(" · ")
     : "";
+  const runtimeTone = runtime.healthy === null ? "secondary" : runtime.healthy ? "success" : "danger";
+  const runtimeLabel = runtime.healthy === null ? "检查中" : runtime.healthy ? "服务正常" : "服务异常";
 
   const handleLogout = async () => {
     try {
@@ -185,18 +186,14 @@ export function AppShell({ children }: { children: ReactNode }) {
         }
         version={
           <div className="lt-sha-footer" data-testid="runtime-version">
-            <div className="lt-row">
-              <Status
-                tone={runtime.healthy ? "green" : runtime.healthy === false ? "red" : "neutral"}
-              >
-                {runtime.healthy ? "服务正常" : runtime.healthy === false ? "数据库异常" : "检查中"}
-              </Status>
-            </div>
-            {runtime.sha && (
-              <Text muted code copyable={{ text: runtime.sha }}>
-                {runtime.sha.slice(0, 12)}
-              </Text>
-            )}
+            <Text
+              type={runtimeTone}
+              title={runtimeLabel}
+              code
+              copyable={runtime.sha ? { text: runtime.sha } : false}
+            >
+              {runtime.sha?.slice(0, 12) ?? "版本未知"}
+            </Text>
           </div>
         }
       >
