@@ -80,3 +80,4 @@
 | #84 | <a id="header-breadcrumbs"></a>[升级 mtone 并统一全局顶栏面包屑](84.md) | Feature | 开发 |
 | #86 | <a id="sidebar-nav-layout"></a>[优化 Web 左侧导航分组与折叠布局并收拢账号和系统管理至顶栏菜单](86.md) | Feature | 开发 |
 | #88 | <a id="people-breadcrumb-icon"></a>[成员名册面包屑显示与侧栏一致的图标](88.md) | Bug | 开发 |
+| #90 | <a id="breadcrumb-icon-alignment"></a>[对齐顶栏成员名册面包屑的图标与文字](90.md) | Bug | 开发 |
