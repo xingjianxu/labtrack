@@ -128,8 +128,12 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   }, [refreshSession]);
 
   const logout = React.useCallback(async () => {
-    await api.DELETE("/api/session", { params: { header: originHeader() } });
+    const res = await api.DELETE("/api/session", { params: { header: originHeader() } });
+    if (res.response.status !== 204 && res.response.status !== 401) {
+      throw new Error(errorMessage(res.error, "退出登录失败，请重试"));
+    }
     setSession(null);
+    setInvalidSwitch(false);
   }, []);
 
   const value = React.useMemo(

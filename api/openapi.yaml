@@ -99,8 +99,6 @@ paths:
     $ref: './domains/meetings.yaml#/meeting'
   /api/meetings/{meetingId}/attendees:
     $ref: './domains/meetings.yaml#/attendees'
-  /api/meetings/{meetingId}/attendees/{personId}:
-    $ref: './domains/meetings.yaml#/attendance'
   /api/meetings/{meetingId}/presentations:
     $ref: './domains/meetings.yaml#/presentations'
   /api/meetings/{meetingId}/presentations/{presentationId}:

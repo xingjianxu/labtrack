@@ -35,10 +35,6 @@ pub fn routes(app: App) -> Router {
         .route("/meetings/{meetingId}/minutes", put(save_meeting_minutes))
         .route("/meetings/{meetingId}/attendees", put(set_attendees))
         .route(
-            "/meetings/{meetingId}/attendees/{personId}",
-            patch(set_attendance),
-        )
-        .route(
             "/meetings/{meetingId}/presentations",
             post(add_presentation),
         )
@@ -88,7 +84,6 @@ struct MeetingSummary {
     held_date: String,
     title: String,
     attendee_count: i64,
-    attended_count: i64,
     presentation_count: i64,
 }
 
@@ -98,7 +93,6 @@ struct MeetingAttendee {
     person_id: Uuid,
     name: String,
     kind: String,
-    attended: bool,
     has_presentation: bool,
 }
 
@@ -153,6 +147,8 @@ struct MeetingDetail {
     id: Uuid,
     version: i64,
     held_date: String,
+    held_at: Option<DateTime<Utc>>,
+    location: Option<String>,
     title: String,
     minutes_version: i64,
     minutes_blocks: Value,
@@ -168,6 +164,8 @@ struct MeetingHeader {
     id: Uuid,
     version: i64,
     held_date: String,
+    held_at: Option<DateTime<Utc>>,
+    location: Option<String>,
     title: String,
     minutes_version: i64,
     minutes_blocks: DbJson<Value>,
@@ -195,10 +193,10 @@ struct PresentationQa {
     id: Uuid,
     question: String,
     answer: Option<String>,
-    created_by_name: String,
-    created_at: DateTime<Utc>,
-    updated_by_name: String,
-    updated_at: DateTime<Utc>,
+    created_by_name: Option<String>,
+    created_at: Option<DateTime<Utc>>,
+    updated_by_name: Option<String>,
+    updated_at: Option<DateTime<Utc>>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -308,6 +306,7 @@ async fn load_detail(
 ) -> ApiResult<MeetingDetail> {
     let header: MeetingHeader = sqlx::query_as(
         "SELECT m.id, m.version, to_char(m.held_date, 'YYYY-MM-DD') AS held_date, m.title,
+                m.held_at, m.location,
                 m.minutes_version, m.minutes_blocks, m.has_effective_minutes,
                 up.name AS minutes_updated_by_name, m.minutes_updated_at
          FROM labtrack.meeting m
@@ -321,7 +320,7 @@ async fn load_detail(
     .ok_or_else(ApiError::missing)?;
 
     let attendees: Vec<MeetingAttendee> = sqlx::query_as(
-        "SELECT a.person_id, p.name, p.kind, a.attended,
+        "SELECT a.person_id, p.name, p.kind,
                 EXISTS(SELECT 1 FROM labtrack.presentation pr WHERE pr.meeting_id = a.meeting_id AND pr.presenter_id = a.person_id) AS has_presentation
          FROM labtrack.meeting_attendee a
          JOIN labtrack.person p ON p.id = a.person_id
@@ -406,6 +405,8 @@ async fn load_detail(
         id: header.id,
         version: header.version,
         held_date: header.held_date,
+        held_at: header.held_at,
+        location: header.location,
         title: header.title,
         minutes_version: header.minutes_version,
         minutes_blocks: header.minutes_blocks.0,
@@ -463,12 +464,12 @@ pub(crate) async fn load_presentation_detail(
                 cp.name AS created_by_name, q.created_at,
                 up.name AS updated_by_name, q.updated_at
          FROM labtrack.presentation_qa q
-         JOIN labtrack.account ca ON ca.id = q.created_by
-         JOIN labtrack.person cp ON cp.id = ca.person_id
-         JOIN labtrack.account ua ON ua.id = q.updated_by
-         JOIN labtrack.person up ON up.id = ua.person_id
+         LEFT JOIN labtrack.account ca ON ca.id = q.created_by
+         LEFT JOIN labtrack.person cp ON cp.id = ca.person_id
+         LEFT JOIN labtrack.account ua ON ua.id = q.updated_by
+         LEFT JOIN labtrack.person up ON up.id = ua.person_id
          WHERE q.presentation_id = $1
-         ORDER BY q.created_at ASC, q.id ASC",
+         ORDER BY q.created_at ASC NULLS FIRST, q.id ASC",
     )
     .bind(presentation_id)
     .fetch_all(&mut *db)
@@ -536,7 +537,6 @@ async fn list_meetings(
     let rows: Vec<MeetingSummary> = sqlx::query_as(
         "SELECT m.id, m.version, to_char(m.held_date, 'YYYY-MM-DD') AS held_date, m.title,
                 (SELECT COUNT(*) FROM labtrack.meeting_attendee a WHERE a.meeting_id = m.id) AS attendee_count,
-                (SELECT COUNT(*) FROM labtrack.meeting_attendee a WHERE a.meeting_id = m.id AND a.attended) AS attended_count,
                 (SELECT COUNT(*) FROM labtrack.presentation pr WHERE pr.meeting_id = m.id) AS presentation_count
          FROM labtrack.meeting m
          ORDER BY m.held_date DESC, m.created_at DESC, m.id DESC",
@@ -649,6 +649,9 @@ async fn update_meeting(
     sqlx::query(
         "UPDATE labtrack.meeting
          SET held_date = COALESCE($1, held_date),
+             held_at = CASE WHEN $1 IS NOT NULL AND $1 <> held_date AND held_at IS NOT NULL
+                 THEN ($1::date + (held_at AT TIME ZONE 'Asia/Shanghai')::time) AT TIME ZONE 'Asia/Shanghai'
+                 ELSE held_at END,
              title = COALESCE($2, title),
              version = version + 1,
              updated_at = clock_timestamp()
@@ -894,50 +897,6 @@ async fn set_attendees(
         Some(meeting_id),
         "success",
         json!({"attendeeCount": input.attendee_ids.len()}),
-    )
-    .await?;
-
-    let detail = load_detail(&mut tx, &p, meeting_id).await?;
-    tx.commit().await?;
-    Ok(Json(detail))
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct SetAttendance {
-    attended: bool,
-}
-
-async fn set_attendance(
-    State(app): State<App>,
-    headers: HeaderMap,
-    Params((meeting_id, person_id)): Params<(Uuid, Uuid)>,
-    Body(input): Body<SetAttendance>,
-) -> ApiResult<Json<MeetingDetail>> {
-    let mut tx = app.pool.begin().await?;
-    let p = Principal::load(&mut tx, &headers).await?;
-    p.advisor_or_admin()?;
-    let _ = lock_meeting(&mut tx, meeting_id).await?;
-
-    let updated = sqlx::query(
-        "UPDATE labtrack.meeting_attendee SET attended = $1 WHERE meeting_id = $2 AND person_id = $3",
-    )
-    .bind(input.attended)
-    .bind(meeting_id)
-    .bind(person_id)
-    .execute(&mut *tx)
-    .await?;
-    if updated.rows_affected() != 1 {
-        return Err(ApiError::missing());
-    }
-
-    audit::record(
-        &mut tx,
-        Some(p.actors()),
-        "set_meeting_attendance",
-        Some(meeting_id),
-        "success",
-        json!({"personId": person_id, "attended": input.attended}),
     )
     .await?;
 

@@ -81,8 +81,8 @@ export function OwnPasswordPage({ required = false }: { required?: boolean }) {
     setError("");
     try {
       await logout();
-    } catch {
-      setError("退出登录失败，请重试");
+    } catch (error) {
+      setError(error instanceof Error ? error.message : "退出登录失败，请重试");
     } finally {
       setBusy(false);
     }

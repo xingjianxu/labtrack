@@ -216,8 +216,8 @@ schemas:
       effective: {$ref: '#/schemas/Actor'}
       access:
         type: string
-        enum: [full, complete_profile, departed_read_only]
-        description: 逐请求按有效身份计算。离组优先于兼任角色和首登门槛，业务范围仅限本人成果、本人定稿下载和本人佐证导出。在组学生资料未齐时仅可读取会话、退出和读取或提交本人首登资料。
+        enum: [full, change_password, complete_profile, departed_read_only]
+        description: 必须改密时仅可读取会话、退出和修改本人密码，其他需认证的操作返回 403 PASSWORD_CHANGE_REQUIRED。改密后按有效身份计算访问范围。离组成员可查看本人成果、下载本人定稿和导出本人佐证。在组学生资料未齐时仅可读取会话、退出和读取或提交本人首登资料。
 examples:
   pendingSession:
     value:
@@ -232,6 +232,12 @@ responses:
         schema: {$ref: '#/schemas/Session'}
         examples:
           pending: {$ref: '#/examples/pendingSession'}
+          passwordChange:
+            summary: 首次登录后须修改密码
+            value:
+              real: *actor
+              effective: *actor
+              access: change_password
           departed:
             summary: 毕业后以旧会话读取身份，原有秘书角色保留
             value:

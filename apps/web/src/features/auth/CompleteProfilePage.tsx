@@ -112,8 +112,12 @@ export function CompleteProfilePage() {
             variant="ghost"
             size="sm"
             onClick={async () => {
-              await logout();
-              navigate("/login", { replace: true });
+              try {
+                await logout();
+                navigate("/login", { replace: true });
+              } catch (error) {
+                setError(error instanceof Error ? error.message : "退出登录失败，请重试");
+              }
             }}
           >
             退出登录

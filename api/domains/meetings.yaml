@@ -103,7 +103,7 @@ attendees:
     - {$ref: '#/parameters/MeetingId'}
   put:
     operationId: setMeetingAttendees
-    summary: 更新本场参会名册，保留已到场标记
+    summary: 更新本场参会名册
     description: 至少保留一位在组参会者，且当前已有汇报安排的学生不可移出参会名册。
     parameters:
       - {$ref: '../openapi.yaml#/components/parameters/Origin'}
@@ -136,32 +136,6 @@ attendees:
             examples:
               presenterRequired: {value: {code: PRESENTER_ATTENDEE_REQUIRED, message: 汇报人在汇报期间不可移出参会名册}}
               stale: {value: {code: STALE_VERSION, message: 记录已更新，请刷新}}
-      '422': {$ref: '../openapi.yaml#/components/responses/InvalidFields'}
-attendance:
-  parameters:
-    - {$ref: '#/parameters/MeetingId'}
-    - {in: path, name: personId, required: true, schema: {$ref: '../openapi.yaml#/components/schemas/PersonId'}}
-  patch:
-    operationId: setAttendance
-    summary: 记录参会成员的实际到场状态
-    parameters:
-      - {$ref: '../openapi.yaml#/components/parameters/Origin'}
-    requestBody:
-      required: true
-      content:
-        application/json:
-          schema:
-            type: object
-            additionalProperties: false
-            required: [attended]
-            properties:
-              attended: {type: boolean}
-          example: {attended: true}
-    responses:
-      '200': {$ref: '#/responses/MeetingDetail'}
-      '401': {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
-      '403': {$ref: '../openapi.yaml#/components/responses/Forbidden'}
-      '404': {$ref: '../openapi.yaml#/components/responses/NotFound'}
       '422': {$ref: '../openapi.yaml#/components/responses/InvalidFields'}
 presentations:
   parameters:
@@ -541,31 +515,29 @@ schemas:
       id: {type: string, format: uuid}
       question: {type: string}
       answer: {type: [string, 'null']}
-      createdByName: {type: string}
-      createdAt: {type: string, format: date-time}
-      updatedByName: {type: string}
-      updatedAt: {type: string, format: date-time}
+      createdByName: {type: [string, 'null']}
+      createdAt: {type: [string, 'null'], format: date-time}
+      updatedByName: {type: [string, 'null']}
+      updatedAt: {type: [string, 'null'], format: date-time}
   MeetingSummary:
     type: object
     additionalProperties: false
-    required: [id, version, heldDate, title, attendeeCount, attendedCount, presentationCount]
+    required: [id, version, heldDate, title, attendeeCount, presentationCount]
     properties:
       id: {type: string, format: uuid}
       version: {$ref: '../openapi.yaml#/components/schemas/Revision'}
       heldDate: {$ref: '#/schemas/MeetingDate'}
       title: {type: string}
       attendeeCount: {type: integer, minimum: 1}
-      attendedCount: {type: integer, minimum: 0}
       presentationCount: {type: integer, minimum: 0}
   MeetingAttendee:
     type: object
     additionalProperties: false
-    required: [personId, name, kind, attended, hasPresentation]
+    required: [personId, name, kind, hasPresentation]
     properties:
       personId: {$ref: '../openapi.yaml#/components/schemas/PersonId'}
       name: {type: string}
       kind: {$ref: './people.yaml#/schemas/Kind'}
-      attended: {type: boolean}
       hasPresentation: {type: boolean}
   PresentationScore:
     type: object
@@ -709,6 +681,8 @@ schemas:
       version: {$ref: '../openapi.yaml#/components/schemas/Revision'}
       heldDate: {$ref: '#/schemas/MeetingDate'}
       title: {type: string}
+      heldAt: {type: [string, 'null'], format: date-time}
+      location: {type: [string, 'null']}
       minutesVersion: {$ref: '../openapi.yaml#/components/schemas/Revision'}
       minutesBlocks: {$ref: '#/schemas/BlockDocument'}
       minutesUpdatedByName: {type: [string, 'null']}
@@ -739,7 +713,7 @@ responses:
           minutesUpdatedByName: null
           minutesUpdatedAt: null
           attendees:
-            - {personId: 7e20680e-e8f4-4a08-a3ba-f3c4d318f721, name: 林宁, kind: student, attended: false, hasPresentation: true}
+            - {personId: 7e20680e-e8f4-4a08-a3ba-f3c4d318f721, name: 林宁, kind: student, hasPresentation: true}
           presentations:
             - {id: f044e96c-4d00-4bd9-b706-24f4c66317ec, version: 1, presenterId: 7e20680e-e8f4-4a08-a3ba-f3c4d318f721, presenterName: 林宁, kind: work, position: 1, hasEffectiveBody: false, slideCount: 0, hasEffectiveMaterial: false, qaCount: 0, actions: [edit_material, reorder_presentation, delete_presentation]}
           actions: [manage_meeting, delete_meeting]

@@ -122,6 +122,12 @@ export function PersonDetailPage({ personId }: { personId: string }) {
         {loading ? <Spinner label="加载成员档案" /> : person && (
           <Card>
             <PropertyList>
+              {person.portraitFileId && (
+                <PropertyItem label="肖像">
+                  <img src={`/api/files/${person.portraitFileId}`} alt={`${person.name}的肖像`}
+                    style={{ width: 96, height: 96, objectFit: "cover", borderRadius: "50%" }} />
+                </PropertyItem>
+              )}
               {person.kind !== "external" && actor?.roles.includes("admin") && (
                 <PropertyItem label="人员标识"><Text code copyable={{ text: person.id }}>{person.id}</Text></PropertyItem>
               )}

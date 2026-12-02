@@ -1,5 +1,5 @@
 #!/usr/bin/env -S python3 -B
-"""Exercise meeting scheduling, attendance, ordering, and concurrency over HTTP in one tools/test-run lease."""
+"""Exercise meeting scheduling, roster, ordering, and concurrency over HTTP in one tools/test-run lease."""
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import runpy
@@ -190,12 +190,15 @@ def exercise(binary, db, origin):
     m2_after = adv1.request("GET", f"meetings/{m2['id']}", status=200)
     assert [p["id"] for p in m2_after["presentations"]] == m2_order
 
-    # Unattended presenter retains presentation; removing presenter from attendees is rejected
-    m1 = adv1.request(
+    # The roster retains presenters and the old arrival operation is unavailable.
+    m1 = adv1.request("GET", f"meetings/{m1['id']}", status=200)
+    assert all("attended" not in attendee for attendee in m1["attendees"])
+    assert all("attendedCount" not in meeting for meeting in adv1.request("GET", "meetings"))
+    adv1.request(
         "PATCH",
         f"meetings/{m1['id']}/attendees/{stu1_p['id']}",
         {"attended": False},
-        status=200,
+        status=404,
     )
     assert any(p["presenterId"] == stu1_p["id"] for p in m1["presentations"])
     adv1.request(

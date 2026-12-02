@@ -131,6 +131,7 @@ async fn serve(pool: PgPool) -> Result<()> {
     let registry = wiki::register_files(registry);
     let registry = tasks::register_files(registry);
     let registry = results::register_files(registry);
+    let registry = people::register_files(registry);
     let store = files::Store::from_env(thesis::register_files(registry))?;
     store.check_web_root(&web_dir)?;
     let jobs = jobs::Service::new(
