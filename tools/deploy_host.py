@@ -205,6 +205,35 @@ def activate(state, previous, candidate):
     journal.unlink()
 
 
+def prune_releases(state, current):
+    releases = state / "releases"
+    pointer = state / "current"
+    if ((state / "activating.json").exists() or releases.is_symlink()
+            or current.parent != releases or not pointer.is_symlink()
+            or pointer.resolve(strict=True) != current):
+        raise RuntimeError("release cleanup requires a completed activation")
+
+    for release in sorted(releases.iterdir()):
+        if release == current or release.is_symlink() or not release.is_dir():
+            continue
+        if re.fullmatch(r"\.deleting-[0-9a-f]{40}", release.name):
+            shutil.rmtree(release)
+            continue
+        if not re.fullmatch(r"[0-9a-f]{40}", release.name):
+            continue
+        markers = (release / name for name in (".release-ready", ".release-building"))
+        if not any(not marker.is_symlink() and marker.is_file()
+                   and marker.read_bytes().strip() == release.name.encode("ascii") for marker in markers):
+            continue
+        # The renamed directory remains recognizable if deletion is interrupted.
+        shutil.rmtree(release.rename(releases / f".deleting-{release.name}"))
+
+    for log in state.glob("build-*.log"):
+        if (log.name != f"build-{current.name}.log" and re.fullmatch(r"build-[0-9a-f]{40}\.log", log.name)
+                and not log.is_symlink() and log.is_file()):
+            log.unlink()
+
+
 def deploy(repo, state, target, required, build_only):
     checked_sha(target)
     checked_sha(required)
@@ -225,7 +254,9 @@ def deploy(repo, state, target, required, build_only):
             if previous.parent != state / "releases":
                 raise ValueError("current points outside the release directory")
             verify_current(previous, allow_start=not build_only)
-            if ancestor(repo, required, previous.name):
+            if ancestor(repo, target, previous.name):
+                if not build_only:
+                    prune_releases(state, previous)
                 print("already deployed", previous.name)
                 return
             if not ancestor(repo, previous.name, target):
@@ -244,6 +275,7 @@ def deploy(repo, state, target, required, build_only):
             raise RuntimeError("running supervisor does not belong to current")
         subprocess.run([candidate / "tools/run-dev", "migrate"], cwd=candidate, check=True)
         activate(state, previous, candidate)
+        prune_releases(state, candidate)
         print("deployed", target)
 
 

@@ -219,6 +219,98 @@ class HostTest(unittest.TestCase):
                     server.shutdown()
                     thread.join()
 
+    def test_deploy_prunes_managed_releases_only_after_verified_switch(self):
+        import deploy_host
+
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp)
+            releases = state / "releases"
+            old, new, unfinished, unrelated, linked = (releases / (char * 40) for char in "abcde")
+            for release, marker in ((old, ".release-ready"), (new, ".release-ready"),
+                                    (unfinished, ".release-building"), (unrelated, None)):
+                release.mkdir(parents=True)
+                if marker:
+                    (release / marker).write_text(release.name + "\n")
+            (state / "current").symlink_to(old)
+            uploads = state / "uploads"
+            uploads.mkdir()
+            linked.symlink_to(uploads, target_is_directory=True)
+            (uploads / "attachment").write_text("keep")
+            old_log = state / f"build-{old.name}.log"
+            new_log = state / f"build-{new.name}.log"
+            old_log.touch()
+            new_log.touch()
+            running = [old]
+            healthy = False
+
+            def verify(release):
+                self.assertEqual(running, [release])
+                self.assertTrue(old.exists())
+                if release == new and not healthy:
+                    raise RuntimeError("unhealthy candidate")
+
+            def ancestor(_repo, first, second):
+                return first == second or (first, second) == (old.name, new.name) or second == "refs/remotes/origin/master"
+
+            with (
+                patch.object(deploy_host, "git"),
+                patch.object(deploy_host, "ancestor", side_effect=ancestor),
+                patch.object(deploy_host, "build", return_value=new),
+                patch.object(deploy_host.subprocess, "run"),
+                patch.object(deploy_host, "pc"),
+                patch.object(deploy_host, "up", side_effect=running.append),
+                patch.object(deploy_host, "down", side_effect=lambda _release: running.pop()),
+                patch.object(deploy_host, "verify_live", side_effect=verify),
+                patch.object(deploy_host, "supervisor", side_effect=lambda: running[0] if running else None),
+            ):
+                deploy_host.deploy(state, state, new.name, new.name, True)
+                self.assertTrue(old.exists() and unfinished.exists() and old_log.exists())
+
+                with self.assertRaisesRegex(RuntimeError, "unhealthy candidate"):
+                    deploy_host.deploy(state, state, new.name, new.name, False)
+                self.assertEqual((state / "current").resolve(), old)
+                self.assertTrue(old.exists() and new.exists() and unfinished.exists() and old_log.exists())
+
+                healthy = True
+                deploy_host.deploy(state, state, new.name, old.name, False)
+
+            self.assertEqual((state / "current").resolve(), new)
+            self.assertEqual(set(releases.iterdir()), {new, unrelated, linked})
+            self.assertFalse(old_log.exists())
+            self.assertTrue(new_log.exists())
+            self.assertEqual((uploads / "attachment").read_text(), "keep")
+
+    def test_redeploying_current_retries_an_interrupted_removal(self):
+        import deploy_host
+
+        with tempfile.TemporaryDirectory() as tmp:
+            state = Path(tmp)
+            releases = state / "releases"
+            old, current = (releases / (char * 40) for char in "ab")
+            old.mkdir(parents=True)
+            current.mkdir()
+            ready = old / ".release-ready"
+            ready.write_text(old.name + "\n")
+            (state / "current").symlink_to(current)
+
+            def interrupted(path):
+                (path / ready.name).unlink()
+                raise OSError("interrupted removal")
+
+            with (
+                patch.object(deploy_host, "git"),
+                patch.object(deploy_host, "ancestor", return_value=True),
+                patch.object(deploy_host, "verify_current") as verify,
+            ):
+                with patch.object(deploy_host.shutil, "rmtree", side_effect=interrupted):
+                    with self.assertRaisesRegex(OSError, "interrupted removal"):
+                        deploy_host.deploy(state, state, current.name, current.name, False)
+                self.assertEqual((state / "current").resolve(), current)
+                deploy_host.deploy(state, state, current.name, current.name, False)
+
+            self.assertEqual(verify.call_count, 2)
+            self.assertEqual(list(releases.iterdir()), [current])
+
 
 if __name__ == "__main__":
     if len(sys.argv) == 2 and Path(sys.argv[1]).is_dir():

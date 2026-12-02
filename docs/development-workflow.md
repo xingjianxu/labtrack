@@ -1,6 +1,6 @@
 # 从 Issue 到开发环境
 
-本流程供**后续实施**使用。真实 Issue 负责领取、依赖与进度；仓库卡负责规格和验收；PR 负责审查和集成。所有命令块中的变量均需由操作者用本次实际信息填入。按照所在会话授权操作；纯计划交付不会自动启动建单、推送或部署。
+本流程供**后续实施**使用。真实 Issue 负责领取、依赖与进度，仓库卡负责规格和验收，PR 负责审查和集成。命令中的变量使用本次实际值。仓库维护者已在 [AGENTS.md](../AGENTS.md) 授权本仓库所有实施会话直接办理建单、提交、推送、审查、合并、共享开发部署、Issue 结项及相关目录清理。按本次任务的明确限制执行。纯问答和规划沿用其任务范围。
 
 <a id="bootstrap"></a>
 ## 启动条件
@@ -12,12 +12,12 @@
 ## 建单、取号与领取
 
 1. 协调者读[计划](plans/rebuild-v1.md)、[任务索引](tasks/README.md)和待编号卡。先查索引，再执行 `gh issue list --state all --search '关键词 in:title,body'`，换业务名、同义词查已关 Issue 和相关 PR。查重命令失败时应重试；若已存在同一交付项，则接续原 Issue 并对照任务卡核对验收条件。
-2. 获准后按直接前置顺序建单。将卡片的目标、范围、依据、步骤、验收及验证方式写入 UTF-8 正文文件。执行 `gh issue create --type "$issue_type" --title "$title" --body-file "$body_file"`，Type 按卡填 Feature 或 Task，缺陷用 Bug。有前置时附加 `--blocked-by "$prerequisites"`，值为逗号分隔的真实 Issue 编号。从返回 URL 取**真实十进制编号**，用 `gh issue view "$issue" --json number,url,title,body,issueType,blockedBy` 核对正文、类型和全部直接前置。缺失的关系可用 `gh issue edit "$issue" --add-blocked-by "$prerequisite"` 逐一补录并读回。遇到权限问题先记录失败操作和恢复条件。
+2. 按直接前置顺序建单。将卡片的目标、范围、依据、步骤、验收及验证方式写入 UTF-8 正文文件。执行 `gh issue create --type "$issue_type" --title "$title" --body-file "$body_file"`，Type 按卡填 Feature 或 Task，缺陷用 Bug。有前置时附加 `--blocked-by "$prerequisites"`，值为逗号分隔的真实 Issue 编号。从返回 URL 取**真实十进制编号**，用 `gh issue view "$issue" --json number,url,title,body,issueType,blockedBy` 核对正文、类型和全部直接前置。缺失的关系可用 `gh issue edit "$issue" --add-blocked-by "$prerequisite"` 逐一补录并读回。遇到权限问题先记录失败操作和恢复条件。
 3. Issue、卡和分支一一对应。取号后把 `docs/tasks/pending/<slug>.md` 移为 `docs/tasks/<编号>.md`，更新相对链接、标题 `# #<编号> <标题>`、Issue URL、Type、前置编号、分支和 Worktree 实值；更新索引里该 slug 的链接，**保留其锚点**。只维护这张原卡。为避免多卡并行修改索引产生合并冲突，提供两条可选路径：
    - **批次取号文档 PR（推荐）**：协调者按实施批次一次性建单取号，在独立文档分支中批量将本批卡片移至 `docs/tasks/<编号>.md` 并统一更新索引，通过文档 PR（普通引用，不关闭 Issue）先行合入默认分支，再从最新默认分支为各卡创建独立业务 Worktree；
    - **单卡分支取号**：在单卡独立分支中移动该卡并更新索引（可先合入任务卡文档 PR 再实施）；同一发行批次多人同时改索引须串行合入。
 4. **单一协调者串行分配**。领取前同时查 assignee、开工／交接评论、已关联分支、PR、现存 Worktree 和前置的实际合并／部署回写。若多 Agent 共用同一 GitHub 登录，assignee 不能区分会话，以协调者发出的唯一会话领取记录为准。先登记“由谁／会话标识、何时、预期改动范围、前置已交付”，再让该 Agent 开工；有存续领取只可显式交接，不能以评论时间早晚抢占。另查并行迁移、接口、组件与锁文件落点。即使 Issue 已随合并自动关闭，若缺少必需的开发部署验收，仍须标记“待部署”，后续依赖卡继续等待。
-5. 规格变动影响验收时，先由负责方确认，再更新业务规则或架构、原卡、Issue 正文和受影响的依赖；只把运行进度、当前阻塞与恢复条件写在 Issue。提案、测试失败或外部权限缺失不可悄悄变为新的业务要求。
+5. 规格变动影响验收时，按维护者已给出的要求更新业务规则或架构、原卡、Issue 正文和受影响的依赖。运行进度、当前阻塞与恢复条件记录在 Issue。提案、测试失败或外部权限缺失不可悄悄变为新的业务要求。
 
 ## 建立或接续 Worktree
 
@@ -96,7 +96,9 @@ curl --fail --silent https://wlab.132140.xyz:15101/api/version
 ss -ltnp '( sport >= :15100 and sport <= :15109 )'
 ```
 
-两个参数使用完整 40 位提交号，省略 `--require` 时按目标 SHA 验收。部署取得 `/data/labtrack/dev/deploy.lock` 后刷新 `origin/master` 并核对祖先关系。`--build-only` 在 `releases/<SHA>/` 建立全新 detached 检出，按两份锁文件构建并核对开发连接和持久目录。在首次切换前可从该检出运行 `tools/test-run tools/test-runtime`。启用新版本时先校验实际 SQLx 迁移版本，再用该检出的 `pnpm exec pcwrap` 启动，仅在 HTTPS 健康、版本、页面及 JavaScript 字节通过后原子更新 `current`。切换中断时用同一部署命令重试，脚本依据 `activating.json` 与监听进程的工作目录恢复。宿主重启后，若控制端口与应用端口均空闲，普通部署命令先重启 `current` 并核对健康。已包含待验收合并的运行版本直接复核。进程状态可在 `/data/labtrack/dev/current/` 运行 `pnpm exec pcwrap process get labtrack --address 127.0.0.1` 查看。控制端口为 `127.0.0.1:15100`，Axum 在 15101 提供统一 HTTPS 入口。
+两个参数使用完整 40 位提交号，省略 `--require` 时按目标 SHA 验收。部署取得 `/data/labtrack/dev/deploy.lock` 后刷新 `origin/master` 并核对祖先关系。`--build-only` 在 `releases/<SHA>/` 建立 detached 候选检出，按两份锁文件构建并核对开发连接和持久目录。启用新版本时先校验实际 SQLx 迁移版本，再用该检出的 `pnpm exec pcwrap` 启动，HTTPS 健康、版本、页面及 JavaScript 字节核验通过后原子更新 `current`。切换中断时用同一部署命令重试，脚本依据 `activating.json` 与监听进程的工作目录恢复。宿主重启后，若控制端口与应用端口均空闲，普通部署命令先重启 `current` 并核对健康。当前版本已包含目标 SHA 时直接复核。进程状态可在 `/data/labtrack/dev/current/` 运行 `pnpm exec pcwrap process get labtrack --address 127.0.0.1` 查看。控制端口为 `127.0.0.1:15100`，Axum 在 15101 提供统一 HTTPS 入口。
+
+普通部署在切换完成并核验健康后，于部署锁内清理其余受管发布目录和旧 SHA 对应的构建日志。`--build-only` 的候选可从 Git 重建，下一次成功部署会清理未启用的候选。构建、切换或健康检查失败时保留现有的恢复版本。清理中断后重跑普通部署命令继续回收。数据库、运行配置、上传、业务备份和构建缓存存放在发布目录之外。
 
 2026-12-01 的隔离实测中，两个独立 Worktree 同时写读各自的 SQL 表和文件标记，使用 15103、15104 两个回环端口，退出后两库、两目录均已回收。误配开发库时清理被拒绝。构建失败、陈旧候选、健康失败和切换中断的场景已通过 `tools/tests/test_host.py`。应用提交 `2bc2a818e492d6cf2f5ec93351f6f8d99286ffb7` 在 15103 通过 SQLx 迁移 1、重启、资源字节和健康／版本核验。共享部署的最终合并 SHA 与 HTTP 结果回写 [Issue #1](https://github.com/xingjianxu/labtrack/issues/1)。
 
@@ -144,7 +146,7 @@ Co-authored-by: Codex <codex@openai.com>
 Model: <实际模型名>
 ```
 
-获准推送后从卡片生成 PR 正文，写明 Issue 与卡、实测 head 和 base SHA、成功与拒绝场景、验证命令和结果、未覆盖项及独立审查结论。单次完成或最终阶段 PR 写 `Closes #<编号>`，中间阶段 PR 仅作普通引用（如 `Refs: #<编号>`）。
+验证通过后推送任务分支并创建 PR。正文写明 Issue 与卡、实测 head 和 base SHA、成功与拒绝场景、验证命令和结果、未覆盖项及独立审查结论。使用 `Refs: #<编号>` 引用 Issue，部署验收后结项。
 
 ```bash
 git -C "$tree" push -u origin "$branch"
@@ -152,15 +154,15 @@ gh pr create --base "$base" --head "$branch" --title "$title" --body-file "$body
 gh pr view "$pr" --json headRefOid,baseRefName,baseRefOid,state,mergeCommit
 ```
 
-由独立审查者对照验收、diff 和授权复核。head 变化或 base 前进后同步、解决冲突并重跑受影响门禁。远端检查为空不能代替本地证据。使用普通 merge commit，按授权以 `gh pr merge "$pr" --merge --match-head-commit "$verified_head"` 锁定实测 head。若要求先看 PR，停在待审；禁止绕过保护或直推默认分支。
+由独立审查者对照验收、diff 和授权复核。head 变化或 base 前进后同步、解决冲突并重跑受影响门禁。远端检查为空不能代替本地证据。核验通过后直接用普通 merge commit 合并，以 `gh pr merge "$pr" --merge --match-head-commit "$verified_head"` 锁定实测 head。若本次明确要求先看 PR，停在待审。禁止绕过保护或直推默认分支。
 
-**中间 PR 合入后继续原 Issue。** GitHub 曾在使用 `Refs: #1` 的中间 PR 合入后，自动关闭该开发分支关联的 Issue。合入后核对 Issue 状态，若尚有本卡剩余阶段，重新打开被提前关闭的 Issue。回写本阶段的 PR、SHA 和验证结果，保留领取记录、本地分支和任务 Worktree。按改动性质完成相应主线复核与开发部署。核对主线确已包含中间 PR 后，在干净任务分支上将基线快进到最新默认分支（不能快进时先查明分歧）。如果远程自动删除了关联分支，核对并通过 `gh issue develop` 按原名重建关联、重新设置上游，再开始下一阶段。中间 PR 的关闭只结束这次评审；整卡验收和下面的 Issue 关闭、清理仅在最终 PR 执行。
+**中间 PR 合入后继续原 Issue。** GitHub 可能在关联开发分支的 PR 合入时自动关闭 Issue。合入后核对状态，仍有剩余阶段时重新打开被提前关闭的 Issue。回写本阶段的 PR、SHA 和验证结果，保留领取记录、本地分支和任务 Worktree。完成主线复核与开发部署后，在干净任务分支上将基线快进到最新默认分支（不能快进时先查明分歧）。如果远程自动删除了关联分支，核对并通过 `gh issue develop` 按原名重建关联、重新设置上游，再开始下一阶段。整卡验收后再关闭 Issue 并清理任务目录。
 
 ## 主线复核、开发部署和清理
 
-确认 PR 已合入预期 base，记录合并 SHA。主工作区干净且在默认分支时 fetch 并 `git pull --ff-only origin "$base"`。无法快进或有无关改动时保留现场。运行适用的主线复核。**运行行为、运行配置、迁移变更每次均更新共享开发环境**：使用基础卡建立的宿主部署入口，串行构建已核验的默认分支提交，确认其包含本次合并；若有后续提交，核验实际部署 SHA。部署锁内重新读取当前运行 SHA 与目标 SHA：若运行版本已包含本卡合并则复用并验收；否则仅在目标包含当前运行提交且包含本卡合并时切换，分叉或陈旧候选先停下重新选取。首次空实例单独处理。以此防止较晚收尾的旧卡将共享开发服务回退到旧版本。核查健康、版本和卡上的用户场景；失败时留工作区，回写“待部署”、实际运行版本及恢复条件，再修复／重试。纯文档变化通过链接、内容和主线检查即可。
+确认 PR 已合入预期 base，记录合并 SHA。主工作区干净且在默认分支时 fetch 并 `git pull --ff-only origin "$base"`。无法快进或有无关改动时保留现场。运行适用的主线复核，随后部署默认分支最新提交，以 `--require` 指定本次合并 SHA。纯文档任务同样部署。部署锁内确认目标包含本次合并和当前运行提交，运行版本已包含目标时直接复核，分叉或陈旧候选先重新选取。核查健康、版本、发布目录和卡上的场景。失败时保留任务 Worktree，回写待部署状态和恢复条件，诊断后修复或重试。如 GitHub 已提前关闭 Issue，验收未完成时重新打开。
 
-整卡最终 PR 验收后，将 PR 链接、已合并 SHA、验收结果、实际部署 SHA 和健康检查（纯文档注明免部署）回写原 Issue，确认关闭。仅在验证完成后清理自己的任务：
+整卡最终 PR 验收后，将 PR 链接、已合并 SHA、验收结果、实际部署 SHA 和健康检查回写原 Issue。确认问题已解决后关闭 Issue，并核对远程状态。随后清理自己的任务：
 
 ```bash
 git -C "$tree" status --short --untracked-files=all

@@ -60,7 +60,7 @@
 |---|---|
 | 开发环境 | 直接使用宿主机 Rust、Node.js、pnpm 及 PostgreSQL 工具；固定新版开发专用库（建议名 `labtrack_rebuild_dev`，实施时核查）。`/data/labtrack/dev/` 下隔离版本产物、current 指针、运行配置、uploads、backups。pcwrap + process-compose 管理应用，数据库复用宿主服务。 |
 | 测试环境 | 同一宿主 PostgreSQL 服务，每次测试新建独立数据库；`/data/labtrack/test/<运行ID>/` 保存本次配置、上传、备份及输出。每次分配唯一库名、端口和服务名；测试库标记所有者与运行 ID；清理前须核对库名符合允许前缀、排除开发库，并核查实际目录路径。测试不启动新的 PG 实例。 |
-| 构建与部署 | 部署入口显式接收目标 SHA，从该提交的干净源码按 Cargo 和 pnpm 锁文件构建。产物放入按 SHA 分隔的版本目录，配置、上传和备份独立持久化。部署锁内按[开发流程](development-workflow.md)复核提交关系、目标库及迁移版本，产物就绪后切换 current 并核对健康接口返回的 SHA。测试资源分配独立于部署锁。文档变更只做文档与主线复核。 |
+| 构建与部署 | 部署入口显式接收目标 SHA，从该提交的干净源码按 Cargo 和 pnpm 锁文件构建。产物放入按 SHA 分隔的版本目录，配置、上传和备份独立持久化。部署锁内按[开发流程](development-workflow.md)复核提交关系、目标库及迁移版本，核对健康与版本后切换 `current`。成功切换后只保留当前受管发布版本。测试资源分配独立于部署锁。 |
 
 <a id="dev-entry"></a>
 ### 共享开发入口与端口
