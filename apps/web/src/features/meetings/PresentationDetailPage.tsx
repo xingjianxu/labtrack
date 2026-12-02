@@ -37,6 +37,19 @@ import {
 } from "../../api";
 import { navigate } from "../../router";
 
+function QaAttribution({ item }: { item: PresentationQa }) {
+  const created = [
+    item.createdByName,
+    item.createdAt && new Date(item.createdAt).toLocaleString("zh-CN"),
+  ].filter(Boolean).join(" · ");
+  const updated = [
+    item.updatedByName,
+    item.updatedAt && new Date(item.updatedAt).toLocaleString("zh-CN"),
+  ].filter(Boolean).join(" · ");
+  const history = [created && `记录：${created}`, updated && `更新：${updated}`].filter(Boolean).join(" · ");
+  return history ? <Text muted>{history}</Text> : null;
+}
+
 export function PresentationDetailPage({ presentationId }: { presentationId: string }) {
   const toast = useToast();
   const [detail, setDetail] = React.useState<PresentationDetail | null>(null);
@@ -538,10 +551,7 @@ export function PresentationDetailPage({ presentationId }: { presentationId: str
                     <Paragraph style={{ margin: 0 }}>
                       {item.answer ?? <Text muted>待补充回答</Text>}
                     </Paragraph>
-                    <Text muted>
-                      记录：{item.createdByName} · 更新：{item.updatedByName}（
-                      {new Date(item.updatedAt).toLocaleString("zh-CN")}）
-                    </Text>
+                    <QaAttribution item={item} />
                   </div>
                 </Card>
               ))}
