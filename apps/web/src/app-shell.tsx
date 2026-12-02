@@ -1,9 +1,58 @@
+import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { AdminLayout, Avatar, Button, NavGroup, NavItem, Popover, Status, Text, Title, useToast } from "@bixlab/mtone";
+import {
+  Bell,
+  BookOpen,
+  BookText,
+  CalendarDays,
+  ChartColumn,
+  Compass,
+  DatabaseBackup,
+  FileBadge,
+  FileText,
+  FlaskConical,
+  FolderKanban,
+  KeyRound,
+  Layers,
+  Library,
+  ListTodo,
+  LogOut,
+  Presentation,
+  ScrollText,
+  User,
+  Users,
+} from "lucide-react";
+import {
+  AdminLayout,
+  Avatar,
+  Button,
+  Icon,
+  NavGroup,
+  NavItem,
+  NavSubmenu,
+  Popover,
+  Status,
+  Text,
+  Title,
+  useToast,
+  type MenuEntry,
+} from "@bixlab/mtone";
 import { KIND_LABELS, ROLE_LABELS } from "./api";
 import { useSession } from "./auth";
 import { canBrowseTasks } from "./features/tasks/TaskFields";
 import { backupsPath, navigate, useRoute } from "./router";
+
+function useAutoExpand(active: boolean, defaultOpen = true) {
+  const [expanded, setExpanded] = useState(defaultOpen || active);
+  const prevActive = useRef(active);
+  useEffect(() => {
+    if (active && !prevActive.current) {
+      setExpanded(true);
+    }
+    prevActive.current = active;
+  }, [active]);
+  return [expanded, setExpanded] as const;
+}
 
 export function AppShell({ children }: { children: ReactNode }) {
   const { session, runtime, logout } = useSession();
@@ -11,6 +60,23 @@ export function AppShell({ children }: { children: ReactNode }) {
   const toast = useToast();
 
   const actor = session?.effective;
+  const isFull = session?.access === "full";
+  const isDeparted = session?.access === "departed_read_only";
+  const isOwnAccount = Boolean(actor && session?.real.accountId === actor.accountId);
+  const isAdmin = Boolean(isFull && actor?.inGroup && actor.roles.includes("admin"));
+
+  const meetingsActive = pathname.startsWith("/meetings") || pathname.startsWith("/presentations");
+  const meetingStatsActive = pathname.startsWith("/meeting-stats");
+  const publicationsActive = pathname.startsWith("/publications");
+  const booksActive = pathname === "/books" || pathname.startsWith("/books/");
+  const projectsActive = pathname === "/projects" || pathname.startsWith("/projects/");
+  const venuesActive = pathname === "/venues" || pathname.startsWith("/venues/");
+
+  const [meetingsOpen, setMeetingsOpen] = useAutoExpand(meetingsActive || meetingStatsActive);
+  const [resultsOpen, setResultsOpen] = useAutoExpand(
+    publicationsActive || booksActive || projectsActive || venuesActive,
+  );
+
   const roleLabel = actor
     ? [KIND_LABELS[actor.kind], ...actor.roles.map((r) => ROLE_LABELS[r])].join(" · ")
     : "";
@@ -24,11 +90,99 @@ export function AppShell({ children }: { children: ReactNode }) {
     }
   };
 
+  const accountMenuItems: MenuEntry[] = actor
+    ? [
+        {
+          type: "group",
+          key: "identity",
+          label: (
+            <div className="lt-app-account-identity">
+              <Text strong>{actor.name}</Text>
+              <Text muted>{roleLabel}</Text>
+            </div>
+          ),
+          children: [
+            {
+              key: "profile",
+              label: "我的资料",
+              icon: <Icon icon={User} />,
+              onSelect: () => navigate("/profile"),
+            },
+            ...(isFull
+              ? [
+                  {
+                    key: "notifications",
+                    label: "个人通知",
+                    icon: <Icon icon={Bell} />,
+                    onSelect: () => navigate("/notifications"),
+                  },
+                ]
+              : []),
+            ...(isOwnAccount
+              ? [
+                  {
+                    key: "password",
+                    label: "修改密码",
+                    icon: <Icon icon={KeyRound} />,
+                    onSelect: () => navigate("/password"),
+                  },
+                ]
+              : []),
+          ],
+        },
+        ...(isAdmin
+          ? [
+              { type: "divider" as const, key: "div-admin" },
+              {
+                type: "group" as const,
+                key: "system-admin",
+                label: "系统管理",
+                children: [
+                  {
+                    key: "audit",
+                    label: "登录与操作日志",
+                    icon: <Icon icon={ScrollText} />,
+                    onSelect: () => navigate("/audit"),
+                  },
+                  {
+                    key: "backups",
+                    label: "备份与恢复",
+                    icon: <Icon icon={DatabaseBackup} />,
+                    onSelect: () => navigate(backupsPath),
+                  },
+                ],
+              },
+            ]
+          : []),
+        { type: "divider", key: "div-logout" },
+        {
+          key: "logout",
+          label: "退出登录",
+          icon: <Icon icon={LogOut} />,
+          danger: true,
+          onSelect: handleLogout,
+        },
+      ]
+    : [];
+
   return (
     <AdminLayout fullHeight>
       <AdminLayout.Sider
         className="lt-app-sider"
-        logo={<Title level={4} style={{ margin: 0 }}>LabTrack</Title>}
+        collapsible
+        storageKey="labtrack-sider"
+        breakpoint={768}
+        logo={
+          <div className="lt-app-brand">
+            <Icon icon={FlaskConical} size="lg" tone="accent" />
+            <Title level={4} style={{ margin: 0 }}>LabTrack</Title>
+          </div>
+        }
+        collapsedLogo={
+          <div className="lt-app-brand">
+            <Icon icon={FlaskConical} size="lg" tone="accent" label="LabTrack" />
+          </div>
+        }
         version={
           <div className="lt-sha-footer" data-testid="runtime-version">
             <div className="lt-row">
@@ -47,83 +201,117 @@ export function AppShell({ children }: { children: ReactNode }) {
         }
       >
         <nav aria-label="主导航">
-          {session?.access === "full" && (
-            <NavGroup label="工作区">
-              <NavItem active={pathname.startsWith("/wiki")} onClick={() => navigate("/wiki")}>团队 Wiki</NavItem>
-              {canBrowseTasks(actor) && (
-                <NavItem active={pathname === "/tasks" || pathname.startsWith("/tasks/")} onClick={() => navigate("/tasks")}>
-                  任务
+          {isFull && (
+            <>
+              <NavGroup label="日常协作">
+                {canBrowseTasks(actor) && (
+                  <NavItem
+                    icon={<Icon icon={ListTodo} />}
+                    active={pathname === "/tasks" || pathname.startsWith("/tasks/")}
+                    onClick={() => navigate("/tasks")}
+                  >
+                    任务
+                  </NavItem>
+                )}
+                <NavSubmenu
+                  label="组会汇报"
+                  icon={<Icon icon={Presentation} />}
+                  expanded={meetingsOpen}
+                  onExpandedChange={setMeetingsOpen}
+                >
+                  <NavItem
+                    icon={<Icon icon={CalendarDays} />}
+                    active={meetingsActive}
+                    onClick={() => navigate("/meetings")}
+                  >
+                    组会
+                  </NavItem>
+                  <NavItem
+                    icon={<Icon icon={ChartColumn} />}
+                    active={meetingStatsActive}
+                    onClick={() => navigate("/meeting-stats")}
+                  >
+                    汇报统计
+                  </NavItem>
+                </NavSubmenu>
+                <NavItem
+                  icon={<Icon icon={BookOpen} />}
+                  active={pathname.startsWith("/wiki")}
+                  onClick={() => navigate("/wiki")}
+                >
+                  团队 Wiki
                 </NavItem>
-              )}
-              <NavItem
-                active={pathname.startsWith("/meetings") || pathname.startsWith("/presentations")}
-                onClick={() => navigate("/meetings")}
-              >
-                组会
-              </NavItem>
-              <NavItem
-                active={pathname.startsWith("/meeting-stats")}
-                onClick={() => navigate("/meeting-stats")}
-              >
-                汇报统计
-              </NavItem>
-              <NavItem active={pathname.startsWith("/publications")} onClick={() => navigate("/publications")}>论文台账</NavItem>
-              <NavItem
-                active={pathname === "/books" || pathname.startsWith("/books/")}
-                onClick={() => navigate("/books")}
-              >
-                著作台账
-              </NavItem>
-              <NavItem
-                active={pathname === "/projects" || pathname.startsWith("/projects/")}
-                onClick={() => navigate("/projects")}
-              >
-                项目台账
-              </NavItem>
-              <NavItem active={pathname === "/evidence"} onClick={() => navigate("/evidence")}>
-                个人科研佐证
-              </NavItem>
-              <NavItem
-                active={pathname === "/venues" || pathname.startsWith("/venues/")}
-                onClick={() => navigate("/venues")}
-              >
-                发表载体
-              </NavItem>
-              <NavItem
-                active={pathname === "/" || pathname.startsWith("/people")}
-                onClick={() => navigate("/people")}
-              >
-                成员名册
-              </NavItem>
-              <NavItem active={pathname.startsWith("/directions")} onClick={() => navigate("/directions")}>
-                研究方向
-              </NavItem>
-            </NavGroup>
+              </NavGroup>
+              <NavGroup label="科研成果">
+                <NavSubmenu
+                  label="成果台账"
+                  icon={<Icon icon={Layers} />}
+                  expanded={resultsOpen}
+                  onExpandedChange={setResultsOpen}
+                >
+                  <NavItem
+                    icon={<Icon icon={FileText} />}
+                    active={publicationsActive}
+                    onClick={() => navigate("/publications")}
+                  >
+                    论文台账
+                  </NavItem>
+                  <NavItem
+                    icon={<Icon icon={BookText} />}
+                    active={booksActive}
+                    onClick={() => navigate("/books")}
+                  >
+                    著作台账
+                  </NavItem>
+                  <NavItem
+                    icon={<Icon icon={FolderKanban} />}
+                    active={projectsActive}
+                    onClick={() => navigate("/projects")}
+                  >
+                    项目台账
+                  </NavItem>
+                  <NavItem
+                    icon={<Icon icon={Library} />}
+                    active={venuesActive}
+                    onClick={() => navigate("/venues")}
+                  >
+                    发表载体
+                  </NavItem>
+                </NavSubmenu>
+                <NavItem
+                  icon={<Icon icon={FileBadge} />}
+                  active={pathname === "/evidence"}
+                  onClick={() => navigate("/evidence")}
+                >
+                  个人科研佐证
+                </NavItem>
+              </NavGroup>
+              <NavGroup label="团队成员">
+                <NavItem
+                  icon={<Icon icon={Users} />}
+                  active={pathname === "/" || pathname.startsWith("/people")}
+                  onClick={() => navigate("/people")}
+                >
+                  成员名册
+                </NavItem>
+                <NavItem
+                  icon={<Icon icon={Compass} />}
+                  active={pathname.startsWith("/directions")}
+                  onClick={() => navigate("/directions")}
+                >
+                  研究方向
+                </NavItem>
+              </NavGroup>
+            </>
           )}
-          <NavGroup label="账号">
-            {session?.access === "departed_read_only" && (
-              <NavItem active={pathname === "/evidence"} onClick={() => navigate("/evidence")}>
+          {isDeparted && (
+            <NavGroup label="科研成果">
+              <NavItem
+                icon={<Icon icon={FileBadge} />}
+                active={pathname === "/evidence"}
+                onClick={() => navigate("/evidence")}
+              >
                 个人科研佐证
-              </NavItem>
-            )}
-            {session?.access === "full" && (
-              <NavItem active={pathname === "/notifications"} onClick={() => navigate("/notifications")}>
-                个人通知
-              </NavItem>
-            )}
-            {session?.real.accountId === actor?.accountId && (
-              <NavItem active={pathname === "/password"} onClick={() => navigate("/password")}>修改密码</NavItem>
-            )}
-            <NavItem active={pathname === "/profile"} onClick={() => navigate("/profile")}>
-              我的资料
-            </NavItem>
-          </NavGroup>
-          {session?.access === "full" && actor?.inGroup && actor.roles.includes("admin") && (
-            <NavGroup label="系统管理">
-              <NavItem active={pathname === "/audit"} onClick={() => navigate("/audit")}>登录与操作日志</NavItem>
-              <NavItem active={pathname === backupsPath || pathname.startsWith(backupsPath + "/jobs/")}
-                onClick={() => navigate(backupsPath)}>
-                备份与恢复
               </NavItem>
             </NavGroup>
           )}
@@ -147,23 +335,7 @@ export function AppShell({ children }: { children: ReactNode }) {
                   <Text className="lt-app-account-name" ellipsis>{actor.name}</Text>
                 </Button>
               }
-              items={[
-                {
-                  type: "group",
-                  key: "identity",
-                  label: (
-                    <div className="lt-app-account-identity">
-                      <Text strong>{actor.name}</Text>
-                      <Text muted>{roleLabel}</Text>
-                    </div>
-                  ),
-                  children: [
-                    { key: "profile", label: "我的资料", onSelect: () => navigate("/profile") },
-                    { type: "divider", key: "div-logout" },
-                    { key: "logout", label: "退出登录", danger: true, onSelect: handleLogout },
-                  ],
-                },
-              ]}
+              items={accountMenuItems}
             />
           )}
         />

@@ -14,7 +14,7 @@
 
 **前端依赖与组件边界。** 从 npm 安装发布包并提交本项目的 pnpm 锁文件。已核对的一组发布版本是 `@bixlab/mtone@2.1.0` 和 `@bixlab/mtone-blockeditor@1.1.1`，两者均声明 React 和 React DOM 的 peer 范围为 `^19.2.0`。在 Web 入口挂载 `MtoneProvider` 并导入 `@bixlab/mtone/styles.css`。使用编辑器的页面另从 `@bixlab/mtone-blockeditor` 导入 `BlockEditor` 及其样式文件 `styles.css`。**通用 UI 组件统一复用 `@bixlab/mtone` 与 `@bixlab/mtone-blockeditor`，尽量不要在本仓库自行封装或手写通用类型组件**；如确有通用组件或通用交互能力缺口，应先向 `https://github.com/xingjianxu/mtone/issues` 提 GitHub Issue，由组件库侧补齐并发布后再在本仓库消费，本仓库只实现业务编排与页面组装。
 
-已登录业务页面由 `apps/web/src/app-shell.tsx` 组合 mtone `AdminLayout`，以当前会话的有效身份确定侧栏导航和顶栏账号操作。`App` 在选择业务页面时确定面包屑和可访问的上级，详情页复用已授权的记录数据补充标题与所属记录。全局 `AdminLayout.Header` 从 mtone `BreadcrumbProvider` 读取路径。登录、设密、首次改密和资料补齐由 `App` 路由到独立页面。
+已登录业务页面由 `apps/web/src/app-shell.tsx` 组合 mtone `AdminLayout`，以当前会话的有效身份确定可折叠侧栏的分组与二级业务导航（含图标），并在顶栏右侧账号菜单中集中承载个人账号与在组管理员的系统管理入口。`App` 在选择业务页面时确定面包屑和可访问的上级，详情页复用已授权的记录数据补充标题与所属记录。全局 `AdminLayout.Header` 从 mtone `BreadcrumbProvider` 读取路径。登录、设密、首次改密和资料补齐由 `App` 路由到独立页面。
 
 **块正文的保存与读取。** 按文档标识和所载版本设置 `documentKey`，用 `initialContent` 加载快照，从 `onChange` 取块数组，保存时由服务端校验结构和文件归属。切换记录或恢复版本时重新加载相应快照。汇报、纪要、日志和 Wiki 的只读视图使用已授权的版本。统计有效汇报时递归检查已保存正文的非空白文字或有内容的块（如引用了可用图片的块），空段落、空表格和未上传的文件占位均不计。问答、纪要与参会名单分别存储。
 

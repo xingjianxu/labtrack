@@ -78,3 +78,4 @@
 | #79 | <a id="automatic-delivery"></a>[默认自动交付并清理历史开发版本](79.md) | Task | 无 |
 | #82 | <a id="admin-layout"></a>[将 Web 外层布局迁移到 mtone AdminLayout](82.md) | Task | 开发 |
 | #84 | <a id="header-breadcrumbs"></a>[升级 mtone 并统一全局顶栏面包屑](84.md) | Feature | 开发 |
+| #86 | <a id="sidebar-nav-layout"></a>[优化 Web 左侧导航分组与折叠布局并收拢账号和系统管理至顶栏菜单](86.md) | Feature | 开发 |
