@@ -19,9 +19,15 @@ pub(super) async fn allow_link(
     headers: &HeaderMap,
 ) -> ApiResult<()> {
     match Principal::bound_session(tx, headers).await {
-        Ok((_, Some(_), _)) => Err(ApiError::forbidden()),
-        Err(err) if err.status != StatusCode::UNAUTHORIZED => Err(err),
-        _ => Ok(()),
+        Ok((p, target, _)) => {
+            p.real.require_password_changed()?;
+            if target.is_some() {
+                return Err(ApiError::forbidden());
+            }
+            Ok(())
+        }
+        Err(err) if err.status == StatusCode::UNAUTHORIZED => Ok(()),
+        Err(err) => Err(err),
     }
 }
 
@@ -34,6 +40,14 @@ pub struct ResetLink {
 
 fn unavailable() -> ApiError {
     ApiError::conflict("RESET_UNAVAILABLE", "无法使用此重置链接")
+}
+
+fn reused_initial_password() -> ApiError {
+    ApiError::new(
+        StatusCode::UNPROCESSABLE_ENTITY,
+        "INITIAL_PASSWORD_REUSED",
+        "新密码须与初始密码不同",
+    )
 }
 
 pub async fn issue(
@@ -109,17 +123,25 @@ pub async fn reset(
     let digest = credentials::digest(&input.token);
     let mut read = app.pool.begin().await?;
     allow_link(&mut read, &headers).await?;
-    let exists: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT FROM labtrack.password_reset r JOIN labtrack.account a ON a.id=r.account_id
-         WHERE token_hash=$1 AND expires_at>clock_timestamp() AND a.enabled)",
+    let initial_hash: Option<String> = sqlx::query_scalar(
+        "SELECT CASE WHEN a.must_change_password THEN a.password_hash END
+         FROM labtrack.password_reset r JOIN labtrack.account a ON a.id=r.account_id
+         WHERE token_hash=$1 AND expires_at>clock_timestamp() AND a.enabled",
     )
     .bind(&digest)
-    .fetch_one(&mut *read)
-    .await?;
-    if !exists {
-        return Err(unavailable());
-    }
+    .fetch_optional(&mut *read)
+    .await?
+    .ok_or_else(unavailable)?;
     read.commit().await?;
+    if let Some(encoded) = initial_hash {
+        // Also check a temporary password stored in canonical lowercase.
+        let lower = input.new_password.to_ascii_lowercase();
+        if credentials::verify(input.new_password.clone(), encoded.clone()).await?
+            || (lower != input.new_password && credentials::verify(lower, encoded).await?)
+        {
+            return Err(reused_initial_password());
+        }
+    }
     let hash = credentials::hash(input.new_password).await?;
     let mut tx = app.write().await?;
     allow_link(&mut tx, &headers).await?;
@@ -132,11 +154,13 @@ pub async fn reset(
     .fetch_optional(&mut *tx)
     .await?
     .ok_or_else(unavailable)?;
-    sqlx::query("UPDATE labtrack.account SET password_hash=$2 WHERE id=$1")
-        .bind(id)
-        .bind(hash)
-        .execute(&mut *tx)
-        .await?;
+    sqlx::query(
+        "UPDATE labtrack.account SET password_hash=$2,must_change_password=false WHERE id=$1",
+    )
+    .bind(id)
+    .bind(hash)
+    .execute(&mut *tx)
+    .await?;
     revoke_sessions(&mut tx, id, None).await?;
     audit::record(
         &mut tx,
@@ -162,7 +186,7 @@ pub struct Change {
 }
 
 async fn own(tx: &mut Transaction<'_, Postgres>, headers: &HeaderMap) -> ApiResult<Principal> {
-    let p = Principal::load(tx, headers).await?;
+    let p = Principal::load_for_session(tx, headers).await?;
     if p.real.account_id != p.effective.account_id {
         return Err(ApiError::forbidden());
     }
@@ -189,6 +213,9 @@ pub async fn change(
             .fetch_one(&mut *read)
             .await?;
     read.commit().await?;
+    let reuses_password = input
+        .current_password
+        .eq_ignore_ascii_case(&input.new_password);
     if !credentials::verify(input.current_password, encoded.clone()).await? {
         return Err(ApiError::new(
             StatusCode::FORBIDDEN,
@@ -196,10 +223,16 @@ pub async fn change(
             "当前密码无效",
         ));
     }
+    if p.real.must_change_password && reuses_password {
+        return Err(reused_initial_password());
+    }
     let hash = credentials::hash(input.new_password).await?;
     let mut tx = app.write().await?;
     let p = own(&mut tx, &headers).await?;
-    if sqlx::query("UPDATE labtrack.account SET password_hash=$2 WHERE id=$1 AND password_hash=$3")
+    if p.real.must_change_password && reuses_password {
+        return Err(reused_initial_password());
+    }
+    if sqlx::query("UPDATE labtrack.account SET password_hash=$2,must_change_password=false WHERE id=$1 AND password_hash=$3")
         .bind(id)
         .bind(hash)
         .bind(encoded)
@@ -219,6 +252,11 @@ pub async fn change(
         .execute(&mut *tx)
         .await?;
     revoke_sessions(&mut tx, id, Some(&p.digest)).await?;
+    if p.real.must_change_password {
+        // The retained session must resume under the real account.
+        sqlx::query("UPDATE labtrack.identity_session SET target_account_id=NULL,switch_invalid=false WHERE token_hash=$1 AND target_account_id IS NOT NULL")
+            .bind(&p.digest).execute(&mut *tx).await?;
+    }
     audit::record(
         &mut tx,
         Some(p.actors()),
