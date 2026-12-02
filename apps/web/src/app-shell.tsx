@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 import { AdminLayout, Avatar, Button, NavGroup, NavItem, Popover, Status, Text, Title, useToast } from "@bixlab/mtone";
 import { KIND_LABELS, ROLE_LABELS } from "./api";
 import { useSession } from "./auth";
-import { canManageTasks } from "./features/tasks/TaskFields";
+import { canBrowseTasks } from "./features/tasks/TaskFields";
 import { backupsPath, navigate, useRoute } from "./router";
 
 export function AppShell({ children }: { children: ReactNode }) {
@@ -50,7 +50,7 @@ export function AppShell({ children }: { children: ReactNode }) {
           {session?.access === "full" && (
             <NavGroup label="工作区">
               <NavItem active={pathname.startsWith("/wiki")} onClick={() => navigate("/wiki")}>团队 Wiki</NavItem>
-              {(canManageTasks(actor) || actor?.kind === "student") && (
+              {canBrowseTasks(actor) && (
                 <NavItem active={pathname === "/tasks" || pathname.startsWith("/tasks/")} onClick={() => navigate("/tasks")}>
                   任务
                 </NavItem>

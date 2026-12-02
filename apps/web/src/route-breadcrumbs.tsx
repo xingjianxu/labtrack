@@ -8,7 +8,7 @@ type BreadcrumbParent = { label: string; href: string };
 function breadcrumbLink(label: string, href: string): BreadcrumbItem {
   return {
     key: href,
-    label,
+    label: <span title={label}>{label}</span>,
     href,
     onClick(event) {
       if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
@@ -45,7 +45,11 @@ export function RouteBreadcrumbs({ pathname, items, children }: {
   }, [pathname]);
 
   const currentItems = detail?.pathname === pathname
-    ? [...items.slice(0, -1), ...(detail.parent ? [detail.parent] : []), { label: detail.title }]
+    ? [
+      ...items.slice(0, -1),
+      ...(detail.parent ? [detail.parent] : []),
+      { label: <span title={detail.title}>{detail.title}</span> },
+    ]
     : items;
 
   return (

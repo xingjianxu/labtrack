@@ -27,6 +27,7 @@ import { AccountPage, OwnPasswordPage, SwitchBanner } from "./features/security/
 import { AuditPage } from "./features/security/AuditPage";
 import { NotificationsPage } from "./features/tasks/NotificationsPage";
 import { TaskDetailPage } from "./features/tasks/TaskDetailPage";
+import { canBrowseTasks } from "./features/tasks/TaskFields";
 import { TasksPage } from "./features/tasks/TasksPage";
 import { RouteBreadcrumbs, businessPage } from "./route-breadcrumbs";
 import { backupsPath, changePasswordPath, navigate, useRoute } from "./router";
@@ -173,7 +174,7 @@ export function App() {
   } else if (pathname === wiki.href || pathname === "/wiki/pages") {
     view = businessPage(<WikiDirectory />, wiki.label);
   } else if (taskMatch) {
-    view = businessPage(<TaskDetailPage key={taskMatch[1]} taskId={taskMatch[1]} />, "任务详情", tasks);
+    view = businessPage(<TaskDetailPage key={taskMatch[1]} taskId={taskMatch[1]} />, "任务详情", canBrowseTasks(session.effective) ? tasks : undefined);
   } else if (pathname === tasks.href) {
     view = businessPage(<TasksPage />, tasks.label);
   } else if (pathname === "/notifications") {

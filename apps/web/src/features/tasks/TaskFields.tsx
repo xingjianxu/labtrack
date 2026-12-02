@@ -27,6 +27,10 @@ export function canManageTasks(actor?: ActorInfo) {
   return actor?.kind === "advisor" || Boolean(actor?.roles.includes("admin"));
 }
 
+export function canBrowseTasks(actor?: ActorInfo) {
+  return canManageTasks(actor) || actor?.kind === "student";
+}
+
 export type TaskDraft = Pick<Task, "title" | "description" | "priority" | "dueDate">;
 
 export const emptyTask: TaskDraft = {

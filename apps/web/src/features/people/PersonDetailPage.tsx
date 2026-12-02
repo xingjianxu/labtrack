@@ -100,7 +100,7 @@ export function PersonDetailPage({ personId }: { personId: string }) {
     }
   }
 
-  const showActions = Boolean(person && !loading && person.id === personId);
+  const showActions = Boolean(person && !loading && person.id === personId.toLowerCase());
   useDetailBreadcrumb(showActions ? person?.name : undefined);
   return (
     <PageLayout title={showActions ? person?.name : "成员档案"} bordered={false}
