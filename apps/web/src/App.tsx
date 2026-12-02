@@ -18,6 +18,7 @@ import { DirectionsPage } from "./features/people/DirectionsPage";
 import { PersonDetailPage } from "./features/people/PersonDetailPage";
 import { MyProfilePage } from "./features/people/MyProfilePage";
 import { PeoplePage } from "./features/people/PeoplePage";
+import { peopleRoute } from "./features/people/people-route";
 import { BookDetailPage, BooksPage } from "./features/results/BooksPage";
 import { EvidencePage } from "./features/results/EvidencePage";
 import { PublicationDetailPage, PublicationsPage } from "./features/results/PublicationsPage";
@@ -70,7 +71,7 @@ export function App() {
       return;
     }
     if (pathname === "/" || pathname === "/login" || pathname === "/complete-profile" || pathname === changePasswordPath) {
-      navigate("/people", { replace: true });
+      navigate(peopleRoute.href, { replace: true });
     }
   }, [loading, pathname, session, invalidSwitch, publicationId, bookId, backupRoute, setupRoute, passwordChangeRequired]);
 
@@ -103,7 +104,6 @@ export function App() {
     return <><SwitchBanner /><CompleteProfilePage /></>;
   }
 
-  const people = { label: "成员名册", href: "/people" };
   const meetings = { label: "组会", href: "/meetings" };
   const directions = { label: "研究方向", href: "/directions" };
   const books = { label: "著作台账", href: "/books" };
@@ -114,7 +114,7 @@ export function App() {
   const tasks = { label: "任务", href: "/tasks" };
   const profile = { label: "我的资料", href: "/profile" };
   const backups = { label: "备份与恢复", href: backupsPath };
-  let view = businessPage(<PeoplePage />, people.label);
+  let view = businessPage(<PeoplePage />, peopleRoute);
   const personMatch = /^\/people\/([0-9a-f-]{36})$/i.exec(pathname);
   const directionMatch = /^\/directions\/([0-9a-f-]{36})$/i.exec(pathname);
   const meetingMatch = /^\/meetings\/([0-9a-f-]{36})$/i.exec(pathname);
@@ -130,9 +130,9 @@ export function App() {
   if (own && pathname === "/password") {
     view = businessPage(<OwnPasswordPage />, "修改密码");
   } else if (admin && accountMatch) {
-    view = businessPage(<AccountPage key={accountMatch[1]} personId={accountMatch[1]} />, "账号管理", people);
+    view = businessPage(<AccountPage key={accountMatch[1]} personId={accountMatch[1]} />, "账号管理", peopleRoute);
   } else if (admin && pathname === "/people/batch-accounts") {
-    view = businessPage(<BatchAccountsPage />, "批量开户", people);
+    view = businessPage(<BatchAccountsPage />, "批量开户", peopleRoute);
   } else if (admin && pathname === "/audit") {
     view = businessPage(<AuditPage />, "登录与操作日志");
   } else if (backupRoute) {
@@ -152,7 +152,7 @@ export function App() {
   } else if (departed || pathname === profile.href) {
     view = businessPage(<MyProfilePage />, profile.label);
   } else if (personMatch) {
-    view = businessPage(<PersonDetailPage key={personMatch[1]} personId={personMatch[1]} />, "成员档案", people);
+    view = businessPage(<PersonDetailPage key={personMatch[1]} personId={personMatch[1]} />, "成员档案", peopleRoute);
   } else if (directionMatch) {
     view = businessPage(<DirectionsPage key={directionMatch[1]} directionId={directionMatch[1]} />, "方向详情", directions);
   } else if (pathname === directions.href) {
