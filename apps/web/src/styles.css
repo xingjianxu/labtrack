@@ -57,9 +57,17 @@ body,
   overflow-x: auto;
 }
 
+.lt-app-sider {
+  max-inline-size: 40vw;
+  --mt-layout-footer-height: 52px;
+}
+
+.lt-app-account {
+  max-inline-size: min(50vw, 18rem);
+}
+
 .lt-sha-footer {
   display: flex;
   flex-direction: column;
-  gap: 4px;
   font-size: 12px;
 }

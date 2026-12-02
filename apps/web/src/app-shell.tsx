@@ -1,17 +1,17 @@
-import * as React from "react";
-import { AppLayout, NavGroup, NavItem, Status, Text, Title, useToast } from "@bixlab/mtone";
+import type { ReactNode } from "react";
+import { AdminLayout, Avatar, Button, NavGroup, NavItem, Popover, Status, Text, Title, useToast } from "@bixlab/mtone";
 import { KIND_LABELS, ROLE_LABELS } from "./api";
 import { useSession } from "./auth";
 import { canManageTasks } from "./features/tasks/TaskFields";
 import { backupsPath, navigate, useRoute } from "./router";
 
-export function AppShell({ children }: { children: React.ReactNode }) {
+export function AppShell({ children }: { children: ReactNode }) {
   const { session, runtime, logout } = useSession();
   const { pathname } = useRoute();
   const toast = useToast();
 
   const actor = session?.effective;
-  const roleBadges = actor
+  const roleLabel = actor
     ? [KIND_LABELS[actor.kind], ...actor.roles.map((r) => ROLE_LABELS[r])].join(" · ")
     : "";
 
@@ -25,15 +25,28 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   };
 
   return (
-    <AppLayout
-      fullHeight
-      brand={
-        <Title level={4} style={{ margin: 0 }}>
-          LabTrack
-        </Title>
-      }
-      navigation={
-        <>
+    <AdminLayout fullHeight>
+      <AdminLayout.Sider
+        className="lt-app-sider"
+        logo={<Title level={4} style={{ margin: 0 }}>LabTrack</Title>}
+        version={
+          <div className="lt-sha-footer" data-testid="runtime-version">
+            <div className="lt-row">
+              <Status
+                tone={runtime.healthy ? "green" : runtime.healthy === false ? "red" : "neutral"}
+              >
+                {runtime.healthy ? "服务正常" : runtime.healthy === false ? "数据库异常" : "检查中"}
+              </Status>
+            </div>
+            {runtime.sha && (
+              <Text muted code copyable={{ text: runtime.sha }}>
+                {runtime.sha.slice(0, 12)}
+              </Text>
+            )}
+          </div>
+        }
+      >
+        <nav aria-label="主导航">
           {session?.access === "full" && (
             <NavGroup label="工作区">
               <NavItem active={pathname.startsWith("/wiki")} onClick={() => navigate("/wiki")}>团队 Wiki</NavItem>
@@ -114,50 +127,37 @@ export function AppShell({ children }: { children: React.ReactNode }) {
               </NavItem>
             </NavGroup>
           )}
-        </>
-      }
-      account={
-        actor
-          ? {
-              name: actor.name,
-              description: roleBadges,
-              items: [
-                {
-                  key: "profile",
-                  label: "我的资料",
-                  onSelect: () => navigate("/profile"),
-                },
+        </nav>
+      </AdminLayout.Sider>
+      <AdminLayout>
+        <AdminLayout.Header
+          extra={actor && (
+            <Popover.Menu
+              align="end"
+              label="账户操作"
+              trigger={
+                <Button
+                  className="lt-app-account"
+                  variant="ghost"
+                  preset="dropdown"
+                  aria-label={actor.name}
+                  leftSection={<Avatar name={actor.name} size={24} aria-hidden="true" />}
+                >
+                  <Text ellipsis>{actor.name}</Text>
+                </Button>
+              }
+              items={[
+                { key: "profile", label: "我的资料", onSelect: () => navigate("/profile") },
                 { type: "divider", key: "div-logout" },
-                {
-                  key: "logout",
-                  label: "退出登录",
-                  danger: true,
-                  onSelect: () => {
-                    void handleLogout();
-                  },
-                },
-              ],
-            }
-          : undefined
-      }
-      sidebarFooter={
-        <div className="lt-sha-footer" data-testid="runtime-version">
-          <div className="lt-row">
-            <Status
-              tone={runtime.healthy ? "green" : runtime.healthy === false ? "red" : "neutral"}
-            >
-              {runtime.healthy ? "服务正常" : runtime.healthy === false ? "数据库异常" : "检查中"}
-            </Status>
-          </div>
-          {runtime.sha && (
-            <Text muted code copyable={{ text: runtime.sha }}>
-              {runtime.sha.slice(0, 12)}
-            </Text>
+                { key: "logout", label: "退出登录", danger: true, onSelect: handleLogout },
+              ]}
+            />
           )}
-        </div>
-      }
-    >
-      {children}
-    </AppLayout>
+        >
+          {actor && <Text muted title={roleLabel}>{roleLabel}</Text>}
+        </AdminLayout.Header>
+        <AdminLayout.Content>{children}</AdminLayout.Content>
+      </AdminLayout>
+    </AdminLayout>
   );
 }

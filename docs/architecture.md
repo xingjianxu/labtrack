@@ -14,6 +14,8 @@
 
 **前端依赖与组件边界。** 从 npm 安装发布包并提交本项目的 pnpm 锁文件。已核对的一组发布版本是 `@bixlab/mtone@2.0.0` 和 `@bixlab/mtone-blockeditor@1.1.1`，两者均声明 React 和 React DOM 的 peer 范围为 `^19.2.0`。在 Web 入口挂载 `MtoneProvider` 并导入 `@bixlab/mtone/styles.css`。使用编辑器的页面另从 `@bixlab/mtone-blockeditor` 导入 `BlockEditor` 及其样式文件 `styles.css`。**通用 UI 组件统一复用 `@bixlab/mtone` 与 `@bixlab/mtone-blockeditor`，尽量不要在本仓库自行封装或手写通用类型组件**；如确有通用组件或通用交互能力缺口，应先向 `https://github.com/xingjianxu/mtone/issues` 提 GitHub Issue，由组件库侧补齐并发布后再在本仓库消费，本仓库只实现业务编排与页面组装。
 
+已登录业务页面由 `apps/web/src/app-shell.tsx` 组合 mtone `AdminLayout`，以当前会话的有效身份确定侧栏导航和顶栏账号操作。登录、设密、首次改密和资料补齐由 `App` 路由到独立页面。
+
 **块正文的保存与读取。** 按文档标识和所载版本设置 `documentKey`，用 `initialContent` 加载快照，从 `onChange` 取块数组，保存时由服务端校验结构和文件归属。切换记录或恢复版本时重新加载相应快照。汇报、纪要、日志和 Wiki 的只读视图使用已授权的版本。统计有效汇报时递归检查已保存正文的非空白文字或有内容的块（如引用了可用图片的块），空段落、空表格和未上传的文件占位均不计。问答、纪要与参会名单分别存储。
 
 针对每张切片卡先给出最小可用的 OpenAPI 操作、拒绝示例与角色视图，通过审查并合入，再按契约并行 Web 与 Rust；同一卡可有中间契约 PR。公共读模型按权限生成 DTO，绝不先返回原始记录再在浏览器隐藏。业务错误有稳定错误码和可展示的中文消息。未认证 401，无权 403（私有对象也可按域统一隐藏为 404），不存在 404，陈旧版本／重复裁决或状态冲突 409，字段校验 422。变更返回新版本与可执行操作；前端重新读取处理冲突，不覆盖他人更新。
