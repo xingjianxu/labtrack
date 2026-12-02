@@ -70,8 +70,9 @@
 | --- | --- | --- | --- |
 | #76 | <a id="legacy-import"></a>[迁入旧版业务数据并支持首次登录改密](76.md) | Task | 开发 |
 
-## 后续修复
+## 后续工作
 
 | Issue | 任务卡 | Type | UI |
 | --- | --- | --- | --- |
 | #78 | <a id="confirm-new-password"></a>[修改密码时要求确认新密码](78.md) | Bug | 开发 |
+| #79 | <a id="automatic-delivery"></a>[默认自动交付并清理历史开发版本](79.md) | Task | 无 |
