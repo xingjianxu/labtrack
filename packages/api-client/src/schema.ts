@@ -139,7 +139,7 @@ export interface paths {
         get?: never;
         /**
          * 已登录成员凭旧密码自主改密
-         * @description 须使用本人会话。在组学生需先完成首登资料。已离组成员可凭旧密码改密，并保留离组只读业务范围。成功后立即撤销本人其他旧会话。
+         * @description 须使用本人会话。需要首次改密时应先改密，再按账号状态进入资料补全、正常业务或离组只读。常规改密仍受在组学生资料补全门槛约束。成功后立即撤销本人其他旧会话。
          */
         put: operations["changeOwnPassword"];
         post?: never;
@@ -217,7 +217,7 @@ export interface paths {
         put?: never;
         /**
          * 成员使用有效重置链接设置新密码
-         * @description 服务端通过令牌识别绑定账号，成功时原子消费令牌并撤销全部旧会话。无需登录；若请求携带正在切换身份的会话，则拒绝修改凭据。
+         * @description 服务端通过令牌识别绑定账号，成功时原子消费令牌、解除首次改密要求并撤销全部旧会话。无需登录。携带代办或待改密会话时应先退出该会话。
          */
         post: operations["resetPassword"];
         delete?: never;
@@ -1078,7 +1078,7 @@ export interface paths {
         };
         get?: never;
         /**
-         * 更新本场参会名册，保留已到场标记
+         * 更新本场参会名册
          * @description 至少保留一位在组参会者，且当前已有汇报安排的学生不可移出参会名册。
          */
         put: operations["setMeetingAttendees"];
@@ -1087,26 +1087,6 @@ export interface paths {
         options?: never;
         head?: never;
         patch?: never;
-        trace?: never;
-    };
-    "/api/meetings/{meetingId}/attendees/{personId}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                meetingId: components["parameters"]["MeetingId"];
-                personId: components["schemas"]["PersonId"];
-            };
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        /** 记录参会成员的实际到场状态 */
-        patch: operations["setAttendance"];
         trace?: never;
     };
     "/api/meetings/{meetingId}/presentations": {
@@ -2430,10 +2410,10 @@ export interface components {
             real: components["schemas"]["Actor"];
             effective: components["schemas"]["Actor"];
             /**
-             * @description 逐请求按有效身份计算。离组优先于兼任角色和首登门槛，业务范围仅限本人成果、本人定稿下载和本人佐证导出。在组学生资料未齐时仅可读取会话、退出和读取或提交本人首登资料。
+             * @description 必须改密时仅可读取会话、退出和修改本人密码，其他需认证的操作返回 403 PASSWORD_CHANGE_REQUIRED。改密后按有效身份计算访问范围。离组成员可查看本人成果、下载本人定稿和导出本人佐证。在组学生资料未齐时仅可读取会话、退出和读取或提交本人首登资料。
              * @enum {string}
              */
-            access: "full" | "complete_profile" | "departed_read_only";
+            access: "full" | "change_password" | "complete_profile" | "departed_read_only";
         };
         /** @description 服务端先去除首尾空白并转小写，再验证邮箱格式。 */
         EmailInput: string;
@@ -2579,6 +2559,11 @@ export interface components {
             directionId: components["schemas"]["DirectionId"] | null;
             /** @description 外部合作者的公开署名单位，有值时返回。 */
             affiliation?: components["schemas"]["Text"];
+            /**
+             * Format: uuid
+             * @description 档案详情中的受保护肖像文件。可通过文件下载接口读取。
+             */
+            portraitFileId?: string;
             degree: components["schemas"]["Degree"] | null;
             enrollmentMonth: components["schemas"]["Month"] | null;
             /** @description 仅在组导师或管理员可见本次离组或毕业详情。在组、外部或无办理详情的历史档案省略。当前资格统一取自 inGroup。 */
@@ -2762,7 +2747,6 @@ export interface components {
             heldDate: components["schemas"]["MeetingDate"];
             title: string;
             attendeeCount: number;
-            attendedCount: number;
             presentationCount: number;
         };
         MeetingTitle: string;
@@ -2774,7 +2758,6 @@ export interface components {
             personId: components["schemas"]["PersonId"];
             name: string;
             kind: components["schemas"]["Kind"];
-            attended: boolean;
             hasPresentation: boolean;
         };
         PresentationScore: {
@@ -2806,6 +2789,9 @@ export interface components {
             version: components["schemas"]["Revision"];
             heldDate: components["schemas"]["MeetingDate"];
             title: string;
+            /** Format: date-time */
+            heldAt?: string | null;
+            location?: string | null;
             minutesVersion: components["schemas"]["Revision"];
             minutesBlocks: components["schemas"]["BlockDocument"];
             minutesUpdatedByName: string | null;
@@ -2834,12 +2820,12 @@ export interface components {
             id: string;
             question: string;
             answer: string | null;
-            createdByName: string;
+            createdByName: string | null;
             /** Format: date-time */
-            createdAt: string;
-            updatedByName: string;
+            createdAt: string | null;
+            updatedByName: string | null;
             /** Format: date-time */
-            updatedAt: string;
+            updatedAt: string | null;
         };
         PresentationDetail: {
             /** Format: uuid */
@@ -3746,7 +3732,6 @@ export interface components {
                  *           "personId": "7e20680e-e8f4-4a08-a3ba-f3c4d318f721",
                  *           "name": "林宁",
                  *           "kind": "student",
-                 *           "attended": false,
                  *           "hasPresentation": true
                  *         }
                  *       ],
@@ -6968,42 +6953,6 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            422: components["responses"]["InvalidFields"];
-        };
-    };
-    setAttendance: {
-        parameters: {
-            query?: never;
-            header: {
-                /**
-                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
-                 * @example https://wlab.132140.xyz:15101
-                 */
-                Origin: components["parameters"]["Origin"];
-            };
-            path: {
-                meetingId: components["parameters"]["MeetingId"];
-                personId: components["schemas"]["PersonId"];
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                /**
-                 * @example {
-                 *       "attended": true
-                 *     }
-                 */
-                "application/json": {
-                    attended: boolean;
-                };
-            };
-        };
-        responses: {
-            200: components["responses"]["MeetingDetail"];
-            401: components["responses"]["Unauthorized"];
-            403: components["responses"]["Forbidden"];
-            404: components["responses"]["NotFound"];
             422: components["responses"]["InvalidFields"];
         };
     };

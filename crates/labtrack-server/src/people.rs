@@ -1,6 +1,7 @@
 mod activity;
 mod directions;
 mod membership;
+mod portrait;
 
 use crate::{
     api::{ApiError, ApiResult, Body, Params, Search},
@@ -17,6 +18,8 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sqlx::{PgConnection, types::Json as DbJson};
 use uuid::Uuid;
+
+pub use portrait::register as register_files;
 
 pub fn routes() -> Router<App> {
     Router::new()
@@ -59,6 +62,15 @@ struct PersonView {
     actions: Vec<&'static str>,
     #[serde(skip)]
     profile_complete: bool,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct PersonDetail {
+    #[serde(flatten)]
+    person: PersonView,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    portrait_file_id: Option<Uuid>,
 }
 
 async fn views(
@@ -163,11 +175,21 @@ async fn detail(
     State(app): State<App>,
     headers: HeaderMap,
     Params(id): Params<Uuid>,
-) -> ApiResult<Json<PersonView>> {
+) -> ApiResult<Json<PersonDetail>> {
     let mut tx = app.pool.begin().await?;
     let p = Principal::load(&mut tx, &headers).await?;
     p.full()?;
-    view(&mut tx, &p, id).await
+    let Json(person) = view(&mut tx, &p, id).await?;
+    let portrait_file_id =
+        sqlx::query_scalar("SELECT portrait_file_id FROM labtrack.person WHERE id=$1")
+            .bind(id)
+            .fetch_optional(&mut *tx)
+            .await?
+            .flatten();
+    Ok(Json(PersonDetail {
+        person,
+        portrait_file_id,
+    }))
 }
 
 async fn profile(State(app): State<App>, headers: HeaderMap) -> ApiResult<Json<PersonView>> {

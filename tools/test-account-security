@@ -19,8 +19,8 @@ binary = Path(sys.argv[1] if len(sys.argv) > 1 else "bin/labtrack-server").resol
 switch = "session/impersonation"
 
 
-def credential(opened, email):
-    password = secrets.token_urlsafe(24)
+def credential(opened, email, password=None):
+    password = password or secrets.token_urlsafe(24)
     client = Client(origin)
     client.request(
         "POST",
@@ -40,6 +40,62 @@ def account(kind, name, fields=None):
     return person["id"], opened["account"]["id"], client, password
 
 
+def mandatory_password_change(admin):
+    email = "initial-change@example.test"
+    person = identity["create"](admin, "待改密学生", "student")
+    opened = identity["open_account"](admin, person, email)
+    account_id = opened["account"]["id"]
+    initial = "Aa-" + secrets.token_urlsafe(24)
+    client, _ = credential(opened, email, initial)
+    # Simulate an account imported with an initial password in this isolated lease.
+    query(db, f"UPDATE labtrack.account SET must_change_password=true WHERE id='{account_id}'")
+    client.request("GET", "people", status=403, code="PASSWORD_CHANGE_REQUIRED")
+    assert client.request("GET", "session")["access"] == "change_password"
+
+    sibling = Client(origin)
+    login = {"email": email, "password": initial}
+    assert sibling.request("POST", "session", login)["access"] == "change_password"
+    logout = Client(origin)
+    logout.request("POST", "session", login)
+    logout.request("DELETE", "session", status=204)
+    logout.request("GET", "session", status=401)
+
+    blocked_requests = [
+        ("DELETE", switch, None),
+        ("GET", "me/student-profile", None),
+        ("POST", "password-resets", {"token": "unused", "newPassword": "example-only"}),
+        (
+            "POST", "password-setup",
+            {"token": "unused", "personId": person["id"], "password": "example-only"},
+        ),
+        (
+            "POST", "invitations/accept",
+            {"token": "unused", "personId": person["id"], "password": "example-only"},
+        ),
+    ]
+    for method, path, body in blocked_requests:
+        client.request(method, path, body, status=403, code="PASSWORD_CHANGE_REQUIRED")
+    client.request("GET", f"jobs/{account_id}", status=403, code="PASSWORD_CHANGE_REQUIRED")
+    client.request("GET", f"files/{account_id}", status=403, code="PASSWORD_CHANGE_REQUIRED")
+    admin.request("POST", switch, {"targetAccountId": account_id}, status=403)
+
+    for reuse in (initial, initial.swapcase()):
+        client.request(
+            "PUT", "me/password", {"currentPassword": initial, "newPassword": reuse},
+            status=422, code="INITIAL_PASSWORD_REUSED",
+        )
+    assert client.request("GET", "session")["access"] == "change_password"
+    new_password = secrets.token_urlsafe(24)
+    client.request(
+        "PUT", "me/password", {"currentPassword": initial, "newPassword": new_password},
+        status=204,
+    )
+    sibling.request("GET", "session", status=401)
+    assert client.request("GET", "session")["access"] == "complete_profile"
+    client.request("GET", "people", status=403, code="PROFILE_REQUIRED")
+    sibling.request("POST", "session", login, status=401)
+
+
 report = runpy.run_path(str(Path(__file__).with_name("test-meeting-report")))
 os.environ["LABTRACK_FILE_POLICIES"] = json.dumps(
     {"presentation.slides": {"maxBytes": 65536, "mediaTypes": ["application/pdf"]}}
@@ -49,6 +105,7 @@ with identity["running"](binary, origin) as sha:
     owner = identity["bootstrap"](binary, "--new", "管理员", email)
     admin, admin_password = credential(owner, email)
     admin_id = owner["account"]["id"]
+    mandatory_password_change(admin)
     other_admin = Client(origin)
     other_admin.request("POST", "session", {"email": email, "password": admin_password})
     pid, aid, student, password = account(
@@ -171,6 +228,11 @@ with identity["running"](binary, origin) as sha:
         return other_admin.request("GET", "people/" + pid)["account"]["version"]
 
     admin.request("POST", switch, request)
+    query(db, f"UPDATE labtrack.account SET must_change_password=true WHERE id='{aid}'")
+    invalidated()
+    query(db, f"UPDATE labtrack.account SET must_change_password=false WHERE id='{aid}'")
+
+    admin.request("POST", switch, request)
     other_admin.request("DELETE", prefix + "/sessions", status=204)
     invalidated()
     student.request("GET", "session", status=401)
@@ -224,16 +286,17 @@ with identity["running"](binary, origin) as sha:
     admin.request("DELETE", switch)
     login_body = {"email": "student@example.test", "password": password}
     second = Client(origin)
+    query(db, f"UPDATE labtrack.account SET must_change_password=true WHERE id='{aid}'")
     for browser in (student, second):
-        browser.request("POST", "session", login_body)
-    new_password = secrets.token_urlsafe(24)
+        assert browser.request("POST", "session", login_body)["access"] == "change_password"
+    new_password = secrets.token_urlsafe(24).lower()
     student.request(
         "PUT",
         "me/password",
         {"currentPassword": "incorrect", "newPassword": new_password},
         status=403,
     )
-    second.request("GET", "session")
+    assert second.request("GET", "session")["access"] == "change_password"
     student.request(
         "PUT",
         "me/password",
@@ -257,7 +320,14 @@ with identity["running"](binary, origin) as sha:
     second.request("POST", "password-resets", old, status=409)
     query(db, "UPDATE labtrack.password_reset SET expires_at=now()")
     second.request("POST", "password-resets", active, status=409)
+    query(db, f"UPDATE labtrack.account SET must_change_password=true WHERE id='{aid}'")
     active = issue()
+    student.request("POST", "password-resets", active, status=403, code="PASSWORD_CHANGE_REQUIRED")
+    for reuse in (new_password, new_password.upper()):
+        second.request(
+            "POST", "password-resets", {**active, "newPassword": reuse},
+            status=422, code="INITIAL_PASSWORD_REUSED",
+        )
 
     def redeem(i):
         client = Client(origin)
@@ -267,7 +337,8 @@ with identity["running"](binary, origin) as sha:
     with ThreadPoolExecutor(2) as pool:
         assert sorted(pool.map(redeem, range(2))) == [204, 409]
     student.request("GET", "session", status=401)
-    student.request("POST", "session", {**login_body, "password": active["newPassword"]})
+    reset_login = student.request("POST", "session", {**login_body, "password": active["newPassword"]})
+    assert reset_login["access"] == "departed_read_only"
     student.request("POST", "session", login_body, status=401)
     assert audit("kind=login&result=denied&targetId=" + aid)["items"]
     page = audit("limit=1")
@@ -297,4 +368,21 @@ with identity["running"](binary, origin) as sha:
         client.request("GET", "meetings", status=401)
         client.request("POST", "people", {"name": "已撤销", "kind": "staff"}, status=401)
         client.request("DELETE", switch, status=401)
+
+    admin_login = {"email": email, "password": admin_password}
+    admin.request("POST", "session", admin_login)
+    other_admin.request("POST", "session", admin_login)
+    admin.request("POST", switch, request)
+    query(db, f"UPDATE labtrack.account SET must_change_password=true WHERE id='{admin_id}'")
+    restricted = admin.request("GET", "session")
+    assert restricted["access"] == "change_password" and restricted["real"] == restricted["effective"]
+    admin.request("GET", "admin/audit", status=403, code="PASSWORD_CHANGE_REQUIRED")
+    admin.request(
+        "PUT", "me/password",
+        {"currentPassword": admin_password, "newPassword": secrets.token_urlsafe(24)},
+        status=204,
+    )
+    restored = admin.request("GET", "session")
+    assert restored["access"] == "full" and restored["real"] == restored["effective"]
+    other_admin.request("GET", "session", status=401)
 print("verified account lifecycle, dual identities, audit and revocation", sha, origin)

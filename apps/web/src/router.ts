@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 
 export const backupsPath = "/backups";
+export const changePasswordPath = "/change-password";
 
 export interface RouteLocation {
   pathname: string;

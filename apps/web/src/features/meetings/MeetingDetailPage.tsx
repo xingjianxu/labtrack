@@ -14,7 +14,6 @@ import {
   Popconfirm,
   Select,
   Spinner,
-  Switch,
   Table,
   Tag,
   Text,
@@ -40,6 +39,12 @@ const PRESENTATION_KIND_OPTIONS: Array<{ value: PresentationKind; label: string 
   { value: "work", label: PRESENTATION_KIND_LABELS.work },
   { value: "literature", label: PRESENTATION_KIND_LABELS.literature },
 ];
+const MEETING_TIME = new Intl.DateTimeFormat("zh-CN", {
+  timeZone: "Asia/Shanghai",
+  hour: "2-digit",
+  minute: "2-digit",
+  hourCycle: "h23",
+});
 
 export function MeetingDetailPage({ meetingId }: { meetingId: string }) {
   const toast = useToast();
@@ -269,20 +274,6 @@ export function MeetingDetailPage({ meetingId }: { meetingId: string }) {
     }
   };
 
-  const handleToggleAttendance = async (personId: string, attended: boolean) => {
-    if (!meeting) return;
-    setActionError(null);
-    const res = await api.PATCH("/api/meetings/{meetingId}/attendees/{personId}", {
-      params: { header: originHeader(), path: { meetingId: meeting.id, personId } },
-      body: { attended },
-    });
-    if (res.data) {
-      setMeeting(res.data as MeetingDetail);
-    } else {
-      setActionError(errorMessage(res.error, "更新到场状态失败"));
-    }
-  };
-
   const handleDeleteMeeting = async () => {
     if (!meeting) return;
     setActionError(null);
@@ -344,7 +335,15 @@ export function MeetingDetailPage({ meetingId }: { meetingId: string }) {
   return (
     <PageLayout
       title={meeting.title}
-      subtitle={<Tag tone="info">{meeting.heldDate}</Tag>}
+      subtitle={
+        <div className="lt-row">
+          <Tag tone="info">
+            {meeting.heldDate}
+            {meeting.heldAt && ` ${MEETING_TIME.format(new Date(meeting.heldAt))}`}
+          </Tag>
+          {meeting.location && <Text muted>{meeting.location}</Text>}
+        </div>
+      }
       bordered={false}
       topbar={
         <Breadcrumb
@@ -545,7 +544,7 @@ export function MeetingDetailPage({ meetingId }: { meetingId: string }) {
         </Card>
 
         <Card
-          title="参会与到场"
+          title="参会名册"
           extra={
             canManage ? (
               <Button
@@ -567,7 +566,6 @@ export function MeetingDetailPage({ meetingId }: { meetingId: string }) {
                   <th>成员</th>
                   <th>类别</th>
                   <th>议程身份</th>
-                  <th>实际到场</th>
                 </tr>
               </thead>
               <tbody>
@@ -579,21 +577,6 @@ export function MeetingDetailPage({ meetingId }: { meetingId: string }) {
                     <td>{KIND_LABELS[attendee.kind]}</td>
                     <td>
                       {attendee.hasPresentation ? <Tag tone="processing">汇报人</Tag> : "—"}
-                    </td>
-                    <td>
-                      {canManage ? (
-                        <Switch
-                          checked={attendee.attended}
-                          label={attendee.attended ? "已到场" : "未到场"}
-                          onCheckedChange={(checked) => {
-                            void handleToggleAttendance(attendee.personId, checked);
-                          }}
-                        />
-                      ) : (
-                        <Tag tone={attendee.attended ? "success" : "neutral"}>
-                          {attendee.attended ? "已到场" : "未到场"}
-                        </Tag>
-                      )}
                     </td>
                   </tr>
                 ))}

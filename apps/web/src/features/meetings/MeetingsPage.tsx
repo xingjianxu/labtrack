@@ -11,7 +11,6 @@ import {
   Select,
   Spinner,
   Table,
-  Tag,
   Text,
   useToast,
 } from "@bixlab/mtone";
@@ -158,7 +157,7 @@ export function MeetingsPage() {
                 <tr>
                   <th>举行日期</th>
                   <th>主题</th>
-                  <th>参会 / 到场</th>
+                  <th>参会人数</th>
                   <th>汇报数</th>
                   <th>操作</th>
                 </tr>
@@ -172,11 +171,7 @@ export function MeetingsPage() {
                     <td>
                       <Text strong>{meeting.title}</Text>
                     </td>
-                    <td>
-                      <Tag tone="neutral">
-                        {meeting.attendedCount} / {meeting.attendeeCount} 到场
-                      </Tag>
-                    </td>
+                    <td>{meeting.attendeeCount}</td>
                     <td>{meeting.presentationCount}</td>
                     <td>
                       <Button

@@ -310,6 +310,10 @@ schemas:
       affiliation:
         $ref: '#/schemas/Text'
         description: 外部合作者的公开署名单位，有值时返回。
+      portraitFileId:
+        type: string
+        format: uuid
+        description: 档案详情中的受保护肖像文件。可通过文件下载接口读取。
       degree: {oneOf: [{$ref: '#/schemas/Degree'}, {type: 'null'}]}
       enrollmentMonth: {oneOf: [{$ref: '#/schemas/Month'}, {type: 'null'}]}
       departure:

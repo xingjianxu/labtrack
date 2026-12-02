@@ -137,6 +137,7 @@ pub async fn start(
     }
     p.effective = super::load_actor(&mut tx, id)
         .await?
+        .filter(|actor| !actor.must_change_password)
         .ok_or_else(ApiError::forbidden)?;
     sqlx::query("UPDATE labtrack.identity_session SET target_account_id=$2,switch_invalid=false WHERE token_hash=$1")
         .bind(&p.digest).bind(id).execute(&mut *tx).await?;
@@ -156,6 +157,7 @@ pub async fn start(
 pub async fn end(State(app): State<App>, headers: HeaderMap) -> ApiResult<Response> {
     let mut tx = app.write().await?;
     let (p, target, _) = Principal::bound_session(&mut tx, &headers).await?;
+    p.real.require_password_changed()?;
     if let Some(id) = target {
         sqlx::query("UPDATE labtrack.identity_session SET target_account_id=NULL,switch_invalid=false WHERE token_hash=$1").bind(&p.digest).execute(&mut *tx).await?;
         audit::record(

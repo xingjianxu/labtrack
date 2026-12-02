@@ -13,7 +13,7 @@ export type ApiErrorBody = components["schemas"]["ApiError"];
 export type SessionInfo = {
   real: ActorInfo;
   effective: ActorInfo;
-  access: "full" | "complete_profile" | "departed_read_only";
+  access: "full" | "change_password" | "complete_profile" | "departed_read_only";
 };
 export type ActorInfo = {
   accountId: string;
@@ -62,7 +62,6 @@ export interface MeetingSummary {
   heldDate: string;
   title: string;
   attendeeCount: number;
-  attendedCount: number;
   presentationCount: number;
 }
 
@@ -70,7 +69,6 @@ export interface MeetingAttendee {
   personId: string;
   name: string;
   kind: PersonKind;
-  attended: boolean;
   hasPresentation: boolean;
 }
 
@@ -133,6 +131,8 @@ export interface MeetingDetail {
   id: string;
   version: number;
   heldDate: string;
+  heldAt?: string | null;
+  location?: string | null;
   title: string;
   minutesVersion: number;
   minutesBlocks: Record<string, unknown>[];
@@ -158,10 +158,10 @@ export interface PresentationQa {
   id: string;
   question: string;
   answer: string | null;
-  createdByName: string;
-  createdAt: string;
-  updatedByName: string;
-  updatedAt: string;
+  createdByName: string | null;
+  createdAt: string | null;
+  updatedByName: string | null;
+  updatedAt: string | null;
 }
 
 export interface PresentationDetail {

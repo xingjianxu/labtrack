@@ -63,3 +63,9 @@
 | 内部 ID | 任务卡 | Type | UI |
 |---|---|---|---|
 | `LT-24` | <a id="milestone-acceptance"></a>[验收第一个里程碑的全部模块](41.md) | Task | 仅验收 |
+
+## 旧版数据迁入
+
+| Issue | 任务卡 | Type | UI |
+| --- | --- | --- | --- |
+| #76 | <a id="legacy-import"></a>[迁入旧版业务数据并支持首次登录改密](76.md) | Task | 开发 |

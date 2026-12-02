@@ -78,8 +78,6 @@ def exercise(binary, db, origin, server):
         {"presenterId": stu1_p["id"], "kind": "literature"},
         status=201,
     )
-    # Mark stu1 as NOT attended in m2 — still counts because slide is uploaded!
-    adv1.request("PATCH", f"meetings/{m2['id']}/attendees/{stu1_p['id']}", {"attended": False}, status=200)
     p2 = m2["presentations"][0]["id"]
     slide_bytes = make_pdf("lit-review")
     slide_raw, _ = raw_request(
@@ -133,11 +131,10 @@ def exercise(binary, db, origin, server):
         {"presenterId": stu1_p["id"], "kind": "work"},
         status=201,
     )
-    adv1.request("PATCH", f"meetings/{m3['id']}/attendees/{stu1_p['id']}", {"attended": True}, status=200)
     p3 = m3["presentations"][0]["id"]
     stu1.request("POST", f"presentations/{p3}/qa", {"question": "仅记录一条讨论问题"}, status=201)
 
-    # Verify advisor stats: 2 effective (default 3 + 5 -> avg 4.0); m3 excluded, absent m2 included!
+    # Verify advisor stats: m1 and m2 have effective materials, while m3 has only a question.
     stats_adv = adv1.request("GET", "meeting-stats", status=200)
     s1_adv = next(m for m in stats_adv["members"] if m["personId"] == stu1_p["id"])
     assert s1_adv["effectiveCount"] == 2

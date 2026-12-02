@@ -59,7 +59,7 @@ ownPassword:
   put:
     operationId: changeOwnPassword
     summary: 已登录成员凭旧密码自主改密
-    description: 须使用本人会话。在组学生需先完成首登资料。已离组成员可凭旧密码改密，并保留离组只读业务范围。成功后立即撤销本人其他旧会话。
+    description: 须使用本人会话。需要首次改密时应先改密，再按账号状态进入资料补全、正常业务或离组只读。常规改密仍受在组学生资料补全门槛约束。成功后立即撤销本人其他旧会话。
     parameters:
       - {$ref: '../openapi.yaml#/components/parameters/Origin'}
     requestBody:
@@ -119,7 +119,7 @@ consumeReset:
   post:
     operationId: resetPassword
     summary: 成员使用有效重置链接设置新密码
-    description: 服务端通过令牌识别绑定账号，成功时原子消费令牌并撤销全部旧会话。无需登录；若请求携带正在切换身份的会话，则拒绝修改凭据。
+    description: 服务端通过令牌识别绑定账号，成功时原子消费令牌、解除首次改密要求并撤销全部旧会话。无需登录。携带代办或待改密会话时应先退出该会话。
     security: []
     parameters:
       - {$ref: '../openapi.yaml#/components/parameters/Origin'}

@@ -31,7 +31,7 @@ pub(super) fn session(p: &Principal) -> Response {
 
 pub async fn current(State(app): State<App>, headers: HeaderMap) -> ApiResult<Response> {
     let mut tx = app.pool.begin().await?;
-    let p = Principal::load(&mut tx, &headers).await?;
+    let p = Principal::load_for_session(&mut tx, &headers).await?;
     Ok(session(&p))
 }
 

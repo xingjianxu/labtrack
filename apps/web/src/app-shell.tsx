@@ -1,5 +1,5 @@
 import * as React from "react";
-import { AppLayout, NavGroup, NavItem, Status, Text, Title } from "@bixlab/mtone";
+import { AppLayout, NavGroup, NavItem, Status, Text, Title, useToast } from "@bixlab/mtone";
 import { KIND_LABELS, ROLE_LABELS } from "./api";
 import { useSession } from "./auth";
 import { canManageTasks } from "./features/tasks/TaskFields";
@@ -8,6 +8,7 @@ import { backupsPath, navigate, useRoute } from "./router";
 export function AppShell({ children }: { children: React.ReactNode }) {
   const { session, runtime, logout } = useSession();
   const { pathname } = useRoute();
+  const toast = useToast();
 
   const actor = session?.effective;
   const roleBadges = actor
@@ -15,8 +16,12 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     : "";
 
   const handleLogout = async () => {
-    await logout();
-    navigate("/login", { replace: true });
+    try {
+      await logout();
+      navigate("/login", { replace: true });
+    } catch (error) {
+      toast.error({ title: error instanceof Error ? error.message : "退出登录失败，请重试" });
+    }
   };
 
   return (

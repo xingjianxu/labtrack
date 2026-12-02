@@ -106,17 +106,32 @@ pub struct Actor {
     pub roles: Vec<String>,
     #[serde(skip)]
     complete: bool,
+    #[serde(skip)]
+    must_change_password: bool,
 }
 
 impl Actor {
     pub(crate) fn access(&self) -> &'static str {
-        if !self.in_group {
+        if self.must_change_password {
+            "change_password"
+        } else if !self.in_group {
             "departed_read_only"
         } else if self.kind == "student" && !self.complete {
             "complete_profile"
         } else {
             "full"
         }
+    }
+
+    fn require_password_changed(&self) -> ApiResult<()> {
+        if self.must_change_password {
+            return Err(ApiError::new(
+                StatusCode::FORBIDDEN,
+                "PASSWORD_CHANGE_REQUIRED",
+                "请先修改初始密码",
+            ));
+        }
+        Ok(())
     }
 
     /// Recheck the enabled account and current business roles of a durable job owner.
@@ -128,7 +143,9 @@ impl Actor {
             .bind(AUTH_LOCK)
             .execute(&mut **db)
             .await?;
-        load_actor(db, id).await
+        Ok(load_actor(db, id)
+            .await?
+            .filter(|a| !a.must_change_password))
     }
 }
 
@@ -145,8 +162,19 @@ fn unauthorized() -> ApiError {
 impl Principal {
     /// Hold the caller's transaction open through the authorized operation (including file writes).
     pub async fn load(tx: &mut Transaction<'_, Postgres>, headers: &HeaderMap) -> ApiResult<Self> {
+        let principal = Self::load_for_session(tx, headers).await?;
+        principal.real.require_password_changed()?;
+        Ok(principal)
+    }
+
+    /// Session inspection and the account's own password change can use a restricted session.
+    async fn load_for_session(
+        tx: &mut Transaction<'_, Postgres>,
+        headers: &HeaderMap,
+    ) -> ApiResult<Self> {
         let (principal, target, invalid) = Self::bound_session(tx, headers).await?;
-        let Some(id) = target else {
+        // A restricted real account cannot assume another identity.
+        let Some(id) = target.filter(|_| !principal.real.must_change_password) else {
             return Ok(principal);
         };
         if invalid || !principal.is_admin() {
@@ -154,7 +182,7 @@ impl Principal {
         }
         let effective = load_actor(tx, id)
             .await?
-            .filter(|a| !a.roles.iter().any(|r| r == "admin"))
+            .filter(|a| !a.must_change_password && !a.roles.iter().any(|r| r == "admin"))
             .ok_or_else(invalid_switch)?;
         Ok(Self {
             effective,
@@ -162,7 +190,7 @@ impl Principal {
         })
     }
 
-    /// Only explicit exit and logout may act on a bound session without resolving the switch.
+    /// Load the real account for an operation that checks the unresolved switch explicitly.
     async fn bound_session(
         tx: &mut Transaction<'_, Postgres>,
         headers: &HeaderMap,
@@ -268,7 +296,7 @@ fn invalid_switch() -> ApiError {
 async fn load_actor(db: &mut PgConnection, account: Uuid) -> ApiResult<Option<Actor>> {
     Ok(sqlx::query_as("SELECT a.id AS account_id,p.id AS person_id,p.name,p.kind,p.in_group,
         ARRAY(SELECT role FROM labtrack.account_role WHERE account_id=a.id ORDER BY role) AS roles,
-        p.profile_complete AS complete
+        p.profile_complete AS complete,a.must_change_password
         FROM labtrack.account a JOIN labtrack.person p ON p.id=a.person_id WHERE a.id=$1 AND a.enabled")
         .bind(account).fetch_optional(db).await?)
 }

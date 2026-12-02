@@ -28,7 +28,7 @@ import { AuditPage } from "./features/security/AuditPage";
 import { NotificationsPage } from "./features/tasks/NotificationsPage";
 import { TaskDetailPage } from "./features/tasks/TaskDetailPage";
 import { TasksPage } from "./features/tasks/TasksPage";
-import { backupsPath, navigate, useRoute } from "./router";
+import { backupsPath, changePasswordPath, navigate, useRoute } from "./router";
 
 export function App() {
   const { session, loading, invalidSwitch, sessionUnavailable } = useSession();
@@ -37,9 +37,18 @@ export function App() {
   const publicationId = /^\/publications\/([0-9a-f-]{36})$/i.exec(pathname)?.[1];
   const backupJobId = /^\/backups\/jobs\/([0-9a-f-]{36})$/i.exec(pathname)?.[1];
   const backupRoute = pathname === backupsPath || Boolean(backupJobId);
+  const setupRoute = pathname === "/set-password" || pathname === "/reset-password" || pathname === "/accept-invitation";
+  const passwordChangeRequired = session?.access === "change_password";
 
   React.useEffect(() => {
-    if (loading || invalidSwitch || pathname === "/set-password" || pathname === "/reset-password" || pathname === "/accept-invitation") return;
+    if (loading || invalidSwitch) return;
+    if (passwordChangeRequired) {
+      if (pathname !== changePasswordPath) {
+        navigate(changePasswordPath, { replace: true });
+      }
+      return;
+    }
+    if (setupRoute) return;
     if (!session) {
       if (pathname !== "/login" && !backupRoute) {
         navigate("/login", { replace: true });
@@ -58,15 +67,12 @@ export function App() {
       }
       return;
     }
-    if (pathname === "/" || pathname === "/login" || pathname === "/complete-profile") {
+    if (pathname === "/" || pathname === "/login" || pathname === "/complete-profile" || pathname === changePasswordPath) {
       navigate("/people", { replace: true });
     }
-  }, [loading, pathname, session, invalidSwitch, publicationId, bookId, backupRoute]);
+  }, [loading, pathname, session, invalidSwitch, publicationId, bookId, backupRoute, setupRoute, passwordChangeRequired]);
 
   if (invalidSwitch) return <main className="lt-auth-page"><SwitchBanner /></main>;
-  if (pathname === "/set-password" || pathname === "/reset-password" || pathname === "/accept-invitation") {
-    return <><SwitchBanner /><SetPasswordPage key={pathname} reset={pathname === "/reset-password"} invitation={pathname === "/accept-invitation"} /></>;
-  }
 
   if (loading) {
     return (
@@ -74,6 +80,14 @@ export function App() {
         <Spinner label="加载会话" />
       </main>
     );
+  }
+
+  if (passwordChangeRequired) {
+    return <OwnPasswordPage key={session.real.accountId} required />;
+  }
+
+  if (setupRoute) {
+    return <><SwitchBanner /><SetPasswordPage key={pathname} reset={pathname === "/reset-password"} invitation={pathname === "/accept-invitation"} /></>;
   }
 
   if (!session) {
