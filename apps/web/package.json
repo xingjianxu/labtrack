@@ -7,7 +7,7 @@
     "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "@bixlab/mtone": "2.0.0",
+    "@bixlab/mtone": "2.1.0",
     "@bixlab/mtone-blockeditor": "1.1.1",
     "@labtrack/api-client": "workspace:*",
     "react": "19.3.1",

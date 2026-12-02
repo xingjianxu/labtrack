@@ -4,6 +4,7 @@ import { api, errorMessage, originHeader, type PersonView } from "../../api";
 import { useSession } from "../../auth";
 import { SetupPanel } from "../people/SetupPanel";
 import { navigate } from "../../router";
+import { useDetailBreadcrumb } from "../../route-breadcrumbs";
 
 export function SwitchBanner() {
   const { session, invalidSwitch, restore } = useSession();
@@ -216,6 +217,10 @@ export function AccountPage({ personId }: { personId: string }) {
       setBusy(false);
     }
   }
+  useDetailBreadcrumb(person ? "账号管理" : undefined, person ? {
+    label: person.name,
+    href: `/people/${personId}`,
+  } : undefined);
   return (
     <div className="lt-stack">
       <Title level={2}>{person?.name} 账号管理</Title>

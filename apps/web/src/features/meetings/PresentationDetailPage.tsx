@@ -1,7 +1,6 @@
 import * as React from "react";
 import {
   Alert,
-  Breadcrumb,
   Button,
   Card,
   Dialog,
@@ -35,7 +34,7 @@ import {
   type PresentationDetail,
   type PresentationQa,
 } from "../../api";
-import { navigate } from "../../router";
+import { useDetailBreadcrumb } from "../../route-breadcrumbs";
 
 function QaAttribution({ item }: { item: PresentationQa }) {
   const created = [
@@ -295,6 +294,12 @@ export function PresentationDetailPage({ presentationId }: { presentationId: str
     }
   };
 
+  const loaded = !loading && !error ? detail : null;
+  useDetailBreadcrumb(loaded?.presenterName, loaded ? {
+    label: loaded.meetingTitle,
+    href: `/meetings/${loaded.meetingId}`,
+  } : undefined);
+
   if (loading) {
     return (
       <PageLayout title="汇报材料" bordered={false}>
@@ -306,12 +311,7 @@ export function PresentationDetailPage({ presentationId }: { presentationId: str
   if (error || !detail) {
     return (
       <PageLayout title="汇报材料" bordered={false}>
-        <div className="lt-stack">
-          <Alert tone="error" title={error ?? "汇报不存在"} />
-          <Button variant="outline" onClick={() => navigate("/meetings")}>
-            返回组会列表
-          </Button>
-        </div>
+        <Alert tone="error" title={error ?? "汇报不存在"} />
       </PageLayout>
     );
   }
@@ -334,29 +334,6 @@ export function PresentationDetailPage({ presentationId }: { presentationId: str
         </div>
       }
       bordered={false}
-      topbar={
-        <Breadcrumb
-          items={[
-            {
-              label: "组会",
-              href: "/meetings",
-              onClick: (e) => {
-                e.preventDefault();
-                navigate("/meetings");
-              },
-            },
-            {
-              label: detail.meetingTitle,
-              href: `/meetings/${detail.meetingId}`,
-              onClick: (e) => {
-                e.preventDefault();
-                navigate(`/meetings/${detail.meetingId}`);
-              },
-            },
-            { label: detail.presenterName },
-          ]}
-        />
-      }
     >
       <div className="lt-stack">
         {actionError && <Alert tone="error" title={actionError} />}

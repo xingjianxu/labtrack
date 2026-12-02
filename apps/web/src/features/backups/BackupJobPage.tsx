@@ -3,6 +3,7 @@ import { Alert, Card, Link, PropertyItem, PropertyList, Spinner, Text, Title } f
 import type { components } from "@labtrack/api-client";
 import { api, errorMessage } from "../../api";
 import { backupsPath } from "../../router";
+import { useDetailBreadcrumb } from "../../route-breadcrumbs";
 
 type Job = components["schemas"]["Job"];
 
@@ -65,11 +66,10 @@ export function BackupJobPage({ jobId }: { jobId: string }) {
     };
   }, [jobId]);
 
+  const title = job?.kind === "restore" ? "整体回退作业" : "备份与恢复作业";
+  useDetailBreadcrumb(title);
   return <div className="lt-stack">
-    <div className="lt-row lt-row--between">
-      <Title level={2} style={{ margin: 0 }}>{job?.kind === "restore" ? "整体回退作业" : "备份与恢复作业"}</Title>
-      <Link href={backupsPath}>返回备份列表</Link>
-    </div>
+    <Title level={2} style={{ margin: 0 }}>{title}</Title>
     {problem && <Alert tone={problem.retry ? "warning" : "error"} title={problem.message} />}
     {!job && !problem && <Spinner label="加载作业" />}
     {job && <Card>

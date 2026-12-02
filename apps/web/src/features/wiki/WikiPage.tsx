@@ -19,6 +19,7 @@ import type { components } from "@labtrack/api-client";
 import { api, errorMessage, originHeader, uploadOwnedFile } from "../../api";
 import { navigate } from "../../router";
 import { states, type Entry } from "./WikiDirectory";
+import { useDetailBreadcrumb } from "../../route-breadcrumbs";
 
 type S = components["schemas"];
 type Page = S["EditorPage"] | S["ReaderPage"];
@@ -206,6 +207,7 @@ export function WikiPage({ pageId }: { pageId: string }) {
       setSnapshot(r.data);
     });
   }
+  useDetailBreadcrumb(page?.snapshot.title);
   if (!page)
     return error ? (
       <Alert tone="error" title={error} />
@@ -217,7 +219,6 @@ export function WikiPage({ pageId }: { pageId: string }) {
   return (
     <PageLayout
       title={page.snapshot.title}
-      actions={<Button onClick={() => navigate("/wiki")}>返回目录</Button>}
     >
       <div className="lt-stack">
         {!panel && formError}

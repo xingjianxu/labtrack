@@ -17,6 +17,7 @@ import {
 import { api, errorMessage, originHeader, type Direction, type DirectionDetail } from "../../api";
 import { useSession } from "../../auth";
 import { navigate } from "../../router";
+import { useDetailBreadcrumb } from "../../route-breadcrumbs";
 
 export function DirectionsPage({ directionId }: { directionId?: string }) {
   const { session } = useSession();
@@ -123,9 +124,9 @@ export function DirectionsPage({ directionId }: { directionId?: string }) {
     }
   }
 
+  useDetailBreadcrumb(detail?.name);
   return (
     <PageLayout title={detail?.name ?? "研究方向"} bordered={false}
-      topbar={directionId ? <Link href="/directions">研究方向</Link> : undefined}
       actions={canManage && (!directionId || (!loading && detail)) && (
         <div className="lt-row">
           <Button variant="solid" tone="accent" onClick={openEditor}>{directionId ? "改名" : "新建方向"}</Button>

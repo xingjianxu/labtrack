@@ -8,6 +8,7 @@ import { canManageResults } from "./access";
 import { ProjectDialog } from "./ProjectDialog";
 import { ResultMaterials } from "./ResultMaterials";
 import { projectPurposes } from "./material-purposes";
+import { useDetailBreadcrumb } from "../../route-breadcrumbs";
 
 type Project = components["schemas"]["Project"];
 type ProjectDetail = components["schemas"]["ProjectDetail"];
@@ -112,16 +113,12 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
     return () => pendingLoad.current?.abort();
   }, [load]);
 
+  useDetailBreadcrumb(project?.title);
   return (
     <PageLayout
       title={project?.title ?? "项目详情"}
       bordered={false}
-      actions={(
-        <>
-          <Button variant="ghost" onClick={() => navigate("/projects")}>返回项目台账</Button>
-          {project?.canManage && <Button variant="outline" onClick={() => setEditing(project)}>编辑项目</Button>}
-        </>
-      )}
+      actions={project?.canManage && <Button variant="outline" onClick={() => setEditing(project)}>编辑项目</Button>}
     >
       {error ? <Alert title={error} tone="error" /> : !project ? <Spinner label="加载项目" /> : (
         <div className="lt-stack">

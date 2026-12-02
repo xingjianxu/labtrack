@@ -131,6 +131,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       </AdminLayout.Sider>
       <AdminLayout>
         <AdminLayout.Header
+          className="lt-app-header"
           extra={actor && (
             <Popover.Menu
               align="end"
@@ -165,9 +166,7 @@ export function AppShell({ children }: { children: ReactNode }) {
               ]}
             />
           )}
-        >
-          {actor && <Text muted title={roleLabel}>{roleLabel}</Text>}
-        </AdminLayout.Header>
+        />
         <AdminLayout.Content>{children}</AdminLayout.Content>
       </AdminLayout>
     </AdminLayout>

@@ -28,6 +28,7 @@ import { AuditPage } from "./features/security/AuditPage";
 import { NotificationsPage } from "./features/tasks/NotificationsPage";
 import { TaskDetailPage } from "./features/tasks/TaskDetailPage";
 import { TasksPage } from "./features/tasks/TasksPage";
+import { RouteBreadcrumbs, businessPage } from "./route-breadcrumbs";
 import { backupsPath, changePasswordPath, navigate, useRoute } from "./router";
 
 export function App() {
@@ -101,7 +102,18 @@ export function App() {
     return <><SwitchBanner /><CompleteProfilePage /></>;
   }
 
-  let page: React.ReactNode = <PeoplePage />;
+  const people = { label: "成员名册", href: "/people" };
+  const meetings = { label: "组会", href: "/meetings" };
+  const directions = { label: "研究方向", href: "/directions" };
+  const books = { label: "著作台账", href: "/books" };
+  const publications = { label: "论文台账", href: "/publications" };
+  const projects = { label: "项目台账", href: "/projects" };
+  const venues = { label: "发表载体", href: "/venues" };
+  const wiki = { label: "团队 Wiki", href: "/wiki" };
+  const tasks = { label: "任务", href: "/tasks" };
+  const profile = { label: "我的资料", href: "/profile" };
+  const backups = { label: "备份与恢复", href: backupsPath };
+  let view = businessPage(<PeoplePage />, people.label);
   const personMatch = /^\/people\/([0-9a-f-]{36})$/i.exec(pathname);
   const directionMatch = /^\/directions\/([0-9a-f-]{36})$/i.exec(pathname);
   const meetingMatch = /^\/meetings\/([0-9a-f-]{36})$/i.exec(pathname);
@@ -113,69 +125,79 @@ export function App() {
   const accountMatch = /^\/people\/([0-9a-f-]{36})\/account$/i.exec(pathname);
   const own = session.real.accountId === session.effective.accountId;
   const admin = session.access === "full" && session.effective.roles.includes("admin");
+  const departed = session.access === "departed_read_only";
   if (own && pathname === "/password") {
-    page = <OwnPasswordPage />;
+    view = businessPage(<OwnPasswordPage />, "修改密码");
   } else if (admin && accountMatch) {
-    page = <AccountPage key={accountMatch[1]} personId={accountMatch[1]} />;
+    view = businessPage(<AccountPage key={accountMatch[1]} personId={accountMatch[1]} />, "账号管理", people);
   } else if (admin && pathname === "/people/batch-accounts") {
-    page = <BatchAccountsPage />;
+    view = businessPage(<BatchAccountsPage />, "批量开户", people);
   } else if (admin && pathname === "/audit") {
-    page = <AuditPage />;
+    view = businessPage(<AuditPage />, "登录与操作日志");
   } else if (backupRoute) {
     if (!admin || !session.effective.inGroup) {
-      page = <Alert tone="error" title="仅在组管理员可使用备份与恢复" />;
+      view = businessPage(<Alert tone="error" title="仅在组管理员可使用备份与恢复" />, backups.label);
+    } else if (backupJobId) {
+      view = businessPage(<BackupJobPage key={backupJobId} jobId={backupJobId} />, "备份与恢复作业", backups);
     } else {
-      page = backupJobId ? <BackupJobPage key={backupJobId} jobId={backupJobId} /> : <BackupsPage />;
+      view = businessPage(<BackupsPage />, backups.label);
     }
   } else if (publicationId) {
-    page = <PublicationDetailPage key={publicationId} publicationId={publicationId} />;
+    view = businessPage(<PublicationDetailPage key={publicationId} publicationId={publicationId} />, "论文详情", departed ? profile : publications);
   } else if (bookId) {
-    page = <BookDetailPage key={bookId} bookId={bookId} />;
+    view = businessPage(<BookDetailPage key={bookId} bookId={bookId} />, "著作详情", departed ? profile : books);
   } else if (pathname === "/evidence") {
-    page = <EvidencePage />;
-  } else if (session.access === "departed_read_only" || pathname === "/profile") {
-    page = <MyProfilePage />;
+    view = businessPage(<EvidencePage />, "个人科研佐证");
+  } else if (departed || pathname === profile.href) {
+    view = businessPage(<MyProfilePage />, profile.label);
   } else if (personMatch) {
-    page = <PersonDetailPage key={personMatch[1]} personId={personMatch[1]} />;
-  } else if (directionMatch || pathname === "/directions") {
-    page = <DirectionsPage key={directionMatch?.[1] ?? "list"} directionId={directionMatch?.[1]} />;
-  } else if (pathname === "/books") {
-    page = <BooksPage />;
-  } else if (pathname === "/publications") {
-    page = <PublicationsPage />;
+    view = businessPage(<PersonDetailPage key={personMatch[1]} personId={personMatch[1]} />, "成员档案", people);
+  } else if (directionMatch) {
+    view = businessPage(<DirectionsPage key={directionMatch[1]} directionId={directionMatch[1]} />, "方向详情", directions);
+  } else if (pathname === directions.href) {
+    view = businessPage(<DirectionsPage key="list" />, directions.label);
+  } else if (pathname === books.href) {
+    view = businessPage(<BooksPage />, books.label);
+  } else if (pathname === publications.href) {
+    view = businessPage(<PublicationsPage />, publications.label);
   } else if (projectMatch) {
-    page = <ProjectDetailPage key={projectMatch[1]} projectId={projectMatch[1]} />;
-  } else if (pathname === "/projects") {
-    page = <ProjectsPage />;
+    view = businessPage(<ProjectDetailPage key={projectMatch[1]} projectId={projectMatch[1]} />, "项目详情", projects);
+  } else if (pathname === projects.href) {
+    view = businessPage(<ProjectsPage />, projects.label);
   } else if (venueMatch) {
-    page = <VenueDetailPage key={venueMatch[1]} venueId={venueMatch[1]} />;
-  } else if (pathname === "/venues") {
-    page = <VenuesPage />;
+    view = businessPage(<VenueDetailPage key={venueMatch[1]} venueId={venueMatch[1]} />, "载体详情", venues);
+  } else if (pathname === venues.href) {
+    view = businessPage(<VenuesPage />, venues.label);
   } else if (wikiMatch) {
-    page = <WikiPage key={wikiMatch[1]} pageId={wikiMatch[1]} />;
-  } else if (pathname === "/wiki" || pathname === "/wiki/pages") {
-    page = <WikiDirectory />;
+    view = businessPage(<WikiPage key={wikiMatch[1]} pageId={wikiMatch[1]} />, "页面详情", wiki);
+  } else if (pathname === wiki.href || pathname === "/wiki/pages") {
+    view = businessPage(<WikiDirectory />, wiki.label);
   } else if (taskMatch) {
-    page = <TaskDetailPage key={taskMatch[1]} taskId={taskMatch[1]} />;
-  } else if (pathname === "/tasks") {
-    page = <TasksPage />;
+    view = businessPage(<TaskDetailPage key={taskMatch[1]} taskId={taskMatch[1]} />, "任务详情", tasks);
+  } else if (pathname === tasks.href) {
+    view = businessPage(<TasksPage />, tasks.label);
   } else if (pathname === "/notifications") {
-    page = <NotificationsPage />;
+    view = businessPage(<NotificationsPage />, "个人通知");
   } else if (presentationMatch) {
-    page = <PresentationDetailPage presentationId={presentationMatch[1]} />;
+    view = businessPage(<PresentationDetailPage key={presentationMatch[1]} presentationId={presentationMatch[1]} />, "汇报材料", meetings);
   } else if (meetingMatch) {
-    page = <MeetingDetailPage meetingId={meetingMatch[1]} />;
+    view = businessPage(<MeetingDetailPage key={meetingMatch[1]} meetingId={meetingMatch[1]} />, "组会详情", meetings);
   } else if (pathname === "/meeting-stats") {
-    page = <MeetingStatsPage />;
-  } else if (pathname === "/meetings") {
-    page = <MeetingsPage />;
+    view = businessPage(<MeetingStatsPage />, "汇报统计");
+  } else if (pathname === meetings.href) {
+    view = businessPage(<MeetingsPage />, meetings.label);
   }
 
   const accessKey = [
     session.effective.accountId,
     session.effective.kind,
+    session.effective.inGroup,
     session.access,
     ...session.effective.roles,
   ].join(":");
-  return <AppShell key={accessKey}><SwitchBanner />{page}</AppShell>;
+  return (
+    <RouteBreadcrumbs key={accessKey} pathname={pathname} items={view.items}>
+      <AppShell><SwitchBanner />{view.page}</AppShell>
+    </RouteBreadcrumbs>
+  );
 }

@@ -76,6 +76,16 @@ body,
   overflow-wrap: anywhere;
 }
 
+@media (max-width: 480px) {
+  .lt-app-header.mt-layout-header {
+    padding-inline: var(--mt-space-8, 8px);
+  }
+
+  .lt-app-account .lt-app-account-name {
+    display: none;
+  }
+}
+
 .lt-sha-footer {
   display: flex;
   flex-direction: column;

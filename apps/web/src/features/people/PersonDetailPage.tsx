@@ -31,6 +31,7 @@ import { InvitationPanel } from "./InvitationPanel";
 import { ThesisRecord } from "./ThesisRecord";
 import { PersonEditorDialog } from "./PersonEditorDialog";
 import { StudentActivity } from "./StudentActivity";
+import { useDetailBreadcrumb } from "../../route-breadcrumbs";
 
 export function PersonDetailPage({ personId }: { personId: string }) {
   const { session, refreshSession } = useSession();
@@ -100,9 +101,9 @@ export function PersonDetailPage({ personId }: { personId: string }) {
   }
 
   const showActions = Boolean(person && !loading && person.id === personId);
+  useDetailBreadcrumb(showActions ? person?.name : undefined);
   return (
     <PageLayout title={showActions ? person?.name : "成员档案"} bordered={false}
-      topbar={<Link href="/people">成员名册</Link>}
       actions={showActions && (
         <div className="lt-row">
           {person?.actions.includes("edit_person") && (

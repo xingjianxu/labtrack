@@ -1,7 +1,6 @@
 import * as React from "react";
 import {
   Alert,
-  Breadcrumb,
   Button,
   Card,
   ConfirmDialog,
@@ -34,6 +33,7 @@ import {
   type PresentationKind,
 } from "../../api";
 import { navigate } from "../../router";
+import { useDetailBreadcrumb } from "../../route-breadcrumbs";
 
 const PRESENTATION_KIND_OPTIONS: Array<{ value: PresentationKind; label: string }> = [
   { value: "work", label: PRESENTATION_KIND_LABELS.work },
@@ -311,6 +311,8 @@ export function MeetingDetailPage({ meetingId }: { meetingId: string }) {
     [members],
   );
 
+  useDetailBreadcrumb(!loading && !error && meeting ? meeting.title : undefined);
+
   if (loading) {
     return (
       <PageLayout title="组会详情" bordered={false}>
@@ -322,12 +324,7 @@ export function MeetingDetailPage({ meetingId }: { meetingId: string }) {
   if (error || !meeting) {
     return (
       <PageLayout title="组会详情" bordered={false}>
-        <div className="lt-stack">
-          <Alert tone="error" title={error ?? "组会不存在"} />
-          <Button variant="outline" onClick={() => navigate("/meetings")}>
-            返回组会列表
-          </Button>
-        </div>
+        <Alert tone="error" title={error ?? "组会不存在"} />
       </PageLayout>
     );
   }
@@ -345,21 +342,6 @@ export function MeetingDetailPage({ meetingId }: { meetingId: string }) {
         </div>
       }
       bordered={false}
-      topbar={
-        <Breadcrumb
-          items={[
-            {
-              label: "组会",
-              href: "/meetings",
-              onClick: (e) => {
-                e.preventDefault();
-                navigate("/meetings");
-              },
-            },
-            { label: meeting.title },
-          ]}
-        />
-      }
       actions={
         canManage ? (
           <div className="lt-row">
