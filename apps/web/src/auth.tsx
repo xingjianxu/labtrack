@@ -63,21 +63,18 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
 
   const refreshRuntime = React.useCallback(async () => {
     const [versionRes, healthRes] = await Promise.all([
-      api.GET("/api/version"),
-      api.GET("/api/health"),
+      api.GET("/api/version").catch(() => undefined),
+      api.GET("/api/health").catch(() => undefined),
     ]);
     setRuntime({
-      sha: versionRes.data?.sha ?? healthRes.data?.sha ?? null,
-      healthy: healthRes.data?.status === "ok",
+      sha: versionRes?.data?.sha ?? healthRes?.data?.sha ?? null,
+      healthy: healthRes?.data?.status === "ok",
     });
   }, []);
 
   React.useEffect(() => {
     let active = true;
-    const runtimeCheck = refreshRuntime().catch(() => {
-      if (active) setRuntime({ sha: null, healthy: false });
-    });
-    Promise.all([refreshSession(), runtimeCheck]).finally(() => {
+    Promise.all([refreshSession(), refreshRuntime()]).finally(() => {
       if (active) setLoading(false);
     });
     return () => {
