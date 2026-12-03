@@ -3,6 +3,7 @@ import * as React from "react";
 import {
   Alert,
   Button,
+  DataTable,
   Dialog,
   Empty,
   Form,
@@ -10,11 +11,11 @@ import {
   Link,
   PageLayout,
   Select,
-  Spinner,
   Switch,
-  Table,
   Tag,
   Text,
+  Toolbar,
+  type DataTableColumn,
   useToast,
 } from "@bixlab/mtone";
 import {
@@ -46,6 +47,8 @@ export function PeoplePage() {
   const [people, setPeople] = React.useState<PersonView[]>([]);
   const [filters, setFilters] = React.useState<PeopleQuery>({});
   const [query, setQuery] = React.useState<PeopleQuery>({});
+  const [page, setPage] = React.useState(1);
+  const [reloadCount, reloadPeople] = React.useReducer((count: number) => count + 1, 0);
   const [advisors, setAdvisors] = React.useState<PersonView[]>([]);
   const [directions, setDirections] = React.useState<Direction[]>([]);
   const [filterError, setFilterError] = React.useState<string>();
@@ -66,26 +69,28 @@ export function PeoplePage() {
   const [roleError, setRoleError] = React.useState<string | null>(null);
   const [roleBusy, setRoleBusy] = React.useState<RoleName | null>(null);
 
-  const loadPeople = React.useCallback(async (signal?: AbortSignal) => {
-    setLoading(true);
-    setError(null);
-    try {
-      const res = await listPeople({ query, signal });
-      if (signal?.aborted) return;
-      if (res.data) setPeople(res.data);
-      else setError(errorMessage(res.error, "无法读取成员列表"));
-    } catch {
-      if (!signal?.aborted) setError("无法读取成员列表");
-    } finally {
-      if (!signal?.aborted) setLoading(false);
-    }
-  }, [query]);
-
   React.useEffect(() => {
     const controller = new AbortController();
-    void loadPeople(controller.signal);
+    const { signal } = controller;
+
+    async function loadPeople() {
+      setLoading(true);
+      setError(null);
+      try {
+        const res = await listPeople({ query, signal });
+        if (signal.aborted) return;
+        if (res.data) setPeople(res.data);
+        else setError(errorMessage(res.error, "无法读取成员列表"));
+      } catch {
+        if (!signal.aborted) setError("无法读取成员列表");
+      } finally {
+        if (!signal.aborted) setLoading(false);
+      }
+    }
+
+    void loadPeople();
     return () => controller.abort();
-  }, [loadPeople]);
+  }, [query, reloadCount]);
 
   React.useEffect(() => {
     const controller = new AbortController();
@@ -107,11 +112,22 @@ export function PeoplePage() {
 
   const advisorNames = new Map(advisors.map(({ id, name }) => [id, name]));
   const directionNames = new Map(directions.map(({ id, name }) => [id, name]));
-  const showPrivateColumns = people.some((p) => p.private !== undefined);
-  const showAccountColumns = people.some((p) => p.account !== undefined);
+  const hasQuery = Object.values(query).some((value) => value !== undefined);
+  const hasDraft = Object.values(filters).some((value) => value !== undefined && value !== "");
 
   function filter<K extends keyof PeopleQuery>(key: K, value: PeopleQuery[K]) {
     setFilters((prior) => ({ ...prior, [key]: value }));
+  }
+
+  function applyFilters(next: PeopleQuery) {
+    setLoading(true);
+    setPage(1);
+    setQuery(next);
+  }
+
+  function resetFilters() {
+    setFilters({});
+    applyFilters({});
   }
 
   const handleOpenAccount = async (e: React.FormEvent) => {
@@ -135,10 +151,10 @@ export function PeoplePage() {
       if (res.data) {
         setSetupResult({ setupUrl: res.data.setupUrl, expiresAt: res.data.expiresAt });
         toast.success({ title: "账号已开通" });
-        await loadPeople();
+        reloadPeople();
       } else {
         if (errorCode(res.error) === "STALE_VERSION") {
-          await loadPeople();
+          reloadPeople();
         }
         setOpenError(errorMessage(res.error, "开户失败"));
       }
@@ -172,10 +188,11 @@ export function PeoplePage() {
       if (res.data) {
         const updatedAccount = res.data as NonNullable<PersonView["account"]>;
         setRoleTarget((prev) => (prev ? { ...prev, account: updatedAccount } : null));
-        await Promise.all([loadPeople(), refreshSession()]);
+        reloadPeople();
+        await refreshSession();
       } else {
         if (errorCode(res.error) === "STALE_VERSION") {
-          await loadPeople();
+          reloadPeople();
         }
         setRoleError(errorMessage(res.error, "更新角色失败"));
       }
@@ -183,6 +200,106 @@ export function PeoplePage() {
       setRoleBusy(null);
     }
   };
+
+  const columns: DataTableColumn<PersonView>[] = [
+    {
+      key: "name",
+      title: "姓名",
+      render: (_, person) => (
+        <>
+          <div className="lt-row">
+            <Link href={`/people/${person.id}`}>{person.name}</Link>
+            <Text muted code>{person.id.slice(0, 8)}</Text>
+          </div>
+          {person.affiliation && <Text muted>{person.affiliation}</Text>}
+        </>
+      ),
+    },
+    { key: "kind", title: "类别", render: (_, person) => KIND_LABELS[person.kind] },
+    {
+      key: "status",
+      title: "状态",
+      render: (_, person) => person.kind === "external" ? "—" : (
+        <Tag tone={person.inGroup ? "success" : "neutral"}>
+          {person.inGroup ? "在组" : "已离组"}
+        </Tag>
+      ),
+    },
+    {
+      key: "advisor",
+      title: "指导导师",
+      render: (_, person) => (person.advisorId && advisorNames.get(person.advisorId)) || "—",
+    },
+    {
+      key: "direction",
+      title: "研究方向",
+      render: (_, person) => {
+        const name = person.directionId && directionNames.get(person.directionId);
+        return name ? <Link href={`/directions/${person.directionId}`}>{name}</Link> : "—";
+      },
+    },
+    {
+      key: "degree",
+      title: "学位 / 入学",
+      render: (_, person) => [person.degree ? DEGREE_LABELS[person.degree] : null, person.enrollmentMonth]
+        .filter(Boolean).join(" · ") || "—",
+    },
+  ];
+  if (people.some((person) => person.private !== undefined)) {
+    columns.push(
+      { key: "email", title: "登录邮箱", render: (_, person) => person.private?.loginEmail ?? "—" },
+      { key: "studentNumber", title: "学号", render: (_, person) => person.private?.studentNumber ?? "—" },
+      { key: "phone", title: "手机号", render: (_, person) => person.private?.phone ?? "—" },
+      { key: "homeAddress", title: "家庭住址", render: (_, person) => person.private?.homeAddress ?? "—" },
+    );
+  }
+  if (people.some((person) => person.account !== undefined)) {
+    columns.push(
+      {
+        key: "account",
+        title: "账号与角色",
+        render: (_, person) => person.account ? (
+          <div className="lt-row">
+            <Tag tone={person.account.enabled === false ? "neutral" : "processing"}>
+              {person.account.enabled === false ? "已禁用" : "已开户"}
+            </Tag>
+            {person.account.roles.map((role) => <Tag key={role} tone="info">{ROLE_LABELS[role]}</Tag>)}
+          </div>
+        ) : <Text muted>未开户</Text>,
+      },
+      {
+        key: "actions",
+        title: "操作",
+        render: (_, person) => (
+          <div className="lt-row">
+            {person.actions.includes("open_account") && (
+              <Button size="sm" variant="outline" onClick={() => {
+                setOpenTarget(person);
+                setAccountEmail("");
+                setOpenError(null);
+                setSetupResult(null);
+              }}>
+                开户
+              </Button>
+            )}
+            {person.account && (
+              <Button size="sm" variant="outline" onClick={() => navigate(`/people/${person.id}/account`)}>
+                账号管理
+              </Button>
+            )}
+            {person.actions.includes("manage_roles") && (
+              <Button size="sm" variant="outline" onClick={() => {
+                setRoleTarget(person);
+                setRoleError(null);
+              }}>
+                角色
+              </Button>
+            )}
+          </div>
+        ),
+      },
+    );
+  }
 
   return (
     <PageLayout
@@ -198,158 +315,62 @@ export function PeoplePage() {
       )}
     >
       <div className="lt-stack">
-        <Form className="lt-row" onSubmit={(event) => {
-          event.preventDefault();
-          setQuery({ ...filters, name: filters.name?.trim() || undefined });
-        }}>
-          <Input aria-label="按姓名筛选" placeholder="按姓名筛选" value={filters.name ?? ""}
-            onChange={(event) => filter("name", event.target.value)} />
-          <Select label="类别" placeholder="类别" options={PERSON_KINDS} clearable
-            value={filters.kind ?? null} onValueChange={(value) => filter("kind", (value ?? undefined) as PersonKind | undefined)} />
-          <Select label="在组状态" placeholder="在组状态" clearable
-            options={[{ value: "true", label: "在组" }, { value: "false", label: "离组 / 外部" }]}
-            value={filters.inGroup === undefined ? null : String(filters.inGroup)}
-            onValueChange={(value) => filter("inGroup", value === null ? undefined : value === "true")} />
-          <Select label="学位" placeholder="学位" options={DEGREES} clearable
-            value={filters.degree ?? null} onValueChange={(value) => filter("degree", (value ?? undefined) as DegreeName | undefined)} />
-          <Select label="指导导师" placeholder="指导导师" clearable searchable
-            options={advisors.map(({ id, name }) => ({ value: id, label: `${name} · ${id.slice(0, 8)}` }))}
-            value={filters.advisorId ?? null} onValueChange={(value) => filter("advisorId", value ?? undefined)} />
-          <Select label="研究方向" placeholder="研究方向" clearable searchable
-            options={directions.map(({ id, name }) => ({ value: id, label: name }))}
-            value={filters.directionId ?? null} onValueChange={(value) => filter("directionId", value ?? undefined)} />
-          <Button type="submit" variant="outline">筛选</Button>
-          {Object.values(query).some((value) => value !== undefined) && (
-            <Button variant="ghost" onClick={() => { setFilters({}); setQuery({}); }}>重置</Button>
-          )}
-        </Form>
         {filterError && <Alert tone="error" title={filterError} />}
         {error && <Alert tone="error" title={error} />}
-        {loading ? (
-          <Spinner label="加载成员" />
-        ) : people.length === 0 ? (
-          <Empty title="暂无成员档案" />
-        ) : (
-          <div className="lt-table-wrap">
-            <Table bordered highlightOnHover>
-              <thead>
-                <tr>
-                  <th>姓名</th>
-                  <th>类别</th>
-                  <th>状态</th>
-                  <th>指导导师</th>
-                  <th>研究方向</th>
-                  <th>学位 / 入学</th>
-                  {showPrivateColumns && (
-                    <>
-                      <th>登录邮箱</th>
-                      <th>学号</th>
-                      <th>手机号</th>
-                      <th>家庭住址</th>
-                    </>
-                  )}
-                  {showAccountColumns && (
-                    <>
-                      <th>账号与角色</th>
-                      <th>操作</th>
-                    </>
-                  )}
-                </tr>
-              </thead>
-              <tbody>
-                {people.map((person) => (
-                  <tr key={person.id}>
-                    <td>
-                      <div className="lt-row">
-                        <Link href={`/people/${person.id}`}>{person.name}</Link>
-                        <Text muted code>
-                          {person.id.slice(0, 8)}
-                        </Text>
-                      </div>
-                      {person.affiliation && <Text muted>{person.affiliation}</Text>}
-                    </td>
-                    <td>{KIND_LABELS[person.kind]}</td>
-                    <td>
-                      {person.kind === "external" ? "—" : (
-                        <Tag tone={person.inGroup ? "success" : "neutral"}>
-                          {person.inGroup ? "在组" : "已离组"}
-                        </Tag>
-                      )}
-                    </td>
-                    <td>{person.advisorId ? (advisorNames.get(person.advisorId) ?? "—") : "—"}</td>
-                    <td>{person.directionId && directionNames.has(person.directionId) ? (
-                      <Link href={`/directions/${person.directionId}`}>{directionNames.get(person.directionId)}</Link>
-                    ) : "—"}</td>
-                    <td>
-                      {[person.degree ? DEGREE_LABELS[person.degree] : null, person.enrollmentMonth]
-                        .filter(Boolean)
-                        .join(" · ") || "—"}
-                    </td>
-                    {showPrivateColumns && (
-                      <>
-                        <td>{person.private?.loginEmail ?? "—"}</td>
-                        <td>{person.private?.studentNumber ?? "—"}</td>
-                        <td>{person.private?.phone ?? "—"}</td>
-                        <td>{person.private?.homeAddress ?? "—"}</td>
-                      </>
-                    )}
-                    {showAccountColumns && (
-                      <>
-                        <td>
-                          {person.account ? (
-                            <div className="lt-row">
-                              <Tag tone={person.account.enabled === false ? "neutral" : "processing"}>{person.account.enabled === false ? "已禁用" : "已开户"}</Tag>
-                              {person.account.roles.map((r) => (
-                                <Tag key={r} tone="info">
-                                  {ROLE_LABELS[r]}
-                                </Tag>
-                              ))}
-                            </div>
-                          ) : (
-                            <Text muted>未开户</Text>
-                          )}
-                        </td>
-                        <td>
-                          <div className="lt-row">
-                            {person.actions.includes("open_account") && (
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                onClick={() => {
-                                  setOpenTarget(person);
-                                  setAccountEmail("");
-                                  setOpenError(null);
-                                  setSetupResult(null);
-                                }}
-                              >
-                                开户
-                              </Button>
-                            )}
-                            {person.account && (
-                              <Button size="sm" variant="outline" onClick={() => navigate(`/people/${person.id}/account`)}>账号管理</Button>
-                            )}
-                            {person.actions.includes("manage_roles") && (
-                              <Button
-                                size="sm"
-                                variant="outline"
-                                onClick={() => {
-                                  setRoleTarget(person);
-                                  setRoleError(null);
-                                }}
-                              >
-                                角色
-                              </Button>
-                            )}
-                          </div>
-                        </td>
-                      </>
-                    )}
-                  </tr>
-                ))}
-              </tbody>
-            </Table>
-          </div>
-        )}
+        <DataTable
+          rowKey="id"
+          dataSource={loading || error ? [] : people}
+          columns={columns}
+          scroll={{ x: "max-content" }}
+          loading={{ spinning: loading, tip: "加载成员" }}
+          empty={loading || error ? "" : <Empty title={hasQuery ? "没有符合筛选条件的成员" : "暂无成员档案"} />}
+          pagination={{
+            current: page,
+            defaultPageSize: 20,
+            showSizeChanger: true,
+            pageSizeOptions: [10, 20, 50, 100],
+            onPageChange: setPage,
+            disabled: loading,
+          }}
+          toolbar={
+            <Form onSubmit={(event) => {
+              event.preventDefault();
+              applyFilters({ ...filters, name: filters.name?.trim() || undefined });
+            }}>
+              <Toolbar
+                aria-label="成员筛选"
+                search={
+                  <Input aria-label="按姓名筛选" placeholder="按姓名筛选" value={filters.name ?? ""}
+                    onChange={(event) => filter("name", event.target.value)} />
+                }
+                start={
+                  <>
+                    <Select label="类别" placeholder="类别" options={PERSON_KINDS} clearable
+                      value={filters.kind ?? null} onValueChange={(value) => filter("kind", (value ?? undefined) as PersonKind | undefined)} />
+                    <Select label="在组状态" placeholder="在组状态" clearable
+                      options={[{ value: "true", label: "在组" }, { value: "false", label: "离组 / 外部" }]}
+                      value={filters.inGroup === undefined ? null : String(filters.inGroup)}
+                      onValueChange={(value) => filter("inGroup", value === null ? undefined : value === "true")} />
+                    <Select label="学位" placeholder="学位" options={DEGREES} clearable
+                      value={filters.degree ?? null} onValueChange={(value) => filter("degree", (value ?? undefined) as DegreeName | undefined)} />
+                    <Select label="指导导师" placeholder="指导导师" clearable searchable
+                      options={advisors.map(({ id, name }) => ({ value: id, label: `${name} · ${id.slice(0, 8)}` }))}
+                      value={filters.advisorId ?? null} onValueChange={(value) => filter("advisorId", value ?? undefined)} />
+                    <Select label="研究方向" placeholder="研究方向" clearable searchable
+                      options={directions.map(({ id, name }) => ({ value: id, label: name }))}
+                      value={filters.directionId ?? null} onValueChange={(value) => filter("directionId", value ?? undefined)} />
+                  </>
+                }
+                end={
+                  <>
+                    {(hasQuery || hasDraft) && <Button variant="ghost" onClick={resetFilters}>重置</Button>}
+                    <Button type="submit" variant="solid" tone="accent">筛选</Button>
+                  </>
+                }
+              />
+            </Form>
+          }
+        />
       </div>
 
       {createOpen && (
@@ -357,8 +378,7 @@ export function PeoplePage() {
           setCreateOpen(false);
           if (person.kind === "advisor") setAdvisors((prior) => [...prior, person]);
           toast.success({ title: "人员档案已创建" });
-          setFilters({});
-          setQuery({});
+          resetFilters();
         }} />
       )}
 
