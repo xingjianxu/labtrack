@@ -231,6 +231,7 @@ export function WikiDirectoryPanel({
             <Tree
               label="团队 Wiki 目录"
               directory
+              expandIconOnHover
               expandAction={false}
               items={items}
               selectedKeys={activePageId ? [activePageId] : []}

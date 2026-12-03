@@ -234,6 +234,45 @@ test("团队 Wiki 采用无内边距 SplitterLayout 左右分栏，默认打开�
     }
   });
 
+  await test.step("目录图标在悬停或键盘聚焦时切换为展开箭头", async () => {
+    const parentRow = tree.getByRole("treeitem", { name: /实验室仪器规程/ });
+    const childRow = tree.getByRole("treeitem", { name: /激光器安全操作/ });
+    const expander = parentRow.locator(".mt-tree-icon-swap");
+    const folderIcon = expander.locator(".mt-tree-icon-swap-node");
+    const expandIcon = expander.locator(".mt-tree-icon-swap-toggle");
+    const search = page.getByRole("textbox", { name: "搜索 Wiki" });
+
+    await search.hover();
+    await expect(folderIcon).toHaveCSS("opacity", "1");
+    await expect(expandIcon).toHaveCSS("opacity", "0");
+    await parentRow.hover();
+    await expect(folderIcon).toHaveCSS("opacity", "0");
+    await expect(expandIcon).toHaveCSS("opacity", "1");
+
+    await expander.click();
+    await expect(parentRow).toHaveAttribute("aria-expanded", "false");
+    await expect(childRow).toHaveCount(0);
+    await expect(page).toHaveURL(childUrl);
+    await expander.click();
+    await expect(parentRow).toHaveAttribute("aria-expanded", "true");
+    await expect(childRow).toBeVisible();
+
+    await search.hover();
+    await parentRow.press("ArrowLeft");
+    await expect(parentRow).toHaveAttribute("aria-expanded", "false");
+    await expect(expandIcon).toHaveCSS("opacity", "1");
+    await parentRow.press("ArrowRight");
+    await expect(parentRow).toHaveAttribute("aria-expanded", "true");
+    await expect(childRow.locator(".mt-tree-icon svg")).toBeVisible();
+    await expect(childRow.locator(".mt-tree-icon-swap")).toHaveCount(0);
+
+    await parentRow.getByText("实验室仪器规程", { exact: true }).click();
+    await expect(page).toHaveURL(parentUrl);
+    await expect(parentRow).toHaveAttribute("aria-expanded", "true");
+    await childRow.getByText("激光器安全操作", { exact: true }).click();
+    await expect(page).toHaveURL(childUrl);
+  });
+
   await test.step("7. 正文全文搜索（含摘要）并无刷新切换右侧页面，清空恢复目录树", async () => {
     const searchInput = page.getByRole("textbox", { name: "搜索 Wiki" });
     await searchInput.fill("光谱仪校准步骤");
