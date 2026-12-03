@@ -12,7 +12,7 @@
 | `apps/web/src/features/` | 按用户任务组织 React 页面与表单。mtone 提供导航、表格、对话框和状态反馈。汇报正文、会议纪要、进度日志、Wiki 正文使用 mtone-blockeditor；题目、评分、审批意见为结构化字段。 |
 | `migrations/`、`tests/`、`tools/` | SQLx 前向迁移、业务与契约测试、隔离测试数据库及部署工具。涉及同一迁移序号、全局入口或锁文件时由协调者串行集成。 |
 
-**前端依赖与组件边界。** 从 npm 安装发布包并提交本项目的 pnpm 锁文件。已核对的一组发布版本是 `@bixlab/mtone@3.0.0` 和 `@bixlab/mtone-blockeditor@1.1.2`，两者均声明 React 和 React DOM 的 peer 范围为 `^19.2.0`。在 Web 入口挂载 `MtoneProvider` 并导入 `@bixlab/mtone/styles.css`。使用编辑器的页面另从 `@bixlab/mtone-blockeditor` 导入 `BlockEditor` 及其样式文件 `styles.css`。**通用 UI 组件统一复用 `@bixlab/mtone` 与 `@bixlab/mtone-blockeditor`，尽量不要在本仓库自行封装或手写通用类型组件**；如确有通用组件或通用交互能力缺口，应先向 `https://github.com/xingjianxu/mtone/issues` 提 GitHub Issue，由组件库侧补齐并发布后再在本仓库消费，本仓库只实现业务编排与页面组装。
+**前端依赖与组件边界。** 从 npm 安装发布包并提交本项目的 pnpm 锁文件。已核对的一组发布版本是 `@bixlab/mtone@3.0.1` 和 `@bixlab/mtone-blockeditor@1.1.2`，两者均声明 React 和 React DOM 的 peer 范围为 `^19.2.0`。在 Web 入口挂载 `MtoneProvider` 并导入 `@bixlab/mtone/styles.css`。使用编辑器的页面另从 `@bixlab/mtone-blockeditor` 导入 `BlockEditor` 及其样式文件 `styles.css`。**通用 UI 组件统一复用 `@bixlab/mtone` 与 `@bixlab/mtone-blockeditor`，尽量不要在本仓库自行封装或手写通用类型组件**；如确有通用组件或通用交互能力缺口，应先向 `https://github.com/xingjianxu/mtone/issues` 提 GitHub Issue，由组件库侧补齐并发布后再在本仓库消费，本仓库只实现业务编排与页面组装。
 
 已登录业务页面由 `apps/web/src/app-shell.tsx` 组合 mtone `AdminLayout`，以当前会话的有效身份确定可折叠侧栏的分组与二级业务导航，并在顶栏右侧账号菜单中集中承载个人账号与在组管理员的系统管理入口。`App` 在选择业务页面时确定面包屑和可访问的上级，侧栏页面入口与对应面包屑共用 `apps/web/src/navigation-routes.tsx` 的名称、地址与图标。详情页复用已授权的记录数据补充标题与所属记录。全局 `AdminLayout.Header` 从 mtone `BreadcrumbProvider` 读取路径。登录、设密、首次改密和资料补齐由 `App` 路由到独立页面。
 

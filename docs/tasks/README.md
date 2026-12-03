@@ -83,3 +83,4 @@
 | #90 | <a id="breadcrumb-icon-alignment"></a>[对齐顶栏成员名册面包屑的图标与文字](90.md) | Bug | 开发 |
 | #93 | <a id="sidebar-runtime-version"></a>[在 AdminLayout 侧栏用版本号颜色显示服务状态](93.md) | Feature | 开发 |
 | #95 | <a id="mtone-breadcrumb-icons"></a>[升级 mtone 并统一侧栏与面包屑图标](95.md) | Task | 开发 |
+| #97 | <a id="mtone-301"></a>[升级 mtone 至 3.0.1 并验证兼容性](97.md) | Task | 仅验收 |
