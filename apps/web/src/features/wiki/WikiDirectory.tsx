@@ -152,32 +152,13 @@ export function WikiDirectoryPanel({
   return (
     <div className="lt-wiki-sidebar">
       <div className="lt-wiki-sidebar-header">
-        <div className="lt-wiki-sidebar-toolbar">
-          <Input
-            aria-label="搜索 Wiki"
-            placeholder="搜索标题或正文"
-            maxLength={200}
-            value={query}
-            onChange={(e) => onQueryChange(e.target.value)}
-          />
-          {manager && (
-            <Button
-              iconOnly
-              aria-label="新建页面"
-              title="新建页面"
-              onClick={() => void onOpenCreate(null)}
-            >
-              <Icon icon={Plus} />
-            </Button>
-          )}
-        </div>
-        {manager && (
-          <Checkbox
-            label="显示已归档页面"
-            checked={archived}
-            onCheckedChange={onArchivedChange}
-          />
-        )}
+        <Input
+          aria-label="搜索 Wiki"
+          placeholder="搜索标题或正文"
+          maxLength={200}
+          value={query}
+          onChange={(e) => onQueryChange(e.target.value)}
+        />
       </div>
 
       <div className="lt-wiki-sidebar-body">
@@ -288,6 +269,16 @@ export function WikiDirectoryPanel({
           </div>
         ) : null}
       </div>
+
+      {manager && (
+        <footer className="lt-wiki-sidebar-footer">
+          <Checkbox
+            label="显示已归档页面"
+            checked={archived}
+            onCheckedChange={onArchivedChange}
+          />
+        </footer>
+      )}
     </div>
   );
 }

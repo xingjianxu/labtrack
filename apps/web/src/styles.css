@@ -194,21 +194,8 @@ body,
   flex: none;
   display: flex;
   flex-direction: column;
-  gap: 8px;
   padding: 12px;
   border-bottom: 1px solid var(--mt-border, #e9e9e7);
-}
-
-.lt-wiki-sidebar-toolbar {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  min-width: 0;
-}
-
-.lt-wiki-sidebar-toolbar > :first-child {
-  flex: 1 1 0;
-  min-width: 0;
 }
 
 .lt-wiki-sidebar-body {
@@ -216,6 +203,12 @@ body,
   min-height: 0;
   overflow: auto;
   padding: 8px 4px;
+}
+
+.lt-wiki-sidebar-footer {
+  flex: none;
+  padding: 8px 12px;
+  border-top: 1px solid var(--mt-border, #e9e9e7);
 }
 
 .lt-wiki-sidebar-status {
