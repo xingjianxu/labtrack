@@ -90,3 +90,4 @@
 | #105 | <a id="blockeditor-113"></a>[升级 mtone-blockeditor 至 1.1.3 并验证编辑器兼容性](105.md) | Task | 开发 |
 | #107 | <a id="wiki-header-actions"></a>[升级 mtone 并将 Wiki 页面操作移至顶栏](107.md) | Feature | 开发 |
 | #109 | <a id="wiki-direct-publish"></a>[Wiki 支持直接发布并修复保存与发布闪烁](109.md) | Bug | 开发 |
+| #111 | <a id="wiki-breadcrumb-titles"></a>[团队 Wiki 面包屑逐级显示页面标题](111.md) | Bug | 开发 |

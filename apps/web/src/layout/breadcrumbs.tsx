@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useLayoutEffect, useState } from "react";
+import { createContext, useCallback, useContext, useLayoutEffect, useMemo, useState } from "react";
 import type { ReactNode } from "react";
 import { BreadcrumbProvider, type BreadcrumbItem } from "@bixlab/mtone";
 import { navigate } from "../lib/navigation";
@@ -31,10 +31,10 @@ export function businessPage(page: ReactNode, current: string | BreadcrumbLabel,
 type DetailBreadcrumb = {
   pathname: string;
   title: string;
-  parent?: BreadcrumbItem;
+  parents?: readonly BreadcrumbParent[];
 };
 
-type RegisterDetail = (title: string, parent?: BreadcrumbItem) => () => void;
+type RegisterDetail = (title: string, parents?: readonly BreadcrumbParent[]) => () => void;
 const DetailBreadcrumbContext = createContext<RegisterDetail | null>(null);
 
 export function RouteBreadcrumbs({ pathname, items, children }: {
@@ -43,8 +43,8 @@ export function RouteBreadcrumbs({ pathname, items, children }: {
   children: ReactNode;
 }) {
   const [detail, setDetail] = useState<DetailBreadcrumb>();
-  const register = useCallback<RegisterDetail>((title, parent) => {
-    const entry = { pathname, title, parent };
+  const register = useCallback<RegisterDetail>((title, parents) => {
+    const entry = { pathname, title, parents };
     setDetail(entry);
     return () => setDetail(current => current === entry ? undefined : current);
   }, [pathname]);
@@ -52,7 +52,7 @@ export function RouteBreadcrumbs({ pathname, items, children }: {
   const currentItems = detail?.pathname === pathname
     ? [
       ...items.slice(0, -1),
-      ...(detail.parent ? [detail.parent] : []),
+      ...(detail.parents?.map(breadcrumbLink) ?? []),
       { ...items.at(-1), label: <span title={detail.title}>{detail.title}</span> },
     ]
     : items;
@@ -65,15 +65,20 @@ export function RouteBreadcrumbs({ pathname, items, children }: {
 }
 
 export function useDetailBreadcrumb(title?: string | null, parent?: BreadcrumbParent) {
-  const register = useContext(DetailBreadcrumbContext);
   const parentLabel = parent?.label;
   const parentHref = parent?.href;
   const parentIcon = parent?.icon;
+  const parents = useMemo(() => parentLabel && parentHref
+    ? [{ label: parentLabel, href: parentHref, icon: parentIcon }]
+    : undefined, [parentLabel, parentHref, parentIcon]);
+  useDetailBreadcrumbTrail(title, parents);
+}
+
+export function useDetailBreadcrumbTrail(title?: string | null, parents?: readonly BreadcrumbParent[]) {
+  const register = useContext(DetailBreadcrumbContext);
   useLayoutEffect(() => {
     if (register && title) {
-      return register(title, parentLabel && parentHref
-        ? breadcrumbLink({ label: parentLabel, href: parentHref, icon: parentIcon })
-        : undefined);
+      return register(title, parents);
     }
-  }, [register, title, parentLabel, parentHref, parentIcon]);
+  }, [register, title, parents]);
 }

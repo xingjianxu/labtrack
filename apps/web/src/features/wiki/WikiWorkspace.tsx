@@ -3,6 +3,7 @@ import {
   useCallback,
   useContext,
   useEffect,
+  useLayoutEffect,
   useMemo,
   useRef,
   useState,
@@ -30,6 +31,7 @@ import {
 
 type WikiWorkspaceContextValue = {
   entries: Entry[] | undefined;
+  catalog: Entry[] | undefined;
   loading: boolean;
   error: string;
   query: string;
@@ -37,7 +39,7 @@ type WikiWorkspaceContextValue = {
   manager: boolean;
   activePageId?: string;
   firstEntryId?: string;
-  refreshDirectory: () => Promise<Entry[] | undefined>;
+  refreshDirectory: () => Promise<void>;
   openCreate: (parentId?: string | null) => Promise<void>;
 };
 
@@ -63,6 +65,56 @@ function useCompactViewport(query = "(max-width: 767px)") {
   return compact;
 }
 
+function useWikiDirectory(query: string | undefined, includeArchived: boolean) {
+  const [entries, setEntries] = useState<Entry[]>();
+  const [loading, setLoading] = useState(true);
+  const [loadedKey, setLoadedKey] = useState<string>();
+  const [error, setError] = useState("");
+  const abortRef = useRef<AbortController | null>(null);
+  const filters = useRef({ query, includeArchived });
+  useLayoutEffect(() => {
+    filters.current = { query, includeArchived };
+  }, [query, includeArchived]);
+
+  const reload = useCallback(async () => {
+    abortRef.current?.abort();
+    const { query: q, includeArchived } = filters.current;
+    if (q === undefined) return;
+
+    const controller = new AbortController();
+    abortRef.current = controller;
+    setLoading(true);
+    setError("");
+    try {
+      const result = await listWikiPages({ q, includeArchived }, controller.signal);
+      if (controller.signal.aborted) return;
+      if (result.data) {
+        setEntries(result.data);
+        setLoadedKey(JSON.stringify([q, includeArchived]));
+      } else {
+        setError(errorMessage(result.error, "目录加载失败"));
+      }
+    } catch {
+      if (!controller.signal.aborted) setError("目录加载失败");
+    } finally {
+      if (!controller.signal.aborted) setLoading(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void reload();
+    return () => abortRef.current?.abort();
+  }, [query, includeArchived, reload]);
+
+  const stale = loadedKey !== JSON.stringify([query, includeArchived]);
+  return {
+    entries: stale ? undefined : entries,
+    loading: loading || (!error && stale),
+    error,
+    reload,
+  };
+}
+
 export function WikiWorkspace() {
   const { session } = useSession();
   const { pathname } = useRoute();
@@ -77,12 +129,8 @@ export function WikiWorkspace() {
         session.effective.roles.includes("admin")),
   );
 
-  const [entries, setEntries] = useState<Entry[]>();
-  const [loading, setLoading] = useState(true);
   const [query, setQuery] = useState("");
   const [archived, setArchived] = useState(false);
-  const [loadedKey, setLoadedKey] = useState<string | null>(null);
-  const [error, setError] = useState("");
 
   const [creating, setCreating] = useState(false);
   const [createError, setCreateError] = useState("");
@@ -91,65 +139,23 @@ export function WikiWorkspace() {
   const [parents, setParents] = useState<Entry[]>([]);
   const [busy, setBusy] = useState(false);
 
-  const requestSeqRef = useRef(0);
-  const abortRef = useRef<AbortController | null>(null);
   const createSeqRef = useRef(0);
 
-  const currentKey = `${query}\0${archived ? "1" : "0"}`;
+  const searchQuery = query.trim() || undefined;
+  const { entries: catalog, loading: catalogLoading, error: catalogError, reload: reloadCatalog } =
+    useWikiDirectory("", manager);
+  const { entries: matches, loading: searchLoading, error: searchError, reload: reloadSearch } =
+    useWikiDirectory(searchQuery, archived);
+  const visibleEntries = useMemo(() => {
+    if (searchQuery) return matches;
+    return archived ? catalog : catalog?.filter((entry) => entry.state !== "archived");
+  }, [searchQuery, matches, archived, catalog]);
+  const loading = searchQuery ? searchLoading : catalogLoading;
+  const error = searchQuery ? searchError : catalogError;
 
-  const loadDirectory = useCallback(
-    async (q: string, includeArchived: boolean) => {
-      abortRef.current?.abort();
-      const controller = new AbortController();
-      abortRef.current = controller;
-      const seq = ++requestSeqRef.current;
-      const key = `${q}\0${includeArchived ? "1" : "0"}`;
-      setLoading(true);
-      setError("");
-      try {
-        const result = await listWikiPages(
-          { q, includeArchived },
-          controller.signal,
-        );
-        if (controller.signal.aborted || seq !== requestSeqRef.current) {
-          return undefined;
-        }
-        if (result.data) {
-          setEntries(result.data);
-          setLoadedKey(key);
-          return result.data;
-        }
-        setError(errorMessage(result.error, "目录加载失败"));
-        return undefined;
-      } catch {
-        if (!controller.signal.aborted && seq === requestSeqRef.current) {
-          setError("目录加载失败");
-        }
-        return undefined;
-      } finally {
-        if (!controller.signal.aborted && seq === requestSeqRef.current) {
-          setLoading(false);
-        }
-      }
-    },
-    [],
-  );
-
-  useEffect(() => {
-    void loadDirectory(query, archived);
-    return () => {
-      abortRef.current?.abort();
-    };
-  }, [loadDirectory, query, archived]);
-
-  const refreshDirectory = useCallback(
-    () => loadDirectory(query, archived),
-    [loadDirectory, query, archived],
-  );
-
-  const stale = loadedKey !== currentKey;
-  const effectiveLoading = loading || (!error && stale);
-  const visibleEntries = stale ? undefined : entries;
+  const refreshDirectory = useCallback(async () => {
+    await Promise.all([reloadCatalog(), reloadSearch()]);
+  }, [reloadCatalog, reloadSearch]);
 
   const rawPageId = pathname.match(/^\/wiki\/pages\/([^/]+)\/?$/i)?.[1];
   const activePageId = useMemo(() => {
@@ -204,7 +210,7 @@ export function WikiWorkspace() {
       }
       setCreating(false);
       navigate("/wiki/pages/" + result.data.id);
-      void loadDirectory(query, archived);
+      void refreshDirectory();
     } catch (e) {
       setCreateError((e as Error).message);
     } finally {
@@ -215,7 +221,8 @@ export function WikiWorkspace() {
   const contextValue = useMemo<WikiWorkspaceContextValue>(
     () => ({
       entries: visibleEntries,
-      loading: effectiveLoading,
+      catalog,
+      loading,
       error,
       query,
       archived,
@@ -227,7 +234,8 @@ export function WikiWorkspace() {
     }),
     [
       visibleEntries,
-      effectiveLoading,
+      catalog,
+      loading,
       error,
       query,
       archived,
@@ -265,7 +273,7 @@ export function WikiWorkspace() {
         >
           <WikiDirectoryPanel
             entries={visibleEntries}
-            loading={effectiveLoading}
+            loading={loading}
             error={error}
             query={query}
             onQueryChange={setQuery}

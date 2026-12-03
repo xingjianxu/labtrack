@@ -513,3 +513,99 @@ test("Wiki 保存与直接发布保留编辑器和滚动位置", async ({ contex
   const stillPublished = await (await page.request.get(apiPath + "?view=published")).json();
   expect(stillPublished.snapshot.id).toBe(published.snapshot.id);
 });
+
+test("Wiki 面包屑逐级显示可读标题并打开上级页面", async ({ browser, context, page }) => {
+  const origin = new URL(process.env.LABTRACK_PUBLIC_URL!).origin;
+  const headers = { Origin: origin };
+  await context.addCookies([
+    { name: "labtrack_session", value: process.env.LABTRACK_BROWSER_SESSION!, url: origin },
+  ]);
+  const apiPath = (id: string) => `${origin}/api/wiki/pages/${id}`;
+  const pagePath = (id: string) => `/wiki/pages/${id}`;
+  async function create(title: string, parentId: string | null, publish = true) {
+    const created = await page.request.post(origin + "/api/wiki/pages", {
+      headers,
+      data: { title, parentId },
+    });
+    expect(created.status()).toBe(201);
+    const entry = await created.json() as { id: string; revision: number };
+    if (!publish) return entry;
+    const published = await page.request.post(apiPath(entry.id) + "/publish", {
+      headers,
+      data: { revision: entry.revision },
+    });
+    expect(published.ok()).toBe(true);
+    return await published.json() as typeof entry;
+  }
+
+  const root = await create("校准手册", null);
+  const parent = await create("光学设备", root.id);
+  const leaf = await create("偏振检查", parent.id);
+  const unpublished = await create("内部草稿", parent.id, false);
+  const revision = await page.request.put(apiPath(parent.id) + "/draft", {
+    headers,
+    data: { revision: parent.revision, title: "待修订光学设备", blocks: [] },
+  });
+  expect(revision.ok()).toBe(true);
+  const trail = page.getByRole("navigation", { name: "面包屑导航" });
+  const labels = trail.getByRole("listitem");
+
+  await page.goto(origin + pagePath(leaf.id));
+  await expect(labels).toHaveText(["团队 Wiki", "校准手册", "待修订光学设备", "偏振检查"]);
+  await expect(trail.getByRole("link", { name: "校准手册" })).toHaveAttribute("href", pagePath(root.id));
+  await expect(trail.locator('[aria-current="page"]')).toHaveText("偏振检查");
+  await page.reload();
+  await expect(labels).toHaveText(["团队 Wiki", "校准手册", "待修订光学设备", "偏振检查"]);
+
+  await trail.getByRole("link", { name: "待修订光学设备" }).click();
+  await expect(page).toHaveURL(origin + pagePath(parent.id));
+  await expect(labels).toHaveText(["团队 Wiki", "校准手册", "待修订光学设备"]);
+  await page.getByRole("textbox", { name: "搜索 Wiki" }).fill("偏振检查");
+  await page.getByRole("list", { name: "Wiki 搜索结果" }).getByRole("button", { name: "偏振检查" }).click();
+  await expect(labels).toHaveText(["团队 Wiki", "校准手册", "待修订光学设备", "偏振检查"]);
+
+  const readerContext = await browser.newContext();
+  try {
+    await readerContext.addCookies([
+      { name: "labtrack_session", value: process.env.LABTRACK_STUDENT_SESSION!, url: origin },
+    ]);
+    const reader = await readerContext.newPage();
+    const readerTrail = reader.getByRole("navigation", { name: "面包屑导航" });
+    await reader.goto(origin + pagePath(leaf.id));
+    await expect(readerTrail.getByRole("listitem")).toHaveText(["团队 Wiki", "校准手册", "光学设备", "偏振检查"]);
+    const missing = reader.waitForResponse(apiPath(unpublished.id));
+    await reader.goto(origin + pagePath(unpublished.id));
+    expect((await missing).status()).toBe(404);
+    await expect(reader.getByRole("alert")).toBeVisible();
+    await expect(readerTrail.getByRole("listitem")).toHaveText(["团队 Wiki", "页面详情"]);
+  } finally {
+    await readerContext.close();
+  }
+
+  await page.locator(".lt-wiki-main").getByRole("textbox", { name: "标题", exact: true }).fill("偏振校准");
+  const toolbar = page.getByRole("group", { name: "Wiki 页面操作" });
+  await toolbar.getByRole("button", { name: "保存草稿" }).click();
+  await expect(labels).toHaveText(["团队 Wiki", "校准手册", "待修订光学设备", "偏振校准"]);
+  await toolbar.getByRole("button", { name: "更多页面操作" }).click();
+  await page.getByRole("menuitem", { name: "移动页面" }).click();
+  const dialog = page.getByRole("dialog");
+  await dialog.getByRole("combobox", { name: "父页面" }).click();
+  await page.getByRole("option", { name: "顶层", exact: true }).click();
+  await dialog.getByRole("button", { name: "保存位置" }).click();
+  await expect(labels).toHaveText(["团队 Wiki", "偏振校准"]);
+
+  const archiveParent = await create("封存手册", null, false);
+  const archiveChild = await create("封存步骤", archiveParent.id, false);
+  for (const entry of [archiveChild, archiveParent]) {
+    const archived = await page.request.put(apiPath(entry.id) + "/archive", {
+      headers,
+      data: { revision: entry.revision },
+    });
+    expect(archived.ok()).toBe(true);
+  }
+  await page.goto(origin + pagePath(archiveChild.id));
+  await expect(labels).toHaveText(["团队 Wiki", "封存手册", "封存步骤"]);
+  await expect(page.getByRole("checkbox", { name: "显示已归档页面" })).not.toBeChecked();
+  await trail.getByRole("link", { name: "封存手册" }).click();
+  await expect(labels).toHaveText(["团队 Wiki", "封存手册"]);
+});
