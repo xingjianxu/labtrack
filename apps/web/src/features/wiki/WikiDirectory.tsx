@@ -201,7 +201,11 @@ export function WikiDirectoryPanel({
                     aria-current={
                       activePageId === entry.id ? "page" : undefined
                     }
-                    onClick={() => navigate("/wiki/pages/" + entry.id)}
+                    onClick={() => {
+                      if (entry.id !== activePageId) {
+                        navigate("/wiki/pages/" + entry.id);
+                      }
+                    }}
                   >
                     <span className="lt-wiki-search-item-head">
                       <Text strong ellipsis>

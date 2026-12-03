@@ -96,6 +96,14 @@ body,
   min-inline-size: 3rem;
 }
 
+.lt-wiki-page-status {
+  display: inline-flex;
+  gap: var(--mt-space-8, 8px);
+  font-size: 13px;
+  line-height: 1.2;
+  white-space: nowrap;
+}
+
 @media (max-width: 640px) {
   .lt-app-header.mt-layout-header {
     padding-inline: var(--mt-space-4, 4px);
@@ -118,6 +126,14 @@ body,
   .lt-app-account .lt-app-account-name,
   .lt-wiki-action-label {
     display: none;
+  }
+}
+
+@media (max-width: 480px) {
+  .lt-wiki-page-actions > .mt-toolbar-layout {
+    flex-direction: column;
+    align-items: flex-end;
+    gap: var(--mt-space-2, 2px);
   }
 }
 

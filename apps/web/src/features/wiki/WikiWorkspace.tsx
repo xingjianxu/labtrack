@@ -158,7 +158,7 @@ export function WikiWorkspace() {
     await Promise.all([reloadCatalog(), reloadSearch()]);
   }, [reloadCatalog, reloadSearch]);
 
-  const rawPageId = pathname.match(/^\/wiki\/pages\/([^/]+)\/?$/i)?.[1];
+  const rawPageId = pathname.match(/^\/wiki\/pages\/([^/]+)(?:\/edit)?\/?$/i)?.[1];
   const activePageId = useMemo(() => {
     if (!rawPageId) return undefined;
     const lowered = rawPageId.toLowerCase();
