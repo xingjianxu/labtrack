@@ -1,8 +1,18 @@
 packages:
   - apps/*
   - packages/*
-allowBuilds:
-  core-js: false
+registries:
+  https://registry.npmjs.org/:
+    scopes: ["@bixlab"]
 minimumReleaseAgeExclude:
-  - '@bixlab/mtone@3.2.0'
+  - '@bixlab/mtone@3.2.1'
   - '@bixlab/mtone-blockeditor@1.2.0'
+  - '@redocly/cli@2.87.0'
+  - lucide-react@1.87.0
+# The schema generator needs the TypeScript 5 JavaScript API. Use TypeScript 7 for tsc.
+packageExtensions:
+  openapi-typescript@7.13.0:
+    dependencies:
+      typescript: 5.9.3
+overrides:
+  'openapi-typescript@7.13.0>typescript:peer': '-'
