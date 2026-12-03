@@ -34,6 +34,9 @@ test("团队 Wiki 采用无内边距 SplitterLayout 左右分栏，默认打开�
   const splitter = page.locator(".lt-wiki-splitter");
   const separator = splitter.locator("> .mt-splitter-separator");
   const trail = page.getByRole("navigation", { name: "面包屑导航" });
+  const sidebar = page.locator(".lt-wiki-sidebar");
+  const sidebarFooter = sidebar.locator("footer");
+  const archiveFilter = sidebarFooter.getByRole("checkbox", { name: "显示已归档页面" });
   const tree = page.getByRole("tree", { name: "团队 Wiki 目录" });
   const header = page.locator(".lt-app-header");
   const toolbar = header.getByRole("group", { name: "Wiki 页面操作" });
@@ -64,6 +67,25 @@ test("团队 Wiki 采用无内边距 SplitterLayout 左右分栏，默认打开�
     });
     expect(wikiPadding).toEqual(["0px", "0px", "0px", "0px"]);
 
+    await expect(archiveFilter).toBeVisible();
+    await expect(archiveFilter).not.toBeChecked();
+    await expect(sidebar.getByRole("button", { name: "新建页面", exact: true })).toHaveCount(0);
+    const search = sidebar.getByRole("textbox", { name: "搜索 Wiki" });
+    await expect(search).toBeVisible();
+    const searchWidth = await search.evaluate((el) => {
+      const header = el.closest(".lt-wiki-sidebar-header")!;
+      const style = getComputedStyle(header);
+      return {
+        actual: el.getBoundingClientRect().width,
+        available: header.clientWidth - parseFloat(style.paddingLeft) - parseFloat(style.paddingRight),
+      };
+    });
+    expect(searchWidth.actual).toBeCloseTo(searchWidth.available);
+    const footerBottom = await sidebarFooter.evaluate((el) =>
+      el.getBoundingClientRect().bottom - el.parentElement!.getBoundingClientRect().bottom,
+    );
+    expect(footerBottom).toBeCloseTo(0);
+
     await expect(toolbar).toHaveCount(0);
     await expect(splitter).toHaveAttribute("data-orientation", "horizontal");
     await expect(separator).toBeVisible();
@@ -77,7 +99,7 @@ test("团队 Wiki 采用无内边距 SplitterLayout 左右分栏，默认打开�
   let parentUrl = "";
   await test.step("3. 新建父页面并验证目录树选中与面包屑", async () => {
     await page
-      .locator(".lt-wiki-sidebar")
+      .locator(".lt-wiki-main")
       .getByRole("button", { name: "新建页面", exact: true })
       .click();
     const dialog = page.getByRole("dialog");
@@ -378,9 +400,7 @@ test("团队 Wiki 采用无内边距 SplitterLayout 左右分栏，默认打开�
       expect(bannerPadding).toEqual(["0px", "0px", "0px", "0px"]);
       await expect(tree.getByText("实验室仪器规程", { exact: true })).toBeVisible();
       await expect(tree.getByText("激光器安全操作", { exact: true })).toHaveCount(0);
-      await expect(
-        page.locator(".lt-wiki-sidebar").getByRole("button", { name: "新建页面" }),
-      ).toHaveCount(0);
+      await expect(sidebarFooter).toHaveCount(0);
       await expect(toolbar).toHaveCount(0);
       await expect(editorFrame).toContainText(bodyText);
       await expect(editorFrame.locator("[contenteditable='true']")).toHaveCount(0);
@@ -432,7 +452,7 @@ test("团队 Wiki 采用无内边距 SplitterLayout 左右分栏，默认打开�
     await expect(publish).toHaveCount(0);
     await expect(tree.getByText("激光器安全操作", { exact: true })).toHaveCount(0);
 
-    await page.getByRole("checkbox", { name: "显示已归档页面" }).click();
+    await archiveFilter.click();
     await expect(tree.getByText("激光器安全操作", { exact: true })).toBeVisible();
     await expect(tree.getByText("已归档", { exact: true })).toBeVisible();
     await page.goto(childUrl + "/edit");
@@ -526,8 +546,7 @@ test("团队 Wiki 采用无内边距 SplitterLayout 左右分栏，默认打开�
       ).toBeVisible();
       await expect(
         studentPage
-          .locator(".lt-wiki-sidebar")
-          .getByRole("button", { name: "新建页面" }),
+          .locator(".lt-wiki-sidebar footer"),
       ).toHaveCount(0);
       await expect(
         studentPage.getByRole("group", { name: "Wiki 页面操作" }),
