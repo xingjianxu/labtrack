@@ -325,6 +325,11 @@ test("团队 Wiki 采用无内边距 SplitterLayout 左右分栏，默认打开�
     await expect.poll(async () => (await dirPanel.boundingBox())?.width ?? 999).toBeLessThan(10);
     await page.keyboard.press("Enter");
     await expect.poll(async () => (await dirPanel.boundingBox())?.width ?? 0).toBeGreaterThan(180);
+    // The splitter saves the restored layout on the next animation frame.
+    await expect.poll(() => page.evaluate(() => {
+      const layout = localStorage.getItem("mtone:layout:v1:splitter:labtrack-wiki-splitter");
+      return layout === null ? undefined : JSON.parse(layout).panels[0].collapsed;
+    })).toBe(false);
   });
 
   await test.step("8.5 管理员切换学生身份横幅与只读视图", async () => {
