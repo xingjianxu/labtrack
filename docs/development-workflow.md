@@ -53,6 +53,31 @@ git -C "$tree" rev-parse HEAD
 
 首张运行基础卡在本仓库建立测试、构建和部署入口，登记所需工具、配置、命令及首次实测结果。入口建立后，按卡范围跑 Rust 格式、Clippy、单元／SQLx 集成、契约样例校验及客户端重生成、Web 类型／组件／构建、关键浏览器场景，记录实际命令、输出、运行 ID 与未覆盖项。纯文档卡复核本库内的链接和锚点、规则与验收场景、任务索引及 `git diff --check`。禁止向共享开发数据库写入测试或演示数据。共享开发环境仅做只读验证，涉及数据写入、并发、失败注入、回退或清理的验证使用 `tools/test-run` 分配的隔离测试环境。
 
+<a id="web-route-workflow"></a>
+### 开发与验证 Web 路由
+
+新增页面时，把 URL 入口放在 `apps/web/src/routes/`，把页面、表单和可复用的读取请求放在 `apps/web/src/features/` 对应业务域。以项目台账为例，列表入口复用栏目名称和图标，详情入口用 `Route.useParams()` 取得 `projectId` 并传给页面，列表与详情的数据读取都在成果域的 `queries.ts`。[列表入口](../apps/web/src/routes/projects.index.tsx) · [详情入口](../apps/web/src/routes/projects.$projectId.tsx) · [业务页面](../apps/web/src/features/results/ProjectsPage.tsx) · [项目查询](../apps/web/src/features/results/queries.ts)
+
+在路由的 `staticData` 中声明面包屑标题和可访问的上级。需要按身份限制入口时，使用 `access` 标记，由根路由结合当前会话处理跳转或权限提示。新增侧栏栏目时，在布局里登记名称、地址和图标，并让侧栏与面包屑引用同一项。[根路由](../apps/web/src/routes/__root.tsx) · [栏目定义](../apps/web/src/layout/navigation-routes.tsx) · [侧栏布局](../apps/web/src/layout/AppShell.tsx)
+
+新增、重命名或删除路由文件后，从仓库根目录执行以下命令。Vite 插件生成 `apps/web/src/routeTree.gen.ts`，将其与路由源文件一起提交。`pnpm web:check` 运行访问规则测试和 TypeScript 检查。
+
+```bash
+pnpm install --frozen-lockfile
+pnpm --filter @labtrack/web exec vite build
+pnpm web:check
+```
+
+验证会话跳转、深链接或历史导航时，构建当前版本并在隔离实例运行浏览器用例。Playwright 使用已安装的 Chromium，也可用环境变量 `LABTRACK_CHROMIUM` 指定宿主 Chromium 可执行文件。[浏览器用例](../apps/web/tests/navigation.spec.ts)
+
+```bash
+tools/build-release
+set -a
+source /data/labtrack/test.env
+set +a
+tools/test-run tools/test-web-routes
+```
+
 ### 宿主运行命令
 
 宿主提供 Git、Bash、Python 3、Rust/Cargo、Node.js、pnpm、PostgreSQL 客户端、curl、ss 和 process-compose。pcwrap 由仓库的 pnpm 锁文件安装。宿主版本见[运行环境](architecture.md#dev-entry)。
