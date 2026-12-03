@@ -87,3 +87,4 @@
 | #99 | <a id="web-file-routes"></a>[按业务模块迁移 Web 文件路由与页面入口](99.md) | Task | 开发 |
 | #101 | <a id="web-route-guide"></a>[补齐 Web 文件路由的日常开发与验证文档](101.md) | Task | 无 |
 | #103 | <a id="wiki-splitter-layout"></a>[团队 Wiki 采用无内边距 SplitterLayout 左右分栏（左目录树、右页面）](103.md) | Feature | 开发 |
+| #105 | <a id="blockeditor-113"></a>[升级 mtone-blockeditor 至 1.1.3 并验证编辑器兼容性](105.md) | Task | 开发 |
