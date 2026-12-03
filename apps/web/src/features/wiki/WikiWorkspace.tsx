@@ -146,10 +146,10 @@ export function WikiWorkspace() {
   const { entries: catalog, loading: catalogLoading, error: catalogError, reload: reloadCatalog } =
     useWikiDirectory("", manager, directoryView);
   const { entries: matches, loading: searchLoading, error: searchError, reload: reloadSearch } =
-    useWikiDirectory(searchQuery, archived);
+    useWikiDirectory(searchQuery, manager, directoryView);
   const visibleEntries = useMemo(() => {
-    if (searchQuery) return matches;
-    return archived ? catalog : catalog?.filter((entry) => entry.state !== "archived");
+    const entries = searchQuery ? matches : catalog;
+    return archived ? entries : entries?.filter((entry) => entry.state !== "archived");
   }, [searchQuery, matches, archived, catalog]);
   const loading = searchQuery ? searchLoading : catalogLoading;
   const error = searchQuery ? searchError : catalogError;

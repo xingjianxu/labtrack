@@ -839,3 +839,94 @@ test("Wiki 面包屑逐级显示可读标题并打开上级页面", async ({ bro
   await trail.getByRole("link", { name: "封存手册" }).click();
   await expect(labels).toHaveText(["团队 Wiki", "封存手册"]);
 });
+
+test("Wiki 归档筛选更新时保留侧栏页脚和列表滚动位置", async ({ context, page }) => {
+  const origin = new URL(process.env.LABTRACK_PUBLIC_URL!).origin;
+  const apiPath = origin + "/api/wiki/pages";
+  const headers = { Origin: origin };
+  await context.addCookies([
+    { name: "labtrack_session", value: process.env.LABTRACK_BROWSER_SESSION!, url: origin },
+  ]);
+
+  const titles = Array.from({ length: 25 }, (_, i) => `归档筛选示例 ${i + 1}`);
+  let firstId = "";
+  for (const title of titles) {
+    const created = await page.request.post(apiPath, { headers, data: { title } });
+    expect(created.status()).toBe(201);
+    const { id, revision } = await created.json();
+    firstId ||= id;
+    if (title === titles.at(-1)) {
+      const archived = await page.request.put(`${apiPath}/${id}/archive`, {
+        headers,
+        data: { revision },
+      });
+      expect(archived.ok()).toBe(true);
+    }
+  }
+
+  const sidebar = page.locator(".lt-wiki-sidebar");
+  const body = sidebar.locator(".lt-wiki-sidebar-body");
+  const footer = sidebar.locator("footer");
+  const archiveFilter = footer.getByRole("checkbox", { name: "显示已归档页面" });
+  const tree = sidebar.getByRole("tree", { name: "团队 Wiki 目录" });
+  const archivedTitle = titles.at(-1)!;
+
+  for (const width of [1280, 320]) {
+    await page.setViewportSize({ width, height: 640 });
+    await page.goto(origin + "/wiki/pages/" + firstId);
+    await expect(tree.getByText(titles[0], { exact: true })).toBeVisible();
+    await expect(archiveFilter).toBeInViewport({ ratio: 1 });
+    const footerPosition = await footer.boundingBox();
+    const scrollTop = await body.evaluate((el) => {
+      el.scrollTop = 80;
+      return el.scrollTop;
+    });
+    expect(scrollTop).toBeGreaterThan(0);
+
+    await archiveFilter.click();
+    await expect(tree.getByText(archivedTitle, { exact: true })).toBeVisible();
+    expect(await footer.boundingBox()).toEqual(footerPosition);
+    expect(await body.evaluate((el) => el.scrollTop)).toBe(scrollTop);
+
+    await archiveFilter.click();
+    await expect(tree.getByText(archivedTitle, { exact: true })).toHaveCount(0);
+    expect(await footer.boundingBox()).toEqual(footerPosition);
+    expect(await body.evaluate((el) => el.scrollTop)).toBe(scrollTop);
+  }
+
+  await sidebar.getByRole("textbox", { name: "搜索 Wiki" }).fill("归档筛选示例");
+  const results = sidebar.getByRole("list", { name: "Wiki 搜索结果" });
+  await expect(results.getByRole("button", { name: titles[0], exact: true })).toBeVisible();
+  const footerPosition = await footer.boundingBox();
+  const scrollTop = await body.evaluate((el) => {
+    el.scrollTop = 80;
+    return el.scrollTop;
+  });
+  expect(scrollTop).toBeGreaterThan(0);
+
+  const releaseResponse = Promise.withResolvers<void>();
+  await page.route(
+    (url) => url.pathname === "/api/wiki/pages" && url.searchParams.has("q"),
+    async (route) => {
+      await releaseResponse.promise;
+      await route.continue();
+    },
+  );
+
+  const archivedResult = results.getByRole("button", { name: new RegExp(archivedTitle) });
+  try {
+    await archiveFilter.click();
+    await expect(archivedResult).toBeVisible();
+    expect(await body.evaluate((el) => el.scrollTop)).toBe(scrollTop);
+    expect(await footer.boundingBox()).toEqual(footerPosition);
+
+    await archiveFilter.click();
+    await expect(archivedResult).toHaveCount(0);
+    await expect(results.getByRole("button", { name: titles[0], exact: true })).toBeVisible();
+    expect(await body.evaluate((el) => el.scrollTop)).toBe(scrollTop);
+    expect(await footer.boundingBox()).toEqual(footerPosition);
+  } finally {
+    releaseResponse.resolve();
+    await page.unrouteAll({ behavior: "wait" });
+  }
+});
