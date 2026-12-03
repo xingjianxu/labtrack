@@ -11,11 +11,26 @@ binary = Path("bin/labtrack-server").resolve(strict=True)
 
 with meetings["running"](binary, origin):
     admin, _ = meetings["bootstrap_admin"](binary, origin)
+    student_person = admin.request("POST", "people", {"name": "测试学生", "kind": "student"}, status=201)
+    student_client, _ = meetings["setup_account"](
+        admin,
+        origin,
+        student_person["id"],
+        student_person["version"],
+        "student-route@example.test",
+        complete_student=True,
+    )
     cookie, = admin.cookies
+    student_cookie, = student_client.cookies
     subprocess.run(
         ["pnpm", "--filter", "@labtrack/web", "exec", "playwright", "test",
-         "tests/navigation.spec.ts", "--workers=1", "--reporter=list",
+         "tests/navigation.spec.ts", "tests/wiki.spec.ts", "--workers=1", "--reporter=list",
          "--output", str(Path(os.environ["LABTRACK_OUTPUT_DIR"]) / "browser-results")],
-        env={**os.environ, "LABTRACK_BROWSER_SESSION": cookie.value},
+        env={
+            **os.environ,
+            "LABTRACK_BROWSER_SESSION": cookie.value,
+            "LABTRACK_STUDENT_PERSON_ID": student_person["id"],
+            "LABTRACK_STUDENT_SESSION": student_cookie.value,
+        },
         check=True,
     )

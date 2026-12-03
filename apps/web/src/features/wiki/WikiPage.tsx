@@ -20,6 +20,7 @@ import type { components } from "@labtrack/api-client";
 import { api, errorMessage, originHeader, uploadOwnedFile } from "../../lib/api";
 import { navigate } from "../../lib/navigation";
 import { states, type Entry } from "./WikiDirectory";
+import { useWikiWorkspace } from "./WikiWorkspace";
 import { useDetailBreadcrumb } from "../../layout/breadcrumbs";
 
 type S = components["schemas"];
@@ -27,6 +28,7 @@ type Page = S["EditorPage"] | S["ReaderPage"];
 type Panel = "published" | "history" | "placement" | "delete";
 
 export function WikiPage({ pageId }: { pageId: string }) {
+  const workspace = useWikiWorkspace();
   const [page, setPage] = useState<Page>();
   const [title, setTitle] = useState("");
   const [blocks, setBlocks] = useState<BlockEditorBlock[] | null>(null);
@@ -84,6 +86,7 @@ export function WikiPage({ pageId }: { pageId: string }) {
       throw new Error(errorMessage(result.error, "页面更新失败"));
     apply(result.data);
     setNotice(message);
+    void workspace?.refreshDirectory();
   }
   async function mutate(
     action:
@@ -162,7 +165,8 @@ export function WikiPage({ pageId }: { pageId: string }) {
           });
           if (!result.response.ok)
             throw new Error(errorMessage(result.error, "删除失败"));
-          navigate("/wiki");
+          await workspace?.refreshDirectory();
+          navigate("/wiki", { replace: true });
           break;
         }
       }
@@ -211,6 +215,7 @@ export function WikiPage({ pageId }: { pageId: string }) {
   const formError = error && <Alert tone="error" title={error} />;
   return (
     <PageLayout
+      bordered={false}
       title={page.snapshot.title}
     >
       <div className="lt-stack">

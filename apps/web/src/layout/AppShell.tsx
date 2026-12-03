@@ -45,7 +45,13 @@ function useAutoExpand(active: boolean, defaultOpen = true) {
   return [expanded, setExpanded] as const;
 }
 
-export function AppShell({ children }: { children: ReactNode }) {
+export function AppShell({
+  children,
+  flushContent = false,
+}: {
+  children: ReactNode;
+  flushContent?: boolean;
+}) {
   const { session, runtime, logout } = useSession();
   const { pathname } = useRoute();
   const toast = useToast();
@@ -328,7 +334,9 @@ export function AppShell({ children }: { children: ReactNode }) {
             />
           )}
         />
-        <AdminLayout.Content>{children}</AdminLayout.Content>
+        <AdminLayout.Content className={flushContent ? "lt-app-content--flush" : undefined}>
+          {children}
+        </AdminLayout.Content>
       </AdminLayout>
     </AdminLayout>
   );

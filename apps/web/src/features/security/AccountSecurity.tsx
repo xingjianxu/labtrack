@@ -24,7 +24,7 @@ export function SwitchBanner() {
     }
   }
   return (
-    <div className="lt-row" role="status">
+    <div className="lt-row lt-switch-banner" role="status">
       <Text strong>
         {invalidSwitch
           ? "当前代办身份已失效"

@@ -23,6 +23,7 @@ import { Route as PasswordRouteImport } from './routes/password'
 import { Route as ProfileRouteImport } from './routes/profile'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as SetPasswordRouteImport } from './routes/set-password'
+import { Route as WikiRouteImport } from './routes/wiki'
 import { Route as BackupsIndexRouteImport } from './routes/backups.index'
 import { Route as BooksIndexRouteImport } from './routes/books.index'
 import { Route as BooksBookIdRouteImport } from './routes/books.$bookId'
@@ -118,6 +119,11 @@ const SetPasswordRoute = SetPasswordRouteImport.update({
   path: '/set-password',
   getParentRoute: () => rootRouteImport,
 } as any)
+const WikiRoute = WikiRouteImport.update({
+  id: '/wiki',
+  path: '/wiki',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const BackupsIndexRoute = BackupsIndexRouteImport.update({
   id: '/backups/',
   path: '/backups/',
@@ -211,9 +217,9 @@ const VenuesVenueIdRoute = VenuesVenueIdRouteImport.update({
   getParentRoute: () => rootRouteImport,
 } as any)
 const WikiIndexRoute = WikiIndexRouteImport.update({
-  id: '/wiki/',
-  path: '/wiki/',
-  getParentRoute: () => rootRouteImport,
+  id: '/',
+  path: '/',
+  getParentRoute: () => WikiRoute,
 } as any)
 const BackupsJobsJobIdRoute = BackupsJobsJobIdRouteImport.update({
   id: '/backups/jobs/$jobId',
@@ -231,14 +237,14 @@ const PeoplePersonIdAccountRoute = PeoplePersonIdAccountRouteImport.update({
   getParentRoute: () => rootRouteImport,
 } as any)
 const WikiPagesIndexRoute = WikiPagesIndexRouteImport.update({
-  id: '/wiki/pages/',
-  path: '/wiki/pages/',
-  getParentRoute: () => rootRouteImport,
+  id: '/pages/',
+  path: '/pages/',
+  getParentRoute: () => WikiRoute,
 } as any)
 const WikiPagesPageIdRoute = WikiPagesPageIdRouteImport.update({
-  id: '/wiki/pages/$pageId',
-  path: '/wiki/pages/$pageId',
-  getParentRoute: () => rootRouteImport,
+  id: '/pages/$pageId',
+  path: '/pages/$pageId',
+  getParentRoute: () => WikiRoute,
 } as any)
 
 export interface FileRoutesByFullPath {
@@ -256,6 +262,7 @@ export interface FileRoutesByFullPath {
   '/profile': typeof ProfileRoute
   '/reset-password': typeof ResetPasswordRoute
   '/set-password': typeof SetPasswordRoute
+  '/wiki': typeof WikiRouteWithChildren
   '/books/$bookId': typeof BooksBookIdRoute
   '/directions/$directionId': typeof DirectionsDirectionIdRoute
   '/meetings/$meetingId': typeof MeetingsMeetingIdRoute
@@ -337,6 +344,7 @@ export interface FileRoutesById {
   '/profile': typeof ProfileRoute
   '/reset-password': typeof ResetPasswordRoute
   '/set-password': typeof SetPasswordRoute
+  '/wiki': typeof WikiRouteWithChildren
   '/books/$bookId': typeof BooksBookIdRoute
   '/directions/$directionId': typeof DirectionsDirectionIdRoute
   '/meetings/$meetingId': typeof MeetingsMeetingIdRoute
@@ -379,6 +387,7 @@ export interface FileRouteTypes {
     | '/profile'
     | '/reset-password'
     | '/set-password'
+    | '/wiki'
     | '/books/$bookId'
     | '/directions/$directionId'
     | '/meetings/$meetingId'
@@ -459,6 +468,7 @@ export interface FileRouteTypes {
     | '/profile'
     | '/reset-password'
     | '/set-password'
+    | '/wiki'
     | '/books/$bookId'
     | '/directions/$directionId'
     | '/meetings/$meetingId'
@@ -500,6 +510,7 @@ export interface RootRouteChildren {
   ProfileRoute: typeof ProfileRoute
   ResetPasswordRoute: typeof ResetPasswordRoute
   SetPasswordRoute: typeof SetPasswordRoute
+  WikiRoute: typeof WikiRouteWithChildren
   BooksBookIdRoute: typeof BooksBookIdRoute
   DirectionsDirectionIdRoute: typeof DirectionsDirectionIdRoute
   MeetingsMeetingIdRoute: typeof MeetingsMeetingIdRoute
@@ -518,12 +529,9 @@ export interface RootRouteChildren {
   PublicationsIndexRoute: typeof PublicationsIndexRoute
   TasksIndexRoute: typeof TasksIndexRoute
   VenuesIndexRoute: typeof VenuesIndexRoute
-  WikiIndexRoute: typeof WikiIndexRoute
   BackupsJobsJobIdRoute: typeof BackupsJobsJobIdRoute
   PeoplePersonIdAccountRoute: typeof PeoplePersonIdAccountRoute
-  WikiPagesPageIdRoute: typeof WikiPagesPageIdRoute
   PeoplePersonIdIndexRoute: typeof PeoplePersonIdIndexRoute
-  WikiPagesIndexRoute: typeof WikiPagesIndexRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -624,6 +632,13 @@ declare module '@tanstack/react-router' {
       path: '/set-password'
       fullPath: '/set-password'
       preLoaderRoute: typeof SetPasswordRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/wiki': {
+      id: '/wiki'
+      path: '/wiki'
+      fullPath: '/wiki'
+      preLoaderRoute: typeof WikiRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/backups/': {
@@ -754,10 +769,10 @@ declare module '@tanstack/react-router' {
     }
     '/wiki/': {
       id: '/wiki/'
-      path: '/wiki'
+      path: '/'
       fullPath: '/wiki/'
       preLoaderRoute: typeof WikiIndexRouteImport
-      parentRoute: typeof rootRouteImport
+      parentRoute: typeof WikiRoute
     }
     '/backups/jobs/$jobId': {
       id: '/backups/jobs/$jobId'
@@ -782,20 +797,34 @@ declare module '@tanstack/react-router' {
     }
     '/wiki/pages/': {
       id: '/wiki/pages/'
-      path: '/wiki/pages'
+      path: '/pages'
       fullPath: '/wiki/pages/'
       preLoaderRoute: typeof WikiPagesIndexRouteImport
-      parentRoute: typeof rootRouteImport
+      parentRoute: typeof WikiRoute
     }
     '/wiki/pages/$pageId': {
       id: '/wiki/pages/$pageId'
-      path: '/wiki/pages/$pageId'
+      path: '/pages/$pageId'
       fullPath: '/wiki/pages/$pageId'
       preLoaderRoute: typeof WikiPagesPageIdRouteImport
-      parentRoute: typeof rootRouteImport
+      parentRoute: typeof WikiRoute
     }
   }
 }
+
+interface WikiRouteChildren {
+  WikiIndexRoute: typeof WikiIndexRoute
+  WikiPagesPageIdRoute: typeof WikiPagesPageIdRoute
+  WikiPagesIndexRoute: typeof WikiPagesIndexRoute
+}
+
+const WikiRouteChildren: WikiRouteChildren = {
+  WikiIndexRoute: WikiIndexRoute,
+  WikiPagesPageIdRoute: WikiPagesPageIdRoute,
+  WikiPagesIndexRoute: WikiPagesIndexRoute,
+}
+
+const WikiRouteWithChildren = WikiRoute._addFileChildren(WikiRouteChildren)
 
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
@@ -812,6 +841,7 @@ const rootRouteChildren: RootRouteChildren = {
   ProfileRoute: ProfileRoute,
   ResetPasswordRoute: ResetPasswordRoute,
   SetPasswordRoute: SetPasswordRoute,
+  WikiRoute: WikiRouteWithChildren,
   BooksBookIdRoute: BooksBookIdRoute,
   DirectionsDirectionIdRoute: DirectionsDirectionIdRoute,
   MeetingsMeetingIdRoute: MeetingsMeetingIdRoute,
@@ -830,12 +860,9 @@ const rootRouteChildren: RootRouteChildren = {
   PublicationsIndexRoute: PublicationsIndexRoute,
   TasksIndexRoute: TasksIndexRoute,
   VenuesIndexRoute: VenuesIndexRoute,
-  WikiIndexRoute: WikiIndexRoute,
   BackupsJobsJobIdRoute: BackupsJobsJobIdRoute,
   PeoplePersonIdAccountRoute: PeoplePersonIdAccountRoute,
-  WikiPagesPageIdRoute: WikiPagesPageIdRoute,
   PeoplePersonIdIndexRoute: PeoplePersonIdIndexRoute,
-  WikiPagesIndexRoute: WikiPagesIndexRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

@@ -7,6 +7,7 @@ type Parent = { label: string; href: string; icon?: BreadcrumbItem["icon"] };
 declare module "@tanstack/react-router" {
   interface StaticDataRouteOption {
     access?: RouteAccess;
+    flushContent?: boolean;
     title?: string | Pick<Parent, "label" | "icon">;
     parent?: Parent | ((session: SessionInfo) => Parent | undefined);
   }
