@@ -38,6 +38,7 @@ export function WikiPage({ pageId }: { pageId: string }) {
   const [page, setPage] = useState<Page>();
   const [title, setTitle] = useState("");
   const [blocks, setBlocks] = useState<BlockEditorBlock[] | null>(null);
+  const [restoredSnapshotId, setRestoredSnapshotId] = useState<string>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const [panel, setPanel] = useState<Panel | null>(null);
@@ -48,10 +49,12 @@ export function WikiPage({ pageId }: { pageId: string }) {
   const [before, setBefore] = useState<string | null>(null);
   const params = { path: { pageId }, header: originHeader() };
 
-  function apply(next: Page) {
+  function apply(next: Page, submittedBlocks?: BlockEditorBlock[] | null) {
     setPage(next);
     setTitle(next.snapshot.title);
-    setBlocks(null);
+    setBlocks((current) =>
+      submittedBlocks === undefined || current === submittedBlocks ? null : current,
+    );
     setPanel(null);
     setSnapshot(undefined);
   }
@@ -87,13 +90,16 @@ export function WikiPage({ pageId }: { pageId: string }) {
   function updated(
     result: { data?: S["EditorPage"]; error?: unknown },
     message: string,
+    submittedBlocks?: BlockEditorBlock[] | null,
   ) {
     if (!result.data)
       throw new Error(errorMessage(result.error, "页面更新失败"));
-    apply(result.data);
+    apply(result.data, submittedBlocks);
     toast.success({ title: message });
     void workspace?.refreshDirectory();
+    return result.data;
   }
+  const dirty = !!draft && (title !== draft.snapshot.title || blocks !== null);
   async function mutate(
     action:
       | "save"
@@ -104,26 +110,29 @@ export function WikiPage({ pageId }: { pageId: string }) {
       | "move"
       | "delete",
   ) {
-    if (!draft) return;
+    if (!draft || busy) return;
     const body = { revision: draft.revision };
+    const content = { ...body, title, blocks: blocks ?? draft.snapshot.blocks };
     await run(async () => {
       switch (action) {
         case "save":
           updated(
             await api.PUT("/api/wiki/pages/{pageId}/draft", {
               params,
-              body: { ...body, title, blocks: blocks ?? draft.snapshot.blocks },
+              body: content,
             }),
             "草稿已保存",
+            blocks,
           );
           break;
         case "publish":
           updated(
             await api.POST("/api/wiki/pages/{pageId}/publish", {
               params,
-              body,
+              body: dirty ? content : body,
             }),
             "页面已发布",
+            blocks,
           );
           break;
         case "archive":
@@ -141,8 +150,8 @@ export function WikiPage({ pageId }: { pageId: string }) {
           );
           break;
         case "restore":
-          if (snapshot)
-            updated(
+          if (snapshot) {
+            const next = updated(
               await api.POST(
                 "/api/wiki/pages/{pageId}/versions/{versionId}/restore",
                 {
@@ -155,6 +164,8 @@ export function WikiPage({ pageId }: { pageId: string }) {
               ),
               "历史版本已恢复到草稿",
             );
+            setRestoredSnapshotId(next.snapshot.id);
+          }
           break;
         case "move":
           updated(
@@ -217,7 +228,6 @@ export function WikiPage({ pageId }: { pageId: string }) {
     ) : (
       <Spinner label="加载 Wiki 页面" />
     );
-  const dirty = !!draft && (title !== draft.snapshot.title || blocks !== null);
   const formError = error && <Alert tone="error" title={error} />;
   return (
     <PageLayout
@@ -248,7 +258,7 @@ export function WikiPage({ pageId }: { pageId: string }) {
                       icon={<Send />}
                       variant="solid"
                       tone="accent"
-                      disabled={busy || dirty}
+                      disabled={busy || !title.trim()}
                       onClick={() => mutate("publish")}
                     >
                       <span className="lt-wiki-action-label">发布</span>
@@ -318,29 +328,31 @@ export function WikiPage({ pageId }: { pageId: string }) {
           <Form.Item label="标题">
             <Input
               aria-label="标题"
-              disabled={busy}
+              readOnly={busy}
               maxLength={200}
               value={title}
               onChange={(e) => setTitle(e.target.value)}
             />
           </Form.Item>
         )}
-        <BlockEditor
-          documentKey={page.snapshot.id}
-          initialContent={page.snapshot.blocks as BlockEditorInput[]}
-          label="Wiki 正文"
-          locale="zh"
-          readOnly={!editable || busy}
-          onChange={editable ? setBlocks : undefined}
-          uploadFile={
-            editable
-              ? async (file) =>
-                  "/api/files/" +
-                  (await uploadOwnedFile("wiki-page", pageId, "resource", file))
-                    .id
-              : undefined
-          }
-        />
+        <div inert={editable && busy} aria-busy={editable && busy}>
+          <BlockEditor
+            documentKey={(restoredSnapshotId ?? pageId) + ":" + editable}
+            initialContent={page.snapshot.blocks as BlockEditorInput[]}
+            label="Wiki 正文"
+            locale="zh"
+            readOnly={!editable}
+            onChange={editable ? setBlocks : undefined}
+            uploadFile={
+              editable
+                ? async (file) =>
+                    "/api/files/" +
+                    (await uploadOwnedFile("wiki-page", pageId, "resource", file))
+                      .id
+                : undefined
+            }
+          />
+        </div>
         {page.snapshot.attachments.map((file) => (
           <a key={file.id} href={"/api/files/" + file.id}>
             {file.filename}

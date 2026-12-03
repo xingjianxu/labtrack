@@ -2238,8 +2238,8 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * 导师或管理员将当前编辑稿显式发布
-         * @description 原子切换已发表指针、目录标题、搜索内容与附件资格。归档页须先取消归档，子页发表须有可见的已发表父页。
+         * 导师或管理员发布当前编辑内容或已保存的草稿
+         * @description 提供 title 和 blocks 时校验并保存当前编辑内容，在同一事务发布。仅提交 revision 时发布已保存草稿。原子更新读者可见的目录、搜索和附件资格。归档页须先取消归档，子页发表须有可见的已发表父页。
          */
         post: operations["publishWikiDraft"];
         delete?: never;
@@ -9679,13 +9679,12 @@ export interface operations {
         };
         requestBody: {
             content: {
-                /**
-                 * @example {
-                 *       "revision": 2
-                 *     }
-                 */
                 "application/json": {
                     revision: components["schemas"]["Revision"];
+                } | {
+                    revision: components["schemas"]["Revision"];
+                    title: string;
+                    blocks: components["schemas"]["BlockDocument"];
                 };
             };
         };

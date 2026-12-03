@@ -136,7 +136,7 @@ test("团队 Wiki 采用无内边距 SplitterLayout 左右分栏，默认打开�
     await expect(page.getByRole("menuitem", { name: "删除块", exact: true })).toBeVisible();
     await page.keyboard.press("Escape");
 
-    await expect(publish).toBeDisabled();
+    await expect(publish).toBeEnabled();
     await page.setViewportSize({ width: 1280, height: 240 });
     const wikiMain = page.locator(".lt-wiki-main");
     await wikiMain.evaluate((panel) => {
@@ -338,7 +338,7 @@ test("团队 Wiki 采用无内边距 SplitterLayout 左右分栏，默认打开�
     await page.setViewportSize({ width: 320, height: 800 });
     await expect(saveDraft).toBeInViewport({ ratio: 1 });
     await expect(publish).toBeInViewport({ ratio: 1 });
-    await expect(publish).toBeDisabled();
+    await expect(publish).toBeEnabled();
     await more.click();
     await expect(wikiAction("移动页面")).toBeDisabled();
     await expect(wikiAction("删除页面")).toBeDisabled();
@@ -399,4 +399,117 @@ test("团队 Wiki 采用无内边距 SplitterLayout 左右分栏，默认打开�
       page.locator(".lt-wiki-main").getByText("暂无页面", { exact: true }),
     ).toBeVisible();
   });
+});
+
+test("Wiki 保存与直接发布保留编辑器和滚动位置", async ({ context, page }) => {
+  const origin = new URL(process.env.LABTRACK_PUBLIC_URL!).origin;
+  const headers = { Origin: origin };
+  await context.addCookies([
+    { name: "labtrack_session", value: process.env.LABTRACK_BROWSER_SESSION!, url: origin },
+  ]);
+  await page.setViewportSize({ width: 1280, height: 600 });
+  const created = await page.request.post(origin + "/api/wiki/pages", {
+    headers,
+    data: { title: "编辑器回归" },
+  });
+  expect(created.status()).toBe(201);
+  const { id, revision } = await created.json();
+  const apiPath = origin + "/api/wiki/pages/" + id;
+  const seeded = await page.request.put(apiPath + "/draft", {
+    headers,
+    data: {
+      revision,
+      title: "历史正文快照",
+      blocks: [
+        { type: "paragraph", content: "发布前正文" },
+        { type: "codeBlock", props: { language: "javascript" }, content: "let stable = true;" },
+        ...Array.from({ length: 24 }, (_, index) => ({ type: "paragraph", content: "滚动标记 " + index })),
+      ],
+    },
+  });
+  expect(seeded.ok()).toBe(true);
+
+  await page.goto(origin + "/wiki/pages/" + id);
+  const main = page.locator(".lt-wiki-main");
+  const editor = main.locator(".mt-block-editor");
+  const code = editor.locator(".mt-block-editor-code-source");
+  const title = main.getByRole("textbox", { name: "标题", exact: true });
+  const toolbar = page.getByRole("group", { name: "Wiki 页面操作" });
+  const save = toolbar.getByRole("button", { name: "保存草稿", exact: true });
+  const publish = toolbar.getByRole("button", { name: "发布", exact: true });
+  await expect(code).toBeVisible();
+
+  async function checkStableAction(
+    action: "draft" | "publish",
+    button: typeof save,
+    confirmation: string,
+  ) {
+    const previousEditor = await editor.elementHandle();
+    const scroll = await main.evaluate((element) => {
+      element.scrollTop = 320;
+      return element.scrollTop;
+    });
+    expect(scroll).toBeGreaterThan(0);
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => { release = resolve; });
+    const url = apiPath + "/" + action;
+    await page.route(url, async (route) => {
+      await gate;
+      await route.continue();
+    }, { times: 1 });
+    const sent = page.waitForRequest(url);
+    try {
+      await button.click();
+      await sent;
+      await expect(save).toBeDisabled();
+      await expect(publish).toBeDisabled();
+      await expect(code).toBeVisible({ timeout: 1_000 });
+      expect(await main.evaluate((element) => element.scrollTop)).toBe(scroll);
+    } finally {
+      release();
+    }
+    await expect(page.getByText(confirmation, { exact: true })).toBeVisible();
+    expect(await editor.evaluate((current, previous) => current === previous, previousEditor)).toBe(true);
+    expect(await main.evaluate((element) => element.scrollTop)).toBe(scroll);
+  }
+
+  await title.fill("仅保存草稿");
+  await checkStableAction("draft", save, "草稿已保存");
+  await title.fill("直接发布标题");
+  await editor.getByText("发布前正文", { exact: true }).click();
+  await page.keyboard.press("End");
+  await page.keyboard.insertText("，当前修改");
+  await expect(publish).toBeEnabled();
+  await checkStableAction("publish", publish, "页面已发布");
+
+  const published = await (await page.request.get(apiPath + "?view=published")).json();
+  expect(published.snapshot.title).toBe("直接发布标题");
+  expect(JSON.stringify(published.snapshot.blocks[0].content)).toContain("，当前修改");
+
+  const latestDraft = await (await page.request.get(apiPath)).json();
+  const concurrent = await page.request.put(apiPath + "/draft", {
+    headers,
+    data: { revision: latestDraft.revision, title: "其他会话的草稿", blocks: published.snapshot.blocks },
+  });
+  expect(concurrent.ok()).toBe(true);
+  await title.fill("冲突时保留此标题");
+  await editor.getByText("发布前正文，当前修改", { exact: true }).click();
+  await page.keyboard.press("End");
+  await page.keyboard.insertText("，冲突时保留");
+  await publish.click();
+  await expect(page.getByText("记录已更新，请刷新", { exact: true })).toBeVisible();
+  await expect(title).toHaveValue("冲突时保留此标题");
+  await expect(editor.getByText("发布前正文，当前修改，冲突时保留", { exact: true })).toBeVisible();
+  await expect(publish).toBeEnabled();
+
+  await page.reload();
+  await toolbar.getByRole("button", { name: "更多页面操作" }).click();
+  await page.getByRole("menuitem", { name: "版本历史", exact: true }).click();
+  const history = page.getByRole("dialog", { name: "版本历史" });
+  await history.getByRole("button", { name: /^历史正文快照 ·/ }).click();
+  await history.getByRole("button", { name: "恢复到草稿" }).click();
+  await expect(title).toHaveValue("历史正文快照");
+  await expect(editor.getByText("发布前正文", { exact: true })).toBeVisible();
+  const stillPublished = await (await page.request.get(apiPath + "?view=published")).json();
+  expect(stillPublished.snapshot.id).toBe(published.snapshot.id);
 });
