@@ -20,11 +20,19 @@ with meetings["running"](binary, origin):
         "student-route@example.test",
         complete_student=True,
     )
+    for index in range(1, 23):
+        admin.request(
+            "POST",
+            "people",
+            {"name": f"Roster member {index:02}", "kind": "staff" if index <= 21 else "advisor"},
+            status=201,
+        )
     cookie, = admin.cookies
     student_cookie, = student_client.cookies
     subprocess.run(
         ["pnpm", "--filter", "@labtrack/web", "exec", "playwright", "test",
-         "tests/navigation.spec.ts", "tests/wiki.spec.ts", "--workers=1", "--reporter=list",
+         "tests/navigation.spec.ts", "tests/wiki.spec.ts", "tests/people.spec.ts",
+         "--workers=1", "--reporter=list",
          "--output", str(Path(os.environ["LABTRACK_OUTPUT_DIR"]) / "browser-results")],
         env={
             **os.environ,
