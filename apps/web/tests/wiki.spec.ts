@@ -8,7 +8,7 @@ test("团队 Wiki 采用无内边距 SplitterLayout 左右分栏，默认打开�
 }) => {
   const origin = process.env.LABTRACK_PUBLIC_URL!;
   const bodyText = "请严格遵循光谱仪校准步骤与日常维护要求。";
-  const draftTitleColor = "rgb(120, 119, 116)";
+  const draftTitleColor = "color(srgb 0.419608 0.414902 0.400784)";
   await page.setViewportSize({ width: 1280, height: 800 });
   await context.addCookies([
     {

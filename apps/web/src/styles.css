@@ -262,6 +262,10 @@ body,
   min-width: 0;
 }
 
+.lt-wiki-sidebar .lt-wiki-draft-title {
+  color: color-mix(in srgb, var(--mt-muted) 80%, var(--mt-fg));
+}
+
 .lt-wiki-search-snippet {
   margin: 0;
   font-size: 12px;

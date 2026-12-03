@@ -208,7 +208,11 @@ export function WikiDirectoryPanel({
                     }}
                   >
                     <span className="lt-wiki-search-item-head">
-                      <Text strong ellipsis muted={entry.state === "draft"}>
+                      <Text
+                        strong
+                        ellipsis
+                        className={entry.state === "draft" ? "lt-wiki-draft-title" : undefined}
+                      >
                         {entry.title}
                       </Text>
                       {manager && entry.state === "archived" && (
@@ -230,7 +234,9 @@ export function WikiDirectoryPanel({
               expandAction={false}
               items={items}
               titleRender={({ id, label }) =>
-                byId.get(String(id))?.state === "draft" ? <Text muted>{label}</Text> : label
+                byId.get(String(id))?.state === "draft" ? (
+                  <Text className="lt-wiki-draft-title">{label}</Text>
+                ) : label
               }
               selectedKeys={activePageId ? [activePageId] : []}
               expandedKeys={expandedKeys}
