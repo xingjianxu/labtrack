@@ -1,14 +1,18 @@
 import { getWikiPage, listWikiPages } from "./queries";
 import { useEffect, useState } from "react";
+import { Ellipsis, Save, Send } from "lucide-react";
 import {
+  AdminLayout,
   Alert,
   Button,
   Dialog,
   Form,
   Input,
   PageLayout,
+  Popover,
   Select,
   Spinner,
+  Toolbar,
 } from "@bixlab/mtone";
 import {
   BlockEditor,
@@ -218,55 +222,97 @@ export function WikiPage({ pageId }: { pageId: string }) {
       bordered={false}
       title={page.snapshot.title}
     >
+      {draft && (
+        <AdminLayout.HeaderActions>
+          <Toolbar
+            background="white"
+            aria-label="Wiki 页面操作"
+            end={
+              <>
+                {editable && (
+                  <>
+                    <Button
+                      aria-label="保存草稿"
+                      title="保存草稿"
+                      icon={<Save />}
+                      disabled={busy || !title.trim()}
+                      onClick={() => mutate("save")}
+                    >
+                      <span className="lt-wiki-action-label">保存草稿</span>
+                    </Button>
+                    <Button
+                      aria-label="发布"
+                      title="发布"
+                      icon={<Send />}
+                      variant="solid"
+                      tone="accent"
+                      disabled={busy || dirty}
+                      onClick={() => mutate("publish")}
+                    >
+                      <span className="lt-wiki-action-label">发布</span>
+                    </Button>
+                  </>
+                )}
+                <Popover.Menu
+                  align="end"
+                  label="Wiki 更多操作"
+                  trigger={
+                    <Button iconOnly variant="ghost" aria-label="更多页面操作">
+                      <Ellipsis />
+                    </Button>
+                  }
+                  items={[
+                    ...(draft.publishedVersionId
+                      ? [{
+                          key: "published",
+                          label: "预览已发布版本",
+                          disabled: busy,
+                          onSelect: () => open("published"),
+                        }]
+                      : []),
+                    {
+                      key: "history",
+                      label: "版本历史",
+                      disabled: busy,
+                      onSelect: () => open("history"),
+                    },
+                    {
+                      key: "placement",
+                      label: "移动页面",
+                      disabled: busy || dirty,
+                      onSelect: () => open("placement"),
+                    },
+                    {
+                      key: "archive",
+                      label: editable ? "归档" : "取消归档",
+                      disabled: busy || dirty,
+                      onSelect: () => mutate(editable ? "archive" : "unarchive"),
+                    },
+                    {
+                      key: "delete",
+                      label: "删除页面",
+                      danger: true,
+                      disabled: busy || dirty,
+                      onSelect: () => open("delete"),
+                    },
+                  ]}
+                />
+              </>
+            }
+          />
+        </AdminLayout.HeaderActions>
+      )}
       <div className="lt-stack">
         {!panel && formError}
         {notice && <div role="status">{notice}</div>}
         {draft && (
-          <div className="lt-row">
-            <span>
-              {states[draft.state]}
-              {draft.publishedVersionId &&
-              draft.publishedVersionId !== draft.snapshot.id
-                ? " · 有未发布修订"
-                : ""}
-            </span>
-            {editable && (
-              <Button
-                disabled={busy || !title.trim()}
-                onClick={() => mutate("save")}
-              >
-                保存草稿
-              </Button>
-            )}
-            {editable && (
-              <Button
-                disabled={busy || dirty}
-                onClick={() => mutate("publish")}
-              >
-                发布
-              </Button>
-            )}
-            {draft.publishedVersionId && (
-              <Button disabled={busy} onClick={() => open("published")}>
-                预览已发布版本
-              </Button>
-            )}
-            <Button disabled={busy} onClick={() => open("history")}>
-              版本历史
-            </Button>
-            <Button disabled={busy || dirty} onClick={() => open("placement")}>
-              移动页面
-            </Button>
-            <Button
-              disabled={busy || dirty}
-              onClick={() => mutate(editable ? "archive" : "unarchive")}
-            >
-              {editable ? "归档" : "取消归档"}
-            </Button>
-            <Button disabled={busy || dirty} onClick={() => open("delete")}>
-              删除页面
-            </Button>
-          </div>
+          <span>
+            {states[draft.state]}
+            {draft.publishedVersionId &&
+            draft.publishedVersionId !== draft.snapshot.id
+              ? " · 有未发布修订"
+              : ""}
+          </span>
         )}
         {editable && (
           <Form.Item label="标题">

@@ -34,6 +34,13 @@ test("团队 Wiki 采用无内边距 SplitterLayout 左右分栏，默认打开�
   const separator = splitter.locator("> .mt-splitter-separator");
   const trail = page.getByRole("navigation", { name: "面包屑导航" });
   const tree = page.getByRole("tree", { name: "团队 Wiki 目录" });
+  const header = page.locator(".lt-app-header");
+  const toolbar = header.getByRole("group", { name: "Wiki 页面操作" });
+  const saveDraft = toolbar.getByRole("button", { name: "保存草稿", exact: true });
+  const publish = toolbar.getByRole("button", { name: "发布", exact: true });
+  const more = toolbar.getByRole("button", { name: "更多页面操作" });
+  const account = header.getByRole("button", { name: "管理员", exact: true });
+  const wikiAction = (name: string) => page.getByRole("menuitem", { name, exact: true });
   const editorFrame = page.locator(".lt-wiki-main .mt-block-editor");
 
   // 2. 进入空目录的团队 Wiki：无内边距 + 默认分隔条 + 横向左右分栏
@@ -51,6 +58,7 @@ test("团队 Wiki 采用无内边距 SplitterLayout 左右分栏，默认打开�
     });
     expect(wikiPadding).toEqual(["0px", "0px", "0px", "0px"]);
 
+    await expect(toolbar).toHaveCount(0);
     await expect(splitter).toHaveAttribute("data-orientation", "horizontal");
     await expect(separator).toBeVisible();
     await expect(separator).not.toHaveClass(/mt-splitter-separator-quiet/);
@@ -72,6 +80,10 @@ test("团队 Wiki 采用无内边距 SplitterLayout 左右分栏，默认打开�
 
     await expect(page).toHaveURL(/\/wiki\/pages\/[0-9a-f-]{36}$/i);
     parentUrl = page.url();
+    await expect(toolbar).toBeVisible();
+    await expect(saveDraft).toBeVisible();
+    await expect(publish).toBeVisible();
+    await expect(account).toBeVisible();
     await expect(trail).toContainText("团队 Wiki");
     await expect(trail).toContainText("仪器使用总则");
 
@@ -85,6 +97,7 @@ test("团队 Wiki 采用无内边距 SplitterLayout 左右分栏，默认打开�
       .getByText("成员名册", { exact: true })
       .click();
     await expect(page).toHaveURL(new URL("/people", origin).href);
+    await expect(toolbar).toHaveCount(0);
     await page
       .getByRole("navigation", { name: "主导航" })
       .getByText("团队 Wiki", { exact: true })
@@ -92,8 +105,10 @@ test("团队 Wiki 采用无内边距 SplitterLayout 左右分栏，默认打开�
     await expect(page).toHaveURL(parentUrl);
     await page.goBack();
     await expect(page).toHaveURL(new URL("/people", origin).href);
+    await expect(toolbar).toHaveCount(0);
     await page.goForward();
     await expect(page).toHaveURL(parentUrl);
+    await expect(toolbar).toHaveCount(1);
   });
 
   await test.step("5. 保存草稿（含正文）与发布实时同步左侧树", async () => {
@@ -121,15 +136,30 @@ test("团队 Wiki 采用无内边距 SplitterLayout 左右分栏，默认打开�
     await expect(page.getByRole("menuitem", { name: "删除块", exact: true })).toBeVisible();
     await page.keyboard.press("Escape");
 
-    await page.getByRole("button", { name: "保存草稿", exact: true }).click();
+    await expect(publish).toBeDisabled();
+    await saveDraft.click();
     await expect(page.getByText("草稿已保存")).toBeVisible();
     await expect(tree.getByText("实验室仪器规程", { exact: true })).toBeVisible();
 
     await page.reload();
     await expect(editor).toContainText(bodyText);
-    await page.getByRole("button", { name: "发布", exact: true }).click();
+    await publish.click();
     await expect(page.getByText("页面已发布")).toBeVisible();
     await expect(tree.getByText("草稿", { exact: true })).toHaveCount(0);
+
+    await more.click();
+    await wikiAction("预览已发布版本").click();
+    const preview = page.getByRole("dialog", { name: "已发布版本" });
+    await expect(preview).toContainText(bodyText);
+    await page.keyboard.press("Escape");
+    await expect(preview).toHaveCount(0);
+
+    await more.click();
+    await wikiAction("版本历史").click();
+    const history = page.getByRole("dialog", { name: "版本历史" });
+    await expect(history.getByRole("button", { name: /实验室仪器规程/ }).first()).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(history).toHaveCount(0);
   });
 
   let childUrl = "";
@@ -145,6 +175,11 @@ test("团队 Wiki 采用无内边距 SplitterLayout 左右分栏，默认打开�
     await expect(page).not.toHaveURL(parentUrl);
     await expect(page).toHaveURL(/\/wiki\/pages\/[0-9a-f-]{36}$/i);
     childUrl = page.url();
+    await expect(toolbar).toHaveCount(1);
+    await more.click();
+    await expect(wikiAction("版本历史")).toBeVisible();
+    await expect(wikiAction("预览已发布版本")).toHaveCount(0);
+    await page.keyboard.press("Escape");
     await expect(tree.getByText("激光器安全操作", { exact: true })).toBeVisible();
 
     await page.reload();
@@ -226,9 +261,7 @@ test("团队 Wiki 采用无内边距 SplitterLayout 左右分栏，默认打开�
       await expect(
         page.locator(".lt-wiki-sidebar").getByRole("button", { name: "新建页面" }),
       ).toHaveCount(0);
-      await expect(
-        page.getByRole("button", { name: "保存草稿", exact: true }),
-      ).toHaveCount(0);
+      await expect(toolbar).toHaveCount(0);
       await expect(editorFrame).toContainText(bodyText);
       await expect(editorFrame.locator("[contenteditable='true']")).toHaveCount(0);
       if (process.env.LABTRACK_SCREENSHOT_DIR) {
@@ -255,7 +288,8 @@ test("团队 Wiki 采用无内边距 SplitterLayout 左右分栏，默认打开�
     ).toHaveAttribute("aria-level", "2");
 
     // 移动子页至顶层并验证左侧目录树即时同步
-    await page.getByRole("button", { name: "移动页面", exact: true }).click();
+    await more.click();
+    await wikiAction("移动页面").click();
     const moveDialog = page.getByRole("dialog");
     await moveDialog.getByRole("combobox", { name: "父页面" }).click();
     await page.getByRole("option", { name: "顶层", exact: true }).click();
@@ -265,18 +299,23 @@ test("团队 Wiki 采用无内边距 SplitterLayout 左右分栏，默认打开�
       tree.getByRole("treeitem", { name: /激光器安全操作/ }),
     ).toHaveAttribute("aria-level", "1");
 
-    await page.getByRole("button", { name: "归档", exact: true }).click();
+    await more.click();
+    await wikiAction("归档").click();
     await expect(page.getByText("页面已归档")).toBeVisible();
+    await expect(saveDraft).toHaveCount(0);
+    await expect(publish).toHaveCount(0);
     await expect(tree.getByText("激光器安全操作", { exact: true })).toHaveCount(0);
 
     await page.getByRole("checkbox", { name: "显示已归档页面" }).click();
     await expect(tree.getByText("激光器安全操作", { exact: true })).toBeVisible();
     await expect(tree.getByText("已归档", { exact: true })).toBeVisible();
 
-    await page.getByRole("button", { name: "取消归档", exact: true }).click();
+    await more.click();
+    await wikiAction("取消归档").click();
     await expect(page.getByText("已恢复为草稿")).toBeVisible();
 
-    await page.getByRole("button", { name: "删除页面", exact: true }).click();
+    await more.click();
+    await wikiAction("删除页面").click();
     await page.getByRole("button", { name: "确认删除", exact: true }).click();
     await expect(page).toHaveURL(parentUrl);
     await expect(tree.getByText("激光器安全操作", { exact: true })).toHaveCount(0);
@@ -289,6 +328,18 @@ test("团队 Wiki 采用无内边距 SplitterLayout 左右分栏，默认打开�
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(splitter).toHaveAttribute("data-orientation", "vertical");
     await expect(titleInput).toHaveValue("未保存临时修订标题");
+    await page.setViewportSize({ width: 320, height: 800 });
+    await expect(saveDraft).toBeInViewport({ ratio: 1 });
+    await expect(publish).toBeInViewport({ ratio: 1 });
+    await expect(publish).toBeDisabled();
+    await more.click();
+    await expect(wikiAction("移动页面")).toBeDisabled();
+    await expect(wikiAction("删除页面")).toBeDisabled();
+    await page.keyboard.press("Escape");
+    await account.click();
+    await expect(page.getByRole("menuitem", { name: "我的资料" })).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(trail).toBeVisible();
     const hasHorizontalOverflow = await page.evaluate(
       () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
     );
@@ -327,14 +378,16 @@ test("团队 Wiki 采用无内边距 SplitterLayout 左右分栏，默认打开�
           .getByRole("button", { name: "新建页面" }),
       ).toHaveCount(0);
       await expect(
-        studentPage.getByRole("button", { name: "保存草稿", exact: true }),
+        studentPage.getByRole("group", { name: "Wiki 页面操作" }),
       ).toHaveCount(0);
       await studentContext.close();
     }
 
-    await page.getByRole("button", { name: "删除页面", exact: true }).click();
+    await more.click();
+    await wikiAction("删除页面").click();
     await page.getByRole("button", { name: "确认删除", exact: true }).click();
     await expect(page).toHaveURL(new URL("/wiki", origin).href);
+    await expect(toolbar).toHaveCount(0);
     await expect(
       page.locator(".lt-wiki-main").getByText("暂无页面", { exact: true }),
     ).toBeVisible();

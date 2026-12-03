@@ -88,3 +88,4 @@
 | #101 | <a id="web-route-guide"></a>[补齐 Web 文件路由的日常开发与验证文档](101.md) | Task | 无 |
 | #103 | <a id="wiki-splitter-layout"></a>[团队 Wiki 采用无内边距 SplitterLayout 左右分栏（左目录树、右页面）](103.md) | Feature | 开发 |
 | #105 | <a id="blockeditor-113"></a>[升级 mtone-blockeditor 至 1.1.3 并验证编辑器兼容性](105.md) | Task | 开发 |
+| #107 | <a id="wiki-header-actions"></a>[升级 mtone 并将 Wiki 页面操作移至顶栏](107.md) | Feature | 开发 |
