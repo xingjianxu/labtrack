@@ -13,6 +13,7 @@ import {
   Select,
   Spinner,
   Toolbar,
+  useToast,
 } from "@bixlab/mtone";
 import {
   BlockEditor,
@@ -33,11 +34,11 @@ type Panel = "published" | "history" | "placement" | "delete";
 
 export function WikiPage({ pageId }: { pageId: string }) {
   const workspace = useWikiWorkspace();
+  const toast = useToast();
   const [page, setPage] = useState<Page>();
   const [title, setTitle] = useState("");
   const [blocks, setBlocks] = useState<BlockEditorBlock[] | null>(null);
   const [error, setError] = useState("");
-  const [notice, setNotice] = useState("");
   const [busy, setBusy] = useState(false);
   const [panel, setPanel] = useState<Panel | null>(null);
   const [snapshot, setSnapshot] = useState<S["Snapshot"]>();
@@ -73,11 +74,12 @@ export function WikiPage({ pageId }: { pageId: string }) {
   async function run(action: () => Promise<void>) {
     setBusy(true);
     setError("");
-    setNotice("");
     try {
       await action();
-    } catch (e) {
-      setError((e as Error).message);
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Wiki 操作失败";
+      if (panel) setError(message);
+      else toast.error({ title: message });
     } finally {
       setBusy(false);
     }
@@ -89,7 +91,7 @@ export function WikiPage({ pageId }: { pageId: string }) {
     if (!result.data)
       throw new Error(errorMessage(result.error, "页面更新失败"));
     apply(result.data);
-    setNotice(message);
+    toast.success({ title: message });
     void workspace?.refreshDirectory();
   }
   async function mutate(
@@ -303,8 +305,6 @@ export function WikiPage({ pageId }: { pageId: string }) {
         </AdminLayout.HeaderActions>
       )}
       <div className="lt-stack">
-        {!panel && formError}
-        {notice && <div role="status">{notice}</div>}
         {draft && (
           <span>
             {states[draft.state]}

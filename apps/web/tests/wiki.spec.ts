@@ -137,10 +137,17 @@ test("团队 Wiki 采用无内边距 SplitterLayout 左右分栏，默认打开�
     await page.keyboard.press("Escape");
 
     await expect(publish).toBeDisabled();
+    await page.setViewportSize({ width: 1280, height: 240 });
+    const wikiMain = page.locator(".lt-wiki-main");
+    await wikiMain.evaluate((panel) => {
+      panel.scrollTop = panel.scrollHeight;
+    });
+    await expect(wikiMain.getByRole("heading", { name: "仪器使用总则" })).not.toBeInViewport();
     await saveDraft.click();
-    await expect(page.getByText("草稿已保存")).toBeVisible();
+    await expect(page.getByText("草稿已保存")).toBeInViewport();
     await expect(tree.getByText("实验室仪器规程", { exact: true })).toBeVisible();
 
+    await page.setViewportSize({ width: 1280, height: 800 });
     await page.reload();
     await expect(editor).toContainText(bodyText);
     await publish.click();
