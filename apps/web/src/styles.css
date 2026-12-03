@@ -115,7 +115,8 @@ body,
     inline-size: 8px;
   }
 
-  .lt-app-account .lt-app-account-name {
+  .lt-app-account .lt-app-account-name,
+  .lt-wiki-action-label {
     display: none;
   }
 }
