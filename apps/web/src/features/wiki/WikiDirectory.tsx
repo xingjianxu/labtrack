@@ -1,3 +1,4 @@
+import { listWikiPages } from "./queries";
 import { useEffect, useState } from "react";
 import {
   Alert,
@@ -39,11 +40,7 @@ export function WikiDirectory() {
   useEffect(() => {
     const controller = new AbortController();
     setError("");
-    api
-      .GET("/api/wiki/pages", {
-        params: { query: { q: query, includeArchived: archived } },
-        signal: controller.signal,
-      })
+    listWikiPages({ q: query, includeArchived: archived }, controller.signal)
       .then((result) => {
         if (controller.signal.aborted) return;
         if (result.data) setEntries(result.data);
@@ -57,7 +54,7 @@ export function WikiDirectory() {
 
   async function openCreate() {
     try {
-      const result = await api.GET("/api/wiki/pages");
+      const result = await listWikiPages();
       if (!result.data)
         throw new Error(errorMessage(result.error, "目录加载失败"));
       setParents(result.data);

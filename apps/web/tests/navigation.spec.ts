@@ -17,12 +17,20 @@ test("会话加载后进入名册，侧栏导航支持前进、后退和刷新",
   await page.goForward();
   await page.reload();
   await expect(trail).toContainText("团队 Wiki");
+
+  for (const path of ["/tasks/bad", "/tasks/%"]) {
+    await page.goto(new URL(path, origin).href);
+    await expect(page).toHaveURL(new URL(path, origin).href);
+    await expect(page.getByRole("heading", { name: "成员名册", exact: true })).toBeVisible();
+  }
 });
 
 test("匿名访问普通详情跳转登录，备份深链接保留原地址", async ({ page }) => {
   const origin = process.env.LABTRACK_PUBLIC_URL!;
-  await page.goto(new URL("/people", origin).href);
-  await expect(page).toHaveURL(new URL("/login", origin).href);
+  for (const path of ["/people", "/tasks/%"]) {
+    await page.goto(new URL(path, origin).href);
+    await expect(page).toHaveURL(new URL("/login", origin).href);
+  }
   const backup = new URL("/backups/jobs/00000000-0000-4000-8000-000000000001", origin).href;
   await page.goto(backup);
   await expect(page.getByRole("button", { name: "登录", exact: true })).toBeVisible();

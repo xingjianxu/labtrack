@@ -1,9 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Alert, Card, Link, Spinner, Text } from "@bixlab/mtone";
-import type { components } from "@labtrack/api-client";
-import { api, errorMessage } from "../../lib/api";
-
-type Job = components["schemas"]["Job"];
+import { getJob, type Job } from "../jobs/queries";
+import { errorMessage } from "../../lib/api";
 
 export function EvidenceJob({ jobId, subjectName }: { jobId: string; subjectName: (id: string) => string | undefined }) {
   const [job, setJob] = useState<Job>();
@@ -22,7 +20,7 @@ export function EvidenceJob({ jobId, subjectName }: { jobId: string; subjectName
 
     async function poll() {
       try {
-        const result = await api.GET("/api/jobs/{jobId}", { params: { path: { jobId } }, signal });
+        const result = await getJob(jobId, signal);
         if (signal.aborted) return;
         if (!result.data || result.data.kind !== "evidence") {
           setJob(undefined);

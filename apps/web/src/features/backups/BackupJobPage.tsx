@@ -1,11 +1,9 @@
 import { useEffect, useState } from "react";
 import { Alert, Card, Link, PropertyItem, PropertyList, Spinner, Text, Title } from "@bixlab/mtone";
-import type { components } from "@labtrack/api-client";
-import { api, errorMessage } from "../../lib/api";
+import { getJob, type Job } from "../jobs/queries";
+import { errorMessage } from "../../lib/api";
 import { backupsPath } from "../../lib/navigation";
 import { useDetailBreadcrumb } from "../../layout/breadcrumbs";
-
-type Job = components["schemas"]["Job"];
 
 export function backupJobPath(id: string) {
   return `${backupsPath}/jobs/${encodeURIComponent(id)}`;
@@ -40,7 +38,7 @@ export function BackupJobPage({ jobId }: { jobId: string }) {
 
     async function readJob() {
       try {
-        const result = await api.GET("/api/jobs/{jobId}", { params: { path: { jobId } }, signal });
+        const result = await getJob(jobId, signal);
         if (signal.aborted) return;
         if (result.data?.kind === "backup" || result.data?.kind === "restore") {
           setJob(result.data);

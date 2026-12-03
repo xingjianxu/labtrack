@@ -13,7 +13,7 @@ import { navigationRoutes } from "../layout/navigation-routes";
 import { businessPage, RouteBreadcrumbs } from "../layout/breadcrumbs";
 import { navigate, useRoute } from "../lib/navigation";
 
-export const Route = createRootRoute({ component: RootLayout });
+export const Route = createRootRoute({ component: RootLayout, notFoundComponent: PeoplePage });
 
 function RootLayout() {
   const { session, loading, invalidSwitch, sessionUnavailable } = useSession();

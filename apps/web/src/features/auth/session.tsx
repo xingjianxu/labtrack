@@ -1,3 +1,4 @@
+import { getSession } from "./queries";
 import * as React from "react";
 import { api, errorMessage, originHeader, type ActorInfo, type SessionInfo } from "../../lib/api";
 
@@ -41,7 +42,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   const [runtime, setRuntime] = React.useState<RuntimeStatus>({ sha: null, healthy: null });
 
   const refreshSession = React.useCallback(async (): Promise<SessionInfo | null> => {
-    const res = await api.GET("/api/session").catch(() => undefined);
+    const res = await getSession().catch(() => undefined);
     if (!res) {
       setSessionUnavailable("无法连接服务，请稍后重试");
       return null;
@@ -97,7 +98,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
             setSession(null);
             setInvalidSwitch(error.code === "IMPERSONATION_INVALID");
           } else if (response.status === 403 && schemaPath !== "/api/session") {
-            const refreshed = await api.GET("/api/session").catch(() => undefined);
+            const refreshed = await getSession().catch(() => undefined);
             const next = refreshed?.data;
             if (next) setSession((current) => updateSession(current, next));
           }
