@@ -10,7 +10,7 @@
   },
   "dependencies": {
     "@bixlab/mtone": "3.2.1",
-    "@bixlab/mtone-blockeditor": "1.2.0",
+    "@bixlab/mtone-blockeditor": "1.2.1",
     "@labtrack/api-client": "workspace:*",
     "@tanstack/react-router": "1.170.46",
     "lucide-react": "1.87.0",

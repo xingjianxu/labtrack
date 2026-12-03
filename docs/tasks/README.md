@@ -101,3 +101,4 @@
 | #127 | <a id="wiki-header-ghost"></a>[统一团队 Wiki 顶栏按钮的 Ghost 样式](127.md) | Task | 开发 |
 | #128 | <a id="roster-data-table"></a>[用 mtone DataTable 重构成员名册，支持分页与筛选工具栏](128.md) | Feature | 开发 |
 | #129 | <a id="wiki-archive-layout"></a>[修复团队 Wiki 切换归档筛选时的目录侧栏跳动](129.md) | Bug | 开发 |
+| #133 | <a id="blockeditor-121"></a>[升级 mtone-blockeditor 至 1.2.1](133.md) | Task | 仅验收 |
