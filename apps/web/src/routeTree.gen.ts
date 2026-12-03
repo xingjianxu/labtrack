@@ -48,6 +48,7 @@ import { Route as PeoplePersonIdIndexRouteImport } from './routes/people.$person
 import { Route as PeoplePersonIdAccountRouteImport } from './routes/people.$personId.account'
 import { Route as WikiPagesIndexRouteImport } from './routes/wiki.pages.index'
 import { Route as WikiPagesPageIdRouteImport } from './routes/wiki.pages.$pageId'
+import { Route as WikiPagesPageIdEditRouteImport } from './routes/wiki.pages.$pageId_.edit'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -246,6 +247,11 @@ const WikiPagesPageIdRoute = WikiPagesPageIdRouteImport.update({
   path: '/pages/$pageId',
   getParentRoute: () => WikiRoute,
 } as any)
+const WikiPagesPageIdEditRoute = WikiPagesPageIdEditRouteImport.update({
+  id: '/pages/$pageId_/edit',
+  path: '/pages/$pageId/edit',
+  getParentRoute: () => WikiRoute,
+} as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -287,6 +293,7 @@ export interface FileRoutesByFullPath {
   '/wiki/pages/$pageId': typeof WikiPagesPageIdRoute
   '/people/$personId/': typeof PeoplePersonIdIndexRoute
   '/wiki/pages/': typeof WikiPagesIndexRoute
+  '/wiki/pages/$pageId/edit': typeof WikiPagesPageIdEditRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -327,6 +334,7 @@ export interface FileRoutesByTo {
   '/wiki/pages/$pageId': typeof WikiPagesPageIdRoute
   '/people/$personId': typeof PeoplePersonIdIndexRoute
   '/wiki/pages': typeof WikiPagesIndexRoute
+  '/wiki/pages/$pageId/edit': typeof WikiPagesPageIdEditRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -369,6 +377,7 @@ export interface FileRoutesById {
   '/wiki/pages/$pageId': typeof WikiPagesPageIdRoute
   '/people/$personId/': typeof PeoplePersonIdIndexRoute
   '/wiki/pages/': typeof WikiPagesIndexRoute
+  '/wiki/pages/$pageId_/edit': typeof WikiPagesPageIdEditRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -412,6 +421,7 @@ export interface FileRouteTypes {
     | '/wiki/pages/$pageId'
     | '/people/$personId/'
     | '/wiki/pages/'
+    | '/wiki/pages/$pageId/edit'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -452,6 +462,7 @@ export interface FileRouteTypes {
     | '/wiki/pages/$pageId'
     | '/people/$personId'
     | '/wiki/pages'
+    | '/wiki/pages/$pageId/edit'
   id:
     | '__root__'
     | '/'
@@ -493,6 +504,7 @@ export interface FileRouteTypes {
     | '/wiki/pages/$pageId'
     | '/people/$personId/'
     | '/wiki/pages/'
+    | '/wiki/pages/$pageId_/edit'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -809,6 +821,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof WikiPagesPageIdRouteImport
       parentRoute: typeof WikiRoute
     }
+    '/wiki/pages/$pageId_/edit': {
+      id: '/wiki/pages/$pageId_/edit'
+      path: '/pages/$pageId/edit'
+      fullPath: '/wiki/pages/$pageId/edit'
+      preLoaderRoute: typeof WikiPagesPageIdEditRouteImport
+      parentRoute: typeof WikiRoute
+    }
   }
 }
 
@@ -816,12 +835,14 @@ interface WikiRouteChildren {
   WikiIndexRoute: typeof WikiIndexRoute
   WikiPagesPageIdRoute: typeof WikiPagesPageIdRoute
   WikiPagesIndexRoute: typeof WikiPagesIndexRoute
+  WikiPagesPageIdEditRoute: typeof WikiPagesPageIdEditRoute
 }
 
 const WikiRouteChildren: WikiRouteChildren = {
   WikiIndexRoute: WikiIndexRoute,
   WikiPagesPageIdRoute: WikiPagesPageIdRoute,
   WikiPagesIndexRoute: WikiPagesIndexRoute,
+  WikiPagesPageIdEditRoute: WikiPagesPageIdEditRoute,
 }
 
 const WikiRouteWithChildren = WikiRoute._addFileChildren(WikiRouteChildren)
