@@ -557,12 +557,41 @@ test("Wiki 面包屑逐级显示可读标题并打开上级页面", async ({ bro
   await page.reload();
   await expect(labels).toHaveText(["团队 Wiki", "校准手册", "待修订光学设备", "偏振检查"]);
 
-  await trail.getByRole("link", { name: "待修订光学设备" }).click();
+  function visibleTitleRatio(item: typeof trail) {
+    return item.locator(".mt-breadcrumb-label").evaluate((label) => {
+      const text = document.createRange();
+      text.selectNodeContents(label);
+      const bounds = text.getBoundingClientRect();
+      const labelBounds = label.getBoundingClientRect();
+      const viewport = (label.closest(".lt-wiki-breadcrumb") ?? label.closest("nav"))!.getBoundingClientRect();
+      const header = label.closest(".mt-layout-header-main")!.getBoundingClientRect();
+      const left = Math.max(bounds.left, labelBounds.left, viewport.left, header.left);
+      const right = Math.min(bounds.right, labelBounds.right, viewport.right, header.right);
+      return Math.max(0, right - left) / bounds.width;
+    });
+  }
+
+  const current = trail.locator('[aria-current="page"]');
+  const parentLink = trail.getByRole("link", { name: "待修订光学设备" });
+  for (const width of [800, 390, 320]) {
+    await page.setViewportSize({ width, height: 800 });
+    await expect.poll(() => visibleTitleRatio(current), { message: `当前标题在 ${width}px 可读` }).toBeGreaterThan(0.8);
+    await parentLink.focus();
+    await expect.poll(() => visibleTitleRatio(parentLink), { message: `父页标题在 ${width}px 可读` }).toBeGreaterThan(0.5);
+    await parentLink.blur();
+  }
+  await parentLink.click({ timeout: 5000 });
+  await page.setViewportSize({ width: 1280, height: 800 });
   await expect(page).toHaveURL(origin + pagePath(parent.id));
   await expect(labels).toHaveText(["团队 Wiki", "校准手册", "待修订光学设备"]);
+  const renamedRoot = await page.request.put(apiPath(root.id) + "/draft", {
+    headers,
+    data: { revision: root.revision, title: "校准手册修订", blocks: [] },
+  });
+  expect(renamedRoot.ok()).toBe(true);
   await page.getByRole("textbox", { name: "搜索 Wiki" }).fill("偏振检查");
   await page.getByRole("list", { name: "Wiki 搜索结果" }).getByRole("button", { name: "偏振检查" }).click();
-  await expect(labels).toHaveText(["团队 Wiki", "校准手册", "待修订光学设备", "偏振检查"]);
+  await expect(labels).toHaveText(["团队 Wiki", "校准手册修订", "待修订光学设备", "偏振检查"]);
 
   const readerContext = await browser.newContext();
   try {
@@ -585,7 +614,7 @@ test("Wiki 面包屑逐级显示可读标题并打开上级页面", async ({ bro
   await page.locator(".lt-wiki-main").getByRole("textbox", { name: "标题", exact: true }).fill("偏振校准");
   const toolbar = page.getByRole("group", { name: "Wiki 页面操作" });
   await toolbar.getByRole("button", { name: "保存草稿" }).click();
-  await expect(labels).toHaveText(["团队 Wiki", "校准手册", "待修订光学设备", "偏振校准"]);
+  await expect(labels).toHaveText(["团队 Wiki", "校准手册修订", "待修订光学设备", "偏振校准"]);
   await toolbar.getByRole("button", { name: "更多页面操作" }).click();
   await page.getByRole("menuitem", { name: "移动页面" }).click();
   const dialog = page.getByRole("dialog");

@@ -65,7 +65,7 @@ function useCompactViewport(query = "(max-width: 767px)") {
   return compact;
 }
 
-function useWikiDirectory(query: string | undefined, includeArchived: boolean) {
+function useWikiDirectory(query: string | undefined, includeArchived: boolean, revalidateKey?: string) {
   const [entries, setEntries] = useState<Entry[]>();
   const [loading, setLoading] = useState(true);
   const [loadedKey, setLoadedKey] = useState<string>();
@@ -104,7 +104,7 @@ function useWikiDirectory(query: string | undefined, includeArchived: boolean) {
   useEffect(() => {
     void reload();
     return () => abortRef.current?.abort();
-  }, [query, includeArchived, reload]);
+  }, [query, includeArchived, revalidateKey, reload]);
 
   const stale = loadedKey !== JSON.stringify([query, includeArchived]);
   return {
@@ -142,8 +142,9 @@ export function WikiWorkspace() {
   const createSeqRef = useRef(0);
 
   const searchQuery = query.trim() || undefined;
+  const directoryView = JSON.stringify([Boolean(searchQuery), archived]);
   const { entries: catalog, loading: catalogLoading, error: catalogError, reload: reloadCatalog } =
-    useWikiDirectory("", manager);
+    useWikiDirectory("", manager, directoryView);
   const { entries: matches, loading: searchLoading, error: searchError, reload: reloadSearch } =
     useWikiDirectory(searchQuery, archived);
   const visibleEntries = useMemo(() => {

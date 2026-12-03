@@ -1,6 +1,6 @@
-import { createContext, useCallback, useContext, useLayoutEffect, useMemo, useState } from "react";
+import { createContext, useCallback, useContext, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { ReactNode } from "react";
-import { BreadcrumbProvider, type BreadcrumbItem } from "@bixlab/mtone";
+import { Breadcrumb, BreadcrumbProvider, useBreadcrumbs, type BreadcrumbItem } from "@bixlab/mtone";
 import { navigate } from "../lib/navigation";
 
 type BreadcrumbLabel = Pick<BreadcrumbItem, "label" | "icon">;
@@ -81,4 +81,31 @@ export function useDetailBreadcrumbTrail(title?: string | null, parents?: readon
       return register(title, parents);
     }
   }, [register, title, parents]);
+}
+
+export function WikiBreadcrumb() {
+  const items = useBreadcrumbs();
+  const viewportRef = useRef<HTMLDivElement>(null);
+  useLayoutEffect(() => {
+    const viewport = viewportRef.current;
+    if (!viewport) return;
+
+    const showCurrent = () => {
+      viewport.scrollLeft = viewport.scrollWidth;
+    };
+    showCurrent();
+    const observer = new ResizeObserver(showCurrent);
+    observer.observe(viewport);
+    return () => observer.disconnect();
+  }, [items]);
+
+  return (
+    <div className="lt-wiki-breadcrumb" ref={viewportRef}>
+      <Breadcrumb
+        items={items}
+        aria-label="面包屑导航"
+        onFocus={(event) => event.target.scrollIntoView({ block: "nearest", inline: "center" })}
+      />
+    </div>
+  );
 }

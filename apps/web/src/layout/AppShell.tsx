@@ -28,6 +28,7 @@ import {
 import { KIND_LABELS, ROLE_LABELS } from "../lib/api";
 import { useSession } from "../features/auth/session";
 import { canBrowseTasks } from "../features/tasks/TaskFields";
+import { WikiBreadcrumb } from "./breadcrumbs";
 import { navigationRoutes } from "./navigation-routes";
 import { backupsPath, navigate, useRoute } from "../lib/navigation";
 
@@ -315,6 +316,7 @@ export function AppShell({
       <AdminLayout>
         <AdminLayout.Header
           className="lt-app-header"
+          breadcrumb={pathname.toLowerCase().startsWith(wiki.href + "/pages/") ? <WikiBreadcrumb /> : undefined}
           extra={actor && (
             <Popover.Menu
               align="end"
