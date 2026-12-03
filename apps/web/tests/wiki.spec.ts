@@ -226,7 +226,18 @@ test("团队 Wiki 采用无内边距 SplitterLayout 左右分栏，默认打开�
     await expect(searchResults.locator(".lt-wiki-search-snippet")).toContainText(
       "光谱仪校准步骤",
     );
-    await searchResults.getByRole("button", { name: /实验室仪器规程/ }).click();
+    const result = searchResults.getByRole("button", { name: /实验室仪器规程/ });
+    await result.click();
+    await expect(page).toHaveURL(parentUrl);
+    await edit.click();
+    await expect(page).toHaveURL(parentUrl + "/edit");
+    const title = page.locator(".lt-wiki-main").getByRole("textbox", { name: "标题", exact: true });
+    await title.fill("搜索时的未保存标题");
+    await expect(result).toHaveAttribute("aria-current", "page");
+    await result.click();
+    await expect(title).toHaveValue("搜索时的未保存标题");
+    await expect(page).toHaveURL(parentUrl + "/edit");
+    await page.goBack();
     await expect(page).toHaveURL(parentUrl);
     await searchInput.fill("");
     await expect(tree).toBeVisible();
