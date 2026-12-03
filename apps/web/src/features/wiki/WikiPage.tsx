@@ -1,6 +1,7 @@
 import { getWikiPage, listWikiPages } from "./queries";
 import { useEffect, useState } from "react";
-import { Ellipsis, Save, Send } from "lucide-react";
+import { Navigate } from "@tanstack/react-router";
+import { Ellipsis, Pencil, Save, Send } from "lucide-react";
 import {
   AdminLayout,
   Alert,
@@ -33,7 +34,7 @@ type S = components["schemas"];
 type Page = S["EditorPage"] | S["ReaderPage"];
 type Panel = "published" | "history" | "placement" | "delete";
 
-export function WikiPage({ pageId }: { pageId: string }) {
+export function WikiPage({ pageId, editing = false }: { pageId: string; editing?: boolean }) {
   const workspace = useWikiWorkspace();
   const toast = useToast();
   const [page, setPage] = useState<Page>();
@@ -74,7 +75,7 @@ export function WikiPage({ pageId }: { pageId: string }) {
   }, [pageId]);
 
   const draft = page?.view === "draft" ? page : undefined;
-  const editable = !!draft && draft.state !== "archived";
+  const canEdit = !!draft && draft.state !== "archived";
   async function run(action: () => Promise<void>) {
     setBusy(true);
     setError("");
@@ -100,7 +101,7 @@ export function WikiPage({ pageId }: { pageId: string }) {
     void workspace?.refreshDirectory();
     return result.data;
   }
-  const dirty = !!draft && (title !== draft.snapshot.title || blocks !== null);
+  const dirty = editing && !!draft && (title !== draft.snapshot.title || blocks !== null);
   async function mutate(
     action:
       | "save"
@@ -229,6 +230,9 @@ export function WikiPage({ pageId }: { pageId: string }) {
     ) : (
       <Spinner label="加载 Wiki 页面" />
     );
+  if (editing && !canEdit)
+    return <Navigate to="/wiki/pages/$pageId" params={{ pageId }} replace />;
+
   const formError = error && <Alert tone="error" title={error} />;
   return (
     <PageLayout
@@ -252,7 +256,18 @@ export function WikiPage({ pageId }: { pageId: string }) {
             }
             end={
               <>
-                {editable && (
+                {!editing && canEdit && (
+                  <Button
+                    aria-label="编辑"
+                    title="编辑"
+                    icon={<Pencil />}
+                    disabled={busy}
+                    onClick={() => navigate("/wiki/pages/" + pageId + "/edit")}
+                  >
+                    <span className="lt-wiki-action-label">编辑</span>
+                  </Button>
+                )}
+                {editing && (
                   <>
                     <Button
                       aria-label="保存草稿"
@@ -307,9 +322,9 @@ export function WikiPage({ pageId }: { pageId: string }) {
                     },
                     {
                       key: "archive",
-                      label: editable ? "归档" : "取消归档",
+                      label: canEdit ? "归档" : "取消归档",
                       disabled: busy || dirty,
-                      onSelect: () => mutate(editable ? "archive" : "unarchive"),
+                      onSelect: () => mutate(canEdit ? "archive" : "unarchive"),
                     },
                     {
                       key: "delete",
@@ -326,7 +341,7 @@ export function WikiPage({ pageId }: { pageId: string }) {
         </AdminLayout.HeaderActions>
       )}
       <div className="lt-stack">
-        {editable && (
+        {editing && (
           <Form.Item label="标题">
             <Input
               aria-label="标题"
@@ -337,16 +352,16 @@ export function WikiPage({ pageId }: { pageId: string }) {
             />
           </Form.Item>
         )}
-        <div inert={editable && busy} aria-busy={editable && busy}>
+        <div inert={editing && busy} aria-busy={editing && busy}>
           <BlockEditor
-            documentKey={(restoredSnapshotId ?? pageId) + ":" + editable}
+            documentKey={restoredSnapshotId ?? pageId}
             initialContent={page.snapshot.blocks as BlockEditorInput[]}
             label="Wiki 正文"
             locale="zh"
-            readOnly={!editable}
-            onChange={editable ? setBlocks : undefined}
+            readOnly={!editing}
+            onChange={editing ? setBlocks : undefined}
             uploadFile={
-              editable
+              editing
                 ? async (file) =>
                     "/api/files/" +
                     (await uploadOwnedFile("wiki-page", pageId, "resource", file))
@@ -411,7 +426,7 @@ export function WikiPage({ pageId }: { pageId: string }) {
                     {f.filename}
                   </a>
                 ))}
-                {panel === "history" && editable && (
+                {panel === "history" && editing && (
                   <Button
                     disabled={busy || dirty}
                     onClick={() => mutate("restore")}

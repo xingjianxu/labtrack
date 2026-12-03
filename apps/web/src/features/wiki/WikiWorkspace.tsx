@@ -151,7 +151,7 @@ export function WikiWorkspace() {
   const effectiveLoading = loading || (!error && stale);
   const visibleEntries = stale ? undefined : entries;
 
-  const rawPageId = pathname.match(/^\/wiki\/pages\/([^/]+)\/?$/i)?.[1];
+  const rawPageId = pathname.match(/^\/wiki\/pages\/([^/]+)(?:\/edit)?\/?$/i)?.[1];
   const activePageId = useMemo(() => {
     if (!rawPageId) return undefined;
     const lowered = rawPageId.toLowerCase();
