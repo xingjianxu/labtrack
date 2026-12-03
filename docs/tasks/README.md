@@ -95,3 +95,4 @@
 | #113 | <a id="wiki-browse-edit"></a>[团队 Wiki 默认浏览并通过页头进入编辑](113.md) | Feature | 开发 |
 | #117 | <a id="wiki-exit-edit"></a>[为团队 Wiki 编辑页添加退出图标按钮](117.md) | Feature | 开发 |
 | #119 | <a id="wiki-tree-hover-icons"></a>[升级 mtone 依赖并启用 Wiki 目录树悬停展开图标](119.md) | Feature | 开发 |
+| #121 | <a id="npm-latest"></a>[更新 npm 工作区依赖至最新版](121.md) | Task | 仅验收 |
