@@ -96,3 +96,4 @@
 | #117 | <a id="wiki-exit-edit"></a>[为团队 Wiki 编辑页添加退出图标按钮](117.md) | Feature | 开发 |
 | #119 | <a id="wiki-tree-hover-icons"></a>[升级 mtone 依赖并启用 Wiki 目录树悬停展开图标](119.md) | Feature | 开发 |
 | #121 | <a id="npm-latest"></a>[更新 npm 工作区依赖至最新版](121.md) | Task | 仅验收 |
+| #123 | <a id="wiki-draft-sidebar"></a>[调整 Wiki 侧边栏和顶栏的草稿状态标记](123.md) | Feature | 开发 |

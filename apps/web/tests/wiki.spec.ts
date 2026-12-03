@@ -8,6 +8,7 @@ test("团队 Wiki 采用无内边距 SplitterLayout 左右分栏，默认打开�
 }) => {
   const origin = process.env.LABTRACK_PUBLIC_URL!;
   const bodyText = "请严格遵循光谱仪校准步骤与日常维护要求。";
+  const draftTitleColor = "rgb(120, 119, 116)";
   await page.setViewportSize({ width: 1280, height: 800 });
   await context.addCookies([
     {
@@ -36,6 +37,9 @@ test("团队 Wiki 采用无内边距 SplitterLayout 左右分栏，默认打开�
   const tree = page.getByRole("tree", { name: "团队 Wiki 目录" });
   const header = page.locator(".lt-app-header");
   const toolbar = header.getByRole("group", { name: "Wiki 页面操作" });
+  const draftTag = toolbar.locator(
+    '.mt-tag[data-tone="warning"][data-variant="outlined"][data-size="sm"]',
+  );
   const edit = toolbar.getByRole("button", { name: "编辑", exact: true });
   const exitEdit = toolbar.getByRole("button", { name: "退出编辑", exact: true });
   const saveDraft = toolbar.getByRole("button", { name: "保存草稿", exact: true });
@@ -94,8 +98,11 @@ test("团队 Wiki 采用无内边距 SplitterLayout 左右分栏，默认打开�
     await expect(trail).toContainText("团队 Wiki");
     await expect(trail).toContainText("仪器使用总则");
 
-    await expect(tree.getByText("仪器使用总则", { exact: true })).toBeVisible();
-    await expect(tree.getByText("草稿", { exact: true })).toBeVisible();
+    const draftRow = tree.getByRole("treeitem", { name: "仪器使用总则" });
+    await expect(draftRow).toHaveAttribute("aria-selected", "true");
+    await expect(draftRow.getByText("仪器使用总则", { exact: true })).toHaveCSS("color", draftTitleColor);
+    await expect(draftRow.getByText("草稿", { exact: true })).toHaveCount(0);
+    await expect(draftTag).toHaveText("草稿");
   });
 
   await test.step("4. 进入 /wiki 默认 replace 打开第一篇页面且不破坏后退", async () => {
@@ -121,6 +128,11 @@ test("团队 Wiki 采用无内边距 SplitterLayout 左右分栏，默认打开�
     await expect(saveDraft).toBeVisible();
     await expect(publish).toBeVisible();
     await expect(edit).toHaveCount(0);
+    await page.setViewportSize({ width: 320, height: 800 });
+    await expect(draftTag).toBeInViewport({ ratio: 1 });
+    await expect(saveDraft).toBeInViewport({ ratio: 1 });
+    await expect(publish).toBeInViewport({ ratio: 1 });
+    await page.setViewportSize({ width: 1280, height: 800 });
     await expect(tree.getByRole("treeitem", { name: /仪器使用总则/ })).toHaveAttribute("aria-selected", "true");
     await page.goBack();
     await expect(page).toHaveURL(parentUrl);
@@ -175,7 +187,8 @@ test("团队 Wiki 采用无内边距 SplitterLayout 左右分栏，默认打开�
     await expect(wikiMain.getByRole("heading", { name: "仪器使用总则" })).not.toBeInViewport();
     await saveDraft.click();
     await expect(page.getByText("草稿已保存")).toBeInViewport();
-    await expect(tree.getByText("实验室仪器规程", { exact: true })).toBeVisible();
+    const directoryTitle = tree.getByText("实验室仪器规程", { exact: true });
+    await expect(directoryTitle).toHaveCSS("color", draftTitleColor);
 
     await page.setViewportSize({ width: 1280, height: 800 });
     await page.reload();
@@ -184,6 +197,8 @@ test("团队 Wiki 采用无内边距 SplitterLayout 左右分栏，默认打开�
     await publish.click();
     await expect(page.getByText("页面已发布")).toBeVisible();
     await expect(toolbar.getByText("已发布", { exact: true })).toBeVisible();
+    await expect(draftTag).toHaveCount(0);
+    await expect(directoryTitle).not.toHaveCSS("color", draftTitleColor);
     await expect(tree.getByText("草稿", { exact: true })).toHaveCount(0);
 
     await more.click();
@@ -275,8 +290,18 @@ test("团队 Wiki 采用无内边距 SplitterLayout 左右分栏，默认打开�
 
   await test.step("7. 正文全文搜索（含摘要）并无刷新切换右侧页面，清空恢复目录树", async () => {
     const searchInput = page.getByRole("textbox", { name: "搜索 Wiki" });
-    await searchInput.fill("光谱仪校准步骤");
     const searchResults = page.getByRole("list", { name: "Wiki 搜索结果" });
+    await tree.getByText("实验室仪器规程", { exact: true }).click();
+    await expect(page).toHaveURL(parentUrl);
+    await searchInput.fill("激光器安全操作");
+    const draftResult = searchResults.getByRole("button", { name: /激光器安全操作/ });
+    await expect(draftResult.getByText("激光器安全操作", { exact: true })).toHaveCSS("color", draftTitleColor);
+    await expect(draftResult.getByText("草稿", { exact: true })).toHaveCount(0);
+    await draftResult.click();
+    await expect(page).toHaveURL(childUrl);
+    await expect(draftResult).toHaveAttribute("aria-current", "page");
+
+    await searchInput.fill("光谱仪校准步骤");
     await expect(searchResults.getByText("实验室仪器规程", { exact: true })).toBeVisible();
     await expect(searchResults.locator(".lt-wiki-search-snippet")).toContainText(
       "光谱仪校准步骤",
@@ -418,7 +443,8 @@ test("团队 Wiki 采用无内边距 SplitterLayout 左右分栏，默认打开�
     await more.click();
     await wikiAction("取消归档").click();
     await expect(page.getByText("已恢复为草稿")).toBeVisible();
-    await expect(toolbar.getByText("草稿", { exact: true })).toBeVisible();
+    await expect(draftTag).toHaveText("草稿");
+    await expect(tree.getByText("激光器安全操作", { exact: true })).toHaveCSS("color", draftTitleColor);
     await expect(edit).toBeVisible();
 
     await more.click();
