@@ -16,6 +16,7 @@ import {
   Input,
   Select,
   SplitterLayout,
+  useToast,
 } from "@bixlab/mtone";
 import { api, errorMessage, originHeader } from "../../lib/api";
 import { navigate, useRoute } from "../../lib/navigation";
@@ -65,16 +66,22 @@ function useCompactViewport(query = "(max-width: 767px)") {
 export function WikiWorkspace() {
   const { session } = useSession();
   const { pathname } = useRoute();
+  const toast = useToast();
+  const toastRef = useRef(toast);
+  toastRef.current = toast;
   const compact = useCompactViewport();
   const manager = Boolean(
-    session?.effective.kind === "advisor" ||
-      session?.effective.roles.includes("admin"),
+    session?.access === "full" &&
+      session.effective.inGroup &&
+      (session.effective.kind === "advisor" ||
+        session.effective.roles.includes("admin")),
   );
 
   const [entries, setEntries] = useState<Entry[]>();
   const [loading, setLoading] = useState(true);
   const [query, setQuery] = useState("");
   const [archived, setArchived] = useState(false);
+  const [loadedKey, setLoadedKey] = useState<string | null>(null);
   const [error, setError] = useState("");
 
   const [creating, setCreating] = useState(false);
@@ -86,6 +93,9 @@ export function WikiWorkspace() {
 
   const requestSeqRef = useRef(0);
   const abortRef = useRef<AbortController | null>(null);
+  const createSeqRef = useRef(0);
+
+  const currentKey = `${query}\0${archived ? "1" : "0"}`;
 
   const loadDirectory = useCallback(
     async (q: string, includeArchived: boolean) => {
@@ -93,6 +103,7 @@ export function WikiWorkspace() {
       const controller = new AbortController();
       abortRef.current = controller;
       const seq = ++requestSeqRef.current;
+      const key = `${q}\0${includeArchived ? "1" : "0"}`;
       setLoading(true);
       setError("");
       try {
@@ -105,6 +116,7 @@ export function WikiWorkspace() {
         }
         if (result.data) {
           setEntries(result.data);
+          setLoadedKey(key);
           return result.data;
         }
         setError(errorMessage(result.error, "目录加载失败"));
@@ -135,33 +147,49 @@ export function WikiWorkspace() {
     [loadDirectory, query, archived],
   );
 
+  const stale = loadedKey !== currentKey;
+  const effectiveLoading = loading || (!error && stale);
+  const visibleEntries = stale ? undefined : entries;
+
   const rawPageId = pathname.match(/^\/wiki\/pages\/([^/]+)\/?$/i)?.[1];
   const activePageId = useMemo(() => {
     if (!rawPageId) return undefined;
     const lowered = rawPageId.toLowerCase();
-    return entries?.find((e) => e.id.toLowerCase() === lowered)?.id ?? rawPageId;
-  }, [entries, rawPageId]);
+    return (
+      visibleEntries?.find((e) => e.id.toLowerCase() === lowered)?.id ??
+      rawPageId
+    );
+  }, [visibleEntries, rawPageId]);
 
   const firstEntryId = useMemo(
-    () => (entries ? findFirstEntryId(entries) : undefined),
-    [entries],
+    () => (visibleEntries ? findFirstEntryId(visibleEntries) : undefined),
+    [visibleEntries],
   );
 
-  const openCreate = useCallback(async (initialParentId: string | null = null) => {
-    try {
-      const result = await listWikiPages();
-      if (!result.data) {
-        throw new Error(errorMessage(result.error, "目录加载失败"));
+  const openCreate = useCallback(
+    async (initialParentId: string | null = null) => {
+      const seq = ++createSeqRef.current;
+      try {
+        const result = await listWikiPages();
+        if (seq !== createSeqRef.current) return;
+        if (!result.data) {
+          throw new Error(errorMessage(result.error, "目录加载失败"));
+        }
+        setParents(result.data);
+        setTitle("");
+        setParent(initialParentId);
+        setCreateError("");
+        setCreating(true);
+      } catch (e) {
+        if (seq === createSeqRef.current) {
+          toastRef.current.error({
+            title: e instanceof Error ? e.message : "目录加载失败",
+          });
+        }
       }
-      setParents(result.data);
-      setTitle("");
-      setParent(initialParentId);
-      setCreateError("");
-      setCreating(true);
-    } catch (e) {
-      setError((e as Error).message);
-    }
-  }, []);
+    },
+    [],
+  );
 
   async function create() {
     setBusy(true);
@@ -175,8 +203,8 @@ export function WikiWorkspace() {
         throw new Error(errorMessage(result.error, "创建失败"));
       }
       setCreating(false);
-      await loadDirectory(query, archived);
       navigate("/wiki/pages/" + result.data.id);
+      void loadDirectory(query, archived);
     } catch (e) {
       setCreateError((e as Error).message);
     } finally {
@@ -186,8 +214,8 @@ export function WikiWorkspace() {
 
   const contextValue = useMemo<WikiWorkspaceContextValue>(
     () => ({
-      entries,
-      loading,
+      entries: visibleEntries,
+      loading: effectiveLoading,
       error,
       query,
       archived,
@@ -198,8 +226,8 @@ export function WikiWorkspace() {
       openCreate,
     }),
     [
-      entries,
-      loading,
+      visibleEntries,
+      effectiveLoading,
       error,
       query,
       archived,
@@ -214,7 +242,6 @@ export function WikiWorkspace() {
   return (
     <WikiWorkspaceContext.Provider value={contextValue}>
       <SplitterLayout
-        key={compact ? "vertical" : "horizontal"}
         className="lt-wiki-splitter"
         orientation={compact ? "vertical" : "horizontal"}
         separatorVariant="default"
@@ -237,8 +264,8 @@ export function WikiWorkspace() {
           }
         >
           <WikiDirectoryPanel
-            entries={entries}
-            loading={loading}
+            entries={visibleEntries}
+            loading={effectiveLoading}
             error={error}
             query={query}
             onQueryChange={setQuery}

@@ -94,11 +94,14 @@ test("团队 Wiki 采用无内边距 SplitterLayout 左右分栏，默认打开�
     await expect(page).toHaveURL(parentUrl);
   });
 
-  await test.step("5. 保存草稿与发布实时同步左侧树", async () => {
+  await test.step("5. 保存草稿（含正文）与发布实时同步左侧树", async () => {
     await page
       .locator(".lt-wiki-main")
       .getByRole("textbox", { name: "标题", exact: true })
       .fill("实验室仪器规程");
+    const editor = page.locator(".lt-wiki-main [contenteditable='true']").first();
+    await editor.click();
+    await page.keyboard.type("请严格遵循光谱仪校准步骤与日常维护要求。");
     await page.getByRole("button", { name: "保存草稿", exact: true }).click();
     await expect(page.getByText("草稿已保存")).toBeVisible();
     await expect(tree.getByText("实验室仪器规程", { exact: true })).toBeVisible();
@@ -135,11 +138,14 @@ test("团队 Wiki 采用无内边距 SplitterLayout 左右分栏，默认打开�
     }
   });
 
-  await test.step("7. 搜索并无刷新切换右侧页面，清空恢复目录树", async () => {
+  await test.step("7. 正文全文搜索（含摘要）并无刷新切换右侧页面，清空恢复目录树", async () => {
     const searchInput = page.getByRole("textbox", { name: "搜索 Wiki" });
-    await searchInput.fill("仪器规程");
+    await searchInput.fill("光谱仪校准步骤");
     const searchResults = page.getByRole("list", { name: "Wiki 搜索结果" });
     await expect(searchResults.getByText("实验室仪器规程", { exact: true })).toBeVisible();
+    await expect(searchResults.locator(".lt-wiki-search-snippet")).toContainText(
+      "光谱仪校准步骤",
+    );
     await searchResults.getByRole("button", { name: /实验室仪器规程/ }).click();
     await expect(page).toHaveURL(parentUrl);
     await searchInput.fill("");
@@ -218,9 +224,24 @@ test("团队 Wiki 采用无内边距 SplitterLayout 左右分栏，默认打开�
     }
   });
 
-  await test.step("9. 归档、取消归档、删除子页顺延首篇与窄屏适配", async () => {
+  await test.step("9. 移动页面、归档、取消归档、删除子页顺延首篇与窄屏保留未保存草稿", async () => {
     await tree.getByText("激光器安全操作", { exact: true }).click();
     await expect(page).toHaveURL(childUrl);
+    await expect(
+      tree.getByRole("treeitem", { name: /激光器安全操作/ }),
+    ).toHaveAttribute("aria-level", "2");
+
+    // 移动子页至顶层并验证左侧目录树即时同步
+    await page.getByRole("button", { name: "移动页面", exact: true }).click();
+    const moveDialog = page.getByRole("dialog");
+    await moveDialog.getByRole("combobox", { name: "父页面" }).click();
+    await page.getByRole("option", { name: "顶层", exact: true }).click();
+    await moveDialog.getByRole("button", { name: "保存位置", exact: true }).click();
+    await expect(page.getByText("目录位置已更新")).toBeVisible();
+    await expect(
+      tree.getByRole("treeitem", { name: /激光器安全操作/ }),
+    ).toHaveAttribute("aria-level", "1");
+
     await page.getByRole("button", { name: "归档", exact: true }).click();
     await expect(page.getByText("页面已归档")).toBeVisible();
     await expect(tree.getByText("激光器安全操作", { exact: true })).toHaveCount(0);
@@ -237,8 +258,14 @@ test("团队 Wiki 采用无内边距 SplitterLayout 左右分栏，默认打开�
     await expect(page).toHaveURL(parentUrl);
     await expect(tree.getByText("激光器安全操作", { exact: true })).toHaveCount(0);
 
+    // 跨断点缩放至窄屏纵向分栏再恢复桌面时，未保存的草稿标题应保持不丢失
+    const titleInput = page
+      .locator(".lt-wiki-main")
+      .getByRole("textbox", { name: "标题", exact: true });
+    await titleInput.fill("未保存临时修订标题");
     await page.setViewportSize({ width: 390, height: 844 });
     await expect(splitter).toHaveAttribute("data-orientation", "vertical");
+    await expect(titleInput).toHaveValue("未保存临时修订标题");
     const hasHorizontalOverflow = await page.evaluate(
       () => document.documentElement.scrollWidth > document.documentElement.clientWidth,
     );
@@ -251,6 +278,37 @@ test("团队 Wiki 采用无内边距 SplitterLayout 左右分栏，默认打开�
 
     await page.setViewportSize({ width: 1280, height: 800 });
     await expect(splitter).toHaveAttribute("data-orientation", "horizontal");
+    await expect(titleInput).toHaveValue("未保存临时修订标题");
+    await titleInput.fill("实验室仪器规程");
+
+    // 独立学生会话直访 /wiki：验证仅见已发布页面且默认打开首篇
+    const studentSession = process.env.LABTRACK_STUDENT_SESSION;
+    if (studentSession) {
+      const studentContext = await context.browser()!.newContext({
+        viewport: { width: 1280, height: 800 },
+      });
+      await studentContext.addCookies([
+        { name: "labtrack_session", value: studentSession, url: origin },
+      ]);
+      const studentPage = await studentContext.newPage();
+      await studentPage.goto(new URL("/wiki", origin).href);
+      await expect(studentPage).toHaveURL(parentUrl);
+      await expect(
+        studentPage
+          .getByRole("tree", { name: "团队 Wiki 目录" })
+          .getByText("实验室仪器规程", { exact: true }),
+      ).toBeVisible();
+      await expect(
+        studentPage
+          .locator(".lt-wiki-sidebar")
+          .getByRole("button", { name: "新建页面" }),
+      ).toHaveCount(0);
+      await expect(
+        studentPage.getByRole("button", { name: "保存草稿", exact: true }),
+      ).toHaveCount(0);
+      await studentContext.close();
+    }
+
     await page.getByRole("button", { name: "删除页面", exact: true }).click();
     await page.getByRole("button", { name: "确认删除", exact: true }).click();
     await expect(page).toHaveURL(new URL("/wiki", origin).href);

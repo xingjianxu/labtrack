@@ -287,18 +287,31 @@ export function WikiDirectoryPanel({
 export function WikiEmptyState() {
   const workspace = useWikiWorkspace();
 
+  const hasWorkspace = Boolean(workspace);
   const entries = workspace?.entries;
-  const loading = workspace?.loading ?? true;
+  const loading = workspace?.loading ?? false;
   const error = workspace?.error ?? "";
   const query = workspace?.query ?? "";
   const manager = workspace?.manager ?? false;
   const firstEntryId = workspace?.firstEntryId;
 
   useEffect(() => {
-    if (!loading && !query.trim() && firstEntryId) {
+    if (hasWorkspace && !error && !loading && !query.trim() && firstEntryId) {
       navigate("/wiki/pages/" + firstEntryId, { replace: true });
     }
-  }, [loading, query, firstEntryId]);
+  }, [hasWorkspace, error, loading, query, firstEntryId]);
+
+  if (!workspace) {
+    return (
+      <div className="lt-wiki-empty">
+        <Empty title="暂无页面" />
+      </div>
+    );
+  }
+
+  if (error) {
+    return <Alert tone="error" title={error} />;
+  }
 
   if (loading || (!query.trim() && firstEntryId)) {
     return (
@@ -306,10 +319,6 @@ export function WikiEmptyState() {
         <Spinner label="加载目录" />
       </div>
     );
-  }
-
-  if (error) {
-    return <Alert tone="error" title={error} />;
   }
 
   if (query.trim()) {
