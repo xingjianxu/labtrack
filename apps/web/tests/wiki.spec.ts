@@ -134,6 +134,10 @@ test("团队 Wiki 采用无内边距 SplitterLayout 左右分栏，默认打开�
     await expect(exitEdit).toHaveCount(0);
     await expect(editorFrame.locator("[contenteditable='true']")).toHaveCount(0);
     await expect(tree.getByRole("treeitem", { name: /仪器使用总则/ })).toHaveAttribute("aria-selected", "true");
+    await page.goBack();
+    await expect(page).toHaveURL(new URL("/people", origin).href);
+    await page.goForward();
+    await expect(page).toHaveURL(parentUrl);
     await edit.click();
   });
 
@@ -601,7 +605,8 @@ test("Wiki 保存与直接发布保留编辑器和滚动位置", async ({ contex
   const stillPublished = await (await page.request.get(apiPath + "?view=published")).json();
   expect(stillPublished.snapshot.id).toBe(published.snapshot.id);
 
-  await page.goto(origin + "/wiki/pages/" + id);
+  await exitEdit.click();
+  await expect(page).toHaveURL(origin + "/wiki/pages/" + id);
   await expect(main.getByRole("heading", { name: "历史正文快照" })).toBeVisible();
   await expect(toolbar.getByText("已发布", { exact: true })).toBeVisible();
   await expect(toolbar.getByText("有未发布修订", { exact: true })).toBeVisible();
