@@ -1,17 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert, Button, Card, Empty, Form, Input, Link, PageLayout, PropertyItem, PropertyList, Spinner, Table } from "@bixlab/mtone";
-import type { components } from "@labtrack/api-client";
-import { api, errorMessage } from "../../api";
-import { useSession } from "../../auth";
-import { navigate } from "../../router";
+import { errorMessage } from "../../lib/api";
+import { useSession } from "../auth/session";
+import { navigate } from "../../lib/navigation";
 import { canManageResults } from "./access";
 import { ProjectDialog } from "./ProjectDialog";
 import { ResultMaterials } from "./ResultMaterials";
 import { projectPurposes } from "./material-purposes";
-import { useDetailBreadcrumb } from "../../route-breadcrumbs";
-
-type Project = components["schemas"]["Project"];
-type ProjectDetail = components["schemas"]["ProjectDetail"];
+import { useDetailBreadcrumb } from "../../layout/breadcrumbs";
+import { getProject, listProjects, type Project, type ProjectDetail } from "./queries";
 
 export function ProjectsPage() {
   const { session } = useSession();
@@ -25,10 +22,7 @@ export function ProjectsPage() {
     const controller = new AbortController();
     setError("");
     setProjects(undefined);
-    void api.GET("/api/projects", {
-      params: { query: { q: query || undefined } },
-      signal: controller.signal,
-    }).then((result) => {
+    void listProjects({ q: query || undefined, signal: controller.signal }).then((result) => {
       if (controller.signal.aborted) return;
       if (result.data) setProjects(result.data);
       else setError(errorMessage(result.error, "无法读取项目台账"));
@@ -94,10 +88,7 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
     const { signal } = controller;
     setError("");
     try {
-      const result = await api.GET("/api/projects/{projectId}", {
-        params: { path: { projectId } },
-        signal,
-      });
+      const result = await getProject(projectId, signal);
       if (signal.aborted) return;
       setProject(result.data);
       if (!result.data) setError(errorMessage(result.error, "无法读取项目"));

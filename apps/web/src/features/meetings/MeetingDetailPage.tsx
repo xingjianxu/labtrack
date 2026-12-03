@@ -26,14 +26,14 @@ import {
   errorMessage,
   KIND_LABELS,
   originHeader,
-  PRESENTATION_KIND_LABELS,
   uploadOwnedFile,
-  type MeetingDetail,
   type PersonView,
-  type PresentationKind,
-} from "../../api";
-import { navigate } from "../../router";
-import { useDetailBreadcrumb } from "../../route-breadcrumbs";
+} from "../../lib/api";
+import { navigate } from "../../lib/navigation";
+import { useDetailBreadcrumb } from "../../layout/breadcrumbs";
+import { listPeople, listStudentCandidates } from "../people/queries";
+import { PRESENTATION_KIND_LABELS, type PresentationKind } from "./presentation-kind";
+import { getMeeting, type MeetingDetail } from "./queries";
 
 const PRESENTATION_KIND_OPTIONS: Array<{ value: PresentationKind; label: string }> = [
   { value: "work", label: PRESENTATION_KIND_LABELS.work },
@@ -87,11 +87,9 @@ export function MeetingDetailPage({ meetingId }: { meetingId: string }) {
     setLoading(true);
     setError(null);
     try {
-      const res = await api.GET("/api/meetings/{meetingId}", {
-        params: { path: { meetingId } },
-      });
+      const res = await getMeeting(meetingId);
       if (res.data) {
-        setMeeting(res.data as MeetingDetail);
+        setMeeting(res.data);
         setMinutesDraft(null);
       } else {
         setError(errorMessage(res.error, "无法读取组会详情"));
@@ -136,7 +134,7 @@ export function MeetingDetailPage({ meetingId }: { meetingId: string }) {
         },
       });
       if (res.data) {
-        setMeeting(res.data as MeetingDetail);
+        setMeeting(res.data);
         setEditOpen(false);
         toast.success({ title: "组会信息已更新" });
       } else {
@@ -159,7 +157,7 @@ export function MeetingDetailPage({ meetingId }: { meetingId: string }) {
         body: { minutesVersion: meeting.minutesVersion, blocks },
       });
       if (res.data) {
-        setMeeting(res.data as MeetingDetail);
+        setMeeting(res.data);
         setMinutesDraft(null);
         toast.success({ title: "会议纪要已保存" });
       } else {
@@ -176,7 +174,7 @@ export function MeetingDetailPage({ meetingId }: { meetingId: string }) {
     setPresentationKind("work");
     setAddError(null);
     setAddOpen(true);
-    const res = await api.GET("/api/people/student-candidates");
+    const res = await listStudentCandidates();
     if (res.data) {
       setCandidates(res.data);
     }
@@ -197,7 +195,7 @@ export function MeetingDetailPage({ meetingId }: { meetingId: string }) {
         body: { presenterId, kind: presentationKind },
       });
       if (res.data) {
-        setMeeting(res.data as MeetingDetail);
+        setMeeting(res.data);
         setAddOpen(false);
         toast.success({ title: "已安排汇报并同步加入参会名册" });
       } else {
@@ -216,7 +214,7 @@ export function MeetingDetailPage({ meetingId }: { meetingId: string }) {
       body: { direction },
     });
     if (res.data) {
-      setMeeting(res.data as MeetingDetail);
+      setMeeting(res.data);
     } else {
       setActionError(errorMessage(res.error, "调整顺序失败"));
     }
@@ -229,7 +227,7 @@ export function MeetingDetailPage({ meetingId }: { meetingId: string }) {
       params: { header: originHeader(), path: { meetingId: meeting.id, presentationId } },
     });
     if (res.data) {
-      setMeeting(res.data as MeetingDetail);
+      setMeeting(res.data);
       toast.success({ title: "已删除空汇报" });
     } else {
       setActionError(errorMessage(res.error, "删除汇报失败"));
@@ -241,9 +239,9 @@ export function MeetingDetailPage({ meetingId }: { meetingId: string }) {
     setRosterIds(meeting.attendees.map((a) => a.personId));
     setRosterError(null);
     setRosterOpen(true);
-    const res = await api.GET("/api/people");
+    const res = await listPeople();
     if (res.data) {
-      setMembers((res.data as PersonView[]).filter((p) => p.inGroup && p.kind !== "external"));
+      setMembers(res.data.filter((p) => p.inGroup && p.kind !== "external"));
     }
   };
 
@@ -262,7 +260,7 @@ export function MeetingDetailPage({ meetingId }: { meetingId: string }) {
         body: { version: meeting.version, attendeeIds: rosterIds },
       });
       if (res.data) {
-        setMeeting(res.data as MeetingDetail);
+        setMeeting(res.data);
         setRosterOpen(false);
         toast.success({ title: "参会名册已更新" });
       } else {

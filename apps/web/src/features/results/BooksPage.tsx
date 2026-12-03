@@ -1,14 +1,14 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert, Button, Card, Empty, Form, Input, Link, PageLayout, PropertyItem, PropertyList, Spinner, Table } from "@bixlab/mtone";
 import type { components } from "@labtrack/api-client";
-import { api, errorMessage } from "../../api";
-import { useSession } from "../../auth";
-import { navigate } from "../../router";
+import { api, errorMessage } from "../../lib/api";
+import { useSession } from "../auth/session";
+import { navigate } from "../../lib/navigation";
 import { canManageResults } from "./access";
 import { BookDialog } from "./BookDialog";
 import { ResultMaterials } from "./ResultMaterials";
 import { bookPurposes } from "./material-purposes";
-import { useDetailBreadcrumb } from "../../route-breadcrumbs";
+import { useDetailBreadcrumb } from "../../layout/breadcrumbs";
 
 type Book = components["schemas"]["Book"];
 

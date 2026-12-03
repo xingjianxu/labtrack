@@ -1,6 +1,6 @@
 import { useId, useState, type FormEvent, type ReactNode } from "react";
 import { Alert, Button, Dialog, Form } from "@bixlab/mtone";
-import { errorMessage } from "../../api";
+import { errorMessage } from "../../lib/api";
 
 export function TaskDialog({
   title, submitLabel, close, save, children,

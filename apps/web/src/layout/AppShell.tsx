@@ -25,11 +25,11 @@ import {
   useToast,
   type MenuEntry,
 } from "@bixlab/mtone";
-import { KIND_LABELS, ROLE_LABELS } from "./api";
-import { useSession } from "./auth";
-import { canBrowseTasks } from "./features/tasks/TaskFields";
+import { KIND_LABELS, ROLE_LABELS } from "../lib/api";
+import { useSession } from "../features/auth/session";
+import { canBrowseTasks } from "../features/tasks/TaskFields";
 import { navigationRoutes } from "./navigation-routes";
-import { backupsPath, navigate, useRoute } from "./router";
+import { backupsPath, navigate, useRoute } from "../lib/navigation";
 
 const { books, directions, evidence, meetings, meetingStats, people, projects, publications, tasks, venues, wiki } = navigationRoutes;
 

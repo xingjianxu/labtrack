@@ -1,3 +1,4 @@
+import { tanstackRouter } from "@tanstack/router-plugin/vite";
 import { execFileSync } from "node:child_process";
 import { defineConfig } from "vite";
 
@@ -12,7 +13,7 @@ const localListener = { host: "127.0.0.1", port: 15102, strictPort: true };
 export default defineConfig({
   server: localListener,
   preview: localListener,
-  plugins: [{
+  plugins: [tanstackRouter({ target: "react" }), {
     name: "labtrack-build-sha",
     transformIndexHtml() {
       return [{ tag: "meta", attrs: { name: "labtrack-build-sha", content: sha }, injectTo: "head" }];

@@ -1,7 +1,7 @@
 import * as React from "react";
 import { Alert, Button, Card, Text } from "@bixlab/mtone";
 import type { operations } from "@labtrack/api-client";
-import { api, errorMessage, originHeader } from "../../api";
+import { api, errorMessage, originHeader } from "../../lib/api";
 import { LINK_STATUS } from "./InvitationPanel";
 
 type Setup = operations["getAccountSetupStatus"]["responses"][200]["content"]["application/json"];

@@ -1,8 +1,8 @@
 import * as React from "react";
 import { Alert, Button, Card, Form, Input, Result, Title } from "@bixlab/mtone";
-import { api, errorMessage, originHeader } from "../../api";
-import { useSession } from "../../auth";
-import { navigate, useRoute } from "../../router";
+import { api, errorMessage, originHeader } from "../../lib/api";
+import { useSession } from "./session";
+import { navigate, useRoute } from "../../lib/navigation";
 
 function parseSetupFragment(hash: string, reset: boolean): { personId: string; token: string } | null {
   const raw = hash.startsWith("#") ? hash.slice(1) : hash;
@@ -47,7 +47,7 @@ export function SetPasswordPage({ reset = false, invitation = false }: { reset?:
         body: { personId: setup.personId, token: setup.token, password },
       });
       if (res.response.status === 204) {
-        window.history.replaceState(null, "", window.location.pathname);
+        navigate(window.location.pathname, { replace: true });
         if (reset) await refreshSession();
         setDone(true);
       } else {

@@ -1,3 +1,4 @@
+import { getWikiPage, listWikiPages } from "./queries";
 import { useEffect, useState } from "react";
 import {
   Alert,
@@ -16,10 +17,10 @@ import {
 } from "@bixlab/mtone-blockeditor";
 import "@bixlab/mtone-blockeditor/styles.css";
 import type { components } from "@labtrack/api-client";
-import { api, errorMessage, originHeader, uploadOwnedFile } from "../../api";
-import { navigate } from "../../router";
+import { api, errorMessage, originHeader, uploadOwnedFile } from "../../lib/api";
+import { navigate } from "../../lib/navigation";
 import { states, type Entry } from "./WikiDirectory";
-import { useDetailBreadcrumb } from "../../route-breadcrumbs";
+import { useDetailBreadcrumb } from "../../layout/breadcrumbs";
 
 type S = components["schemas"];
 type Page = S["EditorPage"] | S["ReaderPage"];
@@ -49,11 +50,7 @@ export function WikiPage({ pageId }: { pageId: string }) {
   }
   useEffect(() => {
     const controller = new AbortController();
-    api
-      .GET("/api/wiki/pages/{pageId}", {
-        params: { path: { pageId } },
-        signal: controller.signal,
-      })
+    getWikiPage(pageId, { signal: controller.signal })
       .then((result) => {
         if (controller.signal.aborted) return;
         if (result.data) apply(result.data);
@@ -175,9 +172,7 @@ export function WikiPage({ pageId }: { pageId: string }) {
     await run(async () => {
       setSnapshot(undefined);
       if (next === "published") {
-        const r = await api.GET("/api/wiki/pages/{pageId}", {
-          params: { path: { pageId }, query: { view: "published" } },
-        });
+        const r = await getWikiPage(pageId, { query: { view: "published" } });
         if (!r.data) throw new Error(errorMessage(r.error, "无法预览"));
         setSnapshot(r.data.snapshot);
       } else if (next === "history") {
@@ -187,9 +182,7 @@ export function WikiPage({ pageId }: { pageId: string }) {
         if (!r.data) throw new Error(errorMessage(r.error, "无法读取版本"));
         setHistory(r.data);
       } else if (next === "placement") {
-        const r = await api.GET("/api/wiki/pages", {
-          params: { query: { includeArchived: true } },
-        });
+        const r = await listWikiPages({ includeArchived: true });
         if (!r.data) throw new Error(errorMessage(r.error, "无法读取目录"));
         setEntries(r.data);
         setParent(page?.parentId ?? null);

@@ -1,8 +1,8 @@
 import * as React from "react";
 import { Alert, Button, Card, Form, Input, Status, Text, Title } from "@bixlab/mtone";
-import { api, errorMessage, originHeader, type SessionInfo } from "../../api";
-import { useSession } from "../../auth";
-import { changePasswordPath, navigate } from "../../router";
+import { api, errorMessage, originHeader, type SessionInfo } from "../../lib/api";
+import { useSession } from "./session";
+import { changePasswordPath, navigate } from "../../lib/navigation";
 
 export function LoginPage({ returnTo }: { returnTo?: string }) {
   const { setSession, runtime } = useSession();

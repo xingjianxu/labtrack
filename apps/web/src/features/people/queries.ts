@@ -1,0 +1,30 @@
+import type { components, operations } from "@labtrack/api-client";
+import { api } from "../../lib/api";
+
+export type Direction = components["schemas"]["Direction"];
+export type DirectionDetail = components["schemas"]["DirectionDetail"];
+export type PeopleQuery = NonNullable<operations["listPeople"]["parameters"]["query"]>;
+
+export function listPeople({ query, signal }: { query?: PeopleQuery; signal?: AbortSignal } = {}) {
+  return api.GET("/api/people", { params: { query }, signal });
+}
+
+export function getPerson(personId: string, signal?: AbortSignal) {
+  return api.GET("/api/people/{personId}", { params: { path: { personId } }, signal });
+}
+
+export function listDirections({ name, signal }: { name?: string; signal?: AbortSignal } = {}) {
+  return api.GET("/api/directions", { params: { query: { name } }, signal });
+}
+
+export function getDirection(directionId: string, signal?: AbortSignal) {
+  return api.GET("/api/directions/{directionId}", { params: { path: { directionId } }, signal });
+}
+
+export function listStudentCandidates(signal?: AbortSignal) {
+  return api.GET("/api/people/student-candidates", { signal });
+}
+
+export function listContributorCandidates(signal?: AbortSignal) {
+  return api.GET("/api/people/contributor-candidates", { signal });
+}

@@ -19,11 +19,12 @@ import {
   errorMessage,
   KIND_LABELS,
   originHeader,
-  type MeetingSummary,
   type PersonView,
-} from "../../api";
-import { useSession } from "../../auth";
-import { navigate } from "../../router";
+} from "../../lib/api";
+import { useSession } from "../auth/session";
+import { navigate } from "../../lib/navigation";
+import { listPeople } from "../people/queries";
+import { listMeetings, type MeetingSummary } from "./queries";
 
 function todayDate(): string {
   const now = new Date();
@@ -57,9 +58,9 @@ export function MeetingsPage() {
     setLoading(true);
     setError(null);
     try {
-      const res = await api.GET("/api/meetings");
+      const res = await listMeetings();
       if (res.data) {
-        setMeetings(res.data as MeetingSummary[]);
+        setMeetings(res.data);
       } else {
         setError(errorMessage(res.error, "无法读取组会列表"));
       }
@@ -78,9 +79,9 @@ export function MeetingsPage() {
     setTitle("");
     setAttendeeIds(session?.effective.personId ? [session.effective.personId] : []);
     setCreateOpen(true);
-    const res = await api.GET("/api/people");
+    const res = await listPeople();
     if (res.data) {
-      setMembers((res.data as PersonView[]).filter((p) => p.inGroup && p.kind !== "external"));
+      setMembers(res.data.filter((p) => p.inGroup && p.kind !== "external"));
     }
   };
 

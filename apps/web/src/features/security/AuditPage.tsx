@@ -10,7 +10,8 @@ import {
   Title,
 } from "@bixlab/mtone";
 import type { components, operations } from "@labtrack/api-client";
-import { api, errorMessage } from "../../api";
+import { api, errorMessage } from "../../lib/api";
+import { listPeople } from "../people/queries";
 
 type Filter = NonNullable<operations["listAuditEvents"]["parameters"]["query"]>;
 type Event = components["schemas"]["Event"];
@@ -44,7 +45,7 @@ export function AuditPage() {
   }
   React.useEffect(() => {
     void search({});
-    void api.GET("/api/people").then((res) => {
+    void listPeople().then((res) => {
       if (res.data)
         setPeople(
           res.data.flatMap((p) =>

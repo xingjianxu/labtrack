@@ -1,0 +1,64 @@
+import { useEffect } from "react";
+import { Alert, Spinner } from "@bixlab/mtone";
+import { createRootRoute, Outlet, useMatches } from "@tanstack/react-router";
+import { AppShell } from "../layout/AppShell";
+import { useSession } from "../features/auth/session";
+import { LoginPage } from "../features/auth/LoginPage";
+import { MyProfilePage } from "../features/people/MyProfilePage";
+import { PeoplePage } from "../features/people/PeoplePage";
+import { SwitchBanner } from "../features/security/AccountSecurity";
+import { routeRedirect } from "../lib/route-access";
+import { backups, profile } from "../lib/route-meta";
+import { navigationRoutes } from "../layout/navigation-routes";
+import { businessPage, RouteBreadcrumbs } from "../layout/breadcrumbs";
+import { navigate, useRoute } from "../lib/navigation";
+
+export const Route = createRootRoute({ component: RootLayout, notFoundComponent: PeoplePage });
+
+function RootLayout() {
+  const { session, loading, invalidSwitch, sessionUnavailable } = useSession();
+  const { pathname } = useRoute();
+  const meta = useMatches({ select: matches => matches[matches.length - 1].staticData });
+  const access = meta.access;
+
+  const redirect = loading || invalidSwitch ? undefined : routeRedirect(access, session?.access);
+  useEffect(() => {
+    if (redirect && pathname !== redirect) navigate(redirect, { replace: true });
+  }, [pathname, redirect]);
+
+  if (invalidSwitch) return <main className="lt-auth-page"><SwitchBanner /></main>;
+  if (loading) return <main className="lt-auth-page"><Spinner label="加载会话" /></main>;
+
+  if (redirect) return null;
+  if (access === "setup" || access === "complete-profile") return <><SwitchBanner /><Outlet /></>;
+  if (access === "login" || access === "change-password") return <Outlet />;
+  if (!session) {
+    if (sessionUnavailable) return <main className="lt-auth-page"><Alert tone="warning" title={sessionUnavailable} /></main>;
+    return <LoginPage returnTo={pathname} />;
+  }
+
+  const admin = session.access === "full" && session.effective.roles.includes("admin");
+  const own = session.real.accountId === session.effective.accountId;
+  const parent = typeof meta.parent === "function" ? meta.parent(session) : meta.parent;
+  let view = businessPage(<Outlet />, meta.title ?? navigationRoutes.people, parent);
+  if (access === "backup" && !(admin && session.effective.inGroup)) {
+    view = businessPage(<Alert tone="error" title="仅在组管理员可使用备份与恢复" />, backups.label);
+  } else if ((access === "admin" && !admin) || (access === "own" && !own)) {
+    view = session.access === "departed_read_only"
+      ? businessPage(<MyProfilePage />, profile.label)
+      : businessPage(<PeoplePage />, navigationRoutes.people);
+  }
+
+  const accessKey = [
+    session.effective.accountId,
+    session.effective.kind,
+    session.effective.inGroup,
+    session.access,
+    ...session.effective.roles,
+  ].join(":");
+  return (
+    <RouteBreadcrumbs key={accessKey} pathname={pathname} items={view.items}>
+      <AppShell><SwitchBanner />{view.page}</AppShell>
+    </RouteBreadcrumbs>
+  );
+}

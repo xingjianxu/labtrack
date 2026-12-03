@@ -27,14 +27,18 @@ import {
   errorMessage,
   formatBytes,
   originHeader,
-  PRESENTATION_KIND_LABELS,
   unlinkOwnedFile,
   uploadOwnedFile,
+} from "../../lib/api";
+import { useDetailBreadcrumb } from "../../layout/breadcrumbs";
+import { PRESENTATION_KIND_LABELS } from "./presentation-kind";
+import {
+  getPresentation,
+  listAdvisorNotes,
   type AdvisorNote,
   type PresentationDetail,
   type PresentationQa,
-} from "../../api";
-import { useDetailBreadcrumb } from "../../route-breadcrumbs";
+} from "./queries";
 
 function QaAttribution({ item }: { item: PresentationQa }) {
   const created = [
@@ -82,11 +86,9 @@ export function PresentationDetailPage({ presentationId }: { presentationId: str
     setNotesLoading(true);
     setNoteError(null);
     try {
-      const res = await api.GET("/api/presentations/{presentationId}/advisor-notes", {
-        params: { path: { presentationId } },
-      });
+      const res = await listAdvisorNotes(presentationId);
       if (res.data) {
-        const list = res.data as AdvisorNote[];
+        const list = res.data;
         setNotes(list);
         setMyNote(list.find((n) => n.isOwn)?.content ?? "");
       } else {
@@ -101,11 +103,9 @@ export function PresentationDetailPage({ presentationId }: { presentationId: str
     setLoading(true);
     setError(null);
     try {
-      const res = await api.GET("/api/presentations/{presentationId}", {
-        params: { path: { presentationId } },
-      });
+      const res = await getPresentation(presentationId);
       if (res.data) {
-        const next = res.data as PresentationDetail;
+        const next = res.data;
         setDetail(next);
         setBodyDraft(null);
         if (next.score !== undefined) {
@@ -141,7 +141,7 @@ export function PresentationDetailPage({ presentationId }: { presentationId: str
         body: { version: detail.version, blocks },
       });
       if (res.data) {
-        const updated = res.data as PresentationDetail;
+        const updated = res.data;
         setDetail(updated);
         setBodyDraft(null);
         toast.success({ title: "汇报正文已保存" });
@@ -164,7 +164,7 @@ export function PresentationDetailPage({ presentationId }: { presentationId: str
         body: { scoreVersion: detail.score.version, score: scoreDraft },
       });
       if (res.data) {
-        const updated = res.data as PresentationDetail;
+        const updated = res.data;
         setDetail(updated);
         if (updated.score) setScoreDraft(updated.score.value);
         toast.success({ title: "评分已保存" });
@@ -188,7 +188,7 @@ export function PresentationDetailPage({ presentationId }: { presentationId: str
         body: { content: myNote },
       });
       if (res.data) {
-        const list = res.data as AdvisorNote[];
+        const list = res.data;
         setNotes(list);
         setMyNote(list.find((n) => n.isOwn)?.content ?? "");
         toast.success({ title: myNote.trim() ? "内部备注已保存" : "已清空本人备注" });
@@ -209,7 +209,7 @@ export function PresentationDetailPage({ presentationId }: { presentationId: str
         params: { header: originHeader(), path: { presentationId: detail.id } },
       });
       if (res.data) {
-        setNotes(res.data as AdvisorNote[]);
+        setNotes(res.data);
         setMyNote("");
         toast.success({ title: "已清空本人备注" });
       } else {
@@ -269,7 +269,7 @@ export function PresentationDetailPage({ presentationId }: { presentationId: str
             body: { question: qaQuestion.trim(), answer: answerVal },
           });
       if (res.data) {
-        setDetail(res.data as PresentationDetail);
+        setDetail(res.data);
         setQaOpen(false);
         toast.success({ title: editingQa ? "问答已更新" : "问答已添加" });
       } else {
@@ -287,7 +287,7 @@ export function PresentationDetailPage({ presentationId }: { presentationId: str
       params: { header: originHeader(), path: { presentationId: detail.id, qaId } },
     });
     if (res.data) {
-      setDetail(res.data as PresentationDetail);
+      setDetail(res.data);
       toast.success({ title: "问答已删除" });
     } else {
       setActionError(errorMessage(res.error, "删除问答失败"));

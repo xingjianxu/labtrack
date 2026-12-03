@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useState } from "react";
 import { Alert, Button, Card, Form, Input, List, ListItem, PropertyItem, PropertyList, Spinner, Tag, Upload, useToast } from "@bixlab/mtone";
 import type { components } from "@labtrack/api-client";
-import { api, errorMessage, originHeader, replaceOwnedFile, uploadOwnedFile } from "../../api";
+import { api, errorMessage, originHeader, replaceOwnedFile, uploadOwnedFile } from "../../lib/api";
 
 type RecordView = components["schemas"]["Record"];
 const outcomes = { pending: "待审", approved: "已批准", rejected: "已驳回", withdrawn: "已撤回", direct: "直接维护" };

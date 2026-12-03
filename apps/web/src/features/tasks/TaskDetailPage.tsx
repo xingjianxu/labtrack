@@ -3,9 +3,9 @@ import {
   Alert, Button, Form, Input, PageLayout, PropertyItem, PropertyList,
   Select, Spinner, Text, Timeline, Title, useToast,
 } from "@bixlab/mtone";
-import { api, errorMessage, originHeader } from "../../api";
-import { useSession } from "../../auth";
-import { useRoute } from "../../router";
+import { api, errorMessage, originHeader } from "../../lib/api";
+import { useSession } from "../auth/session";
+import { useRoute } from "../../lib/navigation";
 import { TaskHandoff } from "./TaskHandoff";
 import { TaskDialog } from "./TaskDialog";
 import { TaskMaterialsPanel } from "./TaskMaterialsPanel";
@@ -13,7 +13,7 @@ import {
   canManageTasks, priorityLabels, statusLabels, TaskFields, TaskState,
   type Task, type TaskDetail, type TaskDraft, type TaskStatus,
 } from "./TaskFields";
-import { useDetailBreadcrumb } from "../../route-breadcrumbs";
+import { useDetailBreadcrumb } from "../../layout/breadcrumbs";
 
 const fieldLabels = { title: "标题", description: "说明", priority: "优先级", dueDate: "截止日期" };
 const eventLabels = {

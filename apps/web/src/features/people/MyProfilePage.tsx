@@ -21,12 +21,13 @@ import {
   originHeader,
   ROLE_LABELS,
   type PersonView,
-} from "../../api";
+} from "../../lib/api";
 import { AuthoredBooks } from "../results/BooksPage";
 import { AuthorPublications } from "../results/PublicationsPage";
 import { ThesisRecord } from "./ThesisRecord";
 import { StudentActivity } from "./StudentActivity";
-import { useSession } from "../../auth";
+import { useSession } from "../auth/session";
+import { getPerson } from "./queries";
 
 export function MyProfilePage() {
   const { session } = useSession();
@@ -49,11 +50,9 @@ export function MyProfilePage() {
         setPerson(null);
         return;
       }
-      const res = await api.GET("/api/people/{personId}", {
-        params: { path: { personId: session.effective.personId } },
-      });
+      const res = await getPerson(session.effective.personId);
       if (res.data) {
-        const p = res.data as PersonView;
+        const p = res.data;
         setPerson(p);
         setPhone(p.private?.phone ?? "");
         setHomeAddress(p.private?.homeAddress ?? "");

@@ -14,10 +14,11 @@ import {
   Tag,
   useToast,
 } from "@bixlab/mtone";
-import { api, errorMessage, originHeader, type Direction, type DirectionDetail } from "../../api";
-import { useSession } from "../../auth";
-import { navigate } from "../../router";
-import { useDetailBreadcrumb } from "../../route-breadcrumbs";
+import { api, errorMessage, originHeader } from "../../lib/api";
+import { useSession } from "../auth/session";
+import { navigate } from "../../lib/navigation";
+import { useDetailBreadcrumb } from "../../layout/breadcrumbs";
+import { getDirection, listDirections, type Direction, type DirectionDetail } from "./queries";
 
 export function DirectionsPage({ directionId }: { directionId?: string }) {
   const { session } = useSession();
@@ -45,12 +46,12 @@ export function DirectionsPage({ directionId }: { directionId?: string }) {
     async function load() {
       try {
         if (directionId) {
-          const result = await api.GET("/api/directions/{directionId}", { params: { path: { directionId } }, signal });
+          const result = await getDirection(directionId, signal);
           if (signal.aborted) return;
           setDetail(result.data);
           if (!result.data) setError(errorMessage(result.error, "无法读取研究方向"));
         } else {
-          const result = await api.GET("/api/directions", { params: { query: { name: filter || undefined } }, signal });
+          const result = await listDirections({ name: filter || undefined, signal });
           if (signal.aborted) return;
           setDirections(result.data ?? []);
           if (!result.data) setError(errorMessage(result.error, "无法读取研究方向"));

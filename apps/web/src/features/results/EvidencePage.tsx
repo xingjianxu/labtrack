@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Alert, Button, Card, Checkbox, Form, PageLayout, Select, Spinner, Switch, Table, Text } from "@bixlab/mtone";
 import type { components } from "@labtrack/api-client";
-import { api, errorMessage, KIND_LABELS, originHeader } from "../../api";
-import { useSession } from "../../auth";
-import { navigate, useRoute } from "../../router";
+import { api, errorMessage, KIND_LABELS, originHeader } from "../../lib/api";
+import { useSession } from "../auth/session";
+import { navigate, useRoute } from "../../lib/navigation";
+import { listContributorCandidates } from "../people/queries";
 import { canManageResults } from "./access";
 import { EvidenceJob } from "./EvidenceJob";
 import { bookPurposes, projectPurposes, publicationPurposes } from "./material-purposes";
@@ -42,7 +43,7 @@ export function EvidencePage() {
     if (!canChooseMember) return;
     const controller = new AbortController();
     const { signal } = controller;
-    void api.GET("/api/people/contributor-candidates", { signal }).then((result) => {
+    void listContributorCandidates(signal).then((result) => {
       if (signal.aborted) return;
       if (result.data) setContributors(result.data.filter(({ kind }) => kind !== "external"));
       else setMemberError(errorMessage(result.error, "无法读取办理对象"));

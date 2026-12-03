@@ -1,6 +1,5 @@
-import { navigate } from "../../router";
+import { navigate } from "../../lib/navigation";
 import * as React from "react";
-import type { operations } from "@labtrack/api-client";
 import {
   Alert,
   Button,
@@ -27,15 +26,13 @@ import {
   originHeader,
   ROLE_LABELS,
   type DegreeName,
-  type Direction,
   type PersonKind,
   type PersonView,
   type RoleName,
-} from "../../api";
-import { useSession } from "../../auth";
+} from "../../lib/api";
+import { useSession } from "../auth/session";
 import { DEGREES, PERSON_KINDS, PersonEditorDialog } from "./PersonEditorDialog";
-
-type Filters = NonNullable<operations["listPeople"]["parameters"]["query"]>;
+import { listDirections, listPeople, type Direction, type PeopleQuery } from "./queries";
 
 const ALL_ROLES: RoleName[] = ["admin", "secretary"];
 
@@ -47,8 +44,8 @@ export function PeoplePage() {
   const canCreate = canManageGroup || Boolean(actor?.roles.includes("secretary"));
 
   const [people, setPeople] = React.useState<PersonView[]>([]);
-  const [filters, setFilters] = React.useState<Filters>({});
-  const [query, setQuery] = React.useState<Filters>({});
+  const [filters, setFilters] = React.useState<PeopleQuery>({});
+  const [query, setQuery] = React.useState<PeopleQuery>({});
   const [advisors, setAdvisors] = React.useState<PersonView[]>([]);
   const [directions, setDirections] = React.useState<Direction[]>([]);
   const [filterError, setFilterError] = React.useState<string>();
@@ -73,7 +70,7 @@ export function PeoplePage() {
     setLoading(true);
     setError(null);
     try {
-      const res = await api.GET("/api/people", { params: { query }, signal });
+      const res = await listPeople({ query, signal });
       if (signal?.aborted) return;
       if (res.data) setPeople(res.data);
       else setError(errorMessage(res.error, "无法读取成员列表"));
@@ -93,8 +90,8 @@ export function PeoplePage() {
   React.useEffect(() => {
     const controller = new AbortController();
     void Promise.all([
-      api.GET("/api/people", { params: { query: { kind: "advisor" } }, signal: controller.signal }),
-      api.GET("/api/directions", { signal: controller.signal }),
+      listPeople({ query: { kind: "advisor" }, signal: controller.signal }),
+      listDirections({ signal: controller.signal }),
     ]).then(([peopleResponse, directionsResponse]) => {
       if (controller.signal.aborted) return;
       if (peopleResponse.data) setAdvisors(peopleResponse.data);
@@ -113,7 +110,7 @@ export function PeoplePage() {
   const showPrivateColumns = people.some((p) => p.private !== undefined);
   const showAccountColumns = people.some((p) => p.account !== undefined);
 
-  function filter<K extends keyof Filters>(key: K, value: Filters[K]) {
+  function filter<K extends keyof PeopleQuery>(key: K, value: PeopleQuery[K]) {
     setFilters((prior) => ({ ...prior, [key]: value }));
   }
 

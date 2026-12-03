@@ -17,14 +17,14 @@ import {
   useToast,
 } from "@bixlab/mtone";
 import type { components } from "@labtrack/api-client";
-import { api, errorCode, errorMessage, originHeader } from "../../api";
-import { useSession } from "../../auth";
-import { navigate } from "../../router";
+import { api, errorCode, errorMessage, originHeader } from "../../lib/api";
+import { useSession } from "../auth/session";
+import { navigate } from "../../lib/navigation";
 import { canManageResults } from "./access";
 import { PublicationDialog, type Paper } from "./PublicationDialog";
 import { ResultMaterials } from "./ResultMaterials";
 import { publicationPurposes } from "./material-purposes";
-import { useDetailBreadcrumb } from "../../route-breadcrumbs";
+import { useDetailBreadcrumb } from "../../layout/breadcrumbs";
 
 const labels = { draft: "草稿", accepted: "已录用", published: "已发表", withdrawn: "已撤下" };
 type View = "ledger" | "drafts" | "withdrawn";

@@ -1,9 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
 import { Alert, Button, Card, Link, Empty, List, ListItem, PageLayout, Spinner, Tag, Text } from "@bixlab/mtone";
 import type { components, operations } from "@labtrack/api-client";
-import { api, errorMessage, originHeader } from "../../api";
-import { useSession } from "../../auth";
-import { navigate } from "../../router";
+import { api, errorMessage, originHeader } from "../../lib/api";
+import { useSession } from "../auth/session";
+import { navigate } from "../../lib/navigation";
 
 type Inbox = components["schemas"]["NotificationInbox"];
 type Notice = components["schemas"]["NotificationView"];

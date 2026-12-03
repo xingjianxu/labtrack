@@ -1,4 +1,4 @@
-import type { ActorInfo } from "../../api";
+import type { ActorInfo } from "../../lib/api";
 
 export function canManageResults(actor?: ActorInfo) {
   return Boolean(

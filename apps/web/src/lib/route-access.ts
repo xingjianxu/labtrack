@@ -1,0 +1,23 @@
+import type { SessionInfo } from "./api";
+
+export type RouteAccess =
+  | "home" | "login" | "setup" | "change-password" | "complete-profile"
+  | "admin" | "backup" | "own" | "departed";
+
+export function routeRedirect(route: RouteAccess | undefined, access: SessionInfo["access"] | undefined) {
+  if (access === "change_password") {
+    return route === "change-password" ? undefined : "/change-password";
+  }
+  if (route === "setup") return;
+  if (!access) return route === "login" || route === "backup" ? undefined : "/login";
+  if (access === "complete_profile") {
+    return route === "complete-profile" ? undefined : "/complete-profile";
+  }
+  if (access === "departed_read_only") {
+    if (route === "departed" || route === "own" || route === "backup") return;
+    return "/profile";
+  }
+  if (route === "home" || route === "login" || route === "complete-profile" || route === "change-password") {
+    return "/people";
+  }
+}

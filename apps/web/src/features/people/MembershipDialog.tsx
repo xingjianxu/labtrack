@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Alert, Button, Dialog, Form, Input, Select, Text } from "@bixlab/mtone";
-import { api, errorMessage, originHeader, type PersonView } from "../../api";
+import { api, errorMessage, originHeader, type PersonView } from "../../lib/api";
 
 export function MembershipDialog({ person, onClose, onSaved }: {
   person: PersonView;

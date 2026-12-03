@@ -7,10 +7,10 @@ import {
   KIND_LABELS,
   originHeader,
   type DegreeName,
-  type Direction,
   type PersonKind,
   type PersonView,
-} from "../../api";
+} from "../../lib/api";
+import { listDirections, listPeople, type Direction } from "./queries";
 
 export const PERSON_KINDS = (Object.keys(KIND_LABELS) as PersonKind[]).map((value) => ({
   value,
@@ -55,8 +55,8 @@ export function PersonEditorDialog({ person, canManageGroup, onClose, onSaved }:
     setLoadingChoices(true);
     setChoicesError(undefined);
     void Promise.all([
-      api.GET("/api/people", { params: { query: { kind: "advisor" } }, signal: request.signal }),
-      api.GET("/api/directions", { signal: request.signal }),
+      listPeople({ query: { kind: "advisor" }, signal: request.signal }),
+      listDirections({ signal: request.signal }),
     ]).then(([people, directions]) => {
       if (request.signal.aborted) return;
       if (people.data) setAdvisors(people.data);

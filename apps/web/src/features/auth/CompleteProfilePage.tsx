@@ -8,9 +8,9 @@ import {
   originHeader,
   type DegreeName,
   type PersonView,
-} from "../../api";
-import { useSession } from "../../auth";
-import { navigate } from "../../router";
+} from "../../lib/api";
+import { useSession } from "./session";
+import { navigate } from "../../lib/navigation";
 
 const DEGREE_OPTIONS: Array<{ value: DegreeName; label: string }> = [
   { value: "bachelor", label: DEGREE_LABELS.bachelor },

@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Button, Card, Dialog, Empty, Link, Popconfirm, Table, Upload, useToast } from "@bixlab/mtone";
 import type { components } from "@labtrack/api-client";
-import { errorMessage, formatBytes, replaceOwnedFile, unlinkOwnedFile, uploadOwnedFile } from "../../api";
+import { errorMessage, formatBytes, replaceOwnedFile, unlinkOwnedFile, uploadOwnedFile } from "../../lib/api";
 
 type Attachment = components["schemas"]["TaskAttachment"];
 type Purpose = components["schemas"]["TaskAttachmentPurpose"];

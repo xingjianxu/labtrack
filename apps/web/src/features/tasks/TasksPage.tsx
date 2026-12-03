@@ -1,9 +1,10 @@
 import { useEffect, useId, useState, type FormEvent } from "react";
 import { Alert, Button, Dialog, Empty, Form, PageLayout, Select, Spinner, Table } from "@bixlab/mtone";
 import type { components } from "@labtrack/api-client";
-import { api, errorMessage, originHeader } from "../../api";
-import { useSession } from "../../auth";
-import { navigate } from "../../router";
+import { api, errorMessage, originHeader } from "../../lib/api";
+import { useSession } from "../auth/session";
+import { navigate } from "../../lib/navigation";
+import { listStudentCandidates } from "../people/queries";
 import { canManageTasks, emptyTask, priorityLabels, TaskFields, TaskState, type Task } from "./TaskFields";
 
 type Candidate = components["schemas"]["PersonRef"];
@@ -86,7 +87,7 @@ function CreateTaskDialog({ manager, title, close }: { manager: boolean; title: 
     const controller = new AbortController();
     async function loadCandidates() {
       try {
-        const result = await api.GET("/api/people/student-candidates", { signal: controller.signal });
+        const result = await listStudentCandidates(controller.signal);
         if (result.data) setCandidates(result.data);
         else setCandidateError(errorMessage(result.error, "无法读取执行人候选"));
       } catch {

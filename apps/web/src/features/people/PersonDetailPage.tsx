@@ -19,11 +19,10 @@ import {
   errorMessage,
   KIND_LABELS,
   originHeader,
-  type Direction,
   type PersonView,
-} from "../../api";
-import { useSession } from "../../auth";
-import { navigate } from "../../router";
+} from "../../lib/api";
+import { useSession } from "../auth/session";
+import { navigate } from "../../lib/navigation";
 import { AuthoredBooks } from "../results/BooksPage";
 import { AuthorPublications } from "../results/PublicationsPage";
 import { MembershipDialog } from "./MembershipDialog";
@@ -31,7 +30,8 @@ import { InvitationPanel } from "./InvitationPanel";
 import { ThesisRecord } from "./ThesisRecord";
 import { PersonEditorDialog } from "./PersonEditorDialog";
 import { StudentActivity } from "./StudentActivity";
-import { useDetailBreadcrumb } from "../../route-breadcrumbs";
+import { useDetailBreadcrumb } from "../../layout/breadcrumbs";
+import { getDirection, getPerson, type Direction } from "./queries";
 
 export function PersonDetailPage({ personId }: { personId: string }) {
   const { session, refreshSession } = useSession();
@@ -56,7 +56,7 @@ export function PersonDetailPage({ personId }: { personId: string }) {
     setDirection(undefined);
     async function load() {
       try {
-        const result = await api.GET("/api/people/{personId}", { params: { path: { personId } }, signal });
+        const result = await getPerson(personId, signal);
         if (signal.aborted) return;
         setPerson(result.data);
         if (!result.data) {
@@ -65,8 +65,8 @@ export function PersonDetailPage({ personId }: { personId: string }) {
         }
         const { advisorId, directionId } = result.data;
         const [advisorResult, directionResult] = await Promise.all([
-          advisorId ? api.GET("/api/people/{personId}", { params: { path: { personId: advisorId } }, signal }) : null,
-          directionId ? api.GET("/api/directions/{directionId}", { params: { path: { directionId } }, signal }) : null,
+          advisorId ? getPerson(advisorId, signal) : null,
+          directionId ? getDirection(directionId, signal) : null,
         ]);
         if (!signal.aborted) {
           setAdvisor(advisorResult?.data);
