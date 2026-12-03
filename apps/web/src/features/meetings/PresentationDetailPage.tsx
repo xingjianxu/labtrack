@@ -29,8 +29,8 @@ import {
   originHeader,
   unlinkOwnedFile,
   uploadOwnedFile,
-} from "../../api";
-import { useDetailBreadcrumb } from "../../route-breadcrumbs";
+} from "../../lib/api";
+import { useDetailBreadcrumb } from "../../layout/breadcrumbs";
 import { PRESENTATION_KIND_LABELS } from "./presentation-kind";
 import {
   getPresentation,

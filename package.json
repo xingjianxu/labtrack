@@ -6,7 +6,7 @@
     "api:generate": "openapi-typescript api/openapi.yaml -o packages/api-client/src/schema.ts",
     "api:check": "redocly lint api/openapi.yaml && pnpm api:generate --check && tsc -p packages/api-client",
     "build": "pnpm --filter @labtrack/web build",
-    "web:check": "pnpm --filter @labtrack/web typecheck"
+    "web:check": "pnpm --filter @labtrack/web test && pnpm --filter @labtrack/web typecheck"
   },
   "devDependencies": {
     "@bixlab/pcwrap": "0.1.0",

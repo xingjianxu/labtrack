@@ -1,8 +1,8 @@
 import { useEffect, useId, useState, type FormEvent } from "react";
 import { Alert, Button, Dialog, Form, Input, Select, Spinner } from "@bixlab/mtone";
 import type { components } from "@labtrack/api-client";
-import { api, errorCode, errorMessage, KIND_LABELS, originHeader } from "../../api";
-import { useSession } from "../../auth";
+import { api, errorCode, errorMessage, KIND_LABELS, originHeader } from "../../lib/api";
+import { useSession } from "../auth/session";
 import { listContributorCandidates } from "../people/queries";
 import { canManageResults } from "./access";
 import { PublicationVenueSelect, type PublicationVenueChoice } from "./PublicationVenueSelect";

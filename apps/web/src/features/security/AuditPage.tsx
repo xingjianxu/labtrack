@@ -10,7 +10,7 @@ import {
   Title,
 } from "@bixlab/mtone";
 import type { components, operations } from "@labtrack/api-client";
-import { api, errorMessage } from "../../api";
+import { api, errorMessage } from "../../lib/api";
 import { listPeople } from "../people/queries";
 
 type Filter = NonNullable<operations["listAuditEvents"]["parameters"]["query"]>;

@@ -1,5 +1,5 @@
 import type { components, operations } from "@labtrack/api-client";
-import { api } from "../../api";
+import { api } from "../../lib/api";
 
 export type Direction = components["schemas"]["Direction"];
 export type DirectionDetail = components["schemas"]["DirectionDetail"];

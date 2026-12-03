@@ -1,7 +1,7 @@
 import { useEffect, useId, useState, type FormEvent } from "react";
 import { Alert, Button, Dialog, Form, Input, Select, Spinner, useToast } from "@bixlab/mtone";
 import type { components, operations } from "@labtrack/api-client";
-import { api, errorCode, errorMessage, KIND_LABELS, originHeader } from "../../api";
+import { api, errorCode, errorMessage, KIND_LABELS, originHeader } from "../../lib/api";
 import { listContributorCandidates } from "../people/queries";
 import type { ProjectDetail } from "./queries";
 

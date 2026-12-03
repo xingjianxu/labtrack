@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useLayoutEffect, useState } from "react";
 import type { ReactNode } from "react";
 import { BreadcrumbProvider, type BreadcrumbItem } from "@bixlab/mtone";
-import { navigate } from "./router";
+import { navigate } from "../lib/navigation";
 
 type BreadcrumbLabel = Pick<BreadcrumbItem, "label" | "icon">;
 type BreadcrumbParent = { label: string; href: string; icon?: BreadcrumbItem["icon"] };

@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
 import { Alert, Card, Link, PropertyItem, PropertyList, Spinner, Text, Title } from "@bixlab/mtone";
 import type { components } from "@labtrack/api-client";
-import { api, errorMessage } from "../../api";
-import { backupsPath } from "../../router";
-import { useDetailBreadcrumb } from "../../route-breadcrumbs";
+import { api, errorMessage } from "../../lib/api";
+import { backupsPath } from "../../lib/navigation";
+import { useDetailBreadcrumb } from "../../layout/breadcrumbs";
 
 type Job = components["schemas"]["Job"];
 

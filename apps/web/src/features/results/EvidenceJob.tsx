@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Alert, Card, Link, Spinner, Text } from "@bixlab/mtone";
 import type { components } from "@labtrack/api-client";
-import { api, errorMessage } from "../../api";
+import { api, errorMessage } from "../../lib/api";
 
 type Job = components["schemas"]["Job"];
 

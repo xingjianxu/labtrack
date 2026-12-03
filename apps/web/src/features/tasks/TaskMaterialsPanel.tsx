@@ -4,7 +4,7 @@ import {
 } from "@bixlab/mtone";
 import { BlockEditor, type BlockEditorInput } from "@bixlab/mtone-blockeditor";
 import type { components } from "@labtrack/api-client";
-import { api, errorMessage, originHeader, uploadOwnedFile } from "../../api";
+import { api, errorMessage, originHeader, uploadOwnedFile } from "../../lib/api";
 import { TaskAttachments } from "./TaskAttachments";
 import { TaskDialog } from "./TaskDialog";
 import "@bixlab/mtone-blockeditor/styles.css";

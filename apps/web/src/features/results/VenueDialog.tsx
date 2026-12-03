@@ -1,6 +1,6 @@
 import { useId, useState, type FormEvent } from "react";
 import { Alert, Button, Dialog, Form, Input, Select, Text, useToast } from "@bixlab/mtone";
-import { api, errorCode, errorMessage, originHeader, type ApiErrorBody } from "../../api";
+import { api, errorCode, errorMessage, originHeader, type ApiErrorBody } from "../../lib/api";
 import { venueKindOptions, type Edition, type Venue, type VenueKind } from "./venues";
 
 export type VenueChange =

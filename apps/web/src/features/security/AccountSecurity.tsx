@@ -1,11 +1,11 @@
 import * as React from "react";
 import { Alert, Button, Card, Form, Input, Text, Title } from "@bixlab/mtone";
-import { api, errorMessage, originHeader, type PersonView } from "../../api";
-import { useSession } from "../../auth";
+import { api, errorMessage, originHeader, type PersonView } from "../../lib/api";
+import { useSession } from "../auth/session";
 import { SetupPanel } from "../people/SetupPanel";
 import { getPerson } from "../people/queries";
-import { navigate } from "../../router";
-import { useDetailBreadcrumb } from "../../route-breadcrumbs";
+import { navigate } from "../../lib/navigation";
+import { useDetailBreadcrumb } from "../../layout/breadcrumbs";
 
 export function SwitchBanner() {
   const { session, invalidSwitch, restore } = useSession();

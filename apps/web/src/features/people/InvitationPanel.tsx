@@ -1,7 +1,7 @@
 import * as React from "react";
 import { Alert, Button, Card, Form, Input, Text } from "@bixlab/mtone";
 import type { operations } from "@labtrack/api-client";
-import { api, errorMessage, originHeader, type PersonView } from "../../api";
+import { api, errorMessage, originHeader, type PersonView } from "../../lib/api";
 
 type Invitation = operations["listInvitations"]["responses"][200]["content"]["application/json"][number];
 export const LINK_STATUS = {

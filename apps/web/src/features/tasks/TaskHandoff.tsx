@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Alert, Button, DatePicker, Form, Input, PropertyItem, PropertyList, Select } from "@bixlab/mtone";
 import type { components } from "@labtrack/api-client";
-import { api, errorMessage, originHeader } from "../../api";
+import { api, errorMessage, originHeader } from "../../lib/api";
 import { listStudentCandidates } from "../people/queries";
 import { TaskDialog } from "./TaskDialog";
 import type { TaskDetail } from "./TaskFields";

@@ -1,0 +1,21 @@
+#!/usr/bin/env -S python3 -B
+"""Exercise browser routing against the built application in one tools/test-run lease."""
+import os
+from pathlib import Path
+import runpy
+import subprocess
+
+meetings = runpy.run_path(str(Path(__file__).with_name("test-meetings")))
+_, origin = meetings["lease_config"]()
+binary = Path("bin/labtrack-server").resolve(strict=True)
+
+with meetings["running"](binary, origin):
+    admin, _ = meetings["bootstrap_admin"](binary, origin)
+    cookie, = admin.cookies
+    subprocess.run(
+        ["pnpm", "--filter", "@labtrack/web", "exec", "playwright", "test",
+         "tests/navigation.spec.ts", "--workers=1", "--reporter=list",
+         "--output", str(Path(os.environ["LABTRACK_OUTPUT_DIR"]) / "browser-results")],
+        env={**os.environ, "LABTRACK_BROWSER_SESSION": cookie.value},
+        check=True,
+    )

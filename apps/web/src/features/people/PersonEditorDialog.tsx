@@ -9,7 +9,7 @@ import {
   type DegreeName,
   type PersonKind,
   type PersonView,
-} from "../../api";
+} from "../../lib/api";
 import { listDirections, listPeople, type Direction } from "./queries";
 
 export const PERSON_KINDS = (Object.keys(KIND_LABELS) as PersonKind[]).map((value) => ({

@@ -1,4 +1,4 @@
-import { navigate } from "../../router";
+import { navigate } from "../../lib/navigation";
 import * as React from "react";
 import {
   Alert,
@@ -29,8 +29,8 @@ import {
   type PersonKind,
   type PersonView,
   type RoleName,
-} from "../../api";
-import { useSession } from "../../auth";
+} from "../../lib/api";
+import { useSession } from "../auth/session";
 import { DEGREES, PERSON_KINDS, PersonEditorDialog } from "./PersonEditorDialog";
 import { listDirections, listPeople, type Direction, type PeopleQuery } from "./queries";
 

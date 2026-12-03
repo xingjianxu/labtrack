@@ -3,8 +3,8 @@ import {
   Alert, Button, Card, Dialog, Link, PropertyItem, PropertyList, Spinner, Table, Text, Title,
 } from "@bixlab/mtone";
 import type { components } from "@labtrack/api-client";
-import { api, errorMessage, formatBytes, originHeader } from "../../api";
-import { navigate } from "../../router";
+import { api, errorMessage, formatBytes, originHeader } from "../../lib/api";
+import { navigate } from "../../lib/navigation";
 import { backupDownloadPath, backupJobPath, backupJobStatus, pendingBackupJob } from "./BackupJobPage";
 
 type Backup = components["schemas"]["Backup"];

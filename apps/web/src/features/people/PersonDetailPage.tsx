@@ -20,9 +20,9 @@ import {
   KIND_LABELS,
   originHeader,
   type PersonView,
-} from "../../api";
-import { useSession } from "../../auth";
-import { navigate } from "../../router";
+} from "../../lib/api";
+import { useSession } from "../auth/session";
+import { navigate } from "../../lib/navigation";
 import { AuthoredBooks } from "../results/BooksPage";
 import { AuthorPublications } from "../results/PublicationsPage";
 import { MembershipDialog } from "./MembershipDialog";
@@ -30,7 +30,7 @@ import { InvitationPanel } from "./InvitationPanel";
 import { ThesisRecord } from "./ThesisRecord";
 import { PersonEditorDialog } from "./PersonEditorDialog";
 import { StudentActivity } from "./StudentActivity";
-import { useDetailBreadcrumb } from "../../route-breadcrumbs";
+import { useDetailBreadcrumb } from "../../layout/breadcrumbs";
 import { getDirection, getPerson, type Direction } from "./queries";
 
 export function PersonDetailPage({ personId }: { personId: string }) {

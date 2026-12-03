@@ -14,9 +14,9 @@ import {
   Tag,
   Text,
 } from "@bixlab/mtone";
-import { errorMessage } from "../../api";
-import { useSession } from "../../auth";
-import { navigate } from "../../router";
+import { errorMessage } from "../../lib/api";
+import { useSession } from "../auth/session";
+import { navigate } from "../../lib/navigation";
 import { PRESENTATION_KIND_LABELS } from "./presentation-kind";
 import { getMeetingStats, type MeetingStats } from "./queries";
 

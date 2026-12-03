@@ -16,10 +16,10 @@ import {
 } from "@bixlab/mtone-blockeditor";
 import "@bixlab/mtone-blockeditor/styles.css";
 import type { components } from "@labtrack/api-client";
-import { api, errorMessage, originHeader, uploadOwnedFile } from "../../api";
-import { navigate } from "../../router";
+import { api, errorMessage, originHeader, uploadOwnedFile } from "../../lib/api";
+import { navigate } from "../../lib/navigation";
 import { states, type Entry } from "./WikiDirectory";
-import { useDetailBreadcrumb } from "../../route-breadcrumbs";
+import { useDetailBreadcrumb } from "../../layout/breadcrumbs";
 
 type S = components["schemas"];
 type Page = S["EditorPage"] | S["ReaderPage"];

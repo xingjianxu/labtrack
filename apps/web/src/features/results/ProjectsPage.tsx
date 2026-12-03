@@ -1,13 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { Alert, Button, Card, Empty, Form, Input, Link, PageLayout, PropertyItem, PropertyList, Spinner, Table } from "@bixlab/mtone";
-import { errorMessage } from "../../api";
-import { useSession } from "../../auth";
-import { navigate } from "../../router";
+import { errorMessage } from "../../lib/api";
+import { useSession } from "../auth/session";
+import { navigate } from "../../lib/navigation";
 import { canManageResults } from "./access";
 import { ProjectDialog } from "./ProjectDialog";
 import { ResultMaterials } from "./ResultMaterials";
 import { projectPurposes } from "./material-purposes";
-import { useDetailBreadcrumb } from "../../route-breadcrumbs";
+import { useDetailBreadcrumb } from "../../layout/breadcrumbs";
 import { getProject, listProjects, type Project, type ProjectDetail } from "./queries";
 
 export function ProjectsPage() {

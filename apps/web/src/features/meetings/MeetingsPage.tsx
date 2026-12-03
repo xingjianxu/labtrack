@@ -20,9 +20,9 @@ import {
   KIND_LABELS,
   originHeader,
   type PersonView,
-} from "../../api";
-import { useSession } from "../../auth";
-import { navigate } from "../../router";
+} from "../../lib/api";
+import { useSession } from "../auth/session";
+import { navigate } from "../../lib/navigation";
 import { listPeople } from "../people/queries";
 import { listMeetings, type MeetingSummary } from "./queries";
 

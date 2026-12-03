@@ -28,9 +28,9 @@ import {
   originHeader,
   uploadOwnedFile,
   type PersonView,
-} from "../../api";
-import { navigate } from "../../router";
-import { useDetailBreadcrumb } from "../../route-breadcrumbs";
+} from "../../lib/api";
+import { navigate } from "../../lib/navigation";
+import { useDetailBreadcrumb } from "../../layout/breadcrumbs";
 import { listPeople, listStudentCandidates } from "../people/queries";
 import { PRESENTATION_KIND_LABELS, type PresentationKind } from "./presentation-kind";
 import { getMeeting, type MeetingDetail } from "./queries";

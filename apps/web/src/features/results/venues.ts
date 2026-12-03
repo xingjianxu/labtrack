@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import type { components } from "@labtrack/api-client";
-import { api, errorMessage } from "../../api";
+import { api, errorMessage } from "../../lib/api";
 
 export type Venue = components["schemas"]["Venue"];
 export type VenueKind = Venue["kind"];

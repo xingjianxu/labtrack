@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Alert, Button, Card, Link, Popconfirm, Table, Upload, useToast } from "@bixlab/mtone";
 import type { components } from "@labtrack/api-client";
-import { replaceOwnedFile, unlinkOwnedFile, uploadOwnedFile } from "../../api";
+import { replaceOwnedFile, unlinkOwnedFile, uploadOwnedFile } from "../../lib/api";
 
 export function ResultMaterials({ domain, ownerId, purposes, files, refresh, editable }: {
   domain: "book" | "project" | "publication";

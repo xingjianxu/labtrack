@@ -3,7 +3,7 @@ import {
   Alert, Button, Card, DatePicker, Empty, Form, Link, Spinner, Text, Timeline,
 } from "@bixlab/mtone";
 import type { components } from "@labtrack/api-client";
-import { api, errorMessage } from "../../api";
+import { api, errorMessage } from "../../lib/api";
 import { PRESENTATION_KIND_LABELS } from "../meetings/presentation-kind";
 import { statusLabels } from "../tasks/TaskFields";
 

@@ -1,5 +1,5 @@
 import * as React from "react";
-import { api, errorMessage, originHeader, type ActorInfo, type SessionInfo } from "./api";
+import { api, errorMessage, originHeader, type ActorInfo, type SessionInfo } from "../../lib/api";
 
 export interface RuntimeStatus {
   sha: string | null;

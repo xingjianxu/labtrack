@@ -1,12 +1,12 @@
 import { useState } from "react";
 import { Alert, Button, Empty, Form, Input, PageLayout, Select, Spinner, Table, Text, Title } from "@bixlab/mtone";
-import { useSession } from "../../auth";
-import { navigate } from "../../router";
+import { useSession } from "../auth/session";
+import { navigate } from "../../lib/navigation";
 import { ConferenceEditionSelect } from "./PublicationVenueSelect";
 import { canManageResults } from "./access";
 import { VenueDialog, type VenueChange } from "./VenueDialog";
 import { useVenueDetail, useVenueList, venueKindLabels, venueKindOptions, type VenueKind } from "./venues";
-import { useDetailBreadcrumb } from "../../route-breadcrumbs";
+import { useDetailBreadcrumb } from "../../layout/breadcrumbs";
 
 export function VenuesPage() {
   const { session } = useSession();

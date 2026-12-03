@@ -1,5 +1,5 @@
 import type { components, operations } from "@labtrack/api-client";
-import { api } from "../../api";
+import { api } from "../../lib/api";
 
 export type MeetingSummary = components["schemas"]["MeetingSummary"];
 export type MeetingDetail = components["schemas"]["MeetingDetail"];

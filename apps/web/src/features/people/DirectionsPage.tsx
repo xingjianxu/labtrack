@@ -14,10 +14,10 @@ import {
   Tag,
   useToast,
 } from "@bixlab/mtone";
-import { api, errorMessage, originHeader } from "../../api";
-import { useSession } from "../../auth";
-import { navigate } from "../../router";
-import { useDetailBreadcrumb } from "../../route-breadcrumbs";
+import { api, errorMessage, originHeader } from "../../lib/api";
+import { useSession } from "../auth/session";
+import { navigate } from "../../lib/navigation";
+import { useDetailBreadcrumb } from "../../layout/breadcrumbs";
 import { getDirection, listDirections, type Direction, type DirectionDetail } from "./queries";
 
 export function DirectionsPage({ directionId }: { directionId?: string }) {

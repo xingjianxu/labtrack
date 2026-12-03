@@ -1,6 +1,6 @@
 import { DatePicker, Form, Input, Select, Tag } from "@bixlab/mtone";
 import type { components } from "@labtrack/api-client";
-import type { ActorInfo } from "../../api";
+import type { ActorInfo } from "../../lib/api";
 
 export type Task = components["schemas"]["TaskView"];
 export type TaskDetail = components["schemas"]["TaskDetail"];
