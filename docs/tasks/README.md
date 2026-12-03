@@ -100,3 +100,4 @@
 | #125 | <a id="wiki-sidebar-controls"></a>[调整团队 Wiki 目录侧栏的搜索框与归档筛选布局](125.md) | Feature | 开发 |
 | #127 | <a id="wiki-header-ghost"></a>[统一团队 Wiki 顶栏按钮的 Ghost 样式](127.md) | Task | 开发 |
 | #128 | <a id="roster-data-table"></a>[用 mtone DataTable 重构成员名册，支持分页与筛选工具栏](128.md) | Feature | 开发 |
+| #129 | <a id="wiki-archive-layout"></a>[修复团队 Wiki 切换归档筛选时的目录侧栏跳动](129.md) | Bug | 开发 |
