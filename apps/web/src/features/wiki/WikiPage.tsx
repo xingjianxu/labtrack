@@ -1,11 +1,12 @@
 import { getWikiPage, listWikiPages } from "./queries";
 import { useEffect, useMemo, useState } from "react";
 import { Navigate } from "@tanstack/react-router";
-import { Ellipsis, Pencil, Save, Send } from "lucide-react";
+import { Ellipsis, Pencil, Save, Send, X } from "lucide-react";
 import {
   AdminLayout,
   Alert,
   Button,
+  ConfirmDialog,
   Dialog,
   Form,
   Input,
@@ -25,7 +26,7 @@ import {
 import "@bixlab/mtone-blockeditor/styles.css";
 import type { components } from "@labtrack/api-client";
 import { api, errorMessage, originHeader, uploadOwnedFile } from "../../lib/api";
-import { navigate } from "../../lib/navigation";
+import { history as routerHistory, navigate } from "../../lib/navigation";
 import { collectAncestors, states, type Entry } from "./WikiDirectory";
 import { useWikiWorkspace } from "./WikiWorkspace";
 import { useDetailBreadcrumbTrail } from "../../layout/breadcrumbs";
@@ -43,12 +44,14 @@ export function WikiPage({ pageId, editing = false }: { pageId: string; editing?
   const [restoredSnapshotId, setRestoredSnapshotId] = useState<string>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [confirmExit, setConfirmExit] = useState(false);
   const [panel, setPanel] = useState<Panel | null>(null);
   const [snapshot, setSnapshot] = useState<S["Snapshot"]>();
   const [history, setHistory] = useState<S["VersionSummary"][]>([]);
   const [entries, setEntries] = useState<Entry[]>([]);
   const [parent, setParent] = useState<string | null>(null);
   const [before, setBefore] = useState<string | null>(null);
+  const pagePath = "/wiki/pages/" + pageId;
   const params = { path: { pageId }, header: originHeader() };
 
   function apply(next: Page, submittedBlocks?: BlockEditorBlock[] | null) {
@@ -102,6 +105,14 @@ export function WikiPage({ pageId, editing = false }: { pageId: string; editing?
     return result.data;
   }
   const dirty = editing && !!draft && (title !== draft.snapshot.title || blocks !== null);
+  function leaveEditor() {
+    const { state } = routerHistory.location;
+    if ("wikiBrowsePath" in state && state.wikiBrowsePath === pagePath && routerHistory.canGoBack()) {
+      routerHistory.back();
+    } else {
+      navigate(pagePath, { replace: true });
+    }
+  }
   async function mutate(
     action:
       | "save"
@@ -273,7 +284,7 @@ export function WikiPage({ pageId, editing = false }: { pageId: string; editing?
                     title="编辑"
                     icon={<Pencil />}
                     disabled={busy}
-                    onClick={() => navigate("/wiki/pages/" + pageId + "/edit")}
+                    onClick={() => routerHistory.push(pagePath + "/edit", { wikiBrowsePath: pagePath })}
                   >
                     <span className="lt-wiki-action-label">编辑</span>
                   </Button>
@@ -300,6 +311,18 @@ export function WikiPage({ pageId, editing = false }: { pageId: string; editing?
                     >
                       <span className="lt-wiki-action-label">发布</span>
                     </Button>
+                    <Button
+                      iconOnly
+                      variant="ghost"
+                      aria-label="退出编辑"
+                      title="退出编辑"
+                      icon={<X />}
+                      disabled={busy}
+                      onClick={() => {
+                        if (dirty) setConfirmExit(true);
+                        else leaveEditor();
+                      }}
+                    />
                   </>
                 )}
                 <Popover.Menu
@@ -387,6 +410,18 @@ export function WikiPage({ pageId, editing = false }: { pageId: string; editing?
           </a>
         ))}
       </div>
+      {editing && (
+        <ConfirmDialog
+          open={confirmExit}
+          onOpenChange={setConfirmExit}
+          title="退出编辑？"
+          description="未保存的修改将丢失。"
+          cancelText="继续编辑"
+          confirmText="放弃修改"
+          danger
+          onConfirm={leaveEditor}
+        />
+      )}
       {panel && (
         <Dialog
           open

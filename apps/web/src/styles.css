@@ -135,6 +135,10 @@ body,
     align-items: flex-end;
     gap: var(--mt-space-2, 2px);
   }
+
+  .lt-wiki-page-actions .mt-toolbar-end {
+    gap: var(--mt-space-2, 2px);
+  }
 }
 
 .lt-wiki-breadcrumb {

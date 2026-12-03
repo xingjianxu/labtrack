@@ -37,6 +37,7 @@ test("团队 Wiki 采用无内边距 SplitterLayout 左右分栏，默认打开�
   const header = page.locator(".lt-app-header");
   const toolbar = header.getByRole("group", { name: "Wiki 页面操作" });
   const edit = toolbar.getByRole("button", { name: "编辑", exact: true });
+  const exitEdit = toolbar.getByRole("button", { name: "退出编辑", exact: true });
   const saveDraft = toolbar.getByRole("button", { name: "保存草稿", exact: true });
   const publish = toolbar.getByRole("button", { name: "发布", exact: true });
   const more = toolbar.getByRole("button", { name: "更多页面操作" });
@@ -85,6 +86,7 @@ test("团队 Wiki 采用无内边距 SplitterLayout 左右分栏，默认打开�
     await expect(toolbar.getByText("草稿", { exact: true })).toBeVisible();
     await expect(page.locator(".lt-wiki-main").getByText("草稿", { exact: true })).toHaveCount(0);
     await expect(edit).toBeVisible();
+    await expect(exitEdit).toHaveCount(0);
     await expect(saveDraft).toHaveCount(0);
     await expect(publish).toHaveCount(0);
     await expect(editorFrame.locator("[contenteditable='true']")).toHaveCount(0);
@@ -127,6 +129,16 @@ test("团队 Wiki 采用无内边距 SplitterLayout 左右分栏，默认打开�
     await page.goForward();
     await expect(page).toHaveURL(parentUrl + "/edit");
     await expect(saveDraft).toBeVisible();
+    await exitEdit.click();
+    await expect(page).toHaveURL(parentUrl);
+    await expect(exitEdit).toHaveCount(0);
+    await expect(editorFrame.locator("[contenteditable='true']")).toHaveCount(0);
+    await expect(tree.getByRole("treeitem", { name: /仪器使用总则/ })).toHaveAttribute("aria-selected", "true");
+    await page.goBack();
+    await expect(page).toHaveURL(new URL("/people", origin).href);
+    await page.goForward();
+    await expect(page).toHaveURL(parentUrl);
+    await edit.click();
   });
 
   await test.step("5. 保存草稿（含正文）与发布实时同步左侧树", async () => {
@@ -346,6 +358,7 @@ test("团队 Wiki 采用无内边距 SplitterLayout 左右分栏，默认打开�
     await expect(page.getByText("页面已归档")).toBeVisible();
     await expect(toolbar.getByText("已归档", { exact: true })).toBeVisible();
     await expect(edit).toHaveCount(0);
+    await expect(exitEdit).toHaveCount(0);
     await expect(saveDraft).toHaveCount(0);
     await expect(publish).toHaveCount(0);
     await expect(tree.getByText("激光器安全操作", { exact: true })).toHaveCount(0);
@@ -383,6 +396,7 @@ test("团队 Wiki 采用无内边距 SplitterLayout 左右分栏，默认打开�
     await page.setViewportSize({ width: 320, height: 800 });
     await expect(saveDraft).toBeInViewport({ ratio: 1 });
     await expect(publish).toBeInViewport({ ratio: 1 });
+    await expect(exitEdit).toBeInViewport({ ratio: 1 });
     await expect(publish).toBeEnabled();
     await more.click();
     await expect(wikiAction("移动页面")).toBeDisabled();
@@ -405,7 +419,23 @@ test("团队 Wiki 采用无内边距 SplitterLayout 左右分栏，默认打开�
     await page.setViewportSize({ width: 1280, height: 800 });
     await expect(splitter).toHaveAttribute("data-orientation", "horizontal");
     await expect(titleInput).toHaveValue("未保存临时修订标题");
+    await exitEdit.click();
+    const exitDialog = page.getByRole("alertdialog", { name: "退出编辑？" });
+    await exitDialog.getByRole("button", { name: "继续编辑", exact: true }).click();
+    await expect(page).toHaveURL(parentUrl + "/edit");
+    await expect(titleInput).toHaveValue("未保存临时修订标题");
+
     await titleInput.fill("实验室仪器规程");
+    await editorFrame.getByText(bodyText, { exact: true }).click();
+    await page.keyboard.press("End");
+    await page.keyboard.insertText("未保存正文");
+    await exitEdit.click();
+    await exitDialog.getByRole("button", { name: "放弃修改", exact: true }).click();
+    await expect(page).toHaveURL(parentUrl);
+    await expect(exitEdit).toHaveCount(0);
+    await expect(page.locator(".lt-wiki-main").getByRole("heading", { name: "实验室仪器规程" })).toBeVisible();
+    await expect(editorFrame.getByText(bodyText, { exact: true })).toBeVisible();
+    await expect(editorFrame).not.toContainText("未保存正文");
 
     // 独立学生会话直访 /wiki：验证仅见已发布页面且默认打开首篇
     const studentSession = process.env.LABTRACK_STUDENT_SESSION;
@@ -485,6 +515,7 @@ test("Wiki 保存与直接发布保留编辑器和滚动位置", async ({ contex
   const code = editor.locator(".mt-block-editor-code-source");
   const title = main.getByRole("textbox", { name: "标题", exact: true });
   const toolbar = page.getByRole("group", { name: "Wiki 页面操作" });
+  const exitEdit = toolbar.getByRole("button", { name: "退出编辑", exact: true });
   const save = toolbar.getByRole("button", { name: "保存草稿", exact: true });
   const publish = toolbar.getByRole("button", { name: "发布", exact: true });
   await expect(code).toBeVisible();
@@ -513,6 +544,7 @@ test("Wiki 保存与直接发布保留编辑器和滚动位置", async ({ contex
       await sent;
       await expect(save).toBeDisabled();
       await expect(publish).toBeDisabled();
+      await expect(exitEdit).toBeDisabled();
       await expect(code).toBeVisible({ timeout: 1_000 });
       expect(await main.evaluate((element) => element.scrollTop)).toBe(scroll);
     } finally {
@@ -573,7 +605,8 @@ test("Wiki 保存与直接发布保留编辑器和滚动位置", async ({ contex
   const stillPublished = await (await page.request.get(apiPath + "?view=published")).json();
   expect(stillPublished.snapshot.id).toBe(published.snapshot.id);
 
-  await page.goto(origin + "/wiki/pages/" + id);
+  await exitEdit.click();
+  await expect(page).toHaveURL(origin + "/wiki/pages/" + id);
   await expect(main.getByRole("heading", { name: "历史正文快照" })).toBeVisible();
   await expect(toolbar.getByText("已发布", { exact: true })).toBeVisible();
   await expect(toolbar.getByText("有未发布修订", { exact: true })).toBeVisible();
