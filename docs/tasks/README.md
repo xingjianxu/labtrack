@@ -93,3 +93,4 @@
 | #111 | <a id="wiki-breadcrumb-titles"></a>[团队 Wiki 面包屑逐级显示页面标题](111.md) | Bug | 开发 |
 | #112 | <a id="wiki-header-status"></a>[在团队 Wiki 顶栏操作区显示页面状态](112.md) | Feature | 开发 |
 | #113 | <a id="wiki-browse-edit"></a>[团队 Wiki 默认浏览并通过页头进入编辑](113.md) | Feature | 开发 |
+| #117 | <a id="wiki-exit-edit"></a>[为团队 Wiki 编辑页添加退出图标按钮](117.md) | Feature | 开发 |

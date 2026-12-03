@@ -1,11 +1,12 @@
 import { getWikiPage, listWikiPages } from "./queries";
 import { useEffect, useMemo, useState } from "react";
 import { Navigate } from "@tanstack/react-router";
-import { Ellipsis, Pencil, Save, Send } from "lucide-react";
+import { Ellipsis, Pencil, Save, Send, X } from "lucide-react";
 import {
   AdminLayout,
   Alert,
   Button,
+  ConfirmDialog,
   Dialog,
   Form,
   Input,
@@ -43,6 +44,7 @@ export function WikiPage({ pageId, editing = false }: { pageId: string; editing?
   const [restoredSnapshotId, setRestoredSnapshotId] = useState<string>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [confirmExit, setConfirmExit] = useState(false);
   const [panel, setPanel] = useState<Panel | null>(null);
   const [snapshot, setSnapshot] = useState<S["Snapshot"]>();
   const [history, setHistory] = useState<S["VersionSummary"][]>([]);
@@ -102,6 +104,9 @@ export function WikiPage({ pageId, editing = false }: { pageId: string; editing?
     return result.data;
   }
   const dirty = editing && !!draft && (title !== draft.snapshot.title || blocks !== null);
+  function leaveEditor() {
+    navigate("/wiki/pages/" + pageId, { replace: true });
+  }
   async function mutate(
     action:
       | "save"
@@ -300,6 +305,18 @@ export function WikiPage({ pageId, editing = false }: { pageId: string; editing?
                     >
                       <span className="lt-wiki-action-label">发布</span>
                     </Button>
+                    <Button
+                      iconOnly
+                      variant="ghost"
+                      aria-label="退出编辑"
+                      title="退出编辑"
+                      icon={<X />}
+                      disabled={busy}
+                      onClick={() => {
+                        if (dirty) setConfirmExit(true);
+                        else leaveEditor();
+                      }}
+                    />
                   </>
                 )}
                 <Popover.Menu
@@ -387,6 +404,18 @@ export function WikiPage({ pageId, editing = false }: { pageId: string; editing?
           </a>
         ))}
       </div>
+      {editing && (
+        <ConfirmDialog
+          open={confirmExit}
+          onOpenChange={setConfirmExit}
+          title="退出编辑？"
+          description="未保存的修改将丢失。"
+          cancelText="继续编辑"
+          confirmText="放弃修改"
+          danger
+          onConfirm={leaveEditor}
+        />
+      )}
       {panel && (
         <Dialog
           open
