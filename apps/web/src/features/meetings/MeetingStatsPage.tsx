@@ -14,14 +14,11 @@ import {
   Tag,
   Text,
 } from "@bixlab/mtone";
-import {
-  api,
-  errorMessage,
-  PRESENTATION_KIND_LABELS,
-  type MeetingStats,
-} from "../../api";
+import { errorMessage } from "../../api";
 import { useSession } from "../../auth";
 import { navigate } from "../../router";
+import { PRESENTATION_KIND_LABELS } from "./presentation-kind";
+import { getMeetingStats, type MeetingStats } from "./queries";
 
 function formatScore(avg: number | null | undefined): string {
   if (avg === null || avg === undefined) return "—";
@@ -43,11 +40,9 @@ export function MeetingStatsPage() {
       const query: { from?: string; to?: string } = {};
       if (from?.trim()) query.from = from.trim();
       if (to?.trim()) query.to = to.trim();
-      const res = await api.GET("/api/meeting-stats", {
-        params: Object.keys(query).length ? { query } : {},
-      });
+      const res = await getMeetingStats(query);
       if (res.data) {
-        setStats(res.data as MeetingStats);
+        setStats(res.data);
       } else {
         setError(errorMessage(res.error, "无法加载汇报统计"));
       }

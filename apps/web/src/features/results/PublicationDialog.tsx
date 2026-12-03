@@ -3,13 +3,14 @@ import { Alert, Button, Dialog, Form, Input, Select, Spinner } from "@bixlab/mto
 import type { components } from "@labtrack/api-client";
 import { api, errorCode, errorMessage, KIND_LABELS, originHeader } from "../../api";
 import { useSession } from "../../auth";
+import { listContributorCandidates } from "../people/queries";
 import { canManageResults } from "./access";
 import { PublicationVenueSelect, type PublicationVenueChoice } from "./PublicationVenueSelect";
+import { listProjects, type Project } from "./queries";
 
 export type Paper = components["schemas"]["PublicationDetail"];
 type AuthorInput = components["schemas"]["PublicationAuthorInput"];
 type Candidate = components["schemas"]["ContributorCandidate"];
-type Project = components["schemas"]["Project"];
 
 function selectedVenue(paper?: Paper): PublicationVenueChoice | null {
   if (paper?.venue?.kind === "journal") return { kind: "journal", journalId: paper.venue.id };
@@ -54,8 +55,8 @@ export function PublicationDialog({
     const controller = new AbortController();
     const { signal } = controller;
     void Promise.all([
-      api.GET("/api/people/contributor-candidates", { signal }),
-      api.GET("/api/projects", { signal }),
+      listContributorCandidates(signal),
+      listProjects({ signal }),
     ])
       .then(([people, projects]) => {
         if (signal.aborted) return;

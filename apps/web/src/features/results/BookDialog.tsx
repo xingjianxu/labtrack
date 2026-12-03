@@ -2,6 +2,7 @@ import { useEffect, useId, useState, type FormEvent } from "react";
 import { Alert, Button, Dialog, Form, Input, Select, Spinner, useToast } from "@bixlab/mtone";
 import type { components, operations } from "@labtrack/api-client";
 import { api, errorCode, errorMessage, KIND_LABELS, originHeader } from "../../api";
+import { listContributorCandidates } from "../people/queries";
 
 type Book = components["schemas"]["Book"];
 type Contributor = components["schemas"]["ContributorCandidate"];
@@ -34,7 +35,7 @@ export function BookDialog({ book, close, saved, refresh }: {
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
-    void api.GET("/api/people/contributor-candidates", { signal }).then((result) => {
+    void listContributorCandidates(signal).then((result) => {
       if (signal.aborted) return;
       if (result.data) setCandidates(result.data);
       else setCandidateError(errorMessage(result.error, "无法读取人员档案"));

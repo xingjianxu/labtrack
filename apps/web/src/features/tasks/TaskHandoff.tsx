@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Alert, Button, DatePicker, Form, Input, PropertyItem, PropertyList, Select } from "@bixlab/mtone";
 import type { components } from "@labtrack/api-client";
 import { api, errorMessage, originHeader } from "../../api";
+import { listStudentCandidates } from "../people/queries";
 import { TaskDialog } from "./TaskDialog";
 import type { TaskDetail } from "./TaskFields";
 
@@ -51,7 +52,7 @@ function HandoffDialog({ action, detail, close, onSave, onConflict }: {
   useEffect(() => {
     if (action !== "reassign") return;
     const controller = new AbortController();
-    void api.GET("/api/people/student-candidates", { signal: controller.signal }).then((result) => {
+    void listStudentCandidates(controller.signal).then((result) => {
       if (controller.signal.aborted) return;
       if (result.data) setCandidates(result.data.filter((person) => person.id !== task.assignee.id));
       else setLoadError(errorMessage(result.error, "无法读取执行人候选"));

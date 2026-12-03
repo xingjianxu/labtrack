@@ -3,6 +3,7 @@ import { Alert, Button, Card, Form, Input, Text, Title } from "@bixlab/mtone";
 import { api, errorMessage, originHeader, type PersonView } from "../../api";
 import { useSession } from "../../auth";
 import { SetupPanel } from "../people/SetupPanel";
+import { getPerson } from "../people/queries";
 import { navigate } from "../../router";
 import { useDetailBreadcrumb } from "../../route-breadcrumbs";
 
@@ -160,10 +161,7 @@ export function AccountPage({ personId }: { personId: string }) {
   const [busy, setBusy] = React.useState(false);
   const load = React.useCallback(async (signal?: AbortSignal) => {
     try {
-      const res = await api.GET("/api/people/{personId}", {
-        params: { path: { personId } },
-        signal,
-      });
+      const res = await getPerson(personId, signal);
       if (signal?.aborted) return;
       setPerson(res.data ?? null);
       if (!res.data) setError(errorMessage(res.error, "无法读取成员档案"));

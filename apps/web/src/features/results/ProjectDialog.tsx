@@ -2,8 +2,9 @@ import { useEffect, useId, useState, type FormEvent } from "react";
 import { Alert, Button, Dialog, Form, Input, Select, Spinner, useToast } from "@bixlab/mtone";
 import type { components, operations } from "@labtrack/api-client";
 import { api, errorCode, errorMessage, KIND_LABELS, originHeader } from "../../api";
+import { listContributorCandidates } from "../people/queries";
+import type { ProjectDetail } from "./queries";
 
-type ProjectDetail = components["schemas"]["ProjectDetail"];
 type Contributor = components["schemas"]["ContributorCandidate"];
 type ProjectInput = operations["createProject"]["requestBody"]["content"]["application/json"];
 
@@ -30,7 +31,7 @@ export function ProjectDialog({ project, close, saved, refresh }: {
 
   useEffect(() => {
     const controller = new AbortController();
-    void api.GET("/api/people/contributor-candidates", { signal: controller.signal }).then((result) => {
+    void listContributorCandidates(controller.signal).then((result) => {
       if (controller.signal.aborted) return;
       if (result.data) setCandidates(result.data);
       else setCandidateError(errorMessage(result.error, "无法读取人员档案"));
