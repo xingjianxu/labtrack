@@ -7,6 +7,7 @@ test("团队 Wiki 采用无内边距 SplitterLayout 左右分栏，默认打开�
   page,
 }) => {
   const origin = process.env.LABTRACK_PUBLIC_URL!;
+  const bodyText = "请严格遵循光谱仪校准步骤与日常维护要求。";
   await page.setViewportSize({ width: 1280, height: 800 });
   await context.addCookies([
     {
@@ -33,6 +34,7 @@ test("团队 Wiki 采用无内边距 SplitterLayout 左右分栏，默认打开�
   const separator = splitter.locator("> .mt-splitter-separator");
   const trail = page.getByRole("navigation", { name: "面包屑导航" });
   const tree = page.getByRole("tree", { name: "团队 Wiki 目录" });
+  const editorFrame = page.locator(".lt-wiki-main .mt-block-editor");
 
   // 2. 进入空目录的团队 Wiki：无内边距 + 默认分隔条 + 横向左右分栏
   await test.step("2. 空目录 Wiki 无内边距与默认分隔条", async () => {
@@ -99,13 +101,32 @@ test("团队 Wiki 采用无内边距 SplitterLayout 左右分栏，默认打开�
       .locator(".lt-wiki-main")
       .getByRole("textbox", { name: "标题", exact: true })
       .fill("实验室仪器规程");
-    const editor = page.locator(".lt-wiki-main [contenteditable='true']").first();
+    const editor = editorFrame.locator("[contenteditable='true']");
     await editor.click();
-    await page.keyboard.type("请严格遵循光谱仪校准步骤与日常维护要求。");
+    await page.keyboard.type(bodyText);
+
+    const blockActions = editorFrame.getByRole("button", { name: "此块的操作", exact: true });
+    await editor.getByText(bodyText, { exact: true }).hover();
+    await expect(blockActions).toBeVisible();
+    await expect
+      .poll(async () => {
+        const [frameBox, buttonBox] = await Promise.all([
+          editorFrame.boundingBox(),
+          blockActions.boundingBox(),
+        ]);
+        return frameBox && buttonBox ? buttonBox.x - frameBox.x : NaN;
+      })
+      .toBeCloseTo(8, 0);
+    await blockActions.click();
+    await expect(page.getByRole("menuitem", { name: "删除块", exact: true })).toBeVisible();
+    await page.keyboard.press("Escape");
+
     await page.getByRole("button", { name: "保存草稿", exact: true }).click();
     await expect(page.getByText("草稿已保存")).toBeVisible();
     await expect(tree.getByText("实验室仪器规程", { exact: true })).toBeVisible();
 
+    await page.reload();
+    await expect(editor).toContainText(bodyText);
     await page.getByRole("button", { name: "发布", exact: true }).click();
     await expect(page.getByText("页面已发布")).toBeVisible();
     await expect(tree.getByText("草稿", { exact: true })).toHaveCount(0);
@@ -208,6 +229,8 @@ test("团队 Wiki 采用无内边距 SplitterLayout 左右分栏，默认打开�
       await expect(
         page.getByRole("button", { name: "保存草稿", exact: true }),
       ).toHaveCount(0);
+      await expect(editorFrame).toContainText(bodyText);
+      await expect(editorFrame.locator("[contenteditable='true']")).toHaveCount(0);
       if (process.env.LABTRACK_SCREENSHOT_DIR) {
         await page.screenshot({
           path: `${process.env.LABTRACK_SCREENSHOT_DIR}/wiki-impersonation-readonly.png`,
