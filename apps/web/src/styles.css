@@ -137,6 +137,17 @@ body,
   }
 }
 
+.lt-wiki-breadcrumb {
+  min-inline-size: 0;
+  overflow-x: auto;
+  scrollbar-width: thin;
+}
+
+.lt-app-header .lt-wiki-breadcrumb .mt-breadcrumb > li {
+  flex: none;
+  min-inline-size: 0;
+}
+
 .lt-sha-footer {
   font-size: 12px;
 }

@@ -70,14 +70,19 @@ function buildTree(entries: Entry[]) {
   return { items: toItems(null), byId, branchIds };
 }
 
-function collectAncestors(byId: Map<string, Entry>, targetId: string) {
-  const ancestors: string[] = [];
+export function collectAncestors(
+  byId: ReadonlyMap<string, Entry>,
+  targetId: string,
+  parentId = byId.get(targetId)?.parentId ?? null,
+) {
+  const ancestors: Entry[] = [];
   const seen = new Set<string>([targetId]);
-  let current = byId.get(targetId)?.parentId ?? null;
-  while (current && !seen.has(current) && byId.has(current)) {
-    ancestors.push(current);
-    seen.add(current);
-    current = byId.get(current)?.parentId ?? null;
+  while (parentId && !seen.has(parentId)) {
+    const parent = byId.get(parentId);
+    if (!parent) break;
+    ancestors.push(parent);
+    seen.add(parent.id);
+    parentId = parent.parentId;
   }
   return ancestors;
 }
@@ -124,7 +129,7 @@ export function WikiDirectoryPanel({
 
   useEffect(() => {
     if (!activePageId || !byId.has(activePageId)) return;
-    const ancestors = collectAncestors(byId, activePageId);
+    const ancestors = collectAncestors(byId, activePageId).map((entry) => entry.id);
     const signature = `${activePageId}:${ancestors.join(",")}`;
     if (signature === lastAutoExpandedRef.current) return;
     lastAutoExpandedRef.current = signature;

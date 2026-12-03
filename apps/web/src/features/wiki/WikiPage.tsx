@@ -1,5 +1,5 @@
 import { getWikiPage, listWikiPages } from "./queries";
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { Navigate } from "@tanstack/react-router";
 import { Ellipsis, Pencil, Save, Send } from "lucide-react";
 import {
@@ -26,9 +26,9 @@ import "@bixlab/mtone-blockeditor/styles.css";
 import type { components } from "@labtrack/api-client";
 import { api, errorMessage, originHeader, uploadOwnedFile } from "../../lib/api";
 import { navigate } from "../../lib/navigation";
-import { states, type Entry } from "./WikiDirectory";
+import { collectAncestors, states, type Entry } from "./WikiDirectory";
 import { useWikiWorkspace } from "./WikiWorkspace";
-import { useDetailBreadcrumb } from "../../layout/breadcrumbs";
+import { useDetailBreadcrumbTrail } from "../../layout/breadcrumbs";
 
 type S = components["schemas"];
 type Page = S["EditorPage"] | S["ReaderPage"];
@@ -223,7 +223,18 @@ export function WikiPage({ pageId, editing = false }: { pageId: string; editing?
       setSnapshot(r.data);
     });
   }
-  useDetailBreadcrumb(page?.snapshot.title);
+  const catalog = workspace?.catalog;
+  const id = page?.id;
+  const parentId = page?.parentId;
+  const ancestorLinks = useMemo(() => {
+    if (!id || !parentId || !catalog) return;
+    const byId = new Map(catalog.map((entry) => [entry.id, entry]));
+    return collectAncestors(byId, id, parentId).reverse().map((entry) => ({
+      label: entry.title,
+      href: "/wiki/pages/" + entry.id,
+    }));
+  }, [catalog, id, parentId]);
+  useDetailBreadcrumbTrail(page?.snapshot.title, ancestorLinks);
   if (!page)
     return error ? (
       <Alert tone="error" title={error} />
