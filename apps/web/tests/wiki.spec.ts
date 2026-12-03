@@ -112,6 +112,8 @@ test("团队 Wiki 采用无内边距 SplitterLayout 左右分栏，默认打开�
     await expect(toolbar.getByText("草稿", { exact: true })).toBeVisible();
     await expect(page.locator(".lt-wiki-main").getByText("草稿", { exact: true })).toHaveCount(0);
     await expect(edit).toBeVisible();
+    await expect(edit).toHaveClass(/\bmt-btn-ghost\b/);
+    await expect(more).toHaveClass(/\bmt-btn-ghost\b/);
     await expect(exitEdit).toHaveCount(0);
     await expect(saveDraft).toHaveCount(0);
     await expect(publish).toHaveCount(0);
@@ -149,6 +151,10 @@ test("团队 Wiki 采用无内边距 SplitterLayout 左右分栏，默认打开�
     await expect(page).toHaveURL(parentUrl + "/edit");
     await expect(saveDraft).toBeVisible();
     await expect(publish).toBeVisible();
+    await expect(saveDraft).toHaveClass(/\bmt-btn-ghost\b/);
+    await expect(publish).toHaveClass(/\bmt-btn-ghost\b/);
+    await expect(exitEdit).toHaveClass(/\bmt-btn-ghost\b/);
+    await expect(more).toHaveClass(/\bmt-btn-ghost\b/);
     await expect(edit).toHaveCount(0);
     await page.setViewportSize({ width: 320, height: 800 });
     await expect(draftTag).toBeInViewport({ ratio: 1 });
