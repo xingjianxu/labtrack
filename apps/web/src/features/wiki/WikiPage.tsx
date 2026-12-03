@@ -14,6 +14,7 @@ import {
   Popover,
   Select,
   Spinner,
+  Tag,
   Text,
   Toolbar,
   useToast,
@@ -269,7 +270,13 @@ export function WikiPage({ pageId, editing = false }: { pageId: string; editing?
             aria-label="Wiki 页面操作"
             start={
               <Text className="lt-wiki-page-status">
-                <span>{states[draft.state]}</span>
+                {draft.state === "draft" ? (
+                  <Tag size="sm" tone="warning" variant="outlined">
+                    {states.draft}
+                  </Tag>
+                ) : (
+                  <span>{states[draft.state]}</span>
+                )}
                 {draft.publishedVersionId &&
                   draft.publishedVersionId !== draft.snapshot.id && (
                     <span>有未发布修订</span>

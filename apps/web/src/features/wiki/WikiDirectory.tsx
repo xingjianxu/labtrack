@@ -208,16 +208,15 @@ export function WikiDirectoryPanel({
                     }}
                   >
                     <span className="lt-wiki-search-item-head">
-                      <Text strong ellipsis>
+                      <Text
+                        strong
+                        ellipsis
+                        className={entry.state === "draft" ? "lt-wiki-draft-title" : undefined}
+                      >
                         {entry.title}
                       </Text>
-                      {manager && entry.state !== "published" && (
-                        <Tag
-                          size="sm"
-                          tone={entry.state === "draft" ? "warning" : undefined}
-                        >
-                          {states[entry.state]}
-                        </Tag>
+                      {manager && entry.state === "archived" && (
+                        <Tag size="sm">{states.archived}</Tag>
                       )}
                     </span>
                     {entry.snippet && (
@@ -234,6 +233,11 @@ export function WikiDirectoryPanel({
               expandIconOnHover
               expandAction={false}
               items={items}
+              titleRender={({ id, label }) =>
+                byId.get(String(id))?.state === "draft" ? (
+                  <Text className="lt-wiki-draft-title">{label}</Text>
+                ) : label
+              }
               selectedKeys={activePageId ? [activePageId] : []}
               expandedKeys={expandedKeys}
               onExpand={(keys) => setExpandedKeys(keys)}
@@ -247,15 +251,9 @@ export function WikiDirectoryPanel({
                 manager
                   ? ({ node }) => {
                       const entry = byId.get(String(node.id));
-                      if (!entry || entry.state === "published") return null;
-                      return (
-                        <Tag
-                          size="sm"
-                          tone={entry.state === "draft" ? "warning" : undefined}
-                        >
-                          {states[entry.state]}
-                        </Tag>
-                      );
+                      return entry?.state === "archived" ? (
+                        <Tag size="sm">{states.archived}</Tag>
+                      ) : null;
                     }
                   : undefined
               }

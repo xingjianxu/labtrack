@@ -133,7 +133,7 @@ body,
   .lt-wiki-page-actions > .mt-toolbar-layout {
     flex-direction: column;
     align-items: flex-end;
-    gap: var(--mt-space-2, 2px);
+    gap: 1px;
   }
 
   .lt-wiki-page-actions .mt-toolbar-end {
@@ -260,6 +260,10 @@ body,
   justify-content: space-between;
   gap: 6px;
   min-width: 0;
+}
+
+.lt-wiki-sidebar .lt-wiki-draft-title {
+  color: color-mix(in srgb, var(--mt-muted) 80%, var(--mt-fg));
 }
 
 .lt-wiki-search-snippet {
