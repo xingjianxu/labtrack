@@ -290,6 +290,7 @@ export function WikiPage({ pageId, editing = false }: { pageId: string; editing?
                     aria-label="编辑"
                     title="编辑"
                     icon={<Pencil />}
+                    variant="ghost"
                     disabled={busy}
                     onClick={() => routerHistory.push(pagePath + "/edit", { wikiBrowsePath: pagePath })}
                   >
@@ -302,6 +303,7 @@ export function WikiPage({ pageId, editing = false }: { pageId: string; editing?
                       aria-label="保存草稿"
                       title="保存草稿"
                       icon={<Save />}
+                      variant="ghost"
                       disabled={busy || !title.trim()}
                       onClick={() => mutate("save")}
                     >
@@ -311,7 +313,7 @@ export function WikiPage({ pageId, editing = false }: { pageId: string; editing?
                       aria-label="发布"
                       title="发布"
                       icon={<Send />}
-                      variant="solid"
+                      variant="ghost"
                       tone="accent"
                       disabled={busy || !title.trim()}
                       onClick={() => mutate("publish")}
