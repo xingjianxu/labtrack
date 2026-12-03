@@ -81,6 +81,8 @@ test("团队 Wiki 采用无内边距 SplitterLayout 左右分栏，默认打开�
     await expect(page).toHaveURL(/\/wiki\/pages\/[0-9a-f-]{36}$/i);
     parentUrl = page.url();
     await expect(toolbar).toBeVisible();
+    await expect(toolbar.getByText("草稿", { exact: true })).toBeVisible();
+    await expect(page.locator(".lt-wiki-main").getByText("草稿", { exact: true })).toHaveCount(0);
     await expect(saveDraft).toBeVisible();
     await expect(publish).toBeVisible();
     await expect(account).toBeVisible();
@@ -152,6 +154,7 @@ test("团队 Wiki 采用无内边距 SplitterLayout 左右分栏，默认打开�
     await expect(editor).toContainText(bodyText);
     await publish.click();
     await expect(page.getByText("页面已发布")).toBeVisible();
+    await expect(toolbar.getByText("已发布", { exact: true })).toBeVisible();
     await expect(tree.getByText("草稿", { exact: true })).toHaveCount(0);
 
     await more.click();
@@ -183,6 +186,7 @@ test("团队 Wiki 采用无内边距 SplitterLayout 左右分栏，默认打开�
     await expect(page).toHaveURL(/\/wiki\/pages\/[0-9a-f-]{36}$/i);
     childUrl = page.url();
     await expect(toolbar).toHaveCount(1);
+    await expect(toolbar.getByText("草稿", { exact: true })).toBeVisible();
     await more.click();
     await expect(wikiAction("版本历史")).toBeVisible();
     await expect(wikiAction("预览已发布版本")).toHaveCount(0);
@@ -309,6 +313,7 @@ test("团队 Wiki 采用无内边距 SplitterLayout 左右分栏，默认打开�
     await more.click();
     await wikiAction("归档").click();
     await expect(page.getByText("页面已归档")).toBeVisible();
+    await expect(toolbar.getByText("已归档", { exact: true })).toBeVisible();
     await expect(saveDraft).toHaveCount(0);
     await expect(publish).toHaveCount(0);
     await expect(tree.getByText("激光器安全操作", { exact: true })).toHaveCount(0);
@@ -320,6 +325,7 @@ test("团队 Wiki 采用无内边距 SplitterLayout 左右分栏，默认打开�
     await more.click();
     await wikiAction("取消归档").click();
     await expect(page.getByText("已恢复为草稿")).toBeVisible();
+    await expect(toolbar.getByText("草稿", { exact: true })).toBeVisible();
 
     await more.click();
     await wikiAction("删除页面").click();
@@ -503,6 +509,16 @@ test("Wiki 保存与直接发布保留编辑器和滚动位置", async ({ contex
   await expect(publish).toBeEnabled();
 
   await page.reload();
+  await page.setViewportSize({ width: 320, height: 800 });
+  await expect(toolbar.getByText("已发布", { exact: true })).toBeInViewport({ ratio: 1 });
+  await expect(toolbar.getByText("有未发布修订", { exact: true })).toBeInViewport({ ratio: 1 });
+  await expect(save).toBeInViewport({ ratio: 1 });
+  await expect(publish).toBeInViewport({ ratio: 1 });
+  await expect(toolbar.getByRole("button", { name: "更多页面操作" })).toBeInViewport({ ratio: 1 });
+  await expect(
+    page.locator(".lt-app-header").getByRole("button", { name: "管理员", exact: true }),
+  ).toBeInViewport({ ratio: 1 });
+  await page.setViewportSize({ width: 1280, height: 600 });
   await toolbar.getByRole("button", { name: "更多页面操作" }).click();
   await page.getByRole("menuitem", { name: "版本历史", exact: true }).click();
   const history = page.getByRole("dialog", { name: "版本历史" });
