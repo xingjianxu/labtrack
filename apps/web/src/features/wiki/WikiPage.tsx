@@ -13,6 +13,7 @@ import {
   Popover,
   Select,
   Spinner,
+  Text,
   Toolbar,
   useToast,
 } from "@bixlab/mtone";
@@ -241,8 +242,18 @@ export function WikiPage({ pageId, editing = false }: { pageId: string; editing?
       {draft && (
         <AdminLayout.HeaderActions>
           <Toolbar
+            className="lt-wiki-page-actions"
             background="white"
             aria-label="Wiki 页面操作"
+            start={
+              <Text className="lt-wiki-page-status">
+                <span>{states[draft.state]}</span>
+                {draft.publishedVersionId &&
+                  draft.publishedVersionId !== draft.snapshot.id && (
+                    <span>有未发布修订</span>
+                  )}
+              </Text>
+            }
             end={
               <>
                 {!editing && canEdit && (
@@ -330,15 +341,6 @@ export function WikiPage({ pageId, editing = false }: { pageId: string; editing?
         </AdminLayout.HeaderActions>
       )}
       <div className="lt-stack">
-        {draft && (
-          <span>
-            {states[draft.state]}
-            {draft.publishedVersionId &&
-            draft.publishedVersionId !== draft.snapshot.id
-              ? " · 有未发布修订"
-              : ""}
-          </span>
-        )}
         {editing && (
           <Form.Item label="标题">
             <Input
