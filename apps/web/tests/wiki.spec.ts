@@ -493,10 +493,13 @@ test("Wiki 保存与直接发布保留编辑器和滚动位置", async ({ contex
   });
   expect(concurrent.ok()).toBe(true);
   await title.fill("冲突时保留此标题");
+  await editor.getByText("发布前正文，当前修改", { exact: true }).click();
+  await page.keyboard.press("End");
+  await page.keyboard.insertText("，冲突时保留");
   await publish.click();
   await expect(page.getByText("记录已更新，请刷新", { exact: true })).toBeVisible();
   await expect(title).toHaveValue("冲突时保留此标题");
-  await expect(editor.getByText("发布前正文，当前修改", { exact: true })).toBeVisible();
+  await expect(editor.getByText("发布前正文，当前修改，冲突时保留", { exact: true })).toBeVisible();
   await expect(publish).toBeEnabled();
 
   await page.reload();
