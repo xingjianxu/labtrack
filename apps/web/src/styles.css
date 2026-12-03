@@ -129,3 +129,126 @@ body,
     padding-inline: var(--mt-space-4, 4px);
   }
 }
+
+.lt-app-content--flush {
+  padding: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+}
+
+.lt-app-content--flush > .lt-switch-banner {
+  flex: none;
+  padding: 8px 16px;
+  border-bottom: 1px solid var(--mt-border, #e9e9e7);
+  background: var(--mt-subtle, #f7f7f5);
+}
+
+.lt-wiki-splitter {
+  flex: 1 1 0;
+  width: 100%;
+  min-height: 0;
+}
+
+.lt-wiki-sidebar {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  background: var(--mt-bg, #fff);
+}
+
+.lt-wiki-sidebar-header {
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  padding: 12px;
+  border-bottom: 1px solid var(--mt-border, #e9e9e7);
+}
+
+.lt-wiki-sidebar-toolbar {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.lt-wiki-sidebar-toolbar > :first-child {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
+.lt-wiki-sidebar-body {
+  flex: 1 1 0;
+  min-height: 0;
+  overflow: auto;
+  padding: 8px 4px;
+}
+
+.lt-wiki-sidebar-status {
+  padding: 12px 8px;
+}
+
+.lt-wiki-search-list {
+  list-style: none;
+  margin: 0;
+  padding: 0 4px;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+
+.lt-wiki-search-item {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 8px 10px;
+  border: 0;
+  border-radius: var(--mt-radius, 4px);
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+
+.lt-wiki-search-item:hover {
+  background: var(--mt-hover, #f1f1ef);
+}
+
+.lt-wiki-search-item[aria-current="page"] {
+  background: var(--mt-selected-bg, #e5e5e5);
+}
+
+.lt-wiki-search-item-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 6px;
+  min-width: 0;
+}
+
+.lt-wiki-search-snippet {
+  margin: 0;
+  font-size: 12px;
+  line-height: 1.45;
+  color: var(--mt-muted, #787774);
+  overflow-wrap: anywhere;
+}
+
+.lt-wiki-main {
+  height: 100%;
+  min-height: 0;
+  overflow: auto;
+  padding: clamp(16px, 2.5vw, 32px);
+  box-sizing: border-box;
+}
+
+.lt-wiki-empty {
+  min-height: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}

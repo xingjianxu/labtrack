@@ -18,7 +18,12 @@ export const Route = createRootRoute({ component: RootLayout, notFoundComponent:
 function RootLayout() {
   const { session, loading, invalidSwitch, sessionUnavailable } = useSession();
   const { pathname } = useRoute();
-  const meta = useMatches({ select: matches => matches[matches.length - 1].staticData });
+  const { meta, flushContent } = useMatches({
+    select: (matches) => ({
+      meta: matches[matches.length - 1].staticData,
+      flushContent: matches.some((match) => Boolean(match.staticData.flushContent)),
+    }),
+  });
   const access = meta.access;
 
   const redirect = loading || invalidSwitch ? undefined : routeRedirect(access, session?.access);
@@ -41,12 +46,15 @@ function RootLayout() {
   const own = session.real.accountId === session.effective.accountId;
   const parent = typeof meta.parent === "function" ? meta.parent(session) : meta.parent;
   let view = businessPage(<Outlet />, meta.title ?? navigationRoutes.people, parent);
+  let useFlush = flushContent;
   if (access === "backup" && !(admin && session.effective.inGroup)) {
     view = businessPage(<Alert tone="error" title="仅在组管理员可使用备份与恢复" />, backups.label);
+    useFlush = false;
   } else if ((access === "admin" && !admin) || (access === "own" && !own)) {
     view = session.access === "departed_read_only"
       ? businessPage(<MyProfilePage />, profile.label)
       : businessPage(<PeoplePage />, navigationRoutes.people);
+    useFlush = false;
   }
 
   const accessKey = [
@@ -58,7 +66,7 @@ function RootLayout() {
   ].join(":");
   return (
     <RouteBreadcrumbs key={accessKey} pathname={pathname} items={view.items}>
-      <AppShell><SwitchBanner />{view.page}</AppShell>
+      <AppShell flushContent={useFlush}><SwitchBanner />{view.page}</AppShell>
     </RouteBreadcrumbs>
   );
 }
