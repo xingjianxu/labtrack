@@ -66,8 +66,12 @@ def exercise(binary, db, origin, server):
     reader.request("GET", path + "?view=draft", status=403)
     first, data = upload("original")
     first_doc = doc("initial", first)
-    initial = change("PUT", "/draft", title="original", blocks=first_doc)["snapshot"]["id"]
-    change("POST", "/publish")
+    original_revision = page["revision"]
+    change("POST", "/publish", title="original", blocks=first_doc)
+    initial = page["snapshot"]["id"]
+    assert page["revision"] == original_revision + 1
+    assert page["publishedVersionId"] == initial
+    assert reader.request("GET", path)["snapshot"]["blocks"] == first_doc
     reader.request("GET", path + "/versions", status=403)
     reader.request(
         "PUT",
@@ -90,10 +94,31 @@ def exercise(binary, db, origin, server):
     change("POST", "/publish")
     raw(reader, "GET", "/api/files/" + first, 404)
     assert reader.request("GET", pages + "?q=unpublished")[0]["title"] == "new title"
+    published = page
+    for invalid in (
+        {"title": "missing blocks"},
+        {"title": "bad references", "blocks": doc("bad", "00000000-0000-4000-8000-000000000000")},
+    ):
+        editor.request("POST", path + "/publish", {"revision": page["revision"], **invalid}, status=422)
+        assert editor.request("GET", path) == published
+    reader.request(
+        "POST", path + "/publish", {"revision": page["revision"], "title": "reader", "blocks": []}, status=403
+    )
+    revised = doc("direct revision", second)
+    change("POST", "/publish", title="direct title", blocks=revised)
+    assert page["revision"] == published["revision"] + 1
+    assert page["publishedVersionId"] == page["snapshot"]["id"]
+    assert reader.request("GET", path)["snapshot"]["blocks"] == revised
+    assert reader.request("GET", pages + "?q=direct")[0]["title"] == "direct title"
+    assert raw(reader, "GET", "/api/files/" + second, 200)[0] == data2
     change("POST", "/versions/" + initial + "/restore")
     assert page["snapshot"]["blocks"] == first_doc
     assert reader.request("GET", path)["snapshot"]["blocks"] == revised
-    editor.request("POST", path + "/publish", {"revision": 1}, status=409, code="STALE_VERSION")
+    editor.request(
+        "POST", path + "/publish",
+        {"revision": 1, "title": "stale", "blocks": []}, status=409, code="STALE_VERSION",
+    )
+    assert editor.request("GET", path) == page
     stranger = create("other")
     other_path = pages + "/" + stranger["id"]
     editor.request(
@@ -149,6 +174,13 @@ def exercise(binary, db, origin, server):
     editor.request("DELETE", other_path + "?revision=" + str(moved["revision"]), status=204)
     child = create("child", pid)
     grand = create("grand", child["id"])
+    grand_path = pages + "/" + grand["id"]
+    editor.request(
+        "POST", grand_path + "/publish",
+        {"revision": grand["revision"], "title": "blocked", "blocks": []},
+        status=409, code="WIKI_STATE_CONFLICT",
+    )
+    assert editor.request("GET", grand_path) == grand
     before = editor.request("GET", pages)
     editor.request(
         "PUT",
@@ -172,6 +204,12 @@ def exercise(binary, db, origin, server):
             "DELETE", pages + "/" + item["id"] + "?revision=" + str(ed["revision"]), status=204
         )
     change("PUT", "/archive")
+    editor.request(
+        "POST", path + "/publish",
+        {"revision": page["revision"], "title": "archived", "blocks": []},
+        status=409, code="WIKI_STATE_CONFLICT",
+    )
+    assert editor.request("GET", path) == page
     reader.request("GET", path, status=404)
     raw(reader, "GET", "/api/files/" + second, 404)
     page = admin.request("DELETE", path + "/archive?revision=" + str(page["revision"]))

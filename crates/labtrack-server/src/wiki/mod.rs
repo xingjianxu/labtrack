@@ -281,6 +281,17 @@ async fn save(
     if page.archived {
         return Err(state_conflict());
     }
+    let v = insert_version(&mut tx, id, page.draft, &b).await?;
+    set_draft(&mut tx, id, v).await?;
+    finish(tx, p, id, "wiki_save").await
+}
+
+async fn insert_version(
+    db: &mut PgConnection,
+    id: Uuid,
+    current_draft: Uuid,
+    b: &Draft,
+) -> ApiResult<Uuid> {
     let title = title(&b.title)?;
     let info = blocks::inspect_document(&b.blocks)?;
     let refs: Vec<_> = info.referenced_files.into_iter().collect();
@@ -290,8 +301,9 @@ async fn save(
 )
         .bind(id)
     .bind(&refs)
-    .bind(page.draft)
-    .fetch_one(&mut *tx).await?;
+    .bind(current_draft)
+    .fetch_one(&mut *db)
+    .await?;
     if count != refs.len() as i64 {
         return Err(ApiError::invalid());
     }
@@ -302,17 +314,17 @@ async fn save(
         .bind(v)
     .bind(id)
     .bind(title)
-    .bind(b.blocks)
+    .bind(&b.blocks)
     .bind(info.text.trim())
-    .execute(&mut *tx).await?;
+    .execute(&mut *db)
+    .await?;
     sqlx::query("INSERT INTO labtrack.wiki_version_file SELECT $1,$2,unnest($3::uuid[])")
         .bind(id)
         .bind(v)
         .bind(refs)
-        .execute(&mut *tx)
+        .execute(db)
         .await?;
-    set_draft(&mut tx, id, v).await?;
-    finish(tx, p, id, "wiki_save").await
+    Ok(v)
 }
 async fn set_draft(db: &mut PgConnection, id: Uuid, v: Uuid) -> ApiResult<()> {
     sqlx::query("UPDATE labtrack.wiki_page SET draft=$2,revision=revision+1 WHERE id=$1")
@@ -327,21 +339,38 @@ async fn set_draft(db: &mut PgConnection, id: Uuid, v: Uuid) -> ApiResult<()> {
 struct Revision {
     revision: i64,
 }
+#[derive(Deserialize)]
+#[serde(untagged)]
+enum Publish {
+    Saved(Revision),
+    Current(Draft),
+}
 async fn publish(
     State(app): State<App>,
     h: HeaderMap,
     Params(id): Params<Uuid>,
-    Body(b): Body<Revision>,
+    Body(b): Body<Publish>,
 ) -> ApiResult<Json<Value>> {
-    let (mut tx, p, page) = edit(&app, &h, id, b.revision).await?;
+    let (revision, current) = match b {
+        Publish::Saved(saved) => (saved.revision, None),
+        Publish::Current(current) => (current.revision, Some(current)),
+    };
+    let (mut tx, p, page) = edit(&app, &h, id, revision).await?;
     if page.archived {
         return Err(state_conflict());
     }
     parent(&mut tx, page.parent_id, true).await?;
-    sqlx::query("UPDATE labtrack.wiki_page SET published=draft,revision=revision+1 WHERE id=$1")
-        .bind(id)
-        .execute(&mut *tx)
-        .await?;
+    let version = match current {
+        Some(draft) => insert_version(&mut tx, id, page.draft, &draft).await?,
+        None => page.draft,
+    };
+    sqlx::query(
+        "UPDATE labtrack.wiki_page SET draft=$2,published=$2,revision=revision+1 WHERE id=$1",
+    )
+    .bind(id)
+    .bind(version)
+    .execute(&mut *tx)
+    .await?;
     finish(tx, p, id, "wiki_publish").await
 }
 async fn children(db: &mut PgConnection, id: Uuid, include_archived: bool) -> ApiResult<()> {
