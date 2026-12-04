@@ -5,7 +5,7 @@ registries:
   https://registry.npmjs.org/:
     scopes: ["@bixlab"]
 minimumReleaseAgeExclude:
-  - '@bixlab/mtone@3.2.1'
+  - '@bixlab/mtone@3.4.0'
   - '@bixlab/mtone-blockeditor@1.2.1'
   - '@redocly/cli@2.87.0'
   - lucide-react@1.87.0

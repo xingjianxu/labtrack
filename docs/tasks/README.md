@@ -102,3 +102,4 @@
 | #128 | <a id="roster-data-table"></a>[用 mtone DataTable 重构成员名册，支持分页与筛选工具栏](128.md) | Feature | 开发 |
 | #129 | <a id="wiki-archive-layout"></a>[修复团队 Wiki 切换归档筛选时的目录侧栏跳动](129.md) | Bug | 开发 |
 | #133 | <a id="blockeditor-121"></a>[升级 mtone-blockeditor 至 1.2.1](133.md) | Task | 仅验收 |
+| #135 | <a id="mtone-reset"></a>[升级 mtone 至 3.4.0 并启用全局 reset](135.md) | Task | 开发 |
