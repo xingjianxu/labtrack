@@ -9,6 +9,7 @@ test("团队 Wiki 采用无内边距 SplitterLayout 左右分栏，默认打开�
   const origin = process.env.LABTRACK_PUBLIC_URL!;
   const bodyText = "请严格遵循光谱仪校准步骤与日常维护要求。";
   const draftTitleColor = "color(srgb 0.419608 0.414902 0.400784)";
+  const documentFont = 'Inter, -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif';
   await page.setViewportSize({ width: 1280, height: 800 });
   await context.addCookies([
     {
@@ -113,6 +114,8 @@ test("团队 Wiki 采用无内边距 SplitterLayout 左右分栏，默认打开�
     await expect(page.locator(".lt-wiki-main").getByText("草稿", { exact: true })).toHaveCount(0);
     await expect(edit).toBeVisible();
     await expect(edit).toHaveClass(/\bmt-btn-ghost\b/);
+    await expect(page.locator("html")).toHaveCSS("font-family", documentFont);
+    await expect(edit.getByText("编辑", { exact: true })).toHaveCSS("font-family", documentFont);
     await expect(more).toHaveClass(/\bmt-btn-ghost\b/);
     await expect(exitEdit).toHaveCount(0);
     await expect(saveDraft).toHaveCount(0);
@@ -152,6 +155,7 @@ test("团队 Wiki 采用无内边距 SplitterLayout 左右分栏，默认打开�
     await expect(saveDraft).toBeVisible();
     await expect(publish).toBeVisible();
     await expect(saveDraft).toHaveClass(/\bmt-btn-ghost\b/);
+    await expect(saveDraft.getByText("保存草稿", { exact: true })).toHaveCSS("font-family", documentFont);
     await expect(publish).toHaveClass(/\bmt-btn-ghost\b/);
     await expect(exitEdit).toHaveClass(/\bmt-btn-ghost\b/);
     await expect(more).toHaveClass(/\bmt-btn-ghost\b/);
