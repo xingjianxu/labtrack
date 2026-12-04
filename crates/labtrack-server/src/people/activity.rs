@@ -7,6 +7,7 @@ use crate::{
 use axum::{Json, extract::State, http::HeaderMap};
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
+use sqlx::AssertSqlSafe;
 use uuid::Uuid;
 
 #[derive(Deserialize)]
@@ -109,7 +110,7 @@ pub(super) async fn list(
         ORDER BY date DESC, occurred_at DESC NULLS LAST, kind, id
         LIMIT $8 OFFSET $9",
     );
-    let mut entries: Vec<Entry> = sqlx::query_as(&sql)
+    let mut entries: Vec<Entry> = sqlx::query_as(AssertSqlSafe(sql))
         .bind(id)
         .bind(from)
         .bind(to)

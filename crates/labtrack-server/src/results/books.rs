@@ -16,7 +16,7 @@ use axum::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use sqlx::PgConnection;
+use sqlx::{AssertSqlSafe, PgConnection};
 use std::collections::HashSet;
 use uuid::Uuid;
 
@@ -198,12 +198,12 @@ async fn list(
 ) -> ApiResult<Json<Vec<Book>>> {
     let mut tx = app.pool.begin().await?;
     let principal = Principal::load(&mut tx, &headers).await?;
-    let books = sqlx::query_as(&format!(
+    let books = sqlx::query_as(AssertSqlSafe(format!(
         "SELECT {BOOK_FIELDS}
          WHERE {AUTHOR_FILTER} AND (strpos(lower(book.title), lower($3)) > 0
                                     OR strpos(lower(book.publisher), lower($3)) > 0)
          ORDER BY book.publication_month DESC NULLS LAST, book.title, book.id"
-    ))
+    )))
     .bind(can_manage(&principal))
     .bind(author_scope(&principal, search.author_id)?)
     .bind(bounded_text(search.q.as_deref().unwrap_or_default())?)
@@ -221,9 +221,9 @@ async fn detail(db: &mut PgConnection, id: Uuid, principal: &Principal) -> ApiRe
         .fetch_optional(&mut *db)
         .await?
         .ok_or_else(ApiError::missing)?;
-    let book = sqlx::query_as(&format!(
+    let book = sqlx::query_as(AssertSqlSafe(format!(
         "SELECT {BOOK_FIELDS} WHERE book.id=$3 AND {AUTHOR_FILTER}"
-    ))
+    )))
     .bind(can_manage(principal))
     .bind(author_id)
     .bind(id)

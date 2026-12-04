@@ -94,7 +94,7 @@ async fn record(db: &mut PgConnection, p: &Principal, student: Student) -> ApiRe
     if p.access() == "full" && (student.owns(p) || student.manages(p)) {
         let history: Vec<Value> = sqlx::query_scalar(
         "SELECT jsonb_build_object('id',c.id,'previousTitle',previous_title,
-            'proposedTitle',proposed_title,'createdAt',created_at,'requestedBy',jsonb_build_object('id',r.id,'name',r.name),
+            'proposedTitle',proposed_title,'createdAt',c.created_at,'requestedBy',jsonb_build_object('id',r.id,'name',r.name),
             'outcome',outcome,'decidedAt',decided_at,'decidedBy',CASE WHEN d.id IS NOT NULL THEN jsonb_build_object('id',d.id,'name',d.name) END,
             'note',note) FROM labtrack.thesis_change c JOIN labtrack.person r ON c.requested_by=r.id
             LEFT JOIN labtrack.person d ON c.decided_by=d.id WHERE c.student_id=$1 ORDER BY c.created_at DESC,c.id",

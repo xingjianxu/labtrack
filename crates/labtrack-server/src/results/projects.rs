@@ -16,7 +16,7 @@ use axum::{
 };
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use sqlx::PgConnection;
+use sqlx::{AssertSqlSafe, PgConnection};
 use std::collections::HashSet;
 use uuid::Uuid;
 
@@ -188,12 +188,12 @@ async fn list(
     let mut tx = app.pool.begin().await?;
     let principal = Principal::load(&mut tx, &headers).await?;
     principal.full()?;
-    let projects = sqlx::query_as(&format!(
+    let projects = sqlx::query_as(AssertSqlSafe(format!(
         "SELECT {PROJECT_FIELDS}
          WHERE {PROJECT_VISIBLE} AND (strpos(lower(project.title), lower($3)) > 0
              OR strpos(lower(project.funding_number), lower($3)) > 0)
          ORDER BY project.title, project.id",
-    ))
+    )))
     .bind(can_manage(&principal))
     .bind(principal.effective.person_id)
     .bind(bounded_text(search.q.as_deref().unwrap_or_default())?)
@@ -215,9 +215,9 @@ async fn detail(
         .fetch_optional(&mut *db)
         .await?
         .ok_or_else(ApiError::missing)?;
-    let project: Project = sqlx::query_as(&format!(
+    let project: Project = sqlx::query_as(AssertSqlSafe(format!(
         "SELECT {PROJECT_FIELDS} WHERE project.id=$3 AND {PROJECT_VISIBLE}",
-    ))
+    )))
     .bind(can_manage)
     .bind(principal.effective.person_id)
     .bind(id)

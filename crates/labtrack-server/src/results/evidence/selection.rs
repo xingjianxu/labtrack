@@ -5,7 +5,7 @@ use crate::{
 };
 use chrono::{Datelike, NaiveDate};
 use serde::{Deserialize, Serialize};
-use sqlx::PgConnection;
+use sqlx::{AssertSqlSafe, PgConnection};
 use std::collections::HashSet;
 use uuid::Uuid;
 
@@ -79,9 +79,9 @@ impl Selection {
             ("project", &self.project_ids),
         ] {
             if !ids.is_empty() {
-                sqlx::query(&format!(
+                sqlx::query(AssertSqlSafe(format!(
                     "SELECT id FROM labtrack.{table} WHERE id=ANY($1) ORDER BY id FOR SHARE"
-                ))
+                )))
                 .bind(ids)
                 .fetch_all(&mut *db)
                 .await?;
@@ -168,7 +168,7 @@ pub(super) async fn candidates(
     let (start, end) = period.bounds(today);
     async fn rows(
         db: &mut PgConnection,
-        relation: &str,
+        relation: &'static str,
         id: Uuid,
         start: &Option<String>,
         end: &Option<String>,
@@ -176,7 +176,7 @@ pub(super) async fn candidates(
         let sql = format!(
             "SELECT id,title,month FROM ({relation}) c WHERE ($2::text IS NULL OR month BETWEEN $2 AND $3) ORDER BY month DESC NULLS LAST,id"
         );
-        Ok(sqlx::query_as(&sql)
+        Ok(sqlx::query_as(AssertSqlSafe(sql))
             .bind(id)
             .bind(start)
             .bind(end)

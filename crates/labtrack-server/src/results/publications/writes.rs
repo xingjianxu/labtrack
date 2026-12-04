@@ -91,10 +91,10 @@ impl Input {
         .bind(id)
         .fetch_all(&mut *db)
         .await?;
-        let visible: Vec<Uuid> = sqlx::query_scalar(&format!(
+        let visible: Vec<Uuid> = sqlx::query_scalar(AssertSqlSafe(format!(
             "SELECT project.id FROM labtrack.project
             WHERE {PROJECT_VISIBLE} AND project.id=ANY($3)"
-        ))
+        )))
         .bind(can_manage(actor))
         .bind(actor.effective.person_id)
         .bind(projects)

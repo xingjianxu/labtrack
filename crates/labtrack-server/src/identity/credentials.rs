@@ -1,7 +1,7 @@
 use crate::api::{ApiError, ApiResult};
 use argon2::{
     Argon2,
-    password_hash::{PasswordHash, PasswordHasher, PasswordVerifier, SaltString},
+    password_hash::{PasswordHasher, PasswordVerifier, phc::PasswordHash},
 };
 use sha2::{Digest, Sha256};
 use std::sync::Arc;
@@ -37,7 +37,7 @@ pub fn digest(value: &str) -> Vec<u8> {
 
 pub fn token() -> ApiResult<String> {
     let mut bytes = [0; 32];
-    getrandom::getrandom(&mut bytes).map_err(|_| ApiError::internal())?;
+    getrandom::fill(&mut bytes).map_err(|_| ApiError::internal())?;
     Ok(hex::encode(bytes))
 }
 
@@ -74,10 +74,9 @@ pub async fn hash(password: String) -> ApiResult<String> {
     }
     work(move || {
         let mut bytes = [0; 16];
-        getrandom::getrandom(&mut bytes).map_err(|_| ApiError::internal())?;
-        let salt = SaltString::encode_b64(&bytes).map_err(|_| ApiError::internal())?;
+        getrandom::fill(&mut bytes).map_err(|_| ApiError::internal())?;
         Argon2::default()
-            .hash_password(password.as_bytes(), &salt)
+            .hash_password_with_salt(password.as_bytes(), &bytes)
             .map(|hash| hash.to_string())
             .map_err(|_| ApiError::internal())
     })

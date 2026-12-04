@@ -15,7 +15,7 @@ use axum::{
 };
 pub(crate) use materials::register as register_files;
 use serde::{Deserialize, Serialize};
-use sqlx::PgConnection;
+use sqlx::{AssertSqlSafe, PgConnection};
 use uuid::Uuid;
 
 pub(super) fn routes(app: App) -> Router {
@@ -101,7 +101,7 @@ async fn list(
     let statement=format!("SELECT {SUMMARY} WHERE {predicate} AND strpos(lower(p.title),lower($1))>0
        AND ($2::uuid IS NULL OR EXISTS(SELECT FROM labtrack.publication_author a WHERE a.publication_id=p.id AND a.person_id=$2))
        ORDER BY p.title,p.id");
-    let mut query = sqlx::query_as(&statement)
+    let mut query = sqlx::query_as(AssertSqlSafe(statement))
         .bind(bounded_text(filters.q.as_deref().unwrap_or(""))?)
         .bind(author);
     if view == "drafts" && !manager {
@@ -133,9 +133,9 @@ impl Record {
     ) -> ApiResult<Self> {
         // Acquire the parent lock first, then read authors under a fresh READ COMMITTED snapshot.
         let lock = if write { "FOR UPDATE" } else { "FOR SHARE" };
-        sqlx::query_scalar::<_, Uuid>(&format!(
+        sqlx::query_scalar::<_, Uuid>(AssertSqlSafe(format!(
             "SELECT id FROM labtrack.publication WHERE id=$1 {lock}"
-        ))
+        )))
         .bind(id)
         .fetch_optional(&mut *db)
         .await?
@@ -236,16 +236,16 @@ async fn detail(db: &mut PgConnection, id: Uuid, actor: &Principal) -> ApiResult
     if !record.visible(actor) {
         return Err(ApiError::missing());
     }
-    let summary = sqlx::query_as(&format!("SELECT {SUMMARY} WHERE p.id=$1"))
+    let summary = sqlx::query_as(AssertSqlSafe(format!("SELECT {SUMMARY} WHERE p.id=$1")))
         .bind(id)
         .fetch_one(&mut *db)
         .await?;
     let (projects, materials) = if actor.access() == "full" {
-        let projects = sqlx::query_as(&format!(
+        let projects = sqlx::query_as(AssertSqlSafe(format!(
             "SELECT project.id,project.title FROM labtrack.project
             JOIN labtrack.publication_project link ON link.project_id=project.id
             WHERE {PROJECT_VISIBLE} AND link.publication_id=$3 ORDER BY project.title,project.id"
-        ))
+        )))
         .bind(can_manage(actor))
         .bind(actor.effective.person_id)
         .bind(id)

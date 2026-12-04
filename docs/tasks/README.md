@@ -106,3 +106,4 @@
 | #137 | <a id="mtone-font"></a>[升级 mtone 至 3.5.0，统一 Wiki 操作按钮字体](137.md) | Bug | 开发 |
 | #139 | <a id="mtone-scroll-layout"></a>[升级 mtone 至 3.6.0 并迁移 Wiki 目录与管理侧栏页脚](139.md) | Task | 开发 |
 | #141 | <a id="wiki-main-padding"></a>[将团队 Wiki 正文顶部内边距与 mtone 主题同步](141.md) | Task | 开发 |
+| #144 | <a id="dependency-upgrade"></a>[升级 npm 与 Rust 依赖至最新版并适配](144.md) | Task | 仅验收 |

@@ -9,8 +9,8 @@
     "test": "node --test tests/*.test.ts"
   },
   "dependencies": {
-    "@bixlab/mtone": "3.6.0",
-    "@bixlab/mtone-blockeditor": "1.2.1",
+    "@bixlab/mtone": "4.0.0",
+    "@bixlab/mtone-blockeditor": "2.0.0",
     "@labtrack/api-client": "workspace:*",
     "@tanstack/react-router": "1.170.46",
     "lucide-react": "1.87.0",

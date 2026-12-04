@@ -97,7 +97,7 @@ body,
 
 .lt-wiki-page-status {
   display: inline-flex;
-  gap: var(--mt-space-8, 8px);
+  gap: 8px;
   font-size: 13px;
   line-height: 1.2;
   white-space: nowrap;
@@ -105,12 +105,12 @@ body,
 
 @media (max-width: 640px) {
   .lt-app-header.mt-layout-header {
-    padding-inline: var(--mt-space-4, 4px);
+    padding-inline: 4px;
   }
 
   .lt-app-header .mt-breadcrumb,
   .lt-app-header .mt-breadcrumb > li {
-    gap: var(--mt-space-2, 2px);
+    gap: 2px;
   }
 
   .lt-app-header .mt-breadcrumb > li:not(:first-child) {
@@ -136,7 +136,7 @@ body,
   }
 
   .lt-wiki-page-actions .mt-toolbar-end {
-    gap: var(--mt-space-2, 2px);
+    gap: 2px;
   }
 }
 
@@ -157,7 +157,7 @@ body,
 
 @media (max-width: 359px) {
   .lt-app-sider > .mt-scroll-layout-footer {
-    padding-inline: var(--mt-space-4, 4px);
+    padding-inline: 4px;
   }
 }
 

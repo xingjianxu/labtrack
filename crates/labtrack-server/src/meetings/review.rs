@@ -8,7 +8,7 @@ use axum::{Json, extract::State, http::HeaderMap};
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
-use sqlx::PgConnection;
+use sqlx::{AssertSqlSafe, PgConnection};
 use std::collections::BTreeMap;
 use uuid::Uuid;
 
@@ -370,7 +370,7 @@ pub async fn get_meeting_stats(
            AND {EFFECTIVE_PRESENTATION}
          ORDER BY m.held_date DESC, m.created_at DESC, pr.position ASC, pr.id ASC",
     );
-    let rows: Vec<EffectivePresentationRow> = sqlx::query_as(&sql)
+    let rows: Vec<EffectivePresentationRow> = sqlx::query_as(AssertSqlSafe(sql))
         .bind(from_date)
         .bind(to_date)
         .fetch_all(&mut *tx)

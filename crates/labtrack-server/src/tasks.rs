@@ -18,7 +18,7 @@ use axum::{
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Deserializer, Serialize};
 use serde_json::{Value, json};
-use sqlx::{PgConnection, Postgres, Transaction};
+use sqlx::{AssertSqlSafe, PgConnection, Postgres, Transaction};
 use uuid::Uuid;
 
 pub fn routes(app: App) -> Router {
@@ -314,7 +314,7 @@ async fn list_tasks(State(app): State<App>, headers: HeaderMap) -> ApiResult<Jso
     let today = business_date(&mut tx).await?;
     let sql =
         format!("{TASK_COLUMNS} WHERE $1 OR t.assignee_id = $2 ORDER BY t.updated_at DESC, t.id");
-    let rows: Vec<TaskRow> = sqlx::query_as(&sql)
+    let rows: Vec<TaskRow> = sqlx::query_as(AssertSqlSafe(sql))
         .bind(access.manager)
         .bind(access.person_id)
         .fetch_all(&mut *tx)
@@ -352,10 +352,10 @@ async fn select_task(
     db: &mut PgConnection,
     id: Uuid,
     access: Access,
-    lock: &str,
+    lock: &'static str,
 ) -> ApiResult<TaskRow> {
     let sql = format!("{TASK_COLUMNS} WHERE t.id = $1 AND ($2 OR t.assignee_id = $3) {lock}");
-    sqlx::query_as(&sql)
+    sqlx::query_as(AssertSqlSafe(sql))
         .bind(id)
         .bind(access.manager)
         .bind(access.person_id)
