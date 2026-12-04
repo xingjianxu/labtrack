@@ -262,7 +262,7 @@ body,
   min-height: 0;
   overflow: auto;
   padding: clamp(16px, 2.5vw, 32px);
-  padding-top: var(--mt-space-12);
+  padding-top: var(--mt-layout-content-padding-block);
   box-sizing: border-box;
 }
 
