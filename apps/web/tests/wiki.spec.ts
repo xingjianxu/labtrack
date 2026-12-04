@@ -100,19 +100,19 @@ test("团队 Wiki 采用无内边距 SplitterLayout 左右分栏，默认打开�
     ).toBeVisible();
   });
 
-  await test.step("Wiki 正文顶部内边距随 mtone 主题变化", async () => {
+  await test.step("Wiki 正文顶部内边距随 mtone 内容区间距变化", async () => {
     const main = page.locator(".lt-wiki-main");
     for (const [width, otherPadding] of [[1280, "32px"], [320, "16px"]] as const) {
       await page.setViewportSize({ width, height: 800 });
       await expect(main).toHaveCSS("padding-top", "12px", { timeout: 1_000 });
       const padding = await main.evaluate((element) => {
         const theme = element.closest<HTMLElement>(".mt-scope")!;
-        theme.style.setProperty("--mt-space-12", "20px");
+        theme.style.setProperty("--mt-layout-content-padding-block", "20px");
         try {
           const { paddingTop, paddingRight, paddingBottom, paddingLeft } = getComputedStyle(element);
           return [paddingTop, paddingRight, paddingBottom, paddingLeft];
         } finally {
-          theme.style.removeProperty("--mt-space-12");
+          theme.style.removeProperty("--mt-layout-content-padding-block");
         }
       });
       expect(padding).toEqual(["20px", otherPadding, otherPadding, otherPadding]);
