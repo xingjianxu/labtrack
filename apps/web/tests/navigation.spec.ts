@@ -10,6 +10,10 @@ test("会话加载后进入名册，侧栏导航支持前进、后退和刷新",
   await expect(page).toHaveURL(new URL("/people", origin).href);
   await expect(trail).toContainText("成员名册");
 
+  const footer = page.locator(".lt-app-sider > .mt-scroll-layout-footer");
+  const runtime = footer.getByTestId("runtime-version");
+  await expect(runtime.getByTitle("服务正常")).toHaveText(/^[a-f0-9]{12}$/);
+
   await page.getByRole("navigation", { name: "主导航" }).getByText("团队 Wiki", { exact: true }).click();
   await expect(trail).toContainText("团队 Wiki");
   await page.goBack();
@@ -23,6 +27,14 @@ test("会话加载后进入名册，侧栏导航支持前进、后退和刷新",
     await expect(page).toHaveURL(new URL(path, origin).href);
     await expect(page.getByRole("heading", { name: "成员名册", exact: true })).toBeVisible();
   }
+
+  await page.setViewportSize({ width: 320, height: 640 });
+  await expect(runtime).toBeHidden();
+  await footer.getByRole("button", { name: "展开侧边栏" }).click();
+  await expect(footer).toHaveCSS("padding-inline-start", "4px");
+  await expect(runtime.getByTitle("服务正常")).toBeInViewport({ ratio: 1 });
+  await footer.getByRole("button", { name: "收起侧边栏" }).click();
+  await expect(runtime).toBeHidden();
 });
 
 test("匿名访问普通详情跳转登录，备份深链接保留原地址", async ({ page }) => {

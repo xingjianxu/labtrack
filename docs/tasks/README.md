@@ -104,3 +104,4 @@
 | #133 | <a id="blockeditor-121"></a>[升级 mtone-blockeditor 至 1.2.1](133.md) | Task | 仅验收 |
 | #135 | <a id="mtone-reset"></a>[升级 mtone 至 3.4.0 并启用全局 reset](135.md) | Task | 开发 |
 | #137 | <a id="mtone-font"></a>[升级 mtone 至 3.5.0，统一 Wiki 操作按钮字体](137.md) | Bug | 开发 |
+| #139 | <a id="mtone-scroll-layout"></a>[升级 mtone 至 3.6.0 并迁移 Wiki 目录与管理侧栏页脚](139.md) | Task | 开发 |

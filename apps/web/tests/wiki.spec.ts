@@ -36,7 +36,8 @@ test("团队 Wiki 采用无内边距 SplitterLayout 左右分栏，默认打开�
   const separator = splitter.locator("> .mt-splitter-separator");
   const trail = page.getByRole("navigation", { name: "面包屑导航" });
   const sidebar = page.locator(".lt-wiki-sidebar");
-  const sidebarFooter = sidebar.locator("footer");
+  const sidebarHeader = sidebar.locator("> .mt-scroll-layout-header");
+  const sidebarFooter = sidebar.locator("> .mt-scroll-layout-footer");
   const archiveFilter = sidebarFooter.getByRole("checkbox", { name: "显示已归档页面" });
   const tree = page.getByRole("tree", { name: "团队 Wiki 目录" });
   const header = page.locator(".lt-app-header");
@@ -68,13 +69,15 @@ test("团队 Wiki 采用无内边距 SplitterLayout 左右分栏，默认打开�
     });
     expect(wikiPadding).toEqual(["0px", "0px", "0px", "0px"]);
 
+    await expect(sidebarHeader).toHaveCSS("border-bottom-width", "1px");
+    await expect(sidebarFooter).toHaveCSS("border-top-width", "1px");
     await expect(archiveFilter).toBeVisible();
     await expect(archiveFilter).not.toBeChecked();
     await expect(sidebar.getByRole("button", { name: "新建页面", exact: true })).toHaveCount(0);
     const search = sidebar.getByRole("textbox", { name: "搜索 Wiki" });
     await expect(search).toBeVisible();
     const searchWidth = await search.evaluate((el) => {
-      const header = el.closest(".lt-wiki-sidebar-header")!;
+      const header = el.closest(".mt-scroll-layout-header")!;
       const style = getComputedStyle(header);
       return {
         actual: el.getBoundingClientRect().width,
@@ -554,10 +557,9 @@ test("团队 Wiki 采用无内边距 SplitterLayout 左右分栏，默认打开�
           .getByRole("tree", { name: "团队 Wiki 目录" })
           .getByText("实验室仪器规程", { exact: true }),
       ).toBeVisible();
-      await expect(
-        studentPage
-          .locator(".lt-wiki-sidebar footer"),
-      ).toHaveCount(0);
+      const studentSidebar = studentPage.locator(".lt-wiki-sidebar");
+      await expect(studentSidebar.locator("> .mt-scroll-layout-header")).toHaveCSS("border-bottom-width", "1px");
+      await expect(studentSidebar.locator("> .mt-scroll-layout-footer")).toHaveCount(0);
       await expect(
         studentPage.getByRole("group", { name: "Wiki 页面操作" }),
       ).toHaveCount(0);
@@ -869,8 +871,9 @@ test("Wiki 归档筛选更新时保留侧栏页脚和列表滚动位置", async 
   }
 
   const sidebar = page.locator(".lt-wiki-sidebar");
-  const body = sidebar.locator(".lt-wiki-sidebar-body");
-  const footer = sidebar.locator("footer");
+  const header = sidebar.locator("> .mt-scroll-layout-header");
+  const body = sidebar.locator("> .mt-scroll-layout-content");
+  const footer = sidebar.locator("> .mt-scroll-layout-footer");
   const archiveFilter = footer.getByRole("checkbox", { name: "显示已归档页面" });
   const tree = sidebar.getByRole("tree", { name: "团队 Wiki 目录" });
   const archivedTitle = titles.at(-1)!;
@@ -879,7 +882,10 @@ test("Wiki 归档筛选更新时保留侧栏页脚和列表滚动位置", async 
     await page.setViewportSize({ width, height: 640 });
     await page.goto(origin + "/wiki/pages/" + firstId);
     await expect(tree.getByText(titles[0], { exact: true })).toBeVisible();
+    await expect(header).toHaveCSS("border-bottom-width", "1px");
+    await expect(footer).toHaveCSS("border-top-width", "1px");
     await expect(archiveFilter).toBeInViewport({ ratio: 1 });
+    const headerPosition = await header.boundingBox();
     const footerPosition = await footer.boundingBox();
     const scrollTop = await body.evaluate((el) => {
       el.scrollTop = 80;
@@ -891,6 +897,7 @@ test("Wiki 归档筛选更新时保留侧栏页脚和列表滚动位置", async 
     await expect(tree.getByText(archivedTitle, { exact: true })).toBeVisible();
     expect(await footer.boundingBox()).toEqual(footerPosition);
     expect(await body.evaluate((el) => el.scrollTop)).toBe(scrollTop);
+    expect(await header.boundingBox()).toEqual(headerPosition);
 
     await archiveFilter.click();
     await expect(tree.getByText(archivedTitle, { exact: true })).toHaveCount(0);
