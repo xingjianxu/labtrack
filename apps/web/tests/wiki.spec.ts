@@ -106,12 +106,13 @@ test("团队 Wiki 采用无内边距 SplitterLayout 左右分栏，默认打开�
       await page.setViewportSize({ width, height: 800 });
       await expect(main).toHaveCSS("padding-top", "12px", { timeout: 1_000 });
       const padding = await main.evaluate((element) => {
-        element.style.setProperty("--mt-space-12", "20px");
+        const theme = element.closest<HTMLElement>(".mt-scope")!;
+        theme.style.setProperty("--mt-space-12", "20px");
         try {
           const { paddingTop, paddingRight, paddingBottom, paddingLeft } = getComputedStyle(element);
           return [paddingTop, paddingRight, paddingBottom, paddingLeft];
         } finally {
-          element.style.removeProperty("--mt-space-12");
+          theme.style.removeProperty("--mt-space-12");
         }
       });
       expect(padding).toEqual(["20px", otherPadding, otherPadding, otherPadding]);
