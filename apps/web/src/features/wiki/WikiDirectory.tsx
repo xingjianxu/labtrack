@@ -7,6 +7,7 @@ import {
   Empty,
   Icon,
   Input,
+  ScrollLayout,
   Spinner,
   Tag,
   Text,
@@ -150,8 +151,11 @@ export function WikiDirectoryPanel({
   const searching = query.trim().length > 0;
 
   return (
-    <div className="lt-wiki-sidebar">
-      <div className="lt-wiki-sidebar-header">
+    <ScrollLayout
+      className="lt-wiki-sidebar"
+      bordered={false}
+      divider
+      header={
         <Input
           aria-label="搜索 Wiki"
           placeholder="搜索标题或正文"
@@ -159,127 +163,124 @@ export function WikiDirectoryPanel({
           value={query}
           onChange={(e) => onQueryChange(e.target.value)}
         />
-      </div>
-
-      <div className="lt-wiki-sidebar-body">
-        {error && (
-          <div className="lt-wiki-sidebar-status">
-            <Alert tone="error" title={error} />
-          </div>
-        )}
-        {!entries && loading ? (
-          <div className="lt-wiki-sidebar-status">
-            <Spinner label="加载目录" />
-          </div>
-        ) : entries && entries.length > 0 ? (
-          searching ? (
-            <ul className="lt-wiki-search-list" aria-label="Wiki 搜索结果">
-              {entries.map((entry) => (
-                <li key={entry.id}>
-                  <button
-                    type="button"
-                    className="lt-wiki-search-item"
-                    aria-current={
-                      activePageId === entry.id ? "page" : undefined
-                    }
-                    onClick={() => {
-                      if (entry.id !== activePageId) {
-                        navigate("/wiki/pages/" + entry.id);
-                      }
-                    }}
-                  >
-                    <span className="lt-wiki-search-item-head">
-                      <Text
-                        strong
-                        ellipsis
-                        className={entry.state === "draft" ? "lt-wiki-draft-title" : undefined}
-                      >
-                        {entry.title}
-                      </Text>
-                      {manager && entry.state === "archived" && (
-                        <Tag size="sm">{states.archived}</Tag>
-                      )}
-                    </span>
-                    {entry.snippet && (
-                      <p className="lt-wiki-search-snippet">{entry.snippet}</p>
-                    )}
-                  </button>
-                </li>
-              ))}
-            </ul>
-          ) : (
-            <Tree
-              label="团队 Wiki 目录"
-              directory
-              expandIconOnHover
-              expandAction={false}
-              items={items}
-              titleRender={({ id, label }) =>
-                byId.get(String(id))?.state === "draft" ? (
-                  <Text className="lt-wiki-draft-title">{label}</Text>
-                ) : label
-              }
-              selectedKeys={activePageId ? [activePageId] : []}
-              expandedKeys={expandedKeys}
-              onExpand={(keys) => setExpandedKeys(keys)}
-              onSelect={(_keys, info) => {
-                const targetId = String(info.node.id);
-                if (targetId !== activePageId) {
-                  navigate("/wiki/pages/" + targetId);
-                }
-              }}
-              endContent={
-                manager
-                  ? ({ node }) => {
-                      const entry = byId.get(String(node.id));
-                      return entry?.state === "archived" ? (
-                        <Tag size="sm">{states.archived}</Tag>
-                      ) : null;
-                    }
-                  : undefined
-              }
-              actions={
-                manager
-                  ? ({ node }) => {
-                      const entry = byId.get(String(node.id));
-                      if (!entry || entry.state === "archived") return null;
-                      return {
-                        visibility: "hover",
-                        content: (
-                          <Button
-                            size="sm"
-                            variant="ghost"
-                            iconOnly
-                            aria-label={`在「${entry.title}」下新建子页面`}
-                            title="新建子页面"
-                            onClick={() => void onOpenCreate(entry.id)}
-                          >
-                            <Icon icon={Plus} size="sm" />
-                          </Button>
-                        ),
-                      };
-                    }
-                  : undefined
-              }
-            />
-          )
-        ) : !error ? (
-          <div className="lt-wiki-sidebar-status">
-            <Empty title={searching ? "没有匹配的页面" : "暂无页面"} />
-          </div>
-        ) : null}
-      </div>
-
-      {manager && (
-        <footer className="lt-wiki-sidebar-footer">
+      }
+      footer={
+        manager && (
           <Checkbox
             label="显示已归档页面"
             checked={archived}
             onCheckedChange={onArchivedChange}
           />
-        </footer>
+        )
+      }
+    >
+      {error && (
+        <div className="lt-wiki-sidebar-status">
+          <Alert tone="error" title={error} />
+        </div>
       )}
-    </div>
+      {!entries && loading ? (
+        <div className="lt-wiki-sidebar-status">
+          <Spinner label="加载目录" />
+        </div>
+      ) : entries && entries.length > 0 ? (
+        searching ? (
+          <ul className="lt-wiki-search-list" aria-label="Wiki 搜索结果">
+            {entries.map((entry) => (
+              <li key={entry.id}>
+                <button
+                  type="button"
+                  className="lt-wiki-search-item"
+                  aria-current={
+                    activePageId === entry.id ? "page" : undefined
+                  }
+                  onClick={() => {
+                    if (entry.id !== activePageId) {
+                      navigate("/wiki/pages/" + entry.id);
+                    }
+                  }}
+                >
+                  <span className="lt-wiki-search-item-head">
+                    <Text
+                      strong
+                      ellipsis
+                      className={entry.state === "draft" ? "lt-wiki-draft-title" : undefined}
+                    >
+                      {entry.title}
+                    </Text>
+                    {manager && entry.state === "archived" && (
+                      <Tag size="sm">{states.archived}</Tag>
+                    )}
+                  </span>
+                  {entry.snippet && (
+                    <p className="lt-wiki-search-snippet">{entry.snippet}</p>
+                  )}
+                </button>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <Tree
+            label="团队 Wiki 目录"
+            directory
+            expandIconOnHover
+            expandAction={false}
+            items={items}
+            titleRender={({ id, label }) =>
+              byId.get(String(id))?.state === "draft" ? (
+                <Text className="lt-wiki-draft-title">{label}</Text>
+              ) : label
+            }
+            selectedKeys={activePageId ? [activePageId] : []}
+            expandedKeys={expandedKeys}
+            onExpand={(keys) => setExpandedKeys(keys)}
+            onSelect={(_keys, info) => {
+              const targetId = String(info.node.id);
+              if (targetId !== activePageId) {
+                navigate("/wiki/pages/" + targetId);
+              }
+            }}
+            endContent={
+              manager
+                ? ({ node }) => {
+                    const entry = byId.get(String(node.id));
+                    return entry?.state === "archived" ? (
+                      <Tag size="sm">{states.archived}</Tag>
+                    ) : null;
+                  }
+                : undefined
+            }
+            actions={
+              manager
+                ? ({ node }) => {
+                    const entry = byId.get(String(node.id));
+                    if (!entry || entry.state === "archived") return null;
+                    return {
+                      visibility: "hover",
+                      content: (
+                        <Button
+                          size="sm"
+                          variant="ghost"
+                          iconOnly
+                          aria-label={`在「${entry.title}」下新建子页面`}
+                          title="新建子页面"
+                          onClick={() => void onOpenCreate(entry.id)}
+                        >
+                          <Icon icon={Plus} size="sm" />
+                        </Button>
+                      ),
+                    };
+                  }
+                : undefined
+            }
+          />
+        )
+      ) : !error ? (
+        <div className="lt-wiki-sidebar-status">
+          <Empty title={searching ? "没有匹配的页面" : "暂无页面"} />
+        </div>
+      ) : null}
+    </ScrollLayout>
   );
 }
 
