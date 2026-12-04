@@ -5,7 +5,7 @@ use percent_encoding::percent_decode_str;
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use sqlx::{
-    Connection, PgConnection,
+    AssertSqlSafe, Connection, PgConnection,
     postgres::{PgConnectOptions, PgSslMode},
 };
 use std::{
@@ -179,7 +179,7 @@ async fn inventory(db: &mut PgConnection) -> Result<Snapshot> {
     .await?;
     let mut table_counts = BTreeMap::new();
     for table in tables {
-        let count = sqlx::query_scalar(&format!("SELECT count(*) FROM {table}"))
+        let count = sqlx::query_scalar(AssertSqlSafe(format!("SELECT count(*) FROM {table}")))
             .fetch_one(&mut *db)
             .await?;
         table_counts.insert(table, count);
@@ -450,9 +450,12 @@ pub(super) async fn create_archive(
     .await?
 }
 
-/// zip 2.x indexes members by name (a repeated central directory entry replaces the
-/// previous one). Check contiguous headers as well as both copies of every member name.
+/// Check that the archive has a single entry per name, contiguous headers, and matching
+/// names in the local headers and central directory.
 fn validate_layout(zip: &mut ZipArchive<File>, raw: &mut File) -> Result<()> {
+    if zip.has_duplicate_names() {
+        return Err(ArchiveError::Integrity);
+    }
     let mut local = 0;
     let mut central = zip.central_directory_start();
     let mut central_header = [0; 46];
@@ -470,7 +473,7 @@ fn validate_layout(zip: &mut ZipArchive<File>, raw: &mut File) -> Result<()> {
             )
             || file.compression() != CompressionMethod::Stored
             || file.size() != file.compressed_size()
-            || file.name_raw() != file.name().as_bytes()
+            || file.name_raw() != file.name()?.as_bytes()
         {
             return Err(ArchiveError::Integrity);
         }
@@ -494,7 +497,7 @@ fn validate_layout(zip: &mut ZipArchive<File>, raw: &mut File) -> Result<()> {
         }
         local = file
             .data_start()
-            .checked_add(file.size())
+            .and_then(|start| start.checked_add(file.size()))
             .ok_or(ArchiveError::Integrity)?;
     }
     if local != zip.central_directory_start() {

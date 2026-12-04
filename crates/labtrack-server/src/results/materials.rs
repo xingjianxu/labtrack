@@ -2,7 +2,7 @@ use crate::{
     api::{ApiError, ApiResult},
     files::{Access, Metadata, Owner},
 };
-use sqlx::PgConnection;
+use sqlx::{AssertSqlSafe, PgConnection};
 use uuid::Uuid;
 
 #[derive(Clone, Copy)]
@@ -11,6 +11,7 @@ pub(super) enum MaterialDomain {
     Project,
     Publication,
 }
+// Table and column names come from the domain enum. Record data is bound separately.
 impl MaterialDomain {
     fn table(self) -> &'static str {
         match self {
@@ -27,9 +28,18 @@ impl MaterialDomain {
         }
     }
     pub(super) async fn current(self, db: &mut PgConnection, id: Uuid) -> ApiResult<Vec<Metadata>> {
-        Ok(sqlx::query_as(&format!("SELECT file.id,file.domain,file.owner_id,file.purpose,file.filename,file.media_type,
-            file.byte_length,file.sha256,file.uploader_id FROM {} material JOIN labtrack.file ON file.id=material.file_id
-            WHERE material.{}=$1 ORDER BY material.purpose",self.table(),self.key())).bind(id).fetch_all(db).await?)
+        let sql = format!(
+            "SELECT file.id,file.domain,file.owner_id,file.purpose,file.filename,file.media_type,
+                file.byte_length,file.sha256,file.uploader_id
+             FROM {} material JOIN labtrack.file ON file.id=material.file_id
+             WHERE material.{}=$1 ORDER BY material.purpose",
+            self.table(),
+            self.key()
+        );
+        Ok(sqlx::query_as(AssertSqlSafe(sql))
+            .bind(id)
+            .fetch_all(db)
+            .await?)
     }
     pub(super) async fn check(
         self,
@@ -37,11 +47,11 @@ impl MaterialDomain {
         owner: &Owner,
         action: Access,
     ) -> ApiResult<bool> {
-        let current: Option<Uuid> = sqlx::query_scalar(&format!(
+        let current: Option<Uuid> = sqlx::query_scalar(AssertSqlSafe(format!(
             "SELECT file_id FROM {} WHERE {}=$1 AND purpose=$2",
             self.table(),
             self.key()
-        ))
+        )))
         .bind(owner.id)
         .bind(&owner.purpose)
         .fetch_optional(db)
@@ -67,12 +77,12 @@ pub(super) async fn change(
 ) -> ApiResult<()> {
     let result = match (previous, next) {
         (None, Some(file)) => {
-            sqlx::query(&format!(
+            sqlx::query(AssertSqlSafe(format!(
                 "INSERT INTO {table} ({key},purpose,file_id) VALUES ($1,$2,$3)
                  ON CONFLICT ({key},purpose) DO NOTHING",
                 table = domain.table(),
                 key = domain.key()
-            ))
+            )))
             .bind(owner.id)
             .bind(&owner.purpose)
             .bind(file)
@@ -80,12 +90,12 @@ pub(super) async fn change(
             .await?
         }
         (Some(previous), Some(next)) => {
-            sqlx::query(&format!(
+            sqlx::query(AssertSqlSafe(format!(
                 "UPDATE {table} SET file_id=$4
                  WHERE {key}=$1 AND purpose=$2 AND file_id=$3",
                 table = domain.table(),
                 key = domain.key()
-            ))
+            )))
             .bind(owner.id)
             .bind(&owner.purpose)
             .bind(previous)
@@ -94,11 +104,11 @@ pub(super) async fn change(
             .await?
         }
         (Some(previous), None) => {
-            sqlx::query(&format!(
+            sqlx::query(AssertSqlSafe(format!(
                 "DELETE FROM {table} WHERE {key}=$1 AND purpose=$2 AND file_id=$3",
                 table = domain.table(),
                 key = domain.key()
-            ))
+            )))
             .bind(owner.id)
             .bind(&owner.purpose)
             .bind(previous)

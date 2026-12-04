@@ -8,7 +8,7 @@ use chrono::{DateTime, Utc};
 use futures_util::TryStreamExt;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use sqlx::{Connection, PgConnection, PgPool};
+use sqlx::{AssertSqlSafe, Connection, PgConnection, PgPool};
 use std::{
     ffi::CString,
     fs,
@@ -265,6 +265,7 @@ fn set_root(c: &Config, j: &Journal, new: bool) -> Result<()> {
     Ok(())
 }
 
+/// Quote an identifier for database DDL, whose identifier positions cannot use bind parameters.
 fn ident(name: &str) -> String {
     format!("\"{}\"", name.replace('"', "\"\""))
 }
@@ -312,18 +313,18 @@ async fn swap(db: &mut PgConnection, j: &Journal, new: bool) -> Result<()> {
         "待交换数据库不配套"
     );
     let mut tx = db.begin().await?;
-    sqlx::query(&format!(
+    sqlx::query(AssertSqlSafe(format!(
         "ALTER DATABASE {} RENAME TO {}",
         ident(&j.active),
         ident(&save)
-    ))
+    )))
     .execute(&mut *tx)
     .await?;
-    sqlx::query(&format!(
+    sqlx::query(AssertSqlSafe(format!(
         "ALTER DATABASE {} RENAME TO {}",
         ident(&other),
         ident(&j.active)
-    ))
+    )))
     .execute(&mut *tx)
     .await?;
     tx.commit().await?;
@@ -413,7 +414,7 @@ async fn cleanup(c: &Config, j: &Journal, admin: &mut PgConnection) -> Result<()
             eprintln!("保留尚未登记 OID 的候选数据库 {db}，请核查归属");
         } else {
             ensure!(expected == Some(actual), "拒绝删除身份未确认的候选数据库");
-            sqlx::query(&format!("DROP DATABASE {}", ident(&db)))
+            sqlx::query(AssertSqlSafe(format!("DROP DATABASE {}", ident(&db))))
                 .execute(&mut *admin)
                 .await?;
         }
@@ -507,11 +508,11 @@ async fn prepare(
         .fetch_one(&mut *admin)
         .await?;
         let name = j.candidate();
-        sqlx::query(&format!(
+        sqlx::query(AssertSqlSafe(format!(
             "CREATE DATABASE {} OWNER {} TEMPLATE template0",
             ident(&name),
             ident(&owner)
-        ))
+        )))
         .execute(&mut *admin)
         .await?;
         j.candidate_oid = oid(admin, &name).await?;
@@ -524,7 +525,7 @@ async fn prepare(
             .bind(comment)
             .fetch_one(&mut *admin)
             .await?;
-            sqlx::query(&sql).execute(&mut *admin).await?;
+            sqlx::query(AssertSqlSafe(sql)).execute(&mut *admin).await?;
         }
         let root = roots(&c.uploads)?.join(j.job.to_string());
         fs::DirBuilder::new().mode(0o700).create(&root)?;

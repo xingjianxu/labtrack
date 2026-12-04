@@ -5,7 +5,7 @@ use crate::{
 };
 use serde::Serialize;
 use sha2::{Digest, Sha256};
-use sqlx::PgConnection;
+use sqlx::{AssertSqlSafe, PgConnection};
 use std::collections::{HashMap, HashSet};
 use uuid::Uuid;
 
@@ -96,7 +96,7 @@ pub(super) async fn inspect(
             let sql = format!(
                 "SELECT m.purpose,f.id,f.storage_key,f.byte_length,f.sha256 FROM labtrack.{chapter}_material m JOIN labtrack.file f ON f.id=m.file_id WHERE m.{chapter}_id=$1"
             );
-            let references: HashMap<_, _> = sqlx::query_as::<_, Reference>(&sql)
+            let references: HashMap<_, _> = sqlx::query_as::<_, Reference>(AssertSqlSafe(sql))
                 .bind(item.id)
                 .fetch_all(&mut *db)
                 .await?

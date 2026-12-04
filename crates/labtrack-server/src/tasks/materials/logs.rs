@@ -15,7 +15,7 @@ use axum::{
 use chrono::{DateTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use sqlx::PgConnection;
+use sqlx::{AssertSqlSafe, PgConnection};
 use uuid::Uuid;
 
 #[derive(sqlx::FromRow)]
@@ -79,7 +79,7 @@ pub(super) async fn list(
     manager: bool,
 ) -> ApiResult<Vec<Log>> {
     let sql = format!("{LOG_COLUMNS} ORDER BY l.created_at DESC, l.id");
-    let rows = sqlx::query_as::<_, LogRow>(&sql)
+    let rows = sqlx::query_as::<_, LogRow>(AssertSqlSafe(sql))
         .bind(task.id)
         .fetch_all(db)
         .await?;
@@ -91,7 +91,7 @@ pub(super) async fn list(
 
 async fn load(db: &mut PgConnection, task_id: Uuid, log_id: Uuid) -> ApiResult<LogRow> {
     let sql = format!("{LOG_COLUMNS} AND l.id = $2");
-    sqlx::query_as(&sql)
+    sqlx::query_as(AssertSqlSafe(sql))
         .bind(task_id)
         .bind(log_id)
         .fetch_optional(db)
