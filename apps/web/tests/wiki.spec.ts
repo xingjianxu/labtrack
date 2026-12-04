@@ -100,6 +100,25 @@ test("团队 Wiki 采用无内边距 SplitterLayout 左右分栏，默认打开�
     ).toBeVisible();
   });
 
+  await test.step("Wiki 正文顶部内边距随 mtone 主题变化", async () => {
+    const main = page.locator(".lt-wiki-main");
+    for (const [width, otherPadding] of [[1280, "32px"], [320, "16px"]] as const) {
+      await page.setViewportSize({ width, height: 800 });
+      await expect(main).toHaveCSS("padding-top", "12px", { timeout: 1_000 });
+      const padding = await main.evaluate((element) => {
+        element.style.setProperty("--mt-space-12", "20px");
+        try {
+          const { paddingTop, paddingRight, paddingBottom, paddingLeft } = getComputedStyle(element);
+          return [paddingTop, paddingRight, paddingBottom, paddingLeft];
+        } finally {
+          element.style.removeProperty("--mt-space-12");
+        }
+      });
+      expect(padding).toEqual(["20px", otherPadding, otherPadding, otherPadding]);
+    }
+    await page.setViewportSize({ width: 1280, height: 800 });
+  });
+
   let parentUrl = "";
   await test.step("3. 新建父页面并验证目录树选中与面包屑", async () => {
     await page
