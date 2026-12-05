@@ -5,7 +5,7 @@ import { AppShell } from "../layout/AppShell";
 import { useSession } from "../features/auth/session";
 import { LoginPage } from "../features/auth/LoginPage";
 import { MyProfilePage } from "../features/people/MyProfilePage";
-import { PeoplePage } from "../features/people/PeoplePage";
+import { StudentsPage } from "../features/people/StudentsPage";
 import { SwitchBanner } from "../features/security/AccountSecurity";
 import { routeRedirect } from "../lib/route-access";
 import { backups, profile } from "../lib/route-meta";
@@ -13,7 +13,7 @@ import { navigationRoutes } from "../layout/navigation-routes";
 import { businessPage, RouteBreadcrumbs } from "../layout/breadcrumbs";
 import { navigate, useRoute } from "../lib/navigation";
 
-export const Route = createRootRoute({ component: RootLayout, notFoundComponent: PeoplePage });
+export const Route = createRootRoute({ component: RootLayout, notFoundComponent: StudentsPage });
 
 function RootLayout() {
   const { session, loading, invalidSwitch, sessionUnavailable } = useSession();
@@ -45,7 +45,7 @@ function RootLayout() {
   const admin = session.access === "full" && session.effective.roles.includes("admin");
   const own = session.real.accountId === session.effective.accountId;
   const parent = typeof meta.parent === "function" ? meta.parent(session) : meta.parent;
-  let view = businessPage(<Outlet />, meta.title ?? navigationRoutes.people, parent);
+  let view = businessPage(<Outlet />, meta.title ?? navigationRoutes.students, parent);
   let useFlush = flushContent;
   if (access === "backup" && !(admin && session.effective.inGroup)) {
     view = businessPage(<Alert tone="error" title="仅在组管理员可使用备份与恢复" />, backups.label);
@@ -53,7 +53,7 @@ function RootLayout() {
   } else if ((access === "admin" && !admin) || (access === "own" && !own)) {
     view = session.access === "departed_read_only"
       ? businessPage(<MyProfilePage />, profile.label)
-      : businessPage(<PeoplePage />, navigationRoutes.people);
+      : businessPage(<StudentsPage />, navigationRoutes.students);
     useFlush = false;
   }
 

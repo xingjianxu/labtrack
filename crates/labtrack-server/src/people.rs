@@ -264,7 +264,10 @@ fn text(v: &str) -> ApiResult<&str> {
 }
 
 fn degree(v: &str) -> ApiResult<&str> {
-    if matches!(v, "bachelor" | "master" | "phd") {
+    if matches!(
+        v,
+        "bachelor" | "academic_master" | "professional_master" | "phd"
+    ) {
         Ok(v)
     } else {
         Err(ApiError::invalid())
@@ -337,10 +340,13 @@ async fn create(
         return Err(ApiError::forbidden());
     }
     validate_references(&mut tx, input.advisor_id, input.direction_id).await?;
+    let validated_degree = input.degree.as_deref().map(degree).transpose()?;
     let id: Uuid = sqlx::query_scalar(
         "INSERT INTO labtrack.person(name,kind,in_group,advisor_id,direction_id,affiliation,
-        student_number,degree,enrollment_month,phone,home_address)
-        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11) RETURNING id",
+        student_number,degree,degree_subtype_id,enrollment_month,phone,home_address)
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,
+        (SELECT id FROM labtrack.degree_subtype WHERE degree=$8 ORDER BY sort_order, id LIMIT 1),
+        $9,$10,$11) RETURNING id",
     )
     .bind(text(&input.name)?)
     .bind(&input.kind)
@@ -349,7 +355,7 @@ async fn create(
     .bind(input.direction_id)
     .bind(input.affiliation.as_deref().map(text).transpose()?)
     .bind(input.student_number.as_deref().map(text).transpose()?)
-    .bind(input.degree.as_deref().map(degree).transpose()?)
+    .bind(validated_degree)
     .bind(input.enrollment_month.as_deref().map(month).transpose()?)
     .bind(input.phone.as_deref().map(text).transpose()?)
     .bind(input.home_address.as_deref().map(text).transpose()?)
@@ -484,12 +490,16 @@ async fn update(
                 .await?;
         crate::thesis::transfer(&mut tx, &p, id, previous, new_advisor).await?;
     }
+    let validated_degree = input.degree.as_deref().map(degree).transpose()?;
     sqlx::query(
         "UPDATE labtrack.person SET name=COALESCE($1,name),
         advisor_id=CASE WHEN $2 THEN $3 ELSE advisor_id END,
         direction_id=CASE WHEN $4 THEN $5 ELSE direction_id END,
         affiliation=CASE WHEN $6 THEN $7 ELSE affiliation END,
         student_number=COALESCE($8,student_number),degree=COALESCE($9,degree),
+        degree_subtype_id=CASE WHEN $9::text IS NOT NULL AND ($9 IS DISTINCT FROM degree OR degree_subtype_id IS NULL) THEN
+            (SELECT id FROM labtrack.degree_subtype WHERE degree=$9 ORDER BY sort_order, id LIMIT 1)
+        ELSE degree_subtype_id END,
         enrollment_month=COALESCE($10,enrollment_month),phone=COALESCE($11,phone),
         home_address=COALESCE($12,home_address),version=version+1 WHERE id=$13",
     )
@@ -508,7 +518,7 @@ async fn update(
             .transpose()?,
     )
     .bind(input.student_number.as_deref().map(text).transpose()?)
-    .bind(input.degree.as_deref().map(degree).transpose()?)
+    .bind(validated_degree)
     .bind(input.enrollment_month.as_deref().map(month).transpose()?)
     .bind(input.phone.as_deref().map(text).transpose()?)
     .bind(input.home_address.as_deref().map(text).transpose()?)
@@ -594,10 +604,23 @@ async fn complete(
         return Err(ApiError::invalid());
     }
     let id = p.effective.person_id;
-    let rows=sqlx::query("UPDATE labtrack.person SET name=$1,student_number=$2,degree=$3,enrollment_month=$4,phone=$5,home_address=$6,version=version+1
-        WHERE id=$7 AND version=$8 AND NOT profile_complete AND in_group AND kind='student'")
-        .bind(text(&input.name)?).bind(text(&input.student_number)?).bind(degree(&input.degree)?).bind(month(&input.enrollment_month)?)
-        .bind(text(&input.phone)?).bind(text(&input.home_address)?).bind(id).bind(input.version).execute(&mut *tx).await?;
+    let validated_degree = degree(&input.degree)?;
+    let rows = sqlx::query(
+        "UPDATE labtrack.person SET name=$1,student_number=$2,degree=$3,
+        degree_subtype_id=(SELECT id FROM labtrack.degree_subtype WHERE degree=$3 ORDER BY sort_order, id LIMIT 1),
+        enrollment_month=$4,phone=$5,home_address=$6,version=version+1
+        WHERE id=$7 AND version=$8 AND NOT profile_complete AND in_group AND kind='student'",
+    )
+    .bind(text(&input.name)?)
+    .bind(text(&input.student_number)?)
+    .bind(validated_degree)
+    .bind(month(&input.enrollment_month)?)
+    .bind(text(&input.phone)?)
+    .bind(text(&input.home_address)?)
+    .bind(id)
+    .bind(input.version)
+    .execute(&mut *tx)
+    .await?;
     if rows.rows_affected() != 1 {
         return Err(ApiError::stale());
     }

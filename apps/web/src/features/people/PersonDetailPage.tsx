@@ -91,7 +91,7 @@ export function PersonDetailPage({ personId }: { personId: string }) {
       });
       if (response.response.status === 204) {
         toast.success({ title: "人员档案已删除" });
-        navigate("/people");
+        navigate(actor?.roles.includes("admin") ? "/people" : "/students");
       } else {
         setError(errorMessage(response.error, "无法删除档案"));
       }

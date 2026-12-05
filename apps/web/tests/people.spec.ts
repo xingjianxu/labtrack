@@ -2,7 +2,58 @@ import { expect, test } from "@playwright/test";
 
 test.use({ launchOptions: { executablePath: process.env.LABTRACK_CHROMIUM } });
 
-test("成员名册先筛选完整结果，再按所选页容量分页", async ({ context, page }) => {
+test("学生名册仅显示学生、默认显示在读学生与指定列，区分专硕与学硕", async ({ context, page }) => {
+  const origin = process.env.LABTRACK_PUBLIC_URL!;
+  await context.addCookies([{ name: "labtrack_session", value: process.env.LABTRACK_STUDENT_SESSION!, url: origin }]);
+  await page.goto(new URL("/students", origin).href);
+
+  const table = page.getByRole("table");
+  const rows = table.getByRole("row").filter({ has: page.getByRole("cell") });
+  const pagination = page.getByRole("navigation", { name: "分页" });
+  const toolbar = page.getByRole("group", { name: "学生筛选" });
+  const search = toolbar.getByRole("textbox", { name: "按姓名筛选" });
+
+  await expect(pagination).toContainText("共 13 条");
+  await expect(rows).toHaveCount(10);
+  await expect(table.getByRole("columnheader")).toHaveText(["姓名", "导师", "研究方向", "学位", "入学年份"]);
+  await expect(table.getByText("毕业学生")).toHaveCount(0);
+  await expect(table.getByText("Roster member 01")).toHaveCount(0);
+  await expect(table.getByText("硕士", { exact: true })).toHaveCount(0);
+
+  const firstRow = rows.filter({ has: page.getByRole("link", { name: "在读学生 01" }) });
+  await expect(firstRow).toContainText("张导师");
+  await expect(firstRow).toContainText("人工智能");
+  await expect(firstRow).toContainText("专硕");
+  await expect(firstRow).toContainText("2025");
+  await expect(firstRow).not.toContainText("2025-09");
+
+  const secondRow = rows.filter({ has: page.getByRole("link", { name: "在读学生 02" }) });
+  await expect(secondRow).toContainText("学硕");
+
+  await toolbar.getByRole("combobox", { name: "在读状态" }).click();
+  await page.getByRole("option", { name: "已毕业 / 离组", exact: true }).click();
+  await toolbar.getByRole("button", { name: "筛选", exact: true }).click();
+  await expect(pagination).toContainText("共 1 条");
+  await expect(table.getByRole("link", { name: "毕业学生" })).toBeVisible();
+  await expect(rows.first()).toContainText("专硕");
+  await expect(rows.first()).toContainText("2023");
+
+  await toolbar.getByRole("button", { name: "重置", exact: true }).click();
+  await expect(pagination).toContainText("共 13 条");
+  await expect(rows).toHaveCount(10);
+
+  await search.fill("测试学生");
+  await search.press("Enter");
+  await expect(table.getByRole("link", { name: "测试学生" })).toBeVisible();
+  await expect(table.getByRole("columnheader", { name: "登录邮箱" })).toHaveCount(0);
+  await toolbar.getByRole("button", { name: "显示列", exact: true }).click();
+  await page.getByRole("menuitemcheckbox", { name: "登录邮箱", exact: true }).click();
+  await expect(table.getByRole("columnheader", { name: "登录邮箱" })).toBeVisible();
+  await expect(table.getByText("student-route@example.test")).toBeVisible();
+  await expect(table.getByRole("columnheader", { name: "账号与角色" })).toHaveCount(0);
+});
+
+test("系统管理中的成员名册先筛选完整结果，再按所选页容量分页", async ({ context, page }) => {
   const origin = process.env.LABTRACK_PUBLIC_URL!;
   await context.addCookies([{ name: "labtrack_session", value: process.env.LABTRACK_BROWSER_SESSION!, url: origin }]);
   await page.setViewportSize({ width: 390, height: 844 });
@@ -14,6 +65,7 @@ test("成员名册先筛选完整结果，再按所选页容量分页", async ({
   const toolbar = page.getByRole("group", { name: "成员筛选" });
   const search = toolbar.getByRole("textbox", { name: "按姓名筛选" });
 
+  await expect(pagination).toContainText("共 38 条");
   await expect(rows).toHaveCount(10);
   await pagination.getByRole("button", { name: "下一页" }).click();
   await expect(pagination.getByRole("button", { name: "第2页" })).toHaveAttribute("aria-current", "page");
@@ -46,7 +98,7 @@ test("成员名册先筛选完整结果，再按所选页容量分页", async ({
 
   const reset = toolbar.getByRole("button", { name: "重置" });
   await reset.click();
-  await expect(pagination).toContainText("共 24 条");
+  await expect(pagination).toContainText("共 38 条");
   await expect(pagination.getByRole("button", { name: "第1页" })).toHaveAttribute("aria-current", "page");
   await expect(rows).toHaveCount(10);
   await expect(search).toHaveValue("");
@@ -59,28 +111,6 @@ test("成员名册先筛选完整结果，再按所选页容量分页", async ({
   await toolbar.getByRole("button", { name: "筛选", exact: true }).click();
   await expect(table.getByText("没有符合筛选条件的成员")).toBeVisible();
   await reset.click();
-  await expect(pagination).toContainText("共 24 条");
+  await expect(pagination).toContainText("共 38 条");
   await expect(rows).toHaveCount(20);
-});
-
-test("成员名册按当前查看者权限展示私密字段和账号操作", async ({ context, page }) => {
-  const origin = process.env.LABTRACK_PUBLIC_URL!;
-  await context.addCookies([{ name: "labtrack_session", value: process.env.LABTRACK_STUDENT_SESSION!, url: origin }]);
-  await page.goto(new URL("/people", origin).href);
-
-  const table = page.getByRole("table");
-  const search = page.getByRole("textbox", { name: "按姓名筛选" });
-  await search.fill("测试学生");
-  await search.press("Enter");
-  await expect(table.getByRole("link", { name: "测试学生" })).toBeVisible();
-  await expect(table.getByRole("columnheader", { name: "登录邮箱" })).toBeVisible();
-  await expect(table.getByText("student-route@example.test")).toBeVisible();
-  await expect(table.getByRole("columnheader", { name: "账号与角色" })).toHaveCount(0);
-  await expect(table.getByRole("button", { name: "账号管理" })).toHaveCount(0);
-
-  await search.fill("管理员");
-  await search.press("Enter");
-  await expect(table.getByRole("link", { name: "管理员" })).toBeVisible();
-  await expect(table.getByRole("columnheader", { name: "登录邮箱" })).toHaveCount(0);
-  await expect(table.getByText("admin@example.test")).toHaveCount(0);
 });

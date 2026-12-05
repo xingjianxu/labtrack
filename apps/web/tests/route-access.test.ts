@@ -24,6 +24,7 @@ test("离组身份按直达页面资格处理，正常会话从登录页进入�
   }
   assert.equal(routeRedirect("admin", "departed_read_only"), "/profile");
   assert.equal(routeRedirect(undefined, "departed_read_only"), "/profile");
-  assert.equal(routeRedirect("login", "full"), "/people");
+  assert.equal(routeRedirect("login", "full"), "/students");
+  assert.equal(routeRedirect("home", "full"), "/students");
   assert.equal(routeRedirect(undefined, "full"), undefined);
 });

@@ -24,7 +24,7 @@ def exercise(binary, db, origin):
         return person["id"], actor, account
 
     email = "student@example.test"
-    row = identity["create"](admin, "学生甲", "student", studentNumber="退出验收", degree="master",
+    row = identity["create"](admin, "学生甲", "student", studentNumber="退出验收", degree="professional_master",
                              enrollmentMonth="2026-09", phone="13900000001", homeAddress="示例地址")
     opened = identity["open_account"](admin, row, email)
     student_id, student_account = row["id"], opened["account"]["id"]

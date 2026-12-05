@@ -43,7 +43,7 @@ def setup_account(admin, origin, person_id, person_version, email, *, complete_s
                 "version": profile["version"],
                 "name": profile["name"],
                 "studentNumber": "S" + secrets.token_hex(3),
-                "degree": "master",
+                "degree": "academic_master",
                 "enrollmentMonth": "2026-09",
                 "phone": "13800001234",
                 "homeAddress": "示例街道 88 号",

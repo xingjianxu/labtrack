@@ -14,7 +14,7 @@
 
 **前端依赖与组件边界。** 从 npm 安装发布包并提交本项目的 pnpm 锁文件。已核对的一组发布版本是 `@bixlab/mtone@4.0.0` 和 `@bixlab/mtone-blockeditor@2.0.0`，两者均声明 React 和 React DOM 的 peer 范围为 `^19.2.0`。在 Web 入口挂载 `MtoneProvider`，依次导入 `@bixlab/mtone/reset.css` 和 `@bixlab/mtone/styles.css`。全局重置统一由 mtone 提供。文档 reset 和组件共用 mtone 的 `--mt-ui-font` 默认字体栈。使用编辑器的页面另从 `@bixlab/mtone-blockeditor` 导入 `BlockEditor` 及其样式文件 `styles.css`。**通用 UI 组件统一复用 `@bixlab/mtone` 与 `@bixlab/mtone-blockeditor`，尽量不要在本仓库自行封装或手写通用类型组件**；如确有通用组件或通用交互能力缺口，应先向 `https://github.com/xingjianxu/mtone/issues` 提 GitHub Issue，由组件库侧补齐并发布后再在本仓库消费，本仓库只实现业务编排与页面组装。
 
-Web 入口 `App.tsx` 挂载 TanStack Router。`apps/web/src/routes/` 下的文件定义 URL、参数、页面组件、访问条件和面包屑，Vite 插件根据路由文件生成 `apps/web/src/routeTree.gen.ts`。根路由根据有效会话处理登录、设密、首次改密、资料补齐和离组可见范围。`src/layout/AppShell.tsx` 组合 mtone `AdminLayout`，侧栏按有效身份分组，顶栏账号菜单承载个人与系统管理入口。侧栏和面包屑共用 `src/layout/navigation-routes.tsx` 的名称、地址与图标。详情页从已授权的记录补充标题和所属记录，顶栏从 `BreadcrumbProvider` 读取当前路径。新增页面、提交路由树与隔离浏览器回归的步骤见[开发与验证 Web 路由](development-workflow.md#web-route-workflow)。
+Web 入口 `App.tsx` 挂载 TanStack Router。`apps/web/src/routes/` 下的文件定义 URL、参数、页面组件、访问条件和面包屑，Vite 插件根据路由文件生成 `apps/web/src/routeTree.gen.ts`。根路由根据有效会话处理登录、设密、首次改密、资料补齐和离组可见范围。`src/layout/AppShell.tsx` 组合 mtone `AdminLayout`，侧栏按有效身份分组（含仅对在组管理员展示的“系统管理”分组，承载成员名册、登录与操作日志、备份与恢复），顶栏账号菜单承载个人账号与退出入口。侧栏和面包屑共用 `src/layout/navigation-routes.tsx` 的名称、地址与图标。详情页从已授权的记录补充标题和所属记录，顶栏从 `BreadcrumbProvider` 读取当前路径。新增页面、提交路由树与隔离浏览器回归的步骤见[开发与验证 Web 路由](development-workflow.md#web-route-workflow)。
 
 **块正文的保存与读取。** 按文档标识和所载版本设置 `documentKey`，用 `initialContent` 加载快照，从 `onChange` 取块数组，保存时由服务端校验结构和文件归属。切换记录或恢复版本时重新加载相应快照。Wiki 编辑器在保存或发布时保留当前已加载的实例和显示模式，仅更新持久快照和状态。汇报、纪要、日志和 Wiki 的只读视图使用已授权的版本。统计有效汇报时递归检查已保存正文的非空白文字或有内容的块（如引用了可用图片的块），空段落、空表格和未上传的文件占位均不计。问答、纪要与参会名单分别存储。
 
@@ -35,7 +35,7 @@ Web 入口 `App.tsx` 挂载 TanStack Router。`apps/web/src/routes/` 下的文�
 
 | 聚合 | 核心关系与一致性边界 |
 |---|---|
-| 人员与身份 | `person` 包含成员类别（`student`／`advisor`／`staff`／`external`）、在组状态（在组学生即在读）、学位枚举（`bachelor`／`master`／`phd`）、当前指导导师和可空研究方向；`account.person_id` 唯一，规范化后的登录邮箱唯一，含 `enabled` 启用标记；`account_role` 复合唯一。私密档案字段单独查询并按角色裁剪。资料可暂缺，首登门槛仅校验学生本人可填项（不因缺导师阻塞）。直接开户、批量开户、使用绑定档案的一次性设密／邀请令牌、角色或状态变更都需在事务内复核，令牌消费原子更新。 |
+| 人员与身份 | `person` 包含成员类别（`student`／`advisor`／`staff`／`external`）、在组状态（在组学生即在读）、学位枚举（`bachelor`／`academic_master`／`professional_master`／`phd`）、当前指导导师和可空研究方向；`account.person_id` 唯一，规范化后的登录邮箱唯一，含 `enabled` 启用标记；`account_role` 复合唯一。私密档案字段单独查询并按角色裁剪。资料可暂缺，首登门槛仅校验学生本人可填项（不因缺导师阻塞）。直接开户、批量开户、使用绑定档案的一次性设密／邀请令牌、角色或状态变更都需在事务内复核，令牌消费原子更新。 |
 | 会话与角色 | 服务端会话用高熵不透明 cookie（HttpOnly、部署 HTTPS 时 Secure、SameSite）；密码使用成熟密码散列库，状态修改校验来源／CSRF。设密、重置、邀请令牌只存摘要和期限。每次鉴权读取有效身份／权限版本，禁用账号或强制下线立即使服务端会话失效；自主改密使其他旧会话失效；切换票据绑定真实会话（拒绝切至另一管理员或已禁用账号，允许切至已离组有效成员），撤权或离组立即生效。 |
 | 组会 | `meeting` → 参会名册、已排序的 `presentation`；唯一 (会议, 汇报人)，安排汇报时同事务确保汇报人在参会名册中且有汇报期间不可移出，排序修改在同一事务。每份汇报一个默认 3 的评分、最后修改者、块正文、问答、课件；`advisor_note` 唯一 (汇报, 导师)。次数基于可用正文或课件存在性，工作与文献汇报合并计数，每份去重，按会议日期聚合。避免空块误计。并发更新评分使用版本检查。 |
 | 任务与审批 | `task` → 不可随转派丢弃的事件（记录事件发生时的执行人以供导师视角动态归属）、带作者的日志／版本、带用途与上传者的文件、改期申请。对同一任务锁行／条件更新；状态、完成时间、事件、通知收件人与待审改期终结同事务。部分唯一索引保证每任务仅一待审改期、每学生仅一待审题目变更。申请裁决含 `WHERE status=pending` 和资格复核。批准或直接维护题目均写生效值与变更历史，改导师同时移交待办，离组不结案。 |

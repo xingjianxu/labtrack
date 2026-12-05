@@ -11,7 +11,19 @@ binary = Path("bin/labtrack-server").resolve(strict=True)
 
 with meetings["running"](binary, origin):
     admin, _ = meetings["bootstrap_admin"](binary, origin)
-    student_person = admin.request("POST", "people", {"name": "测试学生", "kind": "student"}, status=201)
+    advisor_person = admin.request("POST", "people", {"name": "张导师", "kind": "advisor"}, status=201)
+    direction = admin.request("POST", "directions", {"name": "人工智能"}, status=201)
+    student_person = admin.request(
+        "POST",
+        "people",
+        {
+            "name": "测试学生",
+            "kind": "student",
+            "advisorId": advisor_person["id"],
+            "directionId": direction["id"],
+        },
+        status=201,
+    )
     student_client, _ = meetings["setup_account"](
         admin,
         origin,
@@ -20,6 +32,39 @@ with meetings["running"](binary, origin):
         "student-route@example.test",
         complete_student=True,
     )
+    graduated_student = admin.request(
+        "POST",
+        "people",
+        {
+            "name": "毕业学生",
+            "kind": "student",
+            "advisorId": advisor_person["id"],
+            "directionId": direction["id"],
+            "degree": "professional_master",
+            "enrollmentMonth": "2023-09",
+        },
+        status=201,
+    )
+    admin.request(
+        "POST",
+        f"people/{graduated_student['id']}/departure",
+        {"version": graduated_student["version"], "kind": "graduated"},
+        status=204,
+    )
+    for index in range(1, 13):
+        admin.request(
+            "POST",
+            "people",
+            {
+                "name": f"在读学生 {index:02}",
+                "kind": "student",
+                "advisorId": advisor_person["id"],
+                "directionId": direction["id"],
+                "degree": "professional_master" if index % 2 == 1 else "academic_master",
+                "enrollmentMonth": "2025-09" if index <= 6 else "2024-09",
+            },
+            status=201,
+        )
     for index in range(1, 23):
         admin.request(
             "POST",

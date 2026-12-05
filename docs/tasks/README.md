@@ -108,3 +108,4 @@
 | #141 | <a id="wiki-main-padding"></a>[将团队 Wiki 正文顶部内边距与 mtone 主题同步](141.md) | Task | 开发 |
 | #144 | <a id="dependency-upgrade"></a>[升级 npm 与 Rust 依赖至最新版并适配](144.md) | Task | 仅验收 |
 | #146 | <a id="roster-page-size"></a>[成员名册默认每页显示 10 条](146.md) | Task | 开发 |
+| #148 | <a id="student-roster"></a>[将团队名册拆分为学生名册，并将成员名册移入管理员系统管理侧栏](148.md) | Feature | 开发 |

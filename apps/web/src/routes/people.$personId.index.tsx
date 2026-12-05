@@ -6,7 +6,13 @@ import { navigationRoutes } from "../layout/navigation-routes";
 export const Route = createFileRoute("/people/$personId/")({
   caseSensitive: false,
   params: { parse: recordParams },
-  staticData: { title: "成员档案", parent: navigationRoutes.people },
+  staticData: {
+    title: "成员档案",
+    parent: (session) =>
+      session.access === "full" && session.effective.roles.includes("admin")
+        ? navigationRoutes.people
+        : navigationRoutes.students,
+  },
   component: Page,
 });
 

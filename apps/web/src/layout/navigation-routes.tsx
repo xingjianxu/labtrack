@@ -5,11 +5,14 @@ import {
   CalendarDays,
   ChartColumn,
   Compass,
+  DatabaseBackup,
   FileBadge,
   FileText,
   FolderKanban,
+  GraduationCap,
   Library,
   ListTodo,
+  ScrollText,
   Users,
 } from "lucide-react";
 
@@ -23,6 +26,9 @@ export const navigationRoutes = {
   projects: { label: "项目台账", href: "/projects", icon: <Icon icon={FolderKanban} /> },
   venues: { label: "发表载体", href: "/venues", icon: <Icon icon={Library} /> },
   evidence: { label: "个人科研佐证", href: "/evidence", icon: <Icon icon={FileBadge} /> },
-  people: { label: "成员名册", href: "/people", icon: <Icon icon={Users} /> },
+  students: { label: "学生名册", href: "/students", icon: <Icon icon={GraduationCap} /> },
   directions: { label: "研究方向", href: "/directions", icon: <Icon icon={Compass} /> },
+  people: { label: "成员名册", href: "/people", icon: <Icon icon={Users} /> },
+  audit: { label: "登录与操作日志", href: "/audit", icon: <Icon icon={ScrollText} /> },
+  backups: { label: "备份与恢复", href: "/backups", icon: <Icon icon={DatabaseBackup} /> },
 };

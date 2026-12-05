@@ -21,7 +21,7 @@ test("团队 Wiki 采用无内边距 SplitterLayout 左右分栏，默认打开�
 
   // 1. 非 Wiki 页面保持默认内边距
   await test.step("1. 非 Wiki 页面保持默认内边距", async () => {
-    await page.goto(new URL("/people", origin).href);
+    await page.goto(new URL("/students", origin).href);
     const content = page.locator(".mt-layout-content");
     await expect(content).toBeVisible();
     const peoplePadding = await content.evaluate((el) => {
@@ -158,9 +158,9 @@ test("团队 Wiki 采用无内边距 SplitterLayout 左右分栏，默认打开�
   await test.step("4. 进入 /wiki 默认 replace 打开第一篇页面且不破坏后退", async () => {
     await page
       .getByRole("navigation", { name: "主导航" })
-      .getByText("成员名册", { exact: true })
+      .getByText("学生名册", { exact: true })
       .click();
-    await expect(page).toHaveURL(new URL("/people", origin).href);
+    await expect(page).toHaveURL(new URL("/students", origin).href);
     await expect(toolbar).toHaveCount(0);
     await page
       .getByRole("navigation", { name: "主导航" })
@@ -168,7 +168,7 @@ test("团队 Wiki 采用无内边距 SplitterLayout 左右分栏，默认打开�
       .click();
     await expect(page).toHaveURL(parentUrl);
     await page.goBack();
-    await expect(page).toHaveURL(new URL("/people", origin).href);
+    await expect(page).toHaveURL(new URL("/students", origin).href);
     await expect(toolbar).toHaveCount(0);
     await page.goForward();
     await expect(page).toHaveURL(parentUrl);
@@ -202,7 +202,7 @@ test("团队 Wiki 采用无内边距 SplitterLayout 左右分栏，默认打开�
     await expect(editorFrame.locator("[contenteditable='true']")).toHaveCount(0);
     await expect(tree.getByRole("treeitem", { name: /仪器使用总则/ })).toHaveAttribute("aria-selected", "true");
     await page.goBack();
-    await expect(page).toHaveURL(new URL("/people", origin).href);
+    await expect(page).toHaveURL(new URL("/students", origin).href);
     await page.goForward();
     await expect(page).toHaveURL(parentUrl);
     await edit.click();

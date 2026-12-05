@@ -210,7 +210,7 @@ profile:
               enrollmentMonth: {$ref: '#/schemas/Month'}
               phone: {$ref: '#/schemas/Text'}
               homeAddress: {$ref: '#/schemas/Text'}
-          example: {version: 1, name: 林宁, studentNumber: M26017, degree: master, enrollmentMonth: 2026-09, phone: '13900000017', homeAddress: 示例路17号}
+          example: {version: 1, name: 林宁, studentNumber: M26017, degree: academic_master, enrollmentMonth: 2026-09, phone: '13900000017', homeAddress: 示例路17号}
     responses:
       '200': {$ref: '#/responses/Person'}
       '401': {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
@@ -265,7 +265,7 @@ schemas:
     enum: [student, advisor, staff, external]
   Degree:
     type: string
-    enum: [bachelor, master, phd]
+    enum: [bachelor, academic_master, professional_master, phd]
   Month:
     type: string
     pattern: '^[0-9]{4}-(0[1-9]|1[0-2])$'
@@ -347,7 +347,7 @@ responses:
               inGroup: true
               advisorId: null
               directionId: null
-              degree: master
+              degree: academic_master
               enrollmentMonth: 2026-09
               actions: []
           own:

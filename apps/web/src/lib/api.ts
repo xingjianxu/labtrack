@@ -38,7 +38,8 @@ export const KIND_LABELS: Record<PersonKind, string> = {
 
 export const DEGREE_LABELS: Record<DegreeName, string> = {
   bachelor: "本科",
-  master: "硕士",
+  academic_master: "学硕",
+  professional_master: "专硕",
   phd: "博士",
 };
 

@@ -113,7 +113,7 @@ with identity["running"](binary, origin) as sha:
         "student",
         {
             "studentNumber": "X26",
-            "degree": "master",
+            "degree": "academic_master",
             "enrollmentMonth": "2026-09",
             "phone": "13900000001",
             "homeAddress": "保密地址",

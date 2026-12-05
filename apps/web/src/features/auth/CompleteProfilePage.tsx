@@ -14,7 +14,8 @@ import { navigate } from "../../lib/navigation";
 
 const DEGREE_OPTIONS: Array<{ value: DegreeName; label: string }> = [
   { value: "bachelor", label: DEGREE_LABELS.bachelor },
-  { value: "master", label: DEGREE_LABELS.master },
+  { value: "academic_master", label: DEGREE_LABELS.academic_master },
+  { value: "professional_master", label: DEGREE_LABELS.professional_master },
   { value: "phd", label: DEGREE_LABELS.phd },
 ];
 
@@ -85,7 +86,7 @@ export function CompleteProfilePage() {
       });
       if (res.data) {
         await refreshSession();
-        navigate("/people", { replace: true });
+        navigate("/students", { replace: true });
       } else {
         const code = errorCode(res.error);
         if (code === "STALE_VERSION") {

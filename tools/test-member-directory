@@ -42,10 +42,11 @@ def roster(binary, db, origin):
     advisor.request("DELETE", f"{empty_path}?version=1", status=204)
     advisor.request("GET", empty_path, status=404, code="NOT_FOUND")
 
-    student = create(advisor, "同名成员", "student", degree="master", studentNumber="M26008",
+    advisor.request("POST", "people", {"name": "旧学位拒绝", "kind": "student", "degree": "master"}, status=422, code="INVALID_FIELDS")
+    student = create(advisor, "同名成员", "student", degree="academic_master", studentNumber="M26008",
                      enrollmentMonth="2026-09", phone="13900002608", homeAddress="仅本人导师可见的测试住址")
     student_client, _ = setup_account(admin, origin, student["id"], student["version"], "student@example.test")
-    other = create(advisor, "另一学生", "student")
+    other = create(advisor, "另一学生", "student", degree="professional_master")
     other_client, _ = setup_account(admin, origin, other["id"], other["version"], "other@example.test", complete_student=True)
     unopened = create(advisor, "未开户学生", "student")
     graduate = create(advisor, "已毕业学生", "student", directionId=direction_id)
@@ -58,7 +59,7 @@ def roster(binary, db, origin):
     secretary.request("PATCH", student_path, assignment, status=403, code="FORBIDDEN")
     for invalid_id in (secretary_person["id"], "a3876090-f6bf-413f-abb2-d978ad75ded9"):
         advisor.request("PATCH", student_path, {**assignment, "advisorId": invalid_id}, status=422, code="INVALID_FIELDS")
-    for fields in ({"directionId": direction_id}, {"advisorId": advisor_person["id"]}, {"degree": "master"}):
+    for fields in ({"directionId": direction_id}, {"advisorId": advisor_person["id"]}, {"degree": "academic_master"}):
         advisor.request("POST", "people", {"name": "无效档案", "kind": "staff", **fields}, status=422, code="INVALID_FIELDS")
     assert student_client.request("GET", student_path)["directionId"] is None
     assigned = advisor.request("PATCH", student_path, assignment)
@@ -68,8 +69,9 @@ def roster(binary, db, origin):
     detail = other_client.request("GET", direction_path)
     assert {item["id"]: item["inGroup"] for item in detail["students"]} == {student["id"]: True, graduate_id: False}
     assert all(set(item) == {"id", "name", "inGroup"} for item in detail["students"])
-    filtered = advisor.request("GET", f"people?kind=student&inGroup=true&degree=master&directionId={direction_id}&advisorId={advisor_person['id']}")
+    filtered = advisor.request("GET", f"people?kind=student&inGroup=true&degree=academic_master&directionId={direction_id}&advisorId={advisor_person['id']}")
     assert [person["id"] for person in filtered] == [student["id"]]
+    advisor.request("GET", "people?degree=master", status=422, code="INVALID_FIELDS")
 
     for client in (other_client, secretary):
         identity["check_clipped"](client.request("GET", student_path))
