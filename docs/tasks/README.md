@@ -111,3 +111,4 @@
 | #148 | <a id="student-roster"></a>[将团队名册拆分为学生名册，并将成员名册移入管理员系统管理侧栏](148.md) | Feature | 开发 |
 | #150 | <a id="student-roster-live-filter"></a>[学生名册工具栏支持实时搜索过滤并取消显示列控制](150.md) | Feature | 开发 |
 | #152 | <a id="mtone-410"></a>[升级 mtone 至 4.1.0 并验证兼容性](152.md) | Task | 仅验收 |
+| #154 | <a id="student-advisor-select"></a>[学生名册的导师筛选使用普通下拉选择](154.md) | Task | 开发 |
