@@ -12,8 +12,15 @@ test("学生名册仅显示学生、固定展示 5 列并支持实时搜索过�
   const pagination = page.getByRole("navigation", { name: "分页" });
   const toolbar = page.getByRole("group", { name: "学生筛选" });
   const search = toolbar.getByRole("textbox", { name: "按姓名筛选" });
+  const advisor = toolbar.getByRole("combobox", { name: "导师", exact: true });
+  const direction = toolbar.getByRole("combobox", { name: "研究方向", exact: true });
+  const degree = toolbar.getByRole("combobox", { name: "学位", exact: true });
 
   await expect(pagination).toContainText("共 13 条");
+  await expect(advisor).toHaveText("导师");
+  await expect(direction).toHaveValue("");
+  await expect(direction).toHaveAttribute("placeholder", "研究方向");
+  await expect(degree).toHaveText("学位");
   await expect(rows).toHaveCount(10);
   await expect(table.getByRole("columnheader")).toHaveText(["姓名", "导师", "研究方向", "学位", "入学年份"]);
   await expect(toolbar.getByRole("button", { name: "筛选" })).toHaveCount(0);
@@ -33,13 +40,43 @@ test("学生名册仅显示学生、固定展示 5 列并支持实时搜索过�
   const secondRow = rows.filter({ has: page.getByRole("link", { name: "在读学生 02" }) });
   await expect(secondRow).toContainText("学硕");
 
-  const advisor = toolbar.getByRole("combobox", { name: "导师", exact: true });
+  await degree.click();
+  await page.getByRole("option", { name: "专硕", exact: true }).click();
+  await expect(pagination).toContainText("共 6 条");
+
   await expect(advisor).toHaveAttribute("type", "button");
   await advisor.click();
-  await page.getByRole("option", { name: /^Roster member 22 ·/ }).click();
+  const otherAdvisor = page.getByRole("option", { name: /^Roster member 22/ });
+  await expect(otherAdvisor).toHaveText("Roster member 22");
+  await otherAdvisor.click();
+  await expect(advisor).toHaveText("Roster member 22");
   await expect(table.getByText("没有符合筛选条件的学生")).toBeVisible();
   await advisor.hover();
   await advisor.locator("..").getByRole("button", { name: "清除选择" }).click();
+  await expect(advisor).toHaveText("导师");
+  await expect(pagination).toContainText("共 6 条");
+  await expect(degree).toHaveText("专硕");
+
+  const openDirection = toolbar.getByRole("button", { name: "展开选项" });
+  await openDirection.click();
+  await page.getByRole("option", { name: "人工智能", exact: true }).click();
+  await expect(pagination).toContainText("共 5 条");
+  await direction.hover();
+  await direction.locator("../..").getByRole("button", { name: "清除选择" }).click();
+  await expect(direction).toHaveValue("");
+  await expect(pagination).toContainText("共 6 条");
+  await expect(degree).toHaveText("专硕");
+
+  await openDirection.click();
+  await page.getByRole("option", { name: "人工智能", exact: true }).click();
+  await expect(pagination).toContainText("共 5 条");
+  await degree.hover();
+  await degree.locator("..").getByRole("button", { name: "清除选择" }).click();
+  await expect(degree).toHaveText("学位");
+  await expect(pagination).toContainText("共 12 条");
+  await expect(direction).toHaveValue("人工智能");
+  await direction.hover();
+  await direction.locator("../..").getByRole("button", { name: "清除选择" }).click();
   await expect(pagination).toContainText("共 13 条");
   await expect(toolbar.getByRole("button", { name: "重置" })).toHaveCount(0);
 
