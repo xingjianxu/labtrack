@@ -48,6 +48,7 @@
 | `LT-17` | <a id="project-register"></a>[维护项目成员、材料与项目查阅权限](33.md) | Feature | 开发 |
 | `LT-18` | <a id="venue-catalog"></a>[维护论文可复用的期刊、会议与届次](28.md) | Feature | 开发 |
 | `LT-19` | <a id="publication-register"></a>[从署名草稿登记论文并撤下重复成果](36.md) | Feature | 开发 |
+| #158 | <a id="publication-datalist"></a>[论文台账采用 mtone DataList 工具栏与分页](158.md) | Feature | 开发 |
 | `LT-20` | <a id="book-register"></a>[归集著作教材及有序署名](34.md) | Feature | 开发 |
 | `LT-21` | <a id="evidence-output"></a>[成员或秘书核缺后导出个人科研佐证](39.md) | Feature | 开发 |
 
