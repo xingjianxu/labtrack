@@ -73,11 +73,37 @@ with meetings["running"](binary, origin):
             {"name": f"Roster member {index:02}", "kind": "staff" if index <= 21 else "advisor"},
             status=201,
         )
+    journal = admin.request("POST", "venues", {"kind": "journal", "name": "浏览器测试期刊"}, status=201)
+    paper = {
+        "authors": [
+            {"personId": student_person["id"], "corresponding": False},
+            {"personId": advisor_person["id"], "corresponding": True},
+        ],
+        "venue": {"kind": "journal", "id": journal["id"]},
+        "publicationMonth": "2026-01",
+        "projectIds": [],
+    }
+    for index in range(1, 13):
+        draft = admin.request("POST", "publications", paper | {"title": f"Ledger paper {index:02}"}, status=201)
+        admin.request(
+            "POST", f"publications/{draft['id']}/status",
+            {"version": draft["version"], "action": "accept" if index == 1 else "publish"},
+        )
+    student_client.request("POST", "publications", paper | {"title": "Ledger student draft"}, status=201)
+    admin.request(
+        "POST", "publications", paper | {
+            "title": "Ledger advisor draft",
+            "authors": [{"personId": advisor_person["id"], "corresponding": True}],
+        }, status=201,
+    )
+    draft = admin.request("POST", "publications", paper | {"title": "Ledger withdrawn paper"}, status=201)
+    accepted = admin.request("POST", f"publications/{draft['id']}/status", {"version": draft["version"], "action": "accept"})
+    student_client.request("POST", f"publications/{draft['id']}/status", {"version": accepted["version"], "action": "withdraw"}, status=204)
     cookie, = admin.cookies
     student_cookie, = student_client.cookies
     subprocess.run(
         ["pnpm", "--filter", "@labtrack/web", "exec", "playwright", "test",
-         "tests/navigation.spec.ts", "tests/wiki.spec.ts", "tests/people.spec.ts",
+         "tests/navigation.spec.ts", "tests/wiki.spec.ts", "tests/people.spec.ts", "tests/publications.spec.ts",
          "--workers=1", "--reporter=list",
          "--output", str(Path(os.environ["LABTRACK_OUTPUT_DIR"]) / "browser-results")],
         env={

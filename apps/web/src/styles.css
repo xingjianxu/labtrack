@@ -56,6 +56,33 @@ body,
   overflow-x: auto;
 }
 
+.lt-publication-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 16px;
+}
+
+.lt-publication-copy {
+  display: grid;
+  justify-items: start;
+  gap: 2px;
+  flex: 1 1 15rem;
+  min-inline-size: 0;
+}
+
+.lt-publication-authors,
+.lt-publication-meta {
+  font-size: 0.875em;
+}
+
+.lt-publication-meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
 .lt-app-sider {
   max-inline-size: min(240px, 70vw);
   --mt-layout-footer-height: 52px;

@@ -3,9 +3,8 @@ import {
   Alert,
   Button,
   Card,
+  DataList,
   Empty,
-  Form,
-  Input,
   Link,
   PageLayout,
   Popconfirm,
@@ -14,6 +13,9 @@ import {
   Select,
   Spinner,
   Table,
+  Tag,
+  Text,
+  Toolbar,
   useToast,
 } from "@bixlab/mtone";
 import type { components } from "@labtrack/api-client";
@@ -30,26 +32,36 @@ const labels = { draft: "草稿", accepted: "已录用", published: "已发表",
 type View = "ledger" | "drafts" | "withdrawn";
 type Summary = components["schemas"]["PublicationSummary"];
 
-function PaperList({ view = "ledger", authorId, q }: { view?: View; authorId?: string; q?: string }) {
-  const [rows, setRows] = useState<Summary[]>();
-  const [error, setError] = useState("");
+const statusTones = { draft: undefined, accepted: "info", published: "success", withdrawn: undefined } as const;
+
+function usePublications(view: View, authorId?: string) {
+  const [result, setResult] = useState<{
+    view: View;
+    authorId: string | undefined;
+    rows?: Summary[];
+    error?: string;
+  }>();
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
-    setRows(undefined);
-    setError("");
+    setResult(undefined);
     void api
-      .GET("/api/publications", { params: { query: { view, authorId, q } }, signal })
-      .then((result) => {
+      .GET("/api/publications", { params: { query: { view, authorId } }, signal })
+      .then((response) => {
         if (signal.aborted) return;
-        if (result.data) setRows(result.data);
-        else setError(errorMessage(result.error));
+        if (response.data) setResult({ view, authorId, rows: response.data });
+        else setResult({ view, authorId, error: errorMessage(response.error) });
       })
       .catch(() => {
-        if (!signal.aborted) setError("无法读取论文");
+        if (!signal.aborted) setResult({ view, authorId, error: "无法读取论文" });
       });
     return () => controller.abort();
-  }, [view, authorId, q]);
+  }, [view, authorId]);
+  return result?.view === view && result.authorId === authorId ? result : undefined;
+}
+
+function AuthorPaperList({ authorId }: { authorId: string }) {
+  const { rows, error } = usePublications("ledger", authorId) ?? {};
   if (error) return <Alert tone="error" title={error} />;
   if (!rows) return <Spinner label="加载论文" />;
   if (!rows.length) return <Empty title="暂无论文" />;
@@ -84,7 +96,7 @@ function PaperList({ view = "ledger", authorId, q }: { view?: View; authorId?: s
 export function AuthorPublications({ authorId }: { authorId: string }) {
   return (
     <Card title="署名论文">
-      <PaperList authorId={authorId} />
+      <AuthorPaperList authorId={authorId} />
     </Card>
   );
 }
@@ -94,57 +106,78 @@ export function PublicationsPage() {
   const actor = session?.effective;
   const manager = canManageResults(actor);
   const writer = manager || actor?.kind === "student";
-  const [view, setView] = useState<View>("ledger");
+  const [selectedView, setView] = useState<View>("ledger");
   const [search, setSearch] = useState("");
-  const [q, setQuery] = useState("");
+  const [page, setPage] = useState(1);
   const [creating, setCreating] = useState(false);
+  const view = writer && (selectedView !== "withdrawn" || manager) ? selectedView : "ledger";
+  const result = usePublications(view);
   return (
-    <PageLayout
-      title="论文台账"
-      bordered={false}
-      actions={
-        writer && (
-          <Button tone="accent" variant="solid" onClick={() => setCreating(true)}>
-            登记论文
-          </Button>
-        )
-      }
-    >
-      <div className="lt-stack">
-        <Form
-          className="lt-row"
-          onSubmit={(e) => {
-            e.preventDefault();
-            setQuery(search.trim());
-          }}
-        >
-          {writer && (
-            <Select
-              label="论文范围"
-              value={view}
-              onValueChange={(value) => {
-                if (value) setView(value as View);
-              }}
-              options={[
-                { value: "ledger", label: "已录用与已发表" },
-                { value: "drafts", label: "草稿" },
-                ...(manager ? [{ value: "withdrawn", label: "已撤下" }] : []),
-              ]}
-            />
-          )}
-          <Input
-            aria-label="论文名称"
-            placeholder="论文名称"
-            maxLength={200}
-            value={search}
-            onChange={(e) => setSearch(e.target.value)}
+    <PageLayout title="论文台账" bordered={false}>
+      <DataList
+        items={result?.rows ?? []}
+        getKey={(paper) => paper.id}
+        loading={!result}
+        empty={result?.error ? (
+          <Alert tone="error" title={result.error} />
+        ) : (
+          <Empty title={search.trim() ? "没有符合搜索条件的论文" : "暂无论文"} />
+        )}
+        search={{
+          value: search,
+          onChange: setSearch,
+          match: (paper, query) => paper.title.toLowerCase().includes(query.toLowerCase()),
+        }}
+        pagination={result?.rows && { page, pageSize: 10, onPageChange: setPage }}
+        toolbar={
+          <Toolbar
+            aria-label="论文台账操作"
+            controlStyle="default"
+            search={<DataList.Search label="搜索论文名称" placeholder="搜索论文名称" />}
+            start={writer && (
+              <Select
+                label="论文范围"
+                value={view}
+                onValueChange={(value) => {
+                  if (!value) return;
+                  setView(value as View);
+                  setPage(1);
+                }}
+                options={[
+                  { value: "ledger", label: "已录用与已发表" },
+                  { value: "drafts", label: "草稿" },
+                  ...(manager ? [{ value: "withdrawn", label: "已撤下" }] : []),
+                ]}
+              />
+            )}
+            end={writer && (
+              <Button tone="accent" variant="solid" onClick={() => setCreating(true)}>
+                登记论文
+              </Button>
+            )}
           />
-          <Button type="submit" variant="outline">
-            搜索
-          </Button>
-        </Form>
-        <PaperList view={view} q={q} />
-      </div>
+        }
+        renderItem={(paper) => (
+          <div className="lt-publication-row">
+            <div className="lt-publication-copy">
+              <Link href={`/publications/${paper.id}`}>
+                <Text strong>{paper.title}</Text>
+              </Link>
+              {paper.authors.length > 0 && (
+                <Text muted className="lt-publication-authors">
+                  {paper.authors.map((author) => author.name).join("、")}
+                </Text>
+              )}
+            </div>
+            <div className="lt-publication-meta">
+              {paper.publicationMonth && (
+                <Text muted><time dateTime={paper.publicationMonth}>{paper.publicationMonth}</time></Text>
+              )}
+              <Tag tone={statusTones[paper.status]}>{labels[paper.status]}</Tag>
+            </div>
+          </div>
+        )}
+      />
       {creating && (
         <PublicationDialog
           close={() => setCreating(false)}
