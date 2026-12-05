@@ -29,6 +29,10 @@ test("论文台账先搜索当前范围的完整结果，再分页展示", async
   await search.fill(" ledger PAPER 01 ");
   await expect(rows).toHaveText(["Ledger paper 01"]);
   await expect(pageOne).toHaveAttribute("aria-current", "page");
+  await search.fill("istanbul");
+  await expect(page.getByRole("link", { name: "Pagination paper 53 İstanbul" })).toBeVisible();
+  await search.fill("Σ");
+  await expect(page.getByRole("link", { name: "Pagination paper 54 ΟΣ" })).toBeVisible();
   await search.fill("没有对应论文");
   await expect(page.getByText("没有符合搜索条件的论文")).toBeVisible();
   await toolbar.getByRole("button", { name: "清除内容" }).click();
@@ -65,4 +69,25 @@ test("学生可打开论文登记表单并查看本人第一作者草稿", async
 
   await toolbar.getByRole("button", { name: "登记论文" }).click();
   await expect(page.getByRole("dialog", { name: "登记论文" })).toBeVisible();
+});
+
+test("窄屏的七个页码都留在分页区域内", async ({ context, page }) => {
+  const origin = process.env.LABTRACK_PUBLIC_URL!;
+  await context.addCookies([{ name: "labtrack_session", value: process.env.LABTRACK_BROWSER_SESSION!, url: origin }]);
+  await page.setViewportSize({ width: 320, height: 844 });
+  await page.goto(new URL("/publications", origin).href);
+
+  const pagination = page.getByRole("navigation", { name: "分页" });
+  const lastPage = pagination.getByRole("button", { name: "第7页" });
+  await expect(lastPage).toBeVisible();
+  expect(await pagination.evaluate((nav) => {
+    const bounds = nav.getBoundingClientRect();
+    return Array.from(nav.querySelectorAll("button")).every((button) => {
+      const control = button.getBoundingClientRect();
+      return control.left >= bounds.left && control.right <= bounds.right;
+    });
+  })).toBe(true);
+
+  await lastPage.click();
+  await expect(page.getByRole("link", { name: "Pagination paper 49" })).toBeVisible();
 });
