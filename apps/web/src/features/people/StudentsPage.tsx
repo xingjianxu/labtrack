@@ -1,21 +1,15 @@
 import * as React from "react";
-import { Columns3 } from "lucide-react";
 import {
   Alert,
   Button,
   DataTable,
   Empty,
-  Form,
-  Icon,
   Input,
   Link,
   PageLayout,
-  Popover,
   Select,
-  Tag,
   Toolbar,
   type DataTableColumn,
-  type MenuEntry,
   useToast,
 } from "@bixlab/mtone";
 import {
@@ -28,32 +22,15 @@ import { useSession } from "../auth/session";
 import { DEGREES, PersonEditorDialog } from "./PersonEditorDialog";
 import { listDirections, listPeople, type Direction, type PeopleQuery } from "./queries";
 
-type StudentFilters = Omit<PeopleQuery, "kind">;
-type ColumnKey =
-  | "name"
-  | "advisor"
-  | "direction"
-  | "degree"
-  | "enrollmentYear"
-  | "status"
-  | "studentNumber"
-  | "email"
-  | "phone"
-  | "homeAddress";
+type StudentSelectFilters = Omit<PeopleQuery, "kind" | "name">;
 
-const DEFAULT_FILTERS: StudentFilters = { inGroup: true };
-const DEFAULT_VISIBLE_COLUMNS: ColumnKey[] = [
-  "name",
-  "advisor",
-  "direction",
-  "degree",
-  "enrollmentYear",
-];
+const DEFAULT_FILTERS: StudentSelectFilters = { inGroup: true };
+const SEARCH_DEBOUNCE_MS = 150;
 
-function isDefaultFilters(value: StudentFilters) {
+function isDefaultFilters(value: StudentSelectFilters, name?: string) {
   return (
     value.inGroup === true &&
-    !value.name &&
+    !name &&
     !value.advisorId &&
     !value.directionId &&
     !value.degree
@@ -67,8 +44,9 @@ export function StudentsPage() {
   const canManageGroup = actor?.kind === "advisor" || Boolean(actor?.roles.includes("admin"));
 
   const [students, setStudents] = React.useState<PersonView[]>([]);
-  const [filters, setFilters] = React.useState<StudentFilters>(DEFAULT_FILTERS);
-  const [query, setQuery] = React.useState<StudentFilters>(DEFAULT_FILTERS);
+  const [filters, setFilters] = React.useState<StudentSelectFilters>(DEFAULT_FILTERS);
+  const [searchText, setSearchText] = React.useState("");
+  const [committedName, setCommittedName] = React.useState<string | undefined>(undefined);
   const [page, setPage] = React.useState(1);
   const [reloadCount, reloadStudents] = React.useReducer((count: number) => count + 1, 0);
   const [advisors, setAdvisors] = React.useState<PersonView[]>([]);
@@ -76,8 +54,22 @@ export function StudentsPage() {
   const [filterError, setFilterError] = React.useState<string>();
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
-  const [visibleColumns, setVisibleColumns] = React.useState<ColumnKey[]>(DEFAULT_VISIBLE_COLUMNS);
   const [createOpen, setCreateOpen] = React.useState(false);
+
+  React.useEffect(() => {
+    const trimmed = searchText.trim() || undefined;
+    if (trimmed === committedName) return;
+    if (trimmed === undefined) {
+      setPage(1);
+      setCommittedName(undefined);
+      return;
+    }
+    const timer = window.setTimeout(() => {
+      setPage(1);
+      setCommittedName(trimmed);
+    }, SEARCH_DEBOUNCE_MS);
+    return () => window.clearTimeout(timer);
+  }, [searchText, committedName]);
 
   React.useEffect(() => {
     const controller = new AbortController();
@@ -87,12 +79,21 @@ export function StudentsPage() {
       setLoading(true);
       setError(null);
       try {
-        const res = await listPeople({ query: { ...query, kind: "student" }, signal });
+        const res = await listPeople({
+          query: { ...filters, name: committedName, kind: "student" },
+          signal,
+        });
         if (signal.aborted) return;
         if (res.data) setStudents(res.data);
-        else setError(errorMessage(res.error, "无法读取学生列表"));
+        else {
+          setStudents([]);
+          setError(errorMessage(res.error, "无法读取学生列表"));
+        }
       } catch {
-        if (!signal.aborted) setError("无法读取学生列表");
+        if (!signal.aborted) {
+          setStudents([]);
+          setError("无法读取学生列表");
+        }
       } finally {
         if (!signal.aborted) setLoading(false);
       }
@@ -100,7 +101,7 @@ export function StudentsPage() {
 
     void loadStudents();
     return () => controller.abort();
-  }, [query, reloadCount]);
+  }, [filters, committedName, reloadCount]);
 
   React.useEffect(() => {
     const controller = new AbortController();
@@ -122,48 +123,46 @@ export function StudentsPage() {
 
   const advisorNames = new Map(advisors.map(({ id, name }) => [id, name]));
   const directionNames = new Map(directions.map(({ id, name }) => [id, name]));
-  const hasPrivateFields = students.some((person) => person.private !== undefined);
-  const showReset = !isDefaultFilters(query) || !isDefaultFilters(filters);
+  const isDefaultQuery = isDefaultFilters(filters, committedName);
+  const showReset = !isDefaultFilters(filters, searchText) || !isDefaultQuery;
 
-  function filter<K extends keyof StudentFilters>(key: K, value: StudentFilters[K]) {
+  function commitNameNow() {
+    const trimmed = searchText.trim() || undefined;
+    if (trimmed !== committedName) {
+      setPage(1);
+      setCommittedName(trimmed);
+    }
+  }
+
+  function updateFilter<K extends keyof StudentSelectFilters>(
+    key: K,
+    value: StudentSelectFilters[K],
+  ) {
+    commitNameNow();
+    setPage(1);
     setFilters((prior) => ({ ...prior, [key]: value }));
   }
 
-  function applyFilters(next: StudentFilters) {
-    setLoading(true);
-    setPage(1);
-    setQuery(next);
-  }
-
   function resetFilters() {
+    setSearchText("");
+    setCommittedName(undefined);
     setFilters(DEFAULT_FILTERS);
-    applyFilters(DEFAULT_FILTERS);
+    setPage(1);
   }
 
-  function toggleColumn(key: ColumnKey, checked: boolean) {
-    setVisibleColumns((prior) => {
-      if (checked) return prior.includes(key) ? prior : [...prior, key];
-      return prior.filter((item) => item !== key);
-    });
-  }
-
-  const allColumns: Array<DataTableColumn<PersonView> & { key: ColumnKey; label: string; locked?: boolean }> = [
+  const columns: DataTableColumn<PersonView>[] = [
     {
       key: "name",
-      label: "姓名",
       title: "姓名",
-      locked: true,
       render: (_, person) => <Link href={`/people/${person.id}`}>{person.name}</Link>,
     },
     {
       key: "advisor",
-      label: "导师",
       title: "导师",
       render: (_, person) => (person.advisorId && advisorNames.get(person.advisorId)) || "—",
     },
     {
       key: "direction",
-      label: "研究方向",
       title: "研究方向",
       render: (_, person) => {
         const name = person.directionId && directionNames.get(person.directionId);
@@ -172,69 +171,15 @@ export function StudentsPage() {
     },
     {
       key: "degree",
-      label: "学位",
       title: "学位",
       render: (_, person) => (person.degree ? DEGREE_LABELS[person.degree] : "—"),
     },
     {
       key: "enrollmentYear",
-      label: "入学年份",
       title: "入学年份",
       render: (_, person) => (person.enrollmentMonth ? person.enrollmentMonth.slice(0, 4) : "—"),
     },
-    {
-      key: "status",
-      label: "状态",
-      title: "状态",
-      render: (_, person) => (
-        <Tag tone={person.inGroup ? "success" : "neutral"}>
-          {person.inGroup ? "在读" : person.departure?.kind === "graduated" ? "已毕业" : "已离组"}
-        </Tag>
-      ),
-    },
-    ...(hasPrivateFields
-      ? [
-          {
-            key: "studentNumber" as const,
-            label: "学号",
-            title: "学号",
-            render: (_: unknown, person: PersonView) => person.private?.studentNumber ?? "—",
-          },
-          {
-            key: "email" as const,
-            label: "登录邮箱",
-            title: "登录邮箱",
-            render: (_: unknown, person: PersonView) => person.private?.loginEmail ?? "—",
-          },
-          {
-            key: "phone" as const,
-            label: "手机号",
-            title: "手机号",
-            render: (_: unknown, person: PersonView) => person.private?.phone ?? "—",
-          },
-          {
-            key: "homeAddress" as const,
-            label: "家庭住址",
-            title: "家庭住址",
-            render: (_: unknown, person: PersonView) => person.private?.homeAddress ?? "—",
-          },
-        ]
-      : []),
   ];
-
-  const columns: DataTableColumn<PersonView>[] = allColumns.filter((column) =>
-    visibleColumns.includes(column.key),
-  );
-
-  const columnMenuItems: MenuEntry[] = allColumns.map((column) => ({
-    type: "checkbox",
-    key: column.key,
-    label: column.label,
-    checked: visibleColumns.includes(column.key),
-    disabled: column.locked,
-    closeOnClick: false,
-    onCheckedChange: (checked) => toggleColumn(column.key, checked),
-  }));
 
   return (
     <PageLayout
@@ -251,11 +196,11 @@ export function StudentsPage() {
         {error && <Alert tone="error" title={error} />}
         <DataTable
           rowKey="id"
-          dataSource={loading || error ? [] : students}
+          dataSource={error ? [] : students}
           columns={columns}
           scroll={{ x: "max-content" }}
-          loading={{ spinning: loading, tip: "加载学生" }}
-          empty={loading || error ? "" : <Empty title={isDefaultFilters(query) ? "暂无在读学生" : "没有符合筛选条件的学生"} />}
+          loading={{ spinning: loading, tip: "加载学生", delay: 150 }}
+          empty={loading || error ? "" : <Empty title={isDefaultQuery ? "暂无在读学生" : "没有符合筛选条件的学生"} />}
           pagination={{
             current: page,
             showSizeChanger: true,
@@ -264,79 +209,69 @@ export function StudentsPage() {
             disabled: loading,
           }}
           toolbar={
-            <Form onSubmit={(event) => {
-              event.preventDefault();
-              applyFilters({ ...filters, name: filters.name?.trim() || undefined });
-            }}>
-              <Toolbar
-                aria-label="学生筛选"
-                search={
-                  <Input
-                    aria-label="按姓名筛选"
-                    placeholder="按姓名筛选"
-                    value={filters.name ?? ""}
-                    onChange={(event) => filter("name", event.target.value)}
+            <Toolbar
+              aria-label="学生筛选"
+              search={
+                <Input
+                  aria-label="按姓名筛选"
+                  placeholder="按姓名筛选"
+                  allowClear
+                  value={searchText}
+                  onChange={(event) => setSearchText(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter" && !event.nativeEvent.isComposing) commitNameNow();
+                  }}
+                />
+              }
+              start={
+                <>
+                  <Select
+                    label="在读状态"
+                    placeholder="全部状态"
+                    clearable
+                    options={[
+                      { value: "true", label: "在读" },
+                      { value: "false", label: "已毕业 / 离组" },
+                    ]}
+                    value={filters.inGroup === undefined ? null : String(filters.inGroup)}
+                    onValueChange={(value) => updateFilter("inGroup", value === null ? undefined : value === "true")}
                   />
-                }
-                start={
-                  <>
-                    <Select
-                      label="在读状态"
-                      placeholder="全部状态"
-                      clearable
-                      options={[
-                        { value: "true", label: "在读" },
-                        { value: "false", label: "已毕业 / 离组" },
-                      ]}
-                      value={filters.inGroup === undefined ? null : String(filters.inGroup)}
-                      onValueChange={(value) => filter("inGroup", value === null ? undefined : value === "true")}
-                    />
-                    <Select
-                      label="导师"
-                      placeholder="导师"
-                      clearable
-                      searchable
-                      options={advisors.map(({ id, name }) => ({ value: id, label: `${name} · ${id.slice(0, 8)}` }))}
-                      value={filters.advisorId ?? null}
-                      onValueChange={(value) => filter("advisorId", value ?? undefined)}
-                    />
-                    <Select
-                      label="研究方向"
-                      placeholder="研究方向"
-                      clearable
-                      searchable
-                      options={directions.map(({ id, name }) => ({ value: id, label: name }))}
-                      value={filters.directionId ?? null}
-                      onValueChange={(value) => filter("directionId", value ?? undefined)}
-                    />
-                    <Select
-                      label="学位"
-                      placeholder="学位"
-                      options={DEGREES}
-                      clearable
-                      value={filters.degree ?? null}
-                      onValueChange={(value) => filter("degree", (value ?? undefined) as DegreeName | undefined)}
-                    />
-                  </>
-                }
-                end={
-                  <>
-                    <Popover.Menu
-                      align="end"
-                      label="显示列"
-                      trigger={
-                        <Button type="button" variant="outline" leftSection={<Icon icon={Columns3} />}>
-                          显示列
-                        </Button>
-                      }
-                      items={columnMenuItems}
-                    />
-                    {showReset && <Button type="button" variant="ghost" onClick={resetFilters}>重置</Button>}
-                    <Button type="submit" variant="solid" tone="accent">筛选</Button>
-                  </>
-                }
-              />
-            </Form>
+                  <Select
+                    label="导师"
+                    placeholder="导师"
+                    clearable
+                    searchable
+                    options={advisors.map(({ id, name }) => ({ value: id, label: `${name} · ${id.slice(0, 8)}` }))}
+                    value={filters.advisorId ?? null}
+                    onValueChange={(value) => updateFilter("advisorId", value ?? undefined)}
+                  />
+                  <Select
+                    label="研究方向"
+                    placeholder="研究方向"
+                    clearable
+                    searchable
+                    options={directions.map(({ id, name }) => ({ value: id, label: name }))}
+                    value={filters.directionId ?? null}
+                    onValueChange={(value) => updateFilter("directionId", value ?? undefined)}
+                  />
+                  <Select
+                    label="学位"
+                    placeholder="学位"
+                    options={DEGREES}
+                    clearable
+                    value={filters.degree ?? null}
+                    onValueChange={(value) => updateFilter("degree", (value ?? undefined) as DegreeName | undefined)}
+                  />
+                </>
+              }
+              end={
+                showReset ? (
+                  <Button type="button" variant="ghost" onClick={resetFilters}>
+                    重置
+                  </Button>
+                ) : undefined
+              }
+            />
           }
         />
       </div>
