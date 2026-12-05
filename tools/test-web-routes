@@ -13,6 +13,7 @@ with meetings["running"](binary, origin):
     admin, _ = meetings["bootstrap_admin"](binary, origin)
     advisor_person = admin.request("POST", "people", {"name": "张导师", "kind": "advisor"}, status=201)
     direction = admin.request("POST", "directions", {"name": "人工智能"}, status=201)
+    other_direction = admin.request("POST", "directions", {"name": "数据库"}, status=201)
     student_person = admin.request(
         "POST",
         "people",
@@ -59,7 +60,7 @@ with meetings["running"](binary, origin):
                 "name": f"在读学生 {index:02}",
                 "kind": "student",
                 "advisorId": advisor_person["id"],
-                "directionId": direction["id"],
+                "directionId": other_direction["id"] if index == 3 else direction["id"],
                 "degree": "professional_master" if index % 2 == 1 else "academic_master",
                 "enrollmentMonth": "2025-09" if index <= 6 else "2024-09",
             },
