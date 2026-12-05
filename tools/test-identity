@@ -309,8 +309,9 @@ def verify_student_profile(member, a_id, b_id, advisor_id):
     profile = member.request("GET", PROFILE)
     assert profile["id"] == a_id and "complete_profile" in profile["actions"]
     mandatory = {"version": profile["version"], "name": "同名学生", "studentNumber": "M26001",
-                 "degree": "master", "enrollmentMonth": "2026-09", "phone": "13900000001",
+                 "degree": "academic_master", "enrollmentMonth": "2026-09", "phone": "13900000001",
                  "homeAddress": "保密样例一号"}
+    member.request("PUT", PROFILE, {**mandatory, "degree": "master"}, status=422, code="INVALID_FIELDS")
     member.request("PUT", PROFILE, {**mandatory, "homeAddress": " "}, status=422, code="INVALID_FIELDS")
     completed = member.request("PUT", PROFILE, mandatory)
     assert completed["advisorId"] is None and "edit_contact" in completed["actions"]

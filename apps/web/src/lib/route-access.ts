@@ -18,6 +18,6 @@ export function routeRedirect(route: RouteAccess | undefined, access: SessionInf
     return "/profile";
   }
   if (route === "home" || route === "login" || route === "complete-profile" || route === "change-password") {
-    return "/people";
+    return "/students";
   }
 }

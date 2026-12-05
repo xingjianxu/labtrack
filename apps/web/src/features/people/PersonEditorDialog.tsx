@@ -24,15 +24,16 @@ export const DEGREES = (Object.keys(DEGREE_LABELS) as DegreeName[]).map((value) 
 type Props = {
   person?: PersonView;
   canManageGroup: boolean;
+  fixedKind?: PersonKind;
   onClose: () => void;
   onSaved: (person: PersonView) => void;
 };
 
-export function PersonEditorDialog({ person, canManageGroup, onClose, onSaved }: Props) {
+export function PersonEditorDialog({ person, canManageGroup, fixedKind, onClose, onSaved }: Props) {
   const formId = React.useId();
   const [draft, setDraft] = React.useState({
     name: person?.name ?? "",
-    kind: person?.kind ?? (canManageGroup ? "student" : "external"),
+    kind: person?.kind ?? fixedKind ?? (canManageGroup ? "student" : "external"),
     advisorId: person?.advisorId ?? null,
     directionId: person?.directionId ?? null,
     affiliation: person?.affiliation ?? "",
@@ -142,7 +143,7 @@ export function PersonEditorDialog({ person, canManageGroup, onClose, onSaved }:
       onOpenChange={(open) => {
         if (!open && !saving) onClose();
       }}
-      title={person ? "编辑档案" : canManageGroup ? "新建人员档案" : "补建外部作者"}
+      title={person ? "编辑档案" : fixedKind === "student" ? "新建学生档案" : canManageGroup ? "新建人员档案" : "补建外部作者"}
       footer={
         <div className="lt-row">
           <Button variant="ghost" disabled={saving} onClick={onClose}>取消</Button>
@@ -159,7 +160,7 @@ export function PersonEditorDialog({ person, canManageGroup, onClose, onSaved }:
           <Form.Item label="姓名" required>
             <Input aria-label="姓名" required value={draft.name} onChange={(e) => put("name", e.target.value)} />
           </Form.Item>
-          {!person && canManageGroup && (
+          {!person && !fixedKind && canManageGroup && (
             <Form.Item label="类别" required>
               <Select options={PERSON_KINDS} value={draft.kind} onValueChange={(value) => put("kind", value as PersonKind)} />
             </Form.Item>

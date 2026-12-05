@@ -2,13 +2,11 @@ import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import {
   Bell,
-  DatabaseBackup,
   FlaskConical,
   KeyRound,
   Layers,
   LogOut,
   Presentation,
-  ScrollText,
   User,
 } from "lucide-react";
 import {
@@ -30,9 +28,9 @@ import { useSession } from "../features/auth/session";
 import { canBrowseTasks } from "../features/tasks/TaskFields";
 import { WikiBreadcrumb } from "./breadcrumbs";
 import { navigationRoutes } from "./navigation-routes";
-import { backupsPath, navigate, useRoute } from "../lib/navigation";
+import { navigate, useRoute } from "../lib/navigation";
 
-const { books, directions, evidence, meetings, meetingStats, people, projects, publications, tasks, venues, wiki } = navigationRoutes;
+const { audit, backups, books, directions, evidence, meetings, meetingStats, people, projects, publications, students, tasks, venues, wiki } = navigationRoutes;
 
 function useAutoExpand(active: boolean, defaultOpen = true) {
   const [expanded, setExpanded] = useState(defaultOpen || active);
@@ -130,30 +128,6 @@ export function AppShell({
               : []),
           ],
         },
-        ...(isAdmin
-          ? [
-              { type: "divider" as const, key: "div-admin" },
-              {
-                type: "group" as const,
-                key: "system-admin",
-                label: "系统管理",
-                children: [
-                  {
-                    key: "audit",
-                    label: "登录与操作日志",
-                    icon: <Icon icon={ScrollText} />,
-                    onSelect: () => navigate("/audit"),
-                  },
-                  {
-                    key: "backups",
-                    label: "备份与恢复",
-                    icon: <Icon icon={DatabaseBackup} />,
-                    onSelect: () => navigate(backupsPath),
-                  },
-                ],
-              },
-            ]
-          : []),
         { type: "divider", key: "div-logout" },
         {
           key: "logout",
@@ -284,11 +258,16 @@ export function AppShell({
               </NavGroup>
               <NavGroup label="团队成员">
                 <NavItem
-                  icon={people.icon}
-                  active={pathname === "/" || pathname.startsWith(people.href)}
-                  onClick={() => navigate(people.href)}
+                  icon={students.icon}
+                  active={
+                    pathname === "/"
+                    || pathname === students.href
+                    || pathname.startsWith(`${students.href}/`)
+                    || (!isAdmin && pathname.startsWith(`${people.href}/`))
+                  }
+                  onClick={() => navigate(students.href)}
                 >
-                  {people.label}
+                  {students.label}
                 </NavItem>
                 <NavItem
                   icon={directions.icon}
@@ -298,6 +277,31 @@ export function AppShell({
                   {directions.label}
                 </NavItem>
               </NavGroup>
+              {isAdmin && (
+                <NavGroup label="系统管理">
+                  <NavItem
+                    icon={people.icon}
+                    active={pathname === people.href || pathname.startsWith(`${people.href}/`)}
+                    onClick={() => navigate(people.href)}
+                  >
+                    {people.label}
+                  </NavItem>
+                  <NavItem
+                    icon={audit.icon}
+                    active={pathname === audit.href || pathname.startsWith(`${audit.href}/`)}
+                    onClick={() => navigate(audit.href)}
+                  >
+                    {audit.label}
+                  </NavItem>
+                  <NavItem
+                    icon={backups.icon}
+                    active={pathname === backups.href || pathname.startsWith(`${backups.href}/`)}
+                    onClick={() => navigate(backups.href)}
+                  >
+                    {backups.label}
+                  </NavItem>
+                </NavGroup>
+              )}
             </>
           )}
           {isDeparted && (

@@ -3,6 +3,6 @@ import { PeoplePage } from "../features/people/PeoplePage";
 import { navigationRoutes } from "../layout/navigation-routes";
 
 export const Route = createFileRoute("/people/")({
-  staticData: { title: navigationRoutes.people },
+  staticData: { access: "admin", title: navigationRoutes.people },
   component: PeoplePage,
 });

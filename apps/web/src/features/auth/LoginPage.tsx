@@ -34,7 +34,7 @@ export function LoginPage({ returnTo }: { returnTo?: string }) {
         } else if (next.access === "departed_read_only") {
           navigate("/profile", { replace: true });
         } else {
-          navigate(returnTo ?? "/people", { replace: true });
+          navigate(returnTo ?? "/students", { replace: true });
         }
       } else {
         setError(errorMessage(res.error, "登录失败"));

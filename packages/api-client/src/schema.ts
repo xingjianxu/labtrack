@@ -2530,7 +2530,7 @@ export interface components {
         /** Format: uuid */
         DirectionId: string;
         /** @enum {string} */
-        Degree: "bachelor" | "master" | "phd";
+        Degree: "bachelor" | "academic_master" | "professional_master" | "phd";
         Text: string;
         Month: string;
         /** @enum {string} */
@@ -6518,7 +6518,7 @@ export interface operations {
                  *       "version": 1,
                  *       "name": "林宁",
                  *       "studentNumber": "M26017",
-                 *       "degree": "master",
+                 *       "degree": "academic_master",
                  *       "enrollmentMonth": "2026-09",
                  *       "phone": "13900000017",
                  *       "homeAddress": "示例路17号"
