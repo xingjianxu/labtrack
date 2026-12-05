@@ -40,6 +40,10 @@ test("学生名册仅显示学生、固定展示 5 列并支持实时搜索过�
   const secondRow = rows.filter({ has: page.getByRole("link", { name: "在读学生 02" }) });
   await expect(secondRow).toContainText("学硕");
 
+  await degree.click();
+  await page.getByRole("option", { name: "专硕", exact: true }).click();
+  await expect(pagination).toContainText("共 6 条");
+
   await expect(advisor).toHaveAttribute("type", "button");
   await advisor.click();
   const otherAdvisor = page.getByRole("option", { name: /^Roster member 22/ });
@@ -50,12 +54,9 @@ test("学生名册仅显示学生、固定展示 5 列并支持实时搜索过�
   await advisor.hover();
   await advisor.locator("..").getByRole("button", { name: "清除选择" }).click();
   await expect(advisor).toHaveText("导师");
-  await expect(pagination).toContainText("共 13 条");
-  await expect(toolbar.getByRole("button", { name: "重置" })).toHaveCount(0);
-
-  await degree.click();
-  await page.getByRole("option", { name: "专硕", exact: true }).click();
   await expect(pagination).toContainText("共 6 条");
+  await expect(degree).toHaveText("专硕");
+
   const openDirection = toolbar.getByRole("button", { name: "展开选项" });
   await openDirection.click();
   await page.getByRole("option", { name: "人工智能", exact: true }).click();
