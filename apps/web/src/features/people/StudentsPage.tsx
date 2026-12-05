@@ -240,7 +240,6 @@ export function StudentsPage() {
                     label="导师"
                     placeholder="导师"
                     clearable
-                    searchable
                     options={advisors.map(({ id, name }) => ({ value: id, label: `${name} · ${id.slice(0, 8)}` }))}
                     value={filters.advisorId ?? null}
                     onValueChange={(value) => updateFilter("advisorId", value ?? undefined)}

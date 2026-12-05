@@ -33,6 +33,16 @@ test("学生名册仅显示学生、固定展示 5 列并支持实时搜索过�
   const secondRow = rows.filter({ has: page.getByRole("link", { name: "在读学生 02" }) });
   await expect(secondRow).toContainText("学硕");
 
+  const advisor = toolbar.getByRole("combobox", { name: "导师", exact: true });
+  await expect(advisor).toHaveAttribute("type", "button");
+  await advisor.click();
+  await page.getByRole("option", { name: /^Roster member 22 ·/ }).click();
+  await expect(table.getByText("没有符合筛选条件的学生")).toBeVisible();
+  await advisor.hover();
+  await advisor.locator("..").getByRole("button", { name: "清除选择" }).click();
+  await expect(pagination).toContainText("共 13 条");
+  await expect(toolbar.getByRole("button", { name: "重置" })).toHaveCount(0);
+
   await pagination.getByRole("button", { name: "下一页" }).click();
   await expect(pagination.getByRole("button", { name: "第2页" })).toHaveAttribute("aria-current", "page");
 
