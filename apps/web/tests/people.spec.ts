@@ -14,9 +14,10 @@ test("成员名册先筛选完整结果，再按所选页容量分页", async ({
   const toolbar = page.getByRole("group", { name: "成员筛选" });
   const search = toolbar.getByRole("textbox", { name: "按姓名筛选" });
 
-  await expect(rows).toHaveCount(20);
+  await expect(rows).toHaveCount(10);
   await pagination.getByRole("button", { name: "下一页" }).click();
-  await expect(rows).toHaveCount(4);
+  await expect(pagination.getByRole("button", { name: "第2页" })).toHaveAttribute("aria-current", "page");
+  await expect(rows).toHaveCount(10);
 
   await search.fill("  Roster member  ");
   await toolbar.getByRole("combobox", { name: "类别" }).click();
@@ -36,12 +37,9 @@ test("成员名册先筛选完整结果，再按所选页容量分页", async ({
   }
   await expect(pagination).toContainText("共 21 条");
   await expect(pagination.getByRole("button", { name: "第1页" })).toHaveAttribute("aria-current", "page");
-  await expect(rows).toHaveCount(20);
+  await expect(rows).toHaveCount(10);
   await expect(table.getByRole("link", { name: "Roster member 01" })).toBeVisible();
 
-  await pagination.getByRole("combobox", { name: "每页条数" }).click();
-  await page.getByRole("option", { name: "10 条/页", exact: true }).click();
-  await expect(rows).toHaveCount(10);
   await pagination.getByRole("button", { name: "第3页" }).click();
   await expect(rows).toHaveCount(1);
   await expect(table.getByRole("link", { name: "Roster member 21" })).toBeVisible();
@@ -53,11 +51,16 @@ test("成员名册先筛选完整结果，再按所选页容量分页", async ({
   await expect(rows).toHaveCount(10);
   await expect(search).toHaveValue("");
 
+  await pagination.getByRole("combobox", { name: "每页条数" }).click();
+  await page.getByRole("option", { name: "20 条/页", exact: true }).click();
+  await expect(rows).toHaveCount(20);
+
   await search.fill("没有匹配的成员");
   await toolbar.getByRole("button", { name: "筛选", exact: true }).click();
   await expect(table.getByText("没有符合筛选条件的成员")).toBeVisible();
   await reset.click();
   await expect(pagination).toContainText("共 24 条");
+  await expect(rows).toHaveCount(20);
 });
 
 test("成员名册按当前查看者权限展示私密字段和账号操作", async ({ context, page }) => {
