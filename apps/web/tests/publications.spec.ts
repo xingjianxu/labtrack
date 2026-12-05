@@ -20,7 +20,10 @@ test("论文台账先搜索当前范围的完整结果，再分页展示", async
   const firstRow = page.getByRole("listitem").filter({
     has: page.getByRole("link", { name: "Ledger paper 01", exact: true }),
   });
-  await expect(firstRow).toContainText("测试学生、张导师");
+  const byline = firstRow.locator(".lt-publication-byline");
+  await expect(byline).toHaveText("BJT · 测试学生、张导师*");
+  await expect(byline.locator("sup")).toHaveText(["*"]);
+  await expect(byline.getByRole("img", { name: "通讯作者" })).toBeVisible();
   await expect(firstRow).toContainText("2026-01");
   await expect(firstRow).toContainText("已录用");
 
@@ -41,7 +44,9 @@ test("论文台账先搜索当前范围的完整结果，再分页展示", async
   await nextPage.click();
   await scope.click();
   await page.getByRole("option", { name: "草稿", exact: true }).click();
-  await expect(page.getByRole("link", { name: "Ledger advisor draft" })).toBeVisible();
+  const advisorDraft = page.getByRole("listitem").filter({ hasText: "Ledger advisor draft" });
+  await expect(advisorDraft.locator(".lt-publication-byline")).toHaveText("张导师*、测试学生*");
+  await expect(advisorDraft.locator("sup")).toHaveText(["*", "*"]);
   await expect(rows).toHaveCount(0);
   await scope.click();
   await page.getByRole("option", { name: "已撤下", exact: true }).click();

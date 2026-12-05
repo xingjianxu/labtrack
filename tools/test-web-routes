@@ -5,8 +5,10 @@ from pathlib import Path
 import runpy
 import subprocess
 
+from host_db import query
+
 meetings = runpy.run_path(str(Path(__file__).with_name("test-meetings")))
-_, origin = meetings["lease_config"]()
+db, origin = meetings["lease_config"]()
 binary = Path("bin/labtrack-server").resolve(strict=True)
 
 with meetings["running"](binary, origin):
@@ -74,6 +76,7 @@ with meetings["running"](binary, origin):
             status=201,
         )
     journal = admin.request("POST", "venues", {"kind": "journal", "name": "浏览器测试期刊"}, status=201)
+    query(db, f"UPDATE labtrack.venue SET abbreviation='BJT' WHERE id='{journal['id']}'")
     paper = {
         "authors": [
             {"personId": student_person["id"], "corresponding": False},
@@ -99,7 +102,11 @@ with meetings["running"](binary, origin):
     admin.request(
         "POST", "publications", paper | {
             "title": "Ledger advisor draft",
-            "authors": [{"personId": advisor_person["id"], "corresponding": True}],
+            "venue": None,
+            "authors": [
+                {"personId": advisor_person["id"], "corresponding": True},
+                {"personId": student_person["id"], "corresponding": True},
+            ],
         }, status=201,
     )
     draft = admin.request("POST", "publications", paper | {"title": "Ledger withdrawn paper"}, status=201)

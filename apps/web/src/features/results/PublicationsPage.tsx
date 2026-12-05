@@ -183,11 +183,15 @@ export function PublicationsPage() {
               <Link href={`/publications/${paper.id}`}>
                 <Text strong>{paper.title}</Text>
               </Link>
-              {paper.authors.length > 0 && (
-                <Text muted className="lt-publication-authors">
-                  {paper.authors.map((author) => author.name).join("、")}
-                </Text>
-              )}
+              <Text muted className="lt-publication-byline">
+                {paper.venueLabel && `${paper.venueLabel} · `}
+                {paper.authors.map((author, index) => (
+                  <span key={author.personId}>
+                    {index > 0 && "、"}{author.name}
+                    {author.corresponding && <sup role="img" aria-label="通讯作者" title="通讯作者">*</sup>}
+                  </span>
+                ))}
+              </Text>
             </div>
             <div className="lt-publication-meta">
               {paper.publicationMonth && (
