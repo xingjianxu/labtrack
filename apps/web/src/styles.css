@@ -77,7 +77,16 @@ body,
   min-inline-size: 0;
 }
 
-.lt-publication-authors,
+.lt-publication-byline {
+  overflow-wrap: anywhere;
+}
+
+/* Keep the superscript with the last character of a wrapped author name. */
+.lt-publication-byline sup::before {
+  content: "\2060";
+}
+
+.lt-publication-byline,
 .lt-publication-meta {
   font-size: 0.875em;
 }

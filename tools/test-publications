@@ -59,7 +59,8 @@ def exercise(binary, db, origin):
             "POST", path + "/status", {"version": version, "action": op}, status=status
         )
 
-    assert first.request("GET", "publications?view=drafts")[0]["id"] == pid
+    listed_draft, = first.request("GET", "publications?view=drafts")
+    assert listed_draft["id"] == pid and listed_draft["venueLabel"] is None
     assert not first.request("GET", "publications")
     other.request("GET", path, status=404)
     change(first, "accept", 1, 422)
@@ -69,6 +70,7 @@ def exercise(binary, db, origin):
         "POST", f"venues/{conference['id']}/editions", {"name": "首届", "year": 2026}, status=201
     )
     journal = admin.request("POST", "venues", {"kind": "journal", "name": "期刊"}, status=201)
+    query(db, f"UPDATE labtrack.venue SET abbreviation='  CONF  ' WHERE id='{conference['id']}'")
     draft.update(
         venue={"kind": "edition", "id": edition["id"]},
         authors=[author(first_person, False), author(second, True), author(ext, True)],
@@ -83,6 +85,7 @@ def exercise(binary, db, origin):
     first.request("PUT", path, draft | {"version": 2, "authors": draft["authors"] * 2}, status=422)
     evidence_query = f"SELECT person_id FROM labtrack.published_publication_author WHERE publication_id='{pid}' ORDER BY position"
     accepted = change(first, "accept", 2)
+    assert reader.request("GET", "publications")[0]["venueLabel"] == "CONF"
     assert query(db, evidence_query) == ""
     assert accepted["status"] == "accepted" and [p["id"] for p in accepted["projects"]] == [
         project["id"]
@@ -154,6 +157,7 @@ def exercise(binary, db, origin):
         status=201,
     )
     admin.request("DELETE", f"venues/{journal['id']}?version=1", status=409)
+    assert another["venueLabel"] == journal["name"]
     another_path = "publications/" + another["id"]
     secretary.request("DELETE", another_path + "?version=1", status=403)
     assert (

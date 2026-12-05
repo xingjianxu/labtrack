@@ -51,15 +51,20 @@ struct Summary {
     title: String,
     status: String,
     publication_month: Option<String>,
+    venue_label: Option<String>,
     #[sqlx(json)]
     authors: Vec<Author>,
 }
 
 const SUMMARY: &str = "p.id,p.title,p.status,p.publication_month,
+    coalesce(nullif(btrim(v.abbreviation, E' \t\n\r'), ''), v.name) AS venue_label,
     (SELECT jsonb_agg(jsonb_build_object('personId',a.person_id,'name',person.name,'kind',person.kind,
         'corresponding',a.corresponding) ORDER BY a.position)
      FROM labtrack.publication_author a JOIN labtrack.person ON person.id=a.person_id
-     WHERE a.publication_id=p.id) authors FROM labtrack.publication p";
+     WHERE a.publication_id=p.id) authors
+    FROM labtrack.publication p
+    LEFT JOIN labtrack.conference_edition e ON e.id=p.edition_id
+    LEFT JOIN labtrack.venue v ON v.id=coalesce(p.journal_id,e.conference_id)";
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
