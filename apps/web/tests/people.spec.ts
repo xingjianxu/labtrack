@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 
 test.use({ launchOptions: { executablePath: process.env.LABTRACK_CHROMIUM } });
 
-test("学生名册仅显示学生、默认显示在读学生与指定列，区分专硕与学硕", async ({ context, page }) => {
+test("学生名册仅显示学生、固定展示 5 列并支持实时搜索过滤（无筛选按钮和显示列控制）", async ({ context, page }) => {
   const origin = process.env.LABTRACK_PUBLIC_URL!;
   await context.addCookies([{ name: "labtrack_session", value: process.env.LABTRACK_STUDENT_SESSION!, url: origin }]);
   await page.goto(new URL("/students", origin).href);
@@ -16,6 +16,9 @@ test("学生名册仅显示学生、默认显示在读学生与指定列，区�
   await expect(pagination).toContainText("共 13 条");
   await expect(rows).toHaveCount(10);
   await expect(table.getByRole("columnheader")).toHaveText(["姓名", "导师", "研究方向", "学位", "入学年份"]);
+  await expect(toolbar.getByRole("button", { name: "筛选" })).toHaveCount(0);
+  await expect(toolbar.getByRole("button", { name: "显示列" })).toHaveCount(0);
+  await expect(toolbar.getByRole("button", { name: "重置" })).toHaveCount(0);
   await expect(table.getByText("毕业学生")).toHaveCount(0);
   await expect(table.getByText("Roster member 01")).toHaveCount(0);
   await expect(table.getByText("硕士", { exact: true })).toHaveCount(0);
@@ -30,10 +33,13 @@ test("学生名册仅显示学生、默认显示在读学生与指定列，区�
   const secondRow = rows.filter({ has: page.getByRole("link", { name: "在读学生 02" }) });
   await expect(secondRow).toContainText("学硕");
 
+  await pagination.getByRole("button", { name: "下一页" }).click();
+  await expect(pagination.getByRole("button", { name: "第2页" })).toHaveAttribute("aria-current", "page");
+
   await toolbar.getByRole("combobox", { name: "在读状态" }).click();
   await page.getByRole("option", { name: "已毕业 / 离组", exact: true }).click();
-  await toolbar.getByRole("button", { name: "筛选", exact: true }).click();
   await expect(pagination).toContainText("共 1 条");
+  await expect(pagination.getByRole("button", { name: "第1页" })).toHaveAttribute("aria-current", "page");
   await expect(table.getByRole("link", { name: "毕业学生" })).toBeVisible();
   await expect(rows.first()).toContainText("专硕");
   await expect(rows.first()).toContainText("2023");
@@ -41,16 +47,26 @@ test("学生名册仅显示学生、默认显示在读学生与指定列，区�
   await toolbar.getByRole("button", { name: "重置", exact: true }).click();
   await expect(pagination).toContainText("共 13 条");
   await expect(rows).toHaveCount(10);
+  await expect(toolbar.getByRole("button", { name: "重置" })).toHaveCount(0);
+
+  await pagination.getByRole("button", { name: "下一页" }).click();
+  await expect(pagination.getByRole("button", { name: "第2页" })).toHaveAttribute("aria-current", "page");
 
   await search.fill("测试学生");
-  await search.press("Enter");
+  await expect(pagination).toContainText("共 1 条");
+  await expect(pagination.getByRole("button", { name: "第1页" })).toHaveAttribute("aria-current", "page");
   await expect(table.getByRole("link", { name: "测试学生" })).toBeVisible();
+  await expect(table.getByRole("columnheader")).toHaveText(["姓名", "导师", "研究方向", "学位", "入学年份"]);
   await expect(table.getByRole("columnheader", { name: "登录邮箱" })).toHaveCount(0);
-  await toolbar.getByRole("button", { name: "显示列", exact: true }).click();
-  await page.getByRole("menuitemcheckbox", { name: "登录邮箱", exact: true }).click();
-  await expect(table.getByRole("columnheader", { name: "登录邮箱" })).toBeVisible();
-  await expect(table.getByText("student-route@example.test")).toBeVisible();
   await expect(table.getByRole("columnheader", { name: "账号与角色" })).toHaveCount(0);
+
+  await search.fill("不存在的学生");
+  await expect(table.getByText("没有符合筛选条件的学生")).toBeVisible();
+
+  await toolbar.getByRole("button", { name: "清除内容" }).click();
+  await expect(pagination).toContainText("共 13 条");
+  await expect(rows).toHaveCount(10);
+  await expect(toolbar.getByRole("button", { name: "重置" })).toHaveCount(0);
 });
 
 test("系统管理中的成员名册先筛选完整结果，再按所选页容量分页", async ({ context, page }) => {
