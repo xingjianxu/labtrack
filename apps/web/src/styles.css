@@ -57,10 +57,20 @@ body,
 }
 
 .lt-meetings-layout {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr));
+  display: flex;
+  flex-wrap: wrap;
   align-items: start;
   gap: 16px;
+}
+
+.lt-meeting-list {
+  flex: 1 1 26rem;
+  min-inline-size: 0;
+}
+
+.lt-meeting-calendar {
+  /* Match the container width in mtone's compact Calendar example. */
+  flex: 0 1 420px;
 }
 
 /* Month navigation moves the Calendar cursor independently of the list filter. */

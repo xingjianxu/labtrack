@@ -204,6 +204,7 @@ export function MeetingsPage() {
         />
         <Calendar
           className="lt-meeting-calendar"
+          fullscreen={false}
           role="region"
           aria-label="组会日历"
           onSelect={(date, { source }) => {
