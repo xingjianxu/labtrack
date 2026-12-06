@@ -5,13 +5,19 @@ import { api, errorCode, errorMessage, KIND_LABELS, originHeader } from "../../l
 import { listContributorCandidates } from "../people/queries";
 
 type Book = components["schemas"]["Book"];
+type BookKind = Book["kind"];
 type Contributor = components["schemas"]["ContributorCandidate"];
 type BookInput = operations["createBook"]["requestBody"]["content"]["application/json"];
 
-const kinds = [
-  { value: "book", label: "著作" },
-  { value: "textbook", label: "教材" },
-] as const;
+export const bookKindLabels: Record<BookKind, string> = {
+  monograph: "专著",
+  textbook: "教材",
+};
+
+export const bookKindOptions: readonly { value: BookKind; label: string }[] = [
+  { value: "monograph", label: bookKindLabels.monograph },
+  { value: "textbook", label: bookKindLabels.textbook },
+];
 
 export function BookDialog({ book, close, saved, refresh }: {
   book?: Book;
@@ -21,7 +27,7 @@ export function BookDialog({ book, close, saved, refresh }: {
 }) {
   const formId = useId();
   const toast = useToast();
-  const [kind, setKind] = useState<Book["kind"]>(book?.kind ?? "book");
+  const [kind, setKind] = useState<BookKind>(book?.kind ?? "monograph");
   const [title, setTitle] = useState(book?.title ?? "");
   const [publisher, setPublisher] = useState(book?.publisher ?? "");
   const [publicationMonth, setPublicationMonth] = useState(book?.publicationMonth ?? "");
@@ -132,8 +138,8 @@ export function BookDialog({ book, close, saved, refresh }: {
         </Form.Item>
         <div className="lt-form-grid">
           <Form.Item label="类型" required>
-            <Select label="类型" required value={kind} options={[...kinds]} onValueChange={(value) => {
-              if (value === "book" || value === "textbook") setKind(value);
+            <Select label="类型" required value={kind} options={[...bookKindOptions]} onValueChange={(value) => {
+              if (value === "monograph" || value === "textbook") setKind(value);
             }} />
           </Form.Item>
           <Form.Item label="出版年月">

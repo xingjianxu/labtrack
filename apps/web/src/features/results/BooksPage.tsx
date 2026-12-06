@@ -1,39 +1,70 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Alert, Button, Card, Empty, Form, Input, Link, PageLayout, PropertyItem, PropertyList, Spinner, Table } from "@bixlab/mtone";
+import {
+  Alert,
+  Button,
+  Card,
+  DataList,
+  Empty,
+  InlineList,
+  Link,
+  PageLayout,
+  PropertyItem,
+  PropertyList,
+  Select,
+  Spinner,
+  Table,
+  Tag,
+  Text,
+  Toolbar,
+} from "@bixlab/mtone";
 import type { components } from "@labtrack/api-client";
 import { api, errorMessage } from "../../lib/api";
 import { useSession } from "../auth/session";
 import { navigate } from "../../lib/navigation";
 import { canManageResults } from "./access";
-import { BookDialog } from "./BookDialog";
+import { BookDialog, bookKindLabels, bookKindOptions } from "./BookDialog";
 import { ResultMaterials } from "./ResultMaterials";
 import { bookPurposes } from "./material-purposes";
 import { useDetailBreadcrumb } from "../../layout/breadcrumbs";
 
 type Book = components["schemas"]["Book"];
+type BookKind = Book["kind"];
 
-function kindLabel(kind: Book["kind"]) {
-  return kind === "textbook" ? "教材" : "著作";
-}
+const SEARCH_DEBOUNCE_MS = 150;
+const SEARCH_LENGTH_LIMIT = 200;
+const bookKindTones = { monograph: undefined, textbook: "info" } as const;
 
-function BookTable({ authorId, query }: { authorId?: string; query?: string }) {
-  const [books, setBooks] = useState<Book[]>();
-  const [error, setError] = useState("");
+function useBooks({ authorId, kind, q }: { authorId?: string; kind?: BookKind; q?: string }) {
+  const [result, setResult] = useState<{
+    authorId?: string;
+    kind?: BookKind;
+    q?: string;
+    rows?: Book[];
+    error?: string;
+  }>();
 
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
-    setError("");
-    setBooks(undefined);
-    void api.GET("/api/books", { params: { query: { authorId, q: query || undefined } }, signal }).then((result) => {
-      if (signal.aborted) return;
-      if (result.data) setBooks(result.data);
-      else setError(errorMessage(result.error, "无法读取著作"));
-    }).catch(() => {
-      if (!signal.aborted) setError("无法读取著作");
-    });
+    setResult(undefined);
+    void api
+      .GET("/api/books", { params: { query: { authorId, kind, q } }, signal })
+      .then((response) => {
+        if (signal.aborted) return;
+        if (response.data) setResult({ authorId, kind, q, rows: response.data });
+        else setResult({ authorId, kind, q, error: errorMessage(response.error, "无法读取著作") });
+      })
+      .catch(() => {
+        if (!signal.aborted) setResult({ authorId, kind, q, error: "无法读取著作" });
+      });
     return () => controller.abort();
-  }, [authorId, query]);
+  }, [authorId, kind, q]);
+
+  return result && result.authorId === authorId && result.kind === kind && result.q === q ? result : undefined;
+}
+
+function BookTable({ authorId }: { authorId: string }) {
+  const { rows: books, error } = useBooks({ authorId }) ?? {};
 
   if (error) return <Alert title={error} tone="error" />;
   if (!books) return <Spinner label="加载著作" />;
@@ -46,7 +77,7 @@ function BookTable({ authorId, query }: { authorId?: string; query?: string }) {
           {books.map((book) => (
             <tr key={book.id}>
               <td><Link href={`/books/${book.id}`}>{book.title}</Link></td>
-              <td>{kindLabel(book.kind)}</td>
+              <td>{bookKindLabels[book.kind]}</td>
               <td>{book.authors.map(({ name }) => name).join("、")}</td>
               <td>{book.publisher}</td>
               <td>{book.publicationMonth ?? "—"}</td>
@@ -59,29 +90,98 @@ function BookTable({ authorId, query }: { authorId?: string; query?: string }) {
 }
 
 export function AuthoredBooks({ personId }: { personId: string }) {
-  return <Card title="著作与教材"><BookTable authorId={personId} /></Card>;
+  return <Card title="署名著作"><BookTable authorId={personId} /></Card>;
 }
 
 export function BooksPage() {
   const { session } = useSession();
+  const manager = canManageResults(session?.effective);
   const [search, setSearch] = useState("");
-  const [query, setQuery] = useState("");
+  const [query, setQuery] = useState<string>();
+  const [kind, setKind] = useState<BookKind>();
+  const [page, setPage] = useState(1);
   const [creating, setCreating] = useState(false);
+  const result = useBooks({ kind, q: query });
+  const hasFilters = Boolean(query || kind);
+
+  useEffect(() => {
+    const nextQuery = search.trim() || undefined;
+    if (nextQuery === query) return;
+    const commitSearch = () => {
+      setPage(1);
+      setQuery(nextQuery);
+    };
+    if (!nextQuery) {
+      commitSearch();
+      return;
+    }
+    const timer = window.setTimeout(commitSearch, SEARCH_DEBOUNCE_MS);
+    return () => window.clearTimeout(timer);
+  }, [search, query]);
 
   return (
-    <PageLayout title="著作台账" bordered={false}
-      actions={canManageResults(session?.effective) && (
-        <Button tone="accent" variant="solid" onClick={() => setCreating(true)}>登记著作</Button>
-      )}
-    >
-      <div className="lt-stack">
-        <Form className="lt-row" onSubmit={(event) => { event.preventDefault(); setQuery(search.trim()); }}>
-          <Input aria-label="题名或出版社" placeholder="题名或出版社" maxLength={200} value={search}
-            onChange={(event) => setSearch(event.target.value)} />
-          <Button variant="outline" type="submit">搜索</Button>
-        </Form>
-        <BookTable query={query} />
-      </div>
+    <PageLayout title="著作台账" bordered={false}>
+      <DataList
+        className="lt-book-ledger"
+        items={result?.rows ?? []}
+        getKey={(book) => book.id}
+        getLabel={(book) => book.title}
+        loading={!result}
+        empty={result?.error ? (
+          <Alert tone="error" title={result.error} />
+        ) : (
+          <Empty title={hasFilters ? "没有符合筛选条件的著作" : "暂无著作"} />
+        )}
+        search={{
+          value: search,
+          onChange: (value) => setSearch([...value].slice(0, SEARCH_LENGTH_LIMIT).join("")),
+        }}
+        pagination={result?.rows && { page, pageSize: 10, onPageChange: setPage }}
+        toolbar={
+          <Toolbar
+            aria-label="著作台账操作"
+            controlStyle="default"
+            search={<DataList.Search label="搜索题名或出版社" placeholder="搜索题名或出版社" />}
+            start={
+              <Select
+                label="著作类型"
+                placeholder="全部类型"
+                clearable
+                value={kind ?? null}
+                onValueChange={(value) => {
+                  setKind(value === "monograph" || value === "textbook" ? value : undefined);
+                  setPage(1);
+                }}
+                options={[...bookKindOptions]}
+              />
+            }
+            end={manager && (
+              <Button tone="accent" variant="solid" onClick={() => setCreating(true)}>
+                登记著作
+              </Button>
+            )}
+          />
+        }
+        renderItem={(book) => (
+          <DataList.Item
+            title={
+              <Link href={`/books/${book.id}`}>
+                <Text strong>{book.title}</Text>
+              </Link>
+            }
+            meta={
+              <InlineList>
+                <span>{book.authors.map(({ name }) => name).join("、")}</span>
+                <span>{book.publisher}</span>
+                {book.publicationMonth && (
+                  <time dateTime={book.publicationMonth}>{book.publicationMonth}</time>
+                )}
+              </InlineList>
+            }
+            trailing={<Tag tone={bookKindTones[book.kind]}>{bookKindLabels[book.kind]}</Tag>}
+          />
+        )}
+      />
       {creating && <BookDialog close={() => setCreating(false)} saved={({ id }) => navigate(`/books/${id}`)} />}
     </PageLayout>
   );
@@ -125,7 +225,7 @@ export function BookDetailPage({ bookId }: { bookId: string }) {
         <div className="lt-stack">
           <Card>
             <PropertyList>
-              <PropertyItem label="类型">{kindLabel(book.kind)}</PropertyItem>
+              <PropertyItem label="类型">{bookKindLabels[book.kind]}</PropertyItem>
               <PropertyItem label="出版社">{book.publisher}</PropertyItem>
               <PropertyItem label="出版年月">{book.publicationMonth ?? "—"}</PropertyItem>
               <PropertyItem label="署名作者">

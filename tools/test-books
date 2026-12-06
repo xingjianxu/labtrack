@@ -65,7 +65,7 @@ def register_books(binary, db, origin):
     pending.request("GET", "books", status=403, code="PROFILE_REQUIRED")
     reader.request("POST", "books", data, status=403)
     for changes in (
-        {"title": " \t\u3000"}, {"publisher": "X" * 201}, {"kind": "paper"}, {"version": 1},
+        {"title": " \t\u3000"}, {"publisher": "X" * 201}, {"kind": "paper"}, {"kind": "book"}, {"version": 1},
         {"authorIds": []}, {"authorIds": [writer["id"], writer["id"]]},
         {"authorIds": [writer["id"], str(uuid4())]}, {"publicationMonth": "2026-00"},
     ):
@@ -89,14 +89,18 @@ def register_books(binary, db, origin):
     assert reader.request("GET", "books?authorId=" + str(uuid4())) == []
     assert secretary.request("GET", "books?q=PRESS") == [summary(expected)]
     assert secretary.request("GET", "books?q=" + quote("研习")) == [summary(expected)]
+    assert secretary.request("GET", "books?kind=textbook") == [summary(expected)]
+    assert secretary.request("GET", "books?kind=monograph") == []
+    assert secretary.request("GET", "books?kind=textbook&q=PRESS") == [summary(expected)]
     assert secretary.request("GET", "books?q=" + quote("%")) == []
     secretary.request("GET", "books?authorId=invalid", status=422, code="INVALID_FIELDS")
+    secretary.request("GET", "books?kind=book", status=422, code="INVALID_FIELDS")
     secretary.request("GET", "books?q=" + "X" * 201, status=422, code="INVALID_FIELDS")
     secretary.request("GET", "books/" + str(uuid4()), status=404)
 
-    duplicate = data | {"kind": "book", "title": " LITERATURE 研习教材\n", "publisher": " lab press\t"}
+    duplicate = data | {"kind": "monograph", "title": " LITERATURE 研习教材\n", "publisher": " lab press\t"}
     secretary.request("POST", "books", duplicate, status=409, code="BOOK_EXISTS")
-    missing_month = data | {"publicationMonth": None, "authorIds": [teacher["id"]]}
+    missing_month = data | {"kind": "monograph", "publicationMonth": None, "authorIds": [teacher["id"]]}
     with ThreadPoolExecutor(max_workers=2) as pool:
         def create_without_month(client):
             result = client.request("POST", "books", missing_month, status=(201, 409))
@@ -105,6 +109,8 @@ def register_books(binary, db, origin):
     assert sorted(status for status, _ in results) == [201, 409]
     other = next(result for status, result in results if status == 201)
     assert next(result for status, result in results if status == 409)["code"] == "BOOK_EXISTS"
+    assert secretary.request("GET", "books?kind=monograph") == [summary(other)]
+    assert secretary.request("GET", "books?kind=textbook") == [summary(expected)]
     secretary.request("POST", "books", {key: value for key, value in duplicate.items() if key != "publicationMonth"},
                       status=409, code="BOOK_EXISTS")
     assert query(db, "SELECT count(*) FROM labtrack.book") == "2"
@@ -173,7 +179,7 @@ def archive_and_edit(db, path, data, book, other, people):
     del documents["first_page"]
 
     reordered = [data["authorIds"][index] for index in (1, 3, 2, 0)]
-    update = {"kind": "book", "publisher": "Lab Press", "authorIds": reordered, "version": 1}
+    update = {"kind": "monograph", "publisher": "Lab Press", "authorIds": reordered, "version": 1}
 
     def edit(job):
         client, title = job
@@ -181,11 +187,11 @@ def archive_and_edit(db, path, data, book, other, people):
         return client.status, result
 
     with ThreadPoolExecutor(max_workers=2) as pool:
-        results = list(pool.map(edit, ((advisor, "新版教材"), (secretary, "再版教材"))))
+        results = list(pool.map(edit, ((advisor, "新版专著"), (secretary, "再版专著"))))
     assert sorted(status for status, _ in results) == [200, 409]
     assert next(result for status, result in results if status == 409)["code"] == "STALE_VERSION"
     latest = next(result for status, result in results if status == 200)
-    assert latest["kind"] == "book" and latest["publicationMonth"] is None and latest["version"] == 2
+    assert latest["kind"] == "monograph" and latest["publicationMonth"] is None and latest["version"] == 2
     assert latest["id"] == book_id and [item["id"] for item in latest["authors"]] == reordered
     assert latest["materials"] == [documents[key][0] for key in purposes if key in documents]
     assert reader.request("GET", "books?authorId=" + reordered[-1]) == [summary(latest) | {"canManage": False}]

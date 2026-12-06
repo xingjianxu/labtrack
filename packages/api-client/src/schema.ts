@@ -1370,7 +1370,7 @@ export interface paths {
         get: operations["listBooks"];
         put?: never;
         /**
-         * 在组导师、秘书或管理员登记著作或教材
+         * 在组导师、秘书或管理员登记专著或教材
          * @description 作者列表至少一人且无重复，按提交次序保存；每位均须使用已存在的人员档案，允许外部作者。
          *     按去除首尾空白、不区分大小写的题名和出版社以及出版年月判断重复，空年月按同一值比较。重复时返回 409。
          */
@@ -2886,6 +2886,11 @@ export interface components {
             to: components["schemas"]["MeetingDate"] | null;
             members: components["schemas"]["MemberMeetingStats"][];
         };
+        /**
+         * @description 著作类型：专著（monograph）或教材（textbook）。
+         * @enum {string}
+         */
+        BookKind: "monograph" | "textbook";
         Author: {
             id: components["schemas"]["PersonId"];
             name: string;
@@ -2894,8 +2899,7 @@ export interface components {
         Book: {
             /** Format: uuid */
             id: string;
-            /** @enum {string} */
-            kind: "book" | "textbook";
+            kind: components["schemas"]["BookKind"];
             title: string;
             publisher: string;
             publicationMonth: components["schemas"]["Month"] | null;
@@ -7467,6 +7471,8 @@ export interface operations {
         parameters: {
             query?: {
                 authorId?: components["schemas"]["PersonId"];
+                /** @description 按著作类型筛选（专著或教材）。 */
+                kind?: components["schemas"]["BookKind"];
                 /** @description 按题名或出版社筛选。 */
                 q?: string;
             };
@@ -7518,8 +7524,7 @@ export interface operations {
                  *     }
                  */
                 "application/json": {
-                    /** @enum {string} */
-                    kind: "book" | "textbook";
+                    kind: components["schemas"]["BookKind"];
                     title: string;
                     publisher: string;
                     publicationMonth?: components["schemas"]["Month"] | null;
@@ -7584,8 +7589,7 @@ export interface operations {
                  *     }
                  */
                 "application/json": {
-                    /** @enum {string} */
-                    kind: "book" | "textbook";
+                    kind: components["schemas"]["BookKind"];
                     title: string;
                     publisher: string;
                     publicationMonth?: components["schemas"]["Month"] | null;

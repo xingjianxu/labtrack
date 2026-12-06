@@ -41,7 +41,7 @@ def confirm(client, preview, explicit=True, **kwargs):
 
 
 def add_book(admin, author, title, month):
-    return admin.request("POST", "books", {"title": title, "publisher": "观测出版社", "kind": "book",
+    return admin.request("POST", "books", {"title": title, "publisher": "观测出版社", "kind": "monograph",
                          "publicationMonth": month, "authorIds": [author]}, status=201)["id"]
 
 
