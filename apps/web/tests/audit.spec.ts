@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 
 test.use({ timezoneId: "UTC", launchOptions: { executablePath: process.env.LABTRACK_CHROMIUM } });
 
-test("管理员在日志表格内筛选、加载更早记录并看到查询反馈", async ({ context, page }) => {
+test("管理员在日志页筛选、前后翻页并看到查询反馈", async ({ context, page }) => {
   const origin = process.env.LABTRACK_PUBLIC_URL!;
   await context.addCookies([{ name: "labtrack_session", value: process.env.LABTRACK_BROWSER_SESSION!, url: origin }]);
   await page.goto(new URL("/audit", origin).href);
@@ -12,13 +12,19 @@ test("管理员在日志表格内筛选、加载更早记录并看到查询反�
   const toolbar = page.getByRole("group", { name: "日志筛选" });
   const query = toolbar.getByRole("button", { name: "查询" });
   const target = toolbar.getByRole("textbox", { name: "目标 ID" });
-  const more = page.getByRole("button", { name: "加载更多" });
+  const pagination = page.getByRole("navigation", { name: "分页" });
+  const previous = pagination.getByRole("button", { name: "上一页" });
+  const next = pagination.getByRole("button", { name: "下一页" });
+  const pageButton = (number: number) => pagination.getByRole("button", { name: `第${number}页` });
+  const firstRowTime = rows.first().getByRole("cell").first();
   const auditResponse = () => page.waitForResponse(
     (response) => new URL(response.url()).pathname === "/api/admin/audit",
   );
 
+  await expect(page.getByRole("heading", { name: "登录与操作日志", level: 1 })).toBeVisible();
   await expect(table.getByRole("columnheader")).toHaveText(["时间", "操作", "结果", "真实操作者", "有效操作者", "目标"]);
-  await expect(rows).toHaveCount(50);
+  await expect(rows).toHaveCount(20);
+  await expect(previous).toBeDisabled();
   await expect(toolbar).toBeVisible();
   await toolbar.getByRole("combobox", { name: "记录类别" }).click();
   await page.getByRole("option", { name: "登录", exact: true }).click();
@@ -28,33 +34,51 @@ test("管理员在日志表格内筛选、加载更早记录并看到查询反�
   await target.fill(targetId);
   const [filtered] = await Promise.all([auditResponse(), query.click()]);
   expect(Object.fromEntries(new URL(filtered.url()).searchParams)).toEqual({
-    kind: "login", result: "denied", targetId,
+    kind: "login", result: "denied", targetId, limit: "20",
   });
-  await expect(rows).toHaveCount(50);
   await expect(rows.first().getByRole("cell").last()).toHaveText(targetId);
-  const firstTime = await rows.first().getByRole("cell").first().innerText();
+  const firstTime = await firstRowTime.innerText();
   await target.fill("");
-  await more.click();
-  await expect(rows).toHaveCount(52);
-  await expect(rows.first().getByRole("cell").first()).toHaveText(firstTime);
-  await expect(more).toHaveCount(0);
+  const [second] = await Promise.all([auditResponse(), next.click()]);
+  const firstPage = await filtered.json();
+  expect(Object.fromEntries(new URL(second.url()).searchParams)).toEqual({
+    kind: "login", result: "denied", targetId, limit: "20", beforeId: firstPage.nextBeforeId,
+  });
+  await expect(pageButton(2)).toHaveAttribute("aria-current", "page");
+  await expect(rows).toHaveCount(20);
+  await expect(firstRowTime).not.toHaveText(firstTime);
+  const secondTime = await firstRowTime.innerText();
+  await next.click();
+  await expect(pageButton(3)).toHaveAttribute("aria-current", "page");
+  await expect(rows).toHaveCount(12);
+  await expect(next).toBeDisabled();
+  await previous.click();
+  await expect(pageButton(2)).toHaveAttribute("aria-current", "page");
+  await expect(firstRowTime).toHaveText(secondTime);
+  await expect(rows).toHaveCount(20);
 
-  await target.fill(targetId);
-  await query.click();
-  await expect(rows).toHaveCount(50);
   const desktop = page.viewportSize()!;
   await page.setViewportSize({ width: 320, height: 480 });
   await target.fill("无效");
   await query.evaluate((button) => button.scrollIntoView({ block: "center" }));
   await query.click();
   await expect(page.getByText("请核对填写的字段", { exact: true })).toBeInViewport();
+  await expect(pageButton(2)).toHaveAttribute("aria-current", "page");
+  await expect(firstRowTime).toHaveText(secondTime);
   await page.setViewportSize(desktop);
+
+  await target.fill(targetId);
+  await query.click();
+  await expect(pageButton(1)).toHaveAttribute("aria-current", "page");
+  await expect(firstRowTime).toHaveText(firstTime);
+  await expect(previous).toBeDisabled();
+  await expect(pageButton(3)).toHaveCount(0);
 
   await target.fill("00000000-0000-4000-8000-000000000179");
   await query.click();
   await expect(table.getByText("没有符合条件的日志")).toBeVisible();
   await expect(page.getByText("请核对填写的字段", { exact: true })).toHaveCount(0);
-  await expect(more).toHaveCount(0);
+  await expect(pagination).toHaveCount(0);
 
   await target.fill("");
   await toolbar.getByRole("combobox", { name: "结果", exact: true }).click();

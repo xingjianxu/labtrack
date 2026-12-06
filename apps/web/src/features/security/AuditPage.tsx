@@ -6,8 +6,8 @@ import {
   Empty,
   Form,
   Input,
+  PageLayout,
   Select,
-  Title,
   Toolbar,
   type DataTableColumn,
 } from "@bixlab/mtone";
@@ -15,36 +15,57 @@ import type { components, operations } from "@labtrack/api-client";
 import { api, errorMessage } from "../../lib/api";
 import { listPeople } from "../people/queries";
 
-type Filter = NonNullable<operations["listAuditEvents"]["parameters"]["query"]>;
+type AuditQuery = operations["listAuditEvents"];
+type Filter = Omit<NonNullable<AuditQuery["parameters"]["query"]>, "beforeId" | "limit">;
+type AuditPageResult = AuditQuery["responses"][200]["content"]["application/json"];
 type Event = components["schemas"]["Event"];
+const PAGE_SIZE = 20;
 
 export function AuditPage() {
   const [filter, setFilter] = React.useState<Filter>({});
-  const [applied, setApplied] = React.useState<Filter>({});
+  const [results, setResults] = React.useState<{
+    applied: Filter;
+    pages: AuditPageResult[];
+    page: number;
+  }>({ applied: {}, pages: [], page: 1 });
   const [people, setPeople] = React.useState<
     Array<{ value: string; label: string }>
   >([]);
-  const [items, setItems] = React.useState<Event[]>([]);
-  const [cursor, setCursor] = React.useState<string | null>(null);
   const [error, setError] = React.useState("");
   const [busy, setBusy] = React.useState(true);
-  async function search(query: Filter, append = false) {
+  const { applied, pages, page } = results;
+  const lastPage = pages.at(-1);
+
+  async function search(query: Filter, beforeId?: string) {
     setBusy(true);
     setError("");
     try {
-      const res = await api.GET("/api/admin/audit", { params: { query } });
+      const res = await api.GET("/api/admin/audit", {
+        params: { query: { ...query, beforeId, limit: PAGE_SIZE } },
+      });
       if (res.error) throw new Error(errorMessage(res.error));
-      setItems((old) =>
-        append ? [...old, ...res.data.items] : res.data.items,
+      setResults((previous) =>
+        beforeId
+          ? { applied: query, pages: [...previous.pages, res.data], page: previous.pages.length + 1 }
+          : { applied: query, pages: [res.data], page: 1 },
       );
-      setCursor(res.data.nextBeforeId);
-      if (!append) setApplied(query);
     } catch (err) {
       setError(err instanceof Error ? err.message : "查询失败");
     } finally {
       setBusy(false);
     }
   }
+
+  function changePage(nextPage: number) {
+    if (busy || nextPage === page) return;
+    if (nextPage <= pages.length) {
+      setError("");
+      setResults({ ...results, page: nextPage });
+    } else if (lastPage?.nextBeforeId) {
+      void search(applied, lastPage.nextBeforeId);
+    }
+  }
+
   React.useEffect(() => {
     void search({});
     void listPeople().then((res) => {
@@ -212,26 +233,27 @@ export function AuditPage() {
   );
 
   return (
-    <div className="lt-stack">
-      <Title level={2}>登录与操作日志</Title>
+    <PageLayout title="登录与操作日志" bordered={false}>
       <DataTable
         rowKey="id"
-        dataSource={items}
+        dataSource={pages[page - 1]?.items}
         columns={columns}
         scroll={{ x: "max-content" }}
         toolbar={toolbar}
-        pagination={false}
+        manual
+        pagination={lastPage && {
+          current: page,
+          pageSize: PAGE_SIZE,
+          // Allow one more page while the server supplies a cursor.
+          total: (pages.length - 1) * PAGE_SIZE + lastPage.items.length + Number(lastPage.nextBeforeId !== null),
+          showTotal: () => null,
+          hideOnSinglePage: true,
+          onPageChange: changePage,
+          disabled: busy,
+        }}
         loading={busy}
         empty={error ? "" : <Empty title="没有符合条件的日志" />}
-        footer={cursor ? () => (
-          <Button
-            disabled={busy}
-            onClick={() => void search({ ...applied, beforeId: cursor }, true)}
-          >
-            加载更多
-          </Button>
-        ) : undefined}
       />
-    </div>
+    </PageLayout>
   );
 }
