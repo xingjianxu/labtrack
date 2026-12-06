@@ -2,12 +2,14 @@ import * as React from "react";
 import {
   Alert,
   Button,
+  DataTable,
+  Empty,
   Form,
   Input,
   Select,
-  Table,
-  Text,
   Title,
+  Toolbar,
+  type DataTableColumn,
 } from "@bixlab/mtone";
 import type { components, operations } from "@labtrack/api-client";
 import { api, errorMessage } from "../../lib/api";
@@ -25,7 +27,7 @@ export function AuditPage() {
   const [items, setItems] = React.useState<Event[]>([]);
   const [cursor, setCursor] = React.useState<string | null>(null);
   const [error, setError] = React.useState("");
-  const [busy, setBusy] = React.useState(false);
+  const [busy, setBusy] = React.useState(true);
   async function search(query: Filter, append = false) {
     setBusy(true);
     setError("");
@@ -77,130 +79,158 @@ export function AuditPage() {
     assign_role: "授予角色",
     remove_role: "移除角色",
   };
+  const columns: DataTableColumn<Event>[] = [
+    {
+      key: "occurredAt",
+      title: "时间",
+      render: (_, event) => new Date(event.occurredAt).toLocaleString(),
+    },
+    {
+      key: "action",
+      title: "操作",
+      render: (_, event) => actions[event.action] ?? event.action,
+    },
+    {
+      key: "result",
+      title: "结果",
+      render: (_, event) => event.result === "success" ? "成功" : "拒绝",
+    },
+    {
+      key: "realAccountId",
+      title: "真实操作者",
+      render: (_, event) => display(event.realAccountId),
+    },
+    {
+      key: "effectiveAccountId",
+      title: "有效操作者",
+      render: (_, event) => display(event.effectiveAccountId),
+    },
+    {
+      key: "targetId",
+      title: "目标",
+      render: (_, event) => display(event.targetId),
+    },
+  ];
+
+  const toolbar = (
+    <Form
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (!busy) void search(filter);
+      }}
+    >
+      <Toolbar
+        aria-label="日志筛选"
+        start={
+          <>
+            <Form.Item label="记录类别">
+              <Select
+                clearable
+                value={filter.kind ?? null}
+                options={[
+                  { value: "login", label: "登录" },
+                  { value: "operation", label: "业务操作" },
+                ]}
+                onValueChange={(v) =>
+                  setFilter({ ...filter, kind: (v as Filter["kind"]) || undefined })
+                }
+              />
+            </Form.Item>
+            <Form.Item label="结果">
+              <Select
+                clearable
+                value={filter.result ?? null}
+                options={[
+                  { value: "success", label: "成功" },
+                  { value: "denied", label: "拒绝" },
+                ]}
+                onValueChange={(v) =>
+                  setFilter({
+                    ...filter,
+                    result: (v as Filter["result"]) || undefined,
+                  })
+                }
+              />
+            </Form.Item>
+            {(
+              [
+                ["realAccountId", "真实操作者"],
+                ["effectiveAccountId", "有效操作者"],
+              ] as const
+            ).map(([key, label]) => (
+              <Form.Item label={label} key={key}>
+                <Select
+                  clearable
+                  searchable
+                  value={filter[key] ?? null}
+                  options={people}
+                  onValueChange={(v) =>
+                    setFilter({ ...filter, [key]: v || undefined })
+                  }
+                />
+              </Form.Item>
+            ))}
+            <Form.Item label="目标 ID">
+              <Input
+                value={filter.targetId ?? ""}
+                onChange={(e) =>
+                  setFilter({ ...filter, targetId: e.target.value || undefined })
+                }
+              />
+            </Form.Item>
+            {(
+              [
+                ["from", "开始时间"],
+                ["until", "截止时间"],
+              ] as const
+            ).map(([key, label]) => (
+              <Form.Item label={label} key={key}>
+                <Input
+                  type="datetime-local"
+                  onChange={(e) =>
+                    setFilter({
+                      ...filter,
+                      [key]: e.target.value
+                        ? new Date(e.target.value).toISOString()
+                        : undefined,
+                    })
+                  }
+                />
+              </Form.Item>
+            ))}
+          </>
+        }
+        end={
+          <Button type="submit" loading={busy} variant="solid" tone="accent">
+            查询
+          </Button>
+        }
+      />
+    </Form>
+  );
+
   return (
     <div className="lt-stack">
       <Title level={2}>登录与操作日志</Title>
-      <Form
-        className="lt-row"
-        onSubmit={(e) => {
-          e.preventDefault();
-          void search(filter);
-        }}
-      >
-        <Form.Item label="记录类别">
-          <Select
-            clearable
-            value={filter.kind}
-            options={[
-              { value: "login", label: "登录" },
-              { value: "operation", label: "业务操作" },
-            ]}
-            onValueChange={(v) =>
-              setFilter({ ...filter, kind: (v as Filter["kind"]) || undefined })
-            }
-          />
-        </Form.Item>
-        <Form.Item label="结果">
-          <Select
-            clearable
-            value={filter.result}
-            options={[
-              { value: "success", label: "成功" },
-              { value: "denied", label: "拒绝" },
-            ]}
-            onValueChange={(v) =>
-              setFilter({
-                ...filter,
-                result: (v as Filter["result"]) || undefined,
-              })
-            }
-          />
-        </Form.Item>
-        {(
-          [
-            ["realAccountId", "真实操作者"],
-            ["effectiveAccountId", "有效操作者"],
-          ] as const
-        ).map(([key, label]) => (
-          <Form.Item label={label} key={key}>
-            <Select
-              clearable
-              searchable
-              value={filter[key]}
-              options={people}
-              onValueChange={(v) =>
-                setFilter({ ...filter, [key]: v || undefined })
-              }
-            />
-          </Form.Item>
-        ))}
-        <Form.Item label="目标 ID">
-          <Input
-            value={filter.targetId ?? ""}
-            onChange={(e) =>
-              setFilter({ ...filter, targetId: e.target.value || undefined })
-            }
-          />
-        </Form.Item>
-        {(
-          [
-            ["from", "开始时间"],
-            ["until", "截止时间"],
-          ] as const
-        ).map(([key, label]) => (
-          <Form.Item label={label} key={key}>
-            <Input
-              type="datetime-local"
-              onChange={(e) =>
-                setFilter({
-                  ...filter,
-                  [key]: e.target.value
-                    ? new Date(e.target.value).toISOString()
-                    : undefined,
-                })
-              }
-            />
-          </Form.Item>
-        ))}
-        <Button type="submit" loading={busy}>
-          查询
-        </Button>
-      </Form>
       {error && <Alert tone="error" title={error} />}
-      <Table>
-        <thead>
-          <tr>
-            {["时间", "操作", "结果", "真实操作者", "有效操作者", "目标"].map(
-              (h) => (
-                <th key={h}>{h}</th>
-              ),
-            )}
-          </tr>
-        </thead>
-        <tbody>
-          {items.map((event) => (
-            <tr key={event.id}>
-              <td>{new Date(event.occurredAt).toLocaleString()}</td>
-              <td>{actions[event.action] ?? event.action}</td>
-              <td>{event.result === "success" ? "成功" : "拒绝"}</td>
-              <td>{display(event.realAccountId)}</td>
-              <td>{display(event.effectiveAccountId)}</td>
-              <td>{display(event.targetId)}</td>
-            </tr>
-          ))}
-        </tbody>
-      </Table>
-      {!busy && !error && !items.length && (
-        <Text muted>没有符合条件的日志</Text>
-      )}
-      {cursor && (
-        <Button
-          disabled={busy}
-          onClick={() => void search({ ...applied, beforeId: cursor }, true)}
-        >
-          加载更多
-        </Button>
-      )}
+      <DataTable
+        rowKey="id"
+        dataSource={items}
+        columns={columns}
+        scroll={{ x: "max-content" }}
+        toolbar={toolbar}
+        pagination={false}
+        loading={busy}
+        empty={error ? "" : <Empty title="没有符合条件的日志" />}
+        footer={cursor ? () => (
+          <Button
+            disabled={busy}
+            onClick={() => void search({ ...applied, beforeId: cursor }, true)}
+          >
+            加载更多
+          </Button>
+        ) : undefined}
+      />
     </div>
   );
 }
