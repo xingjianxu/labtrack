@@ -5,6 +5,7 @@ import {
   Card,
   DataList,
   Empty,
+  InlineList,
   Link,
   PageLayout,
   Popconfirm,
@@ -184,21 +185,27 @@ export function PublicationsPage() {
                 <Text strong>{paper.title}</Text>
               </Link>
               <Text muted className="lt-publication-byline">
-                {paper.venueLabel && `${paper.venueLabel} · `}
-                {paper.authors.map((author, index) => (
-                  <span key={author.personId}>
-                    {index > 0 && "、"}{author.name}
-                    {author.corresponding && <sup role="img" aria-label="通讯作者" title="通讯作者">*</sup>}
+                <InlineList>
+                  <span>
+                    {paper.authors.map((author, index) => (
+                      <span key={author.personId}>
+                        {index > 0 && "、"}{author.name}
+                        {author.corresponding && <sup role="img" aria-label="通讯作者" title="通讯作者">*</sup>}
+                      </span>
+                    ))}
                   </span>
-                ))}
+                  {paper.venueLabel && (
+                    <span className={paper.venueLabelIsAbbreviation ? "lt-publication-venue-abbreviation" : undefined}>
+                      {paper.venueLabel}
+                    </span>
+                  )}
+                  {paper.publicationMonth && (
+                    <span>发表时间 <time dateTime={paper.publicationMonth}>{paper.publicationMonth}</time></span>
+                  )}
+                </InlineList>
               </Text>
             </div>
-            <div className="lt-publication-meta">
-              {paper.publicationMonth && (
-                <Text muted><time dateTime={paper.publicationMonth}>{paper.publicationMonth}</time></Text>
-              )}
-              <Tag tone={statusTones[paper.status]}>{labels[paper.status]}</Tag>
-            </div>
+            <Tag tone={statusTones[paper.status]}>{labels[paper.status]}</Tag>
           </div>
         )}
       />

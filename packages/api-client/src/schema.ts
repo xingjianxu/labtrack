@@ -2920,6 +2920,8 @@ export interface components {
             publicationMonth: components["schemas"]["Month"] | null;
             /** @description 期刊或会议系列的简称，缺少简称时为全称，未选载体时为 null。 */
             venueLabel: string | null;
+            /** @description 载体显示名取自简称时为 true。 */
+            venueLabelIsAbbreviation: boolean;
             authors: components["schemas"]["PublicationAuthor"][];
         };
         PublicationAuthorInput: {
@@ -2950,6 +2952,8 @@ export interface components {
             publicationMonth: components["schemas"]["Month"] | null;
             /** @description 期刊或会议系列的简称，缺少简称时为全称，未选载体时为 null。 */
             venueLabel: string | null;
+            /** @description 载体显示名取自简称时为 true。 */
+            venueLabelIsAbbreviation: boolean;
             authors: components["schemas"]["PublicationAuthor"][];
             venue: components["schemas"]["PublicationVenue"] | null;
             /** @description 已选择载体时随可读论文返回名称，会议届次同时给出所属系列 ID 以再次编辑。无载体时省略。 */
@@ -3855,6 +3859,7 @@ export interface components {
                  *       "status": "accepted",
                  *       "publicationMonth": null,
                  *       "venueLabel": "LTC",
+                 *       "venueLabelIsAbbreviation": true,
                  *       "authors": [
                  *         {
                  *           "personId": "7e20680e-e8f4-4a08-a3ba-f3c4d318f721",
@@ -7671,6 +7676,7 @@ export interface operations {
                      *       "status": "draft",
                      *       "publicationMonth": null,
                      *       "venueLabel": null,
+                     *       "venueLabelIsAbbreviation": false,
                      *       "authors": [
                      *         {
                      *           "personId": "7e20680e-e8f4-4a08-a3ba-f3c4d318f721",

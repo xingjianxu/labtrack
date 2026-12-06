@@ -50,6 +50,7 @@
 | `LT-19` | <a id="publication-register"></a>[从署名草稿登记论文并撤下重复成果](36.md) | Feature | 开发 |
 | #158 | <a id="publication-datalist"></a>[论文台账采用 mtone DataList 工具栏与分页](158.md) | Feature | 开发 |
 | #160 | <a id="publication-byline"></a>[论文台账第二行展示刊物简称并标记通讯作者](160.md) | Feature | 开发 |
+| #164 | <a id="publication-inline-list"></a>[论文台账用 InlineList 展示作者、刊物与发表时间](164.md) | Feature | 开发 |
 | `LT-20` | <a id="book-register"></a>[归集著作教材及有序署名](34.md) | Feature | 开发 |
 | `LT-21` | <a id="evidence-output"></a>[成员或秘书核缺后导出个人科研佐证](39.md) | Feature | 开发 |
 
