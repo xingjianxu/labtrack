@@ -1,72 +1,153 @@
-import { useState } from "react";
-import { Alert, Button, Empty, Form, Input, PageLayout, Select, Spinner, Table, Text, Title } from "@bixlab/mtone";
+import { useEffect, useState } from "react";
+import {
+  Alert,
+  Button,
+  DataList,
+  Empty,
+  Link,
+  PageLayout,
+  Spinner,
+  Table,
+  Tabs,
+  Text,
+  Title,
+  Toolbar,
+} from "@bixlab/mtone";
 import { useSession } from "../auth/session";
 import { navigate } from "../../lib/navigation";
 import { ConferenceEditionSelect } from "./PublicationVenueSelect";
 import { canManageResults } from "./access";
 import { VenueDialog, type VenueChange } from "./VenueDialog";
-import { useVenueDetail, useVenueList, venueKindLabels, venueKindOptions, type VenueKind } from "./venues";
+import { useVenueDetail, useVenueList, venueKindLabels, type VenueKind } from "./venues";
 import { useDetailBreadcrumb } from "../../layout/breadcrumbs";
+
+const SEARCH_DEBOUNCE_MS = 150;
+const SEARCH_LENGTH_LIMIT = 200;
+
+function VenueTabList({
+  kind,
+  manager,
+  onCreate,
+}: {
+  kind: VenueKind;
+  manager: boolean;
+  onCreate: () => void;
+}) {
+  const [search, setSearch] = useState("");
+  const [query, setQuery] = useState<string>();
+  const [page, setPage] = useState(1);
+  const venues = useVenueList(kind, query);
+  const kindLabel = venueKindLabels[kind];
+
+  useEffect(() => {
+    const nextQuery = search.trim() || undefined;
+    if (nextQuery === query) return;
+    const commitSearch = () => {
+      setPage(1);
+      setQuery(nextQuery);
+    };
+    if (!nextQuery) {
+      commitSearch();
+      return;
+    }
+    const timer = window.setTimeout(commitSearch, SEARCH_DEBOUNCE_MS);
+    return () => window.clearTimeout(timer);
+  }, [search, query]);
+
+  return (
+    <DataList
+      className="lt-venue-list"
+      items={venues.data ?? []}
+      getKey={(venue) => venue.id}
+      getLabel={(venue) => venue.name}
+      loading={venues.loading}
+      empty={venues.error ? (
+        <Alert tone="error" title={venues.error} />
+      ) : (
+        <Empty title={query ? `没有符合搜索条件的${kindLabel}` : `暂无${kindLabel}`} />
+      )}
+      search={{
+        value: search,
+        onChange: (value) => setSearch([...value].slice(0, SEARCH_LENGTH_LIMIT).join("")),
+      }}
+      pagination={venues.data && { page, pageSize: 10, onPageChange: setPage }}
+      toolbar={
+        <Toolbar
+          aria-label={`${kindLabel}操作`}
+          controlStyle="default"
+          search={<DataList.Search label={`搜索${kindLabel}名称`} placeholder={`搜索${kindLabel}名称`} />}
+          end={manager && (
+            <Button tone="accent" variant="solid" onClick={onCreate}>
+              {`新建${kindLabel}`}
+            </Button>
+          )}
+        />
+      }
+      renderItem={(venue) => (
+        <DataList.Item
+          title={
+            <Link href={`/venues/${venue.id}`}>
+              <Text strong>{venue.name}</Text>
+            </Link>
+          }
+        />
+      )}
+    />
+  );
+}
 
 export function VenuesPage() {
   const { session } = useSession();
   const manager = canManageResults(session?.effective);
-  const [kind, setKind] = useState<VenueKind | null>(null);
-  const [search, setSearch] = useState("");
-  const [query, setQuery] = useState("");
-  const [creating, setCreating] = useState(false);
-  const venues = useVenueList(kind ?? undefined, query || undefined);
+  const [creatingKind, setCreatingKind] = useState<VenueKind | null>(null);
 
   return (
-    <PageLayout
-      title="发表载体"
-      bordered={false}
-      actions={manager && (
-        <Button tone="accent" variant="solid" onClick={() => setCreating(true)}>新建载体</Button>
-      )}
-    >
-      <div className="lt-stack">
-        <Form
-          className="lt-row"
-          onSubmit={(event) => { event.preventDefault(); setQuery(search.trim()); }}
-        >
-          <Select
-            label="类别"
-            value={kind}
-            options={venueKindOptions}
-            placeholder="全部类别"
-            clearable
-            onValueChange={(value) => setKind(value === "journal" || value === "conference" ? value : null)}
+    <>
+      <PageLayout
+        title="发表刊物"
+        bordered={false}
+        tabs={
+          <Tabs
+            label="发表刊物类别"
+            defaultValue="journal"
+            items={[
+              {
+                value: "journal",
+                label: "期刊",
+                content: (
+                  <VenueTabList
+                    kind="journal"
+                    manager={manager}
+                    onCreate={() => setCreatingKind("journal")}
+                  />
+                ),
+              },
+              {
+                value: "conference",
+                label: "会议",
+                content: (
+                  <VenueTabList
+                    kind="conference"
+                    manager={manager}
+                    onCreate={() => setCreatingKind("conference")}
+                  />
+                ),
+              },
+            ]}
           />
-          <Input aria-label="载体名称" placeholder="载体名称" value={search} onChange={(event) => setSearch(event.target.value)} />
-          <Button type="submit" variant="outline">搜索</Button>
-        </Form>
-        {venues.error ? <Alert tone="error" title={venues.error} /> : !venues.data ? (
-          <Spinner label="加载发表载体" />
-        ) : venues.data.length === 0 ? <Empty title="没有匹配的发表载体" /> : (
-          <div className="lt-table-wrap">
-            <Table highlightOnHover>
-              <thead><tr><th>名称</th><th>类别</th></tr></thead>
-              <tbody>
-                {venues.data.map((venue) => (
-                  <tr key={venue.id}>
-                    <td><Button variant="ghost" onClick={() => navigate(`/venues/${venue.id}`)}>{venue.name}</Button></td>
-                    <td>{venueKindLabels[venue.kind]}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </Table>
-          </div>
-        )}
-      </div>
-      {creating && (
+        }
+      />
+      {creatingKind && (
         <VenueDialog
-          change={{ type: "createVenue" }}
-          close={() => setCreating(false)}
-          saved={(id) => { setCreating(false); if (id) navigate(`/venues/${id}`); }}
+          change={{ type: "createVenue", kind: creatingKind }}
+          close={() => setCreatingKind(null)}
+          saved={(id) => {
+            setCreatingKind(null);
+            if (id) navigate(`/venues/${id}`);
+          }}
         />
       )}
-    </PageLayout>
+    </>
   );
 }
 
@@ -79,21 +160,26 @@ export function VenueDetailPage({ venueId }: { venueId: string }) {
   const { data: venue, error } = useVenueDetail(venueId, revision);
   const refresh = () => setRevision((value) => value + 1);
   useDetailBreadcrumb(venue?.name);
+  const kindLabel = venue ? venueKindLabels[venue.kind] : "刊物";
 
   return (
     <PageLayout
-      title={venue?.name ?? "发表载体"}
+      title={venue?.name ?? "发表刊物"}
       bordered={false}
       actions={manager && venue && (
         <>
-          <Button variant="outline" onClick={() => setChange({ type: "editVenue", venue })}>编辑载体</Button>
-          <Button variant="outline" tone="danger" onClick={() => setChange({ type: "deleteVenue", venue })}>删除载体</Button>
+          <Button variant="outline" onClick={() => setChange({ type: "editVenue", venue })}>
+            {`编辑${kindLabel}`}
+          </Button>
+          <Button variant="outline" tone="danger" onClick={() => setChange({ type: "deleteVenue", venue })}>
+            {`删除${kindLabel}`}
+          </Button>
         </>
       )}
     >
       <div className="lt-stack">
         {error ? <Alert tone="error" title={error} /> : !venue ? (
-          <Spinner label="加载发表载体" />
+          <Spinner label="加载发表刊物" />
         ) : (
           <>
             <Text muted>{venueKindLabels[venue.kind]}</Text>

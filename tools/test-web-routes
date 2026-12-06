@@ -80,6 +80,15 @@ with meetings["running"](binary, origin):
     full_name_journal = admin.request(
         "POST", "venues", {"kind": "journal", "name": "Journal of Browser Tests"}, status=201
     )
+    for index in range(1, 11):
+        admin.request("POST", "venues", {"kind": "journal", "name": f"Catalog journal {index:02}"}, status=201)
+    conference_alpha = admin.request(
+        "POST", "venues", {"kind": "conference", "name": "Catalog conference Alpha"}, status=201
+    )
+    admin.request(
+        "POST", f"venues/{conference_alpha['id']}/editions", {"name": "Annual", "year": 2026}, status=201
+    )
+    admin.request("POST", "venues", {"kind": "conference", "name": "Catalog conference Beta"}, status=201)
     paper = {
         "authors": [
             {"personId": student_person["id"], "corresponding": False},
@@ -124,6 +133,7 @@ with meetings["running"](binary, origin):
     subprocess.run(
         ["pnpm", "--filter", "@labtrack/web", "exec", "playwright", "test",
          "tests/navigation.spec.ts", "tests/wiki.spec.ts", "tests/people.spec.ts", "tests/publications.spec.ts",
+         "tests/venues.spec.ts",
          "--workers=1", "--reporter=list",
          "--output", str(Path(os.environ["LABTRACK_OUTPUT_DIR"]) / "browser-results")],
         env={

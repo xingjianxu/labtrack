@@ -1,0 +1,107 @@
+import { expect, test } from "@playwright/test";
+
+test.use({ launchOptions: { executablePath: process.env.LABTRACK_CHROMIUM } });
+
+test("发表刊物通过 PageLayout 标签页区分期刊和会议，并在带 Toolbar 的 DataList 中搜索与分页", async ({ context, page }) => {
+  const origin = process.env.LABTRACK_PUBLIC_URL!;
+  await context.addCookies([{ name: "labtrack_session", value: process.env.LABTRACK_BROWSER_SESSION!, url: origin }]);
+  await page.goto(origin);
+
+  const nav = page.getByRole("navigation", { name: "主导航" });
+  const trail = page.getByRole("navigation", { name: "面包屑导航" });
+  await expect(nav.getByText("发表刊物", { exact: true })).toBeVisible();
+  await expect(nav.getByText("发表载体", { exact: true })).toHaveCount(0);
+  await nav.getByText("发表刊物", { exact: true }).click();
+  await expect(page).toHaveURL(new URL("/venues", origin).href);
+  await expect(trail).toContainText("发表刊物");
+  await expect(page.getByRole("heading", { name: "发表刊物", exact: true })).toBeVisible();
+
+  const pageTabs = page.locator(".mt-page-layout-tabs");
+  const tablist = pageTabs.getByRole("tablist", { name: "发表刊物类别" });
+  const journalTab = tablist.getByRole("tab", { name: "期刊", exact: true });
+  const conferenceTab = tablist.getByRole("tab", { name: "会议", exact: true });
+  await expect(journalTab).toHaveAttribute("aria-selected", "true");
+  await expect(conferenceTab).toHaveAttribute("aria-selected", "false");
+
+  const journalPanel = pageTabs.getByRole("tabpanel", { name: "期刊" });
+  await expect(journalPanel.locator("table")).toHaveCount(0);
+  const journalToolbar = journalPanel.getByRole("group", { name: "期刊操作" });
+  const journalSearch = journalToolbar.getByRole("textbox", { name: "搜索期刊名称" });
+  const journalPagination = journalPanel.getByRole("navigation", { name: "分页" });
+  const journalRows = journalPanel.getByRole("listitem");
+
+  await expect(journalRows).toHaveCount(10);
+  await expect(journalPanel.getByRole("link", { name: "Catalog conference Alpha" })).toHaveCount(0);
+
+  await journalPagination.getByRole("button", { name: "下一页" }).click();
+  await expect(journalRows).toHaveCount(2);
+
+  await journalSearch.fill(" journal of browser ");
+  await expect(journalRows).toHaveCount(1);
+  await expect(journalPanel.getByRole("link", { name: "Journal of Browser Tests", exact: true })).toBeVisible();
+  await expect(journalPagination.getByRole("button", { name: "第1页" })).toHaveAttribute("aria-current", "page");
+
+  await journalSearch.fill("没有这个期刊");
+  await expect(journalPanel.getByText("没有符合搜索条件的期刊")).toBeVisible();
+
+  await journalToolbar.getByRole("button", { name: "清除内容" }).click();
+  await expect(journalRows).toHaveCount(10);
+
+  await conferenceTab.click();
+  await expect(conferenceTab).toHaveAttribute("aria-selected", "true");
+  const conferencePanel = pageTabs.getByRole("tabpanel", { name: "会议" });
+  await expect(conferencePanel.locator("table")).toHaveCount(0);
+  const conferenceToolbar = conferencePanel.getByRole("group", { name: "会议操作" });
+  const conferenceSearch = conferenceToolbar.getByRole("textbox", { name: "搜索会议名称" });
+
+  await expect(conferencePanel.getByRole("link", { name: "Catalog conference Alpha", exact: true })).toBeVisible();
+  await expect(conferencePanel.getByRole("link", { name: "Catalog conference Beta", exact: true })).toBeVisible();
+  await expect(conferencePanel.getByRole("link", { name: "Journal of Browser Tests" })).toHaveCount(0);
+
+  await conferenceSearch.fill("alpha");
+  await expect(conferencePanel.getByRole("listitem")).toHaveCount(1);
+  await conferencePanel.getByRole("link", { name: "Catalog conference Alpha", exact: true }).click();
+  await expect(page).toHaveURL(/\/venues\/[\w-]+$/);
+  await expect(page.getByRole("heading", { name: "Catalog conference Alpha", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "会议届次", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "编辑会议", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "删除会议", exact: true })).toBeVisible();
+  await expect(trail).toContainText("发表刊物");
+});
+
+test("管理员可在对应标签页新建期刊与会议，普通学生仅可查阅", async ({ context, page }) => {
+  const origin = process.env.LABTRACK_PUBLIC_URL!;
+  await context.addCookies([{ name: "labtrack_session", value: process.env.LABTRACK_BROWSER_SESSION!, url: origin }]);
+  await page.goto(new URL("/venues", origin).href);
+
+  const pageTabs = page.locator(".mt-page-layout-tabs");
+  const journalPanel = pageTabs.getByRole("tabpanel", { name: "期刊" });
+  await journalPanel.getByRole("button", { name: "新建期刊", exact: true }).click();
+  const journalDialog = page.getByRole("dialog", { name: "新建期刊" });
+  await expect(journalDialog).toBeVisible();
+  await journalDialog.getByRole("textbox", { name: "名称" }).fill("新建测试期刊");
+  await journalDialog.getByRole("button", { name: "保存", exact: true }).click();
+  await expect(page).toHaveURL(/\/venues\/[\w-]+$/);
+  await expect(page.getByRole("heading", { name: "新建测试期刊", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "编辑期刊", exact: true })).toBeVisible();
+
+  await page.goto(new URL("/venues", origin).href);
+  await pageTabs.getByRole("tab", { name: "会议", exact: true }).click();
+  const conferencePanel = pageTabs.getByRole("tabpanel", { name: "会议" });
+  await conferencePanel.getByRole("button", { name: "新建会议", exact: true }).click();
+  const conferenceDialog = page.getByRole("dialog", { name: "新建会议" });
+  await expect(conferenceDialog).toBeVisible();
+  await conferenceDialog.getByRole("textbox", { name: "名称" }).fill("新建测试会议");
+  await conferenceDialog.getByRole("button", { name: "保存", exact: true }).click();
+  await expect(page).toHaveURL(/\/venues\/[\w-]+$/);
+  await expect(page.getByRole("heading", { name: "新建测试会议", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "会议届次", exact: true })).toBeVisible();
+
+  await context.clearCookies();
+  await context.addCookies([{ name: "labtrack_session", value: process.env.LABTRACK_STUDENT_SESSION!, url: origin }]);
+  await page.goto(new URL("/venues", origin).href);
+  await expect(pageTabs.getByRole("tabpanel", { name: "期刊" }).getByRole("button", { name: "新建期刊" })).toHaveCount(0);
+  await pageTabs.getByRole("tab", { name: "会议", exact: true }).click();
+  await expect(pageTabs.getByRole("tabpanel", { name: "会议" }).getByRole("button", { name: "新建会议" })).toHaveCount(0);
+  await expect(pageTabs.getByRole("tabpanel", { name: "会议" }).getByRole("link", { name: "新建测试会议", exact: true })).toBeVisible();
+});

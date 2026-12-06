@@ -6,7 +6,7 @@ import { navigationRoutes } from "../layout/navigation-routes";
 export const Route = createFileRoute("/venues/$venueId")({
   caseSensitive: false,
   params: { parse: recordParams },
-  staticData: { title: "载体详情", parent: navigationRoutes.venues },
+  staticData: { title: "刊物详情", parent: navigationRoutes.venues },
   component: Page,
 });
 
