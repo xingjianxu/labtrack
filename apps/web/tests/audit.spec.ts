@@ -42,9 +42,13 @@ test("管理员在日志表格内筛选、加载更早记录并看到查询反�
   await target.fill(targetId);
   await query.click();
   await expect(rows).toHaveCount(50);
+  const desktop = page.viewportSize()!;
+  await page.setViewportSize({ width: 320, height: 480 });
   await target.fill("无效");
+  await query.evaluate((button) => button.scrollIntoView({ block: "center" }));
   await query.click();
-  await expect(page.getByText("请核对填写的字段", { exact: true })).toBeVisible();
+  await expect(page.getByText("请核对填写的字段", { exact: true })).toBeInViewport();
+  await page.setViewportSize(desktop);
 
   await target.fill("00000000-0000-4000-8000-000000000179");
   await query.click();

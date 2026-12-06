@@ -114,6 +114,7 @@ export function AuditPage() {
 
   const toolbar = (
     <Form
+      className="lt-stack lt-stack--sm"
       onSubmit={(event) => {
         event.preventDefault();
         if (!busy) void search(filter);
@@ -206,13 +207,13 @@ export function AuditPage() {
           </Button>
         }
       />
+      {error && <Alert tone="error" title={error} />}
     </Form>
   );
 
   return (
     <div className="lt-stack">
       <Title level={2}>登录与操作日志</Title>
-      {error && <Alert tone="error" title={error} />}
       <DataTable
         rowKey="id"
         dataSource={items}
