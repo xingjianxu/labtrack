@@ -43,8 +43,10 @@ def roster(binary, db, origin):
     advisor.request("GET", empty_path, status=404, code="NOT_FOUND")
 
     advisor.request("POST", "people", {"name": "旧学位拒绝", "kind": "student", "degree": "master"}, status=422, code="INVALID_FIELDS")
-    student = create(advisor, "同名成员", "student", degree="academic_master", studentNumber="M26008",
+    student = create(advisor, "同名成员", "student", nameEn="Ming Tong", degree="academic_master", studentNumber="M26008",
                      enrollmentMonth="2026-09", phone="13900002608", homeAddress="仅本人导师可见的测试住址")
+    assert student["nameEn"] == "Ming Tong"
+    advisor.request("POST", "people", {"name": "空英文名", "nameEn": "   ", "kind": "student"}, status=422, code="INVALID_FIELDS")
     student_client, _ = setup_account(admin, origin, student["id"], student["version"], "student@example.test")
     other = create(advisor, "另一学生", "student", degree="professional_master")
     other_client, _ = setup_account(admin, origin, other["id"], other["version"], "other@example.test", complete_student=True)
@@ -97,11 +99,17 @@ def roster(binary, db, origin):
     secretary.request("POST", "people", {"name": "无权建档", "kind": "student"}, status=403, code="FORBIDDEN")
     secretary.request("POST", "people", {"name": "无权字段", "kind": "external", "phone": "13900000001"},
                       status=403, code="FORBIDDEN")
-    external = create(secretary, student["name"], "external", affiliation="启明大学")
+    external = create(secretary, student["name"], "external", nameEn="Fang Liu", affiliation="启明大学")
+    assert external["nameEn"] == "Fang Liu"
     external_path = f"people/{external['id']}"
     secretary.request("PATCH", external_path, {"version": external["version"], "phone": "13900000001"},
                       status=403, code="FORBIDDEN")
-    external = secretary.request("PATCH", external_path, {"version": external["version"], "affiliation": "启明研究院"})
+    secretary.request("PATCH", student_path, {"version": transfer["version"], "nameEn": "Blocked Name"},
+                      status=403, code="FORBIDDEN")
+    external = secretary.request("PATCH", external_path, {"version": external["version"], "nameEn": "Lan Liu", "affiliation": "启明研究院"})
+    assert external["nameEn"] == "Lan Liu"
+    external = secretary.request("PATCH", external_path, {"version": external["version"], "nameEn": None})
+    assert "nameEn" not in external
     identity["check_clipped"](external)
     expected_external = {"id": external["id"], "name": student["name"], "kind": "external", "inGroup": False,
                          "affiliation": "启明研究院"}

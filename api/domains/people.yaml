@@ -23,9 +23,9 @@ people:
     operationId: createPerson
     summary: 导师或管理员建档，秘书可补建外部作者
     description: |
-      最小信息为姓名和类别。组内人员默认在组，外部合作者不在组。联系资料可暂缺。
+      最小信息为姓名和类别。组内人员默认在组，外部合作者不在组。联系资料和英文姓名可暂缺。
       只有学生档案可填写指导导师、研究方向、学号、学位和入学年月，均可暂缺。指导导师须为在组导师，方向须已存在。
-      仅外部合作者可填写署名单位；秘书仅可提交外部合作者的姓名、类别和署名单位。
+      仅外部合作者可填写署名单位；秘书仅可提交外部合作者的姓名、英文姓名、类别和署名单位。
     parameters:
       - {$ref: '../openapi.yaml#/components/parameters/Origin'}
     requestBody:
@@ -38,6 +38,7 @@ people:
             required: [name, kind]
             properties:
               name: {$ref: '#/schemas/Text'}
+              nameEn: {$ref: '#/schemas/Text'}
               kind: {$ref: '#/schemas/Kind'}
               advisorId: {$ref: '../openapi.yaml#/components/schemas/PersonId'}
               directionId: {$ref: './directions.yaml#/schemas/DirectionId'}
@@ -79,7 +80,7 @@ person:
     description: |
       省略的字段沿用原值。学号、学位、入学年月、指导导师和方向限学生档案。
       仅在组导师或管理员可修改指导导师及研究方向。用 null 解除对应关系，用非空 ID 分配在组导师或已有方向。
-      仅外部合作者可填写或清空署名单位；秘书仅可修改外部合作者的姓名和署名单位。
+      仅外部合作者可填写或清空署名单位；秘书仅可修改外部合作者的姓名、英文姓名和署名单位。
       普通学生尝试为自己分配导师或方向时返回 403，原归属保持不变。
     parameters:
       - {$ref: '../openapi.yaml#/components/parameters/Origin'}
@@ -95,6 +96,7 @@ person:
             properties:
               version: {$ref: '../openapi.yaml#/components/schemas/Revision'}
               name: {$ref: '#/schemas/Text'}
+              nameEn: {oneOf: [{$ref: '#/schemas/Text'}, {type: 'null'}]}
               advisorId:
                 description: |
                   待审题目的处理权限、待办及通知接收人随指导关系在同一事务变更。
@@ -303,6 +305,9 @@ schemas:
       id: {$ref: '../openapi.yaml#/components/schemas/PersonId'}
       version: {$ref: '../openapi.yaml#/components/schemas/Revision'}
       name: {type: string}
+      nameEn:
+        $ref: '#/schemas/Text'
+        description: 英文姓名，公开字段，有值时返回。
       kind: {$ref: '#/schemas/Kind'}
       inGroup: {type: boolean}
       advisorId: {type: [string, 'null'], format: uuid}

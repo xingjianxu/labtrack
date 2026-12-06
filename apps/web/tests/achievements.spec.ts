@@ -36,18 +36,51 @@ test("登录成员可访问他人个人学术成果主页，通过 RadioGroup �
   const paperFirstOrCorr = paperGroup.getByRole("radio", { name: "第一或通讯" });
   const paperAll = paperGroup.getByRole("radio", { name: "所有参与" });
   await expect(paperFirstOrCorr).toHaveAttribute("aria-checked", "true");
-  await expect(paperList.locator("> li.mt-native-list-item")).toHaveCount(2);
-  await expect(paperList.getByRole("link", { name: "Advisor First Paper", exact: true })).toBeVisible();
-  await expect(paperList.getByRole("link", { name: "Advisor Corresponding Paper", exact: true })).toBeVisible();
+  const paperItems = paperList.locator("> li.mt-native-list-item");
+  await expect(paperItems).toHaveCount(2);
+
+  // Paper items have no divider border and do not show status tags (已发表 / 已录用).
+  await expect(paperItems.nth(1)).toHaveCSS("border-top-width", "0px");
+  await expect(paperList.getByText("已发表")).toHaveCount(0);
+  await expect(paperList.getByText("已录用")).toHaveCount(0);
+
+  // First item: English journal paper in APA 7 with English Surname, F. names and italicized venue & volume.
+  const firstPaper = paperItems.nth(0);
+  await expect(firstPaper).toHaveText(
+    "Zhang, W., & Liu, F. (2026). Advisor First Paper. Journal of LabTrack, 12(2), 311. https://doi.org/10.3390/test12020311",
+  );
+  await expect(firstPaper.getByRole("link", { name: "Advisor First Paper", exact: true })).toBeVisible();
+  await expect(firstPaper.locator("strong")).toHaveText(["Zhang, W."]);
+  await expect(firstPaper.locator("em")).toHaveText(["Journal of LabTrack", "12"]);
+  await expect(firstPaper.getByRole("link", { name: "https://doi.org/10.3390/test12020311", exact: true })).toHaveAttribute(
+    "href",
+    "https://doi.org/10.3390/test12020311",
+  );
+
+  // Second item: Chinese journal paper (accepted) in APA 7 with Chinese names joined by comma, no status tag.
+  const secondPaper = paperItems.nth(1);
+  await expect(secondPaper).toHaveText(
+    "王同学, 张导师*. (2026). 中文通讯作者论文. 计算机应用研究, 39(6), 1622–1632. https://doi.org/10.19734/test.2026.06",
+  );
+  await expect(secondPaper.getByRole("link", { name: "中文通讯作者论文", exact: true })).toBeVisible();
+  await expect(secondPaper.locator("strong")).toHaveText(["张导师"]);
+  await expect(secondPaper.locator("sup")).toHaveText(["*"]);
+  await expect(secondPaper.locator("em")).toHaveText(["计算机应用研究", "39"]);
+
   await expect(paperList.getByText("Advisor Coauthor Only Paper")).toHaveCount(0);
   await expect(paperList.getByText("Advisor Draft Paper")).toHaveCount(0);
   await expect(paperList.getByText("Advisor Withdrawn Paper")).toHaveCount(0);
 
-  // Switch papers to 所有参与 -> includes coauthor-only, still excludes draft & withdrawn.
+  // Switch papers to 所有参与 -> includes coauthor-only English conference paper, still excludes draft & withdrawn.
   await paperAll.click();
   await expect(paperAll).toHaveAttribute("aria-checked", "true");
-  await expect(paperList.locator("> li.mt-native-list-item")).toHaveCount(3);
-  await expect(paperList.getByRole("link", { name: "Advisor Coauthor Only Paper", exact: true })).toBeVisible();
+  await expect(paperItems).toHaveCount(3);
+  const thirdPaper = paperItems.nth(2);
+  await expect(thirdPaper).toHaveText(
+    "Chen, L., Zhang, W., & Li, H.* (2026). Advisor Coauthor Only Paper. In International Conference on Intelligent Computing (pp. 65–76). Singapore: Springer Nature Singapore. https://doi.org/10.1007/test-65",
+  );
+  await expect(thirdPaper.getByRole("link", { name: "Advisor Coauthor Only Paper", exact: true })).toBeVisible();
+  await expect(thirdPaper.locator("em")).toHaveText(["International Conference on Intelligent Computing"]);
   await expect(paperList.getByText("Advisor Draft Paper")).toHaveCount(0);
   await expect(paperList.getByText("Advisor Withdrawn Paper")).toHaveCount(0);
 

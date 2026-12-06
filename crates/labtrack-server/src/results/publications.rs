@@ -126,6 +126,11 @@ struct Record {
     journal_id: Option<Uuid>,
     edition_id: Option<Uuid>,
     publication_month: Option<String>,
+    language: Option<String>,
+    volume: Option<String>,
+    issue: Option<String>,
+    pages: Option<String>,
+    doi: Option<String>,
     version: i64,
     first_author: Uuid,
     signed: bool,
@@ -147,7 +152,13 @@ impl Record {
         .fetch_optional(&mut *db)
         .await?
         .ok_or_else(ApiError::missing)?;
-        Ok(sqlx::query_as("SELECT p.status,p.withdrawn_from,p.journal_id,p.edition_id,p.publication_month,p.version,
+        Ok(sqlx::query_as("SELECT p.status,p.withdrawn_from,p.journal_id,p.edition_id,p.publication_month,
+           CASE WHEN lower(btrim(p.language)) IN ('zh', 'en') THEN lower(btrim(p.language)) END AS language,
+           nullif(btrim(p.volume),'') AS volume,
+           nullif(btrim(p.issue),'') AS issue,
+           nullif(btrim(p.pages),'') AS pages,
+           nullif(btrim(p.doi),'') AS doi,
+           p.version,
            (SELECT person_id FROM labtrack.publication_author WHERE publication_id=p.id AND position=1) first_author,
            EXISTS(SELECT FROM labtrack.publication_author WHERE publication_id=p.id AND person_id=$2) signed
            FROM labtrack.publication p WHERE p.id=$1").bind(id).bind(actor.effective.person_id).fetch_one(db).await?)
@@ -228,6 +239,11 @@ struct VenueDisplay {
 struct Detail {
     #[serde(flatten)]
     summary: Summary,
+    language: Option<String>,
+    volume: Option<String>,
+    issue: Option<String>,
+    pages: Option<String>,
+    doi: Option<String>,
     venue: Option<Venue>,
     #[serde(skip_serializing_if = "Option::is_none")]
     venue_display: Option<VenueDisplay>,
@@ -287,14 +303,20 @@ async fn detail(db: &mut PgConnection, id: Uuid, actor: &Principal) -> ApiResult
         }
         None => None,
     };
+    let actions = record.actions(actor);
     Ok(Detail {
         venue_display,
         summary,
+        language: record.language,
+        volume: record.volume,
+        issue: record.issue,
+        pages: record.pages,
+        doi: record.doi,
         venue,
         projects,
         materials,
         version: record.version,
-        actions: record.actions(actor),
+        actions,
     })
 }
 

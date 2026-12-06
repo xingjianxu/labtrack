@@ -43,6 +43,8 @@ struct PersonView {
     id: Uuid,
     version: i64,
     name: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    name_en: Option<String>,
     kind: String,
     in_group: bool,
     advisor_id: Option<Uuid>,
@@ -83,7 +85,7 @@ async fn views(
     let privileged = p.advisor_or_admin().is_ok();
     let manages_external = privileged || is_secretary(p);
     // Select private and account fields only for the viewers entitled to their respective projections.
-    let mut rows: Vec<PersonView> = sqlx::query_as("SELECT p.id,p.name,p.version,p.kind,p.in_group,p.advisor_id,p.direction_id,
+    let mut rows: Vec<PersonView> = sqlx::query_as("SELECT p.id,p.name,nullif(btrim(p.name_en),'') AS name_en,p.version,p.kind,p.in_group,p.advisor_id,p.direction_id,
         p.degree,p.enrollment_month,p.profile_complete,p.affiliation,
         CASE WHEN $2 AND NOT p.in_group THEN
             (SELECT jsonb_strip_nulls(jsonb_build_object('kind',d.kind,'recordedAt',d.recorded_at,'note',d.note))
@@ -292,6 +294,8 @@ pub(crate) fn month(v: &str) -> ApiResult<&str> {
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Create {
     name: String,
+    #[serde(default, deserialize_with = "present")]
+    name_en: Option<String>,
     kind: String,
     #[serde(default, deserialize_with = "present")]
     advisor_id: Option<Uuid>,
@@ -342,13 +346,14 @@ async fn create(
     validate_references(&mut tx, input.advisor_id, input.direction_id).await?;
     let validated_degree = input.degree.as_deref().map(degree).transpose()?;
     let id: Uuid = sqlx::query_scalar(
-        "INSERT INTO labtrack.person(name,kind,in_group,advisor_id,direction_id,affiliation,
+        "INSERT INTO labtrack.person(name,name_en,kind,in_group,advisor_id,direction_id,affiliation,
         student_number,degree,degree_subtype_id,enrollment_month,phone,home_address)
-        VALUES($1,$2,$3,$4,$5,$6,$7,$8,
-        (SELECT id FROM labtrack.degree_subtype WHERE degree=$8 ORDER BY sort_order, id LIMIT 1),
-        $9,$10,$11) RETURNING id",
+        VALUES($1,$2,$3,$4,$5,$6,$7,$8,$9,
+        (SELECT id FROM labtrack.degree_subtype WHERE degree=$9 ORDER BY sort_order, id LIMIT 1),
+        $10,$11,$12) RETURNING id",
     )
     .bind(text(&input.name)?)
+    .bind(input.name_en.as_deref().map(text).transpose()?)
     .bind(&input.kind)
     .bind(input.kind != "external")
     .bind(input.advisor_id)
@@ -407,6 +412,8 @@ struct Update {
     version: i64,
     #[serde(default, deserialize_with = "present")]
     name: Option<String>,
+    #[serde(default, deserialize_with = "present")]
+    name_en: Option<Option<String>>,
     #[serde(default, deserialize_with = "present")]
     advisor_id: Option<Option<Uuid>>,
     #[serde(default, deserialize_with = "present")]
@@ -469,7 +476,12 @@ async fn update(
         || input.degree.is_some()
         || input.enrollment_month.is_some();
     let contact_fields = input.phone.is_some() || input.home_address.is_some();
-    if !school_fields && !contact_fields && input.name.is_none() && input.affiliation.is_none() {
+    if !school_fields
+        && !contact_fields
+        && input.name.is_none()
+        && input.name_en.is_none()
+        && input.affiliation.is_none()
+    {
         return Err(ApiError::invalid());
     }
     validate_kind_fields(&kind, school_fields, input.affiliation.is_some())?;
@@ -493,17 +505,27 @@ async fn update(
     let validated_degree = input.degree.as_deref().map(degree).transpose()?;
     sqlx::query(
         "UPDATE labtrack.person SET name=COALESCE($1,name),
-        advisor_id=CASE WHEN $2 THEN $3 ELSE advisor_id END,
-        direction_id=CASE WHEN $4 THEN $5 ELSE direction_id END,
-        affiliation=CASE WHEN $6 THEN $7 ELSE affiliation END,
-        student_number=COALESCE($8,student_number),degree=COALESCE($9,degree),
-        degree_subtype_id=CASE WHEN $9::text IS NOT NULL AND ($9 IS DISTINCT FROM degree OR degree_subtype_id IS NULL) THEN
-            (SELECT id FROM labtrack.degree_subtype WHERE degree=$9 ORDER BY sort_order, id LIMIT 1)
+        name_en=CASE WHEN $2 THEN $3 ELSE name_en END,
+        advisor_id=CASE WHEN $4 THEN $5 ELSE advisor_id END,
+        direction_id=CASE WHEN $6 THEN $7 ELSE direction_id END,
+        affiliation=CASE WHEN $8 THEN $9 ELSE affiliation END,
+        student_number=COALESCE($10,student_number),degree=COALESCE($11,degree),
+        degree_subtype_id=CASE WHEN $11::text IS NOT NULL AND ($11 IS DISTINCT FROM degree OR degree_subtype_id IS NULL) THEN
+            (SELECT id FROM labtrack.degree_subtype WHERE degree=$11 ORDER BY sort_order, id LIMIT 1)
         ELSE degree_subtype_id END,
-        enrollment_month=COALESCE($10,enrollment_month),phone=COALESCE($11,phone),
-        home_address=COALESCE($12,home_address),version=version+1 WHERE id=$13",
+        enrollment_month=COALESCE($12,enrollment_month),phone=COALESCE($13,phone),
+        home_address=COALESCE($14,home_address),version=version+1 WHERE id=$15",
     )
     .bind(input.name.as_deref().map(text).transpose()?)
+    .bind(input.name_en.is_some())
+    .bind(
+        input
+            .name_en
+            .as_ref()
+            .and_then(|value| value.as_deref())
+            .map(text)
+            .transpose()?,
+    )
     .bind(input.advisor_id.is_some())
     .bind(input.advisor_id.flatten())
     .bind(input.direction_id.is_some())

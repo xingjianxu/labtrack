@@ -14,8 +14,9 @@ meetings = runpy.run_path(str(tools / "test-meetings"))
 Client = identity["Client"]
 
 
-def member(admin, origin, name, email_local, kind, *, pending=False):
-    entry = identity["create"](admin, name, kind)
+def member(admin, origin, name, email_local, kind, *, pending=False, name_en=None):
+    extra = {"nameEn": name_en} if name_en else {}
+    entry = identity["create"](admin, name, kind, **extra)
     client, account = meetings["setup_account"](
         admin,
         origin,
@@ -33,16 +34,16 @@ def run():
     binary = Path("bin/labtrack-server").resolve(strict=True)
     with meetings["running"](binary, origin):
         admin, admin_person_id = meetings["bootstrap_admin"](binary, origin)
-        advisor, _, advisor_person = member(admin, origin, "张导师", "advisor-zhang", "advisor")
-        co_advisor, _, co_advisor_person = member(admin, origin, "李导师", "advisor-li", "advisor")
-        student, student_account_id, student_person = member(admin, origin, "王同学", "student-wang", "student")
-        other_student, other_student_account_id, other_student_person = member(admin, origin, "赵同学", "student-zhao", "student")
+        advisor, _, advisor_person = member(admin, origin, "张导师", "advisor-zhang", "advisor", name_en="Wei ZHANG")
+        co_advisor, _, co_advisor_person = member(admin, origin, "李导师", "advisor-li", "advisor", name_en="Hua Li")
+        student, student_account_id, student_person = member(admin, origin, "王同学", "student-wang", "student", name_en="Ming Wang")
+        other_student, other_student_account_id, other_student_person = member(admin, origin, "赵同学", "student-zhao", "student", name_en="Yang Zhao")
         pending_student, _, _ = member(admin, origin, "待补资料学生", "student-pending", "student", pending=True)
-        departed, _, departed_person = member(admin, origin, "已离组成员", "student-departed", "student")
+        departed, _, departed_person = member(admin, origin, "已离组成员", "student-departed", "student", name_en="Lei Chen")
         external = admin.request(
             "POST",
             "people",
-            {"name": "外部合作者", "kind": "external", "affiliation": "外校实验室"},
+            {"name": "外部合作者", "nameEn": "Fang Liu", "kind": "external", "affiliation": "外校实验室"},
             status=201,
         )
 
@@ -76,23 +77,45 @@ def run():
         other_student.request("GET", f"people/{advisor_person['id']}/achievements", status=403, code="PASSWORD_CHANGE_REQUIRED")
         query(db, f"UPDATE labtrack.account SET must_change_password=false WHERE id='{other_student_account_id}'")
 
-        # Venue + publications covering:
-        # 1) advisor is first author (published) -> first_or_corresponding
-        # 2) advisor is corresponding author (accepted, student is first) -> first_or_corresponding
-        # 3) advisor is middle non-corresponding author (published, departed is first) -> all-only for advisor
+        # Venues + publications covering:
+        # 1) advisor is first author (published, English journal) -> first_or_corresponding
+        # 2) advisor is corresponding author (accepted, Chinese journal, student is first) -> first_or_corresponding
+        # 3) advisor is middle non-corresponding author (published, English conference, departed is first) -> all-only
         # 4) draft paper -> excluded
         # 5) withdrawn paper -> excluded
         journal = admin.request("POST", "venues", {"kind": "journal", "name": "Journal of LabTrack"}, status=201)
+        zh_journal = admin.request("POST", "venues", {"kind": "journal", "name": "计算机应用研究"}, status=201)
+        conference = admin.request(
+            "POST",
+            "venues",
+            {"kind": "conference", "name": "International Conference on Intelligent Computing"},
+            status=201,
+        )
+        edition = admin.request(
+            "POST",
+            f"venues/{conference['id']}/editions",
+            {"name": "International Conference on Intelligent Computing 2026", "year": 2026},
+            status=201,
+        )
+        query(
+            db,
+            f"UPDATE labtrack.conference_edition SET publisher='Singapore: Springer Nature Singapore' WHERE id='{edition['id']}'",
+        )
 
-        def create_paper(title, authors, month, action=None):
+        def create_paper(title, authors, month, action=None, *, venue=None, language=None, volume=None, issue=None, pages=None, doi=None):
             draft = admin.request(
                 "POST",
                 "publications",
                 {
                     "title": title,
                     "authors": authors,
-                    "venue": {"kind": "journal", "id": journal["id"]},
+                    "venue": venue or {"kind": "journal", "id": journal["id"]},
                     "publicationMonth": month,
+                    "language": language,
+                    "volume": volume,
+                    "issue": issue,
+                    "pages": pages,
+                    "doi": doi,
                     "projectIds": [],
                 },
                 status=201,
@@ -125,15 +148,26 @@ def run():
             ],
             "2026-08",
             "publish",
+            language="en",
+            volume="12",
+            issue="2",
+            pages="311",
+            doi="10.3390/test12020311",
         )
         p_corr = create_paper(
-            "Advisor Corresponding Paper",
+            "中文通讯作者论文",
             [
                 {"personId": student_person["id"], "corresponding": False},
                 {"personId": advisor_person["id"], "corresponding": True},
             ],
             "2026-05",
             "accept",
+            venue={"kind": "journal", "id": zh_journal["id"]},
+            language="zh",
+            volume="39",
+            issue="6",
+            pages="1622-1632",
+            doi="10.19734/test.2026.06",
         )
         p_co = create_paper(
             "Advisor Coauthor Only Paper",
@@ -144,6 +178,10 @@ def run():
             ],
             "2026-02",
             "publish",
+            venue={"kind": "edition", "id": edition["id"]},
+            language="en",
+            pages="65-76",
+            doi="10.1007/test-65",
         )
         create_paper(
             "Advisor Draft Paper",
@@ -252,6 +290,18 @@ def run():
             (p_corr, True, True),
             (p_co, False, True),
         ]
+        assert student_view["publications"][0]["language"] == "en"
+        assert student_view["publications"][0]["venueKind"] == "journal"
+        assert student_view["publications"][0]["venueName"] == "Journal of LabTrack"
+        assert student_view["publications"][0]["volume"] == "12"
+        assert student_view["publications"][0]["issue"] == "2"
+        assert student_view["publications"][0]["pages"] == "311"
+        assert student_view["publications"][0]["doi"] == "10.3390/test12020311"
+        assert [a["nameEn"] for a in student_view["publications"][0]["authors"]] == ["Wei ZHANG", "Fang Liu"]
+        assert student_view["publications"][1]["language"] == "zh"
+        assert student_view["publications"][2]["venueKind"] == "conference"
+        assert student_view["publications"][2]["editionYear"] == 2026
+        assert student_view["publications"][2]["publisher"] == "Singapore: Springer Nature Singapore"
         assert [(p["id"], p["isLeader"], p["canViewDetail"]) for p in student_view["projects"]] == [
             (proj_led_private["id"], True, False),
             (proj_led_shared["id"], True, True),

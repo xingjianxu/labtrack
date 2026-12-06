@@ -28,6 +28,7 @@ struct PersonRef {
 struct PublicationAuthor {
     person_id: Uuid,
     name: String,
+    name_en: Option<String>,
     kind: String,
     corresponding: bool,
 }
@@ -52,7 +53,16 @@ struct AcademicPublication {
     id: Uuid,
     title: String,
     status: String,
+    language: Option<String>,
     publication_month: Option<String>,
+    venue_kind: Option<String>,
+    venue_name: Option<String>,
+    edition_year: Option<i32>,
+    publisher: Option<String>,
+    volume: Option<String>,
+    issue: Option<String>,
+    pages: Option<String>,
+    doi: Option<String>,
     venue_label: Option<String>,
     venue_label_is_abbreviation: bool,
     #[sqlx(json)]
@@ -125,12 +135,23 @@ async fn get_achievements(
     .ok_or_else(ApiError::missing)?;
 
     let publications: Vec<AcademicPublication> = sqlx::query_as(
-        "SELECT p.id, p.title, p.status, p.publication_month,
+        "SELECT p.id, p.title, p.status,
+                CASE WHEN lower(btrim(p.language)) IN ('zh', 'en') THEN lower(btrim(p.language)) END AS language,
+                p.publication_month,
+                v.kind AS venue_kind,
+                nullif(btrim(v.name), '') AS venue_name,
+                e.year AS edition_year,
+                coalesce(nullif(btrim(e.publisher), ''), nullif(btrim(v.publisher), '')) AS publisher,
+                nullif(btrim(p.volume), '') AS volume,
+                nullif(btrim(p.issue), '') AS issue,
+                nullif(btrim(p.pages), '') AS pages,
+                nullif(btrim(p.doi), '') AS doi,
                 coalesce(nullif(btrim(v.abbreviation, E' \t\n\r'), ''), v.name) AS venue_label,
                 nullif(btrim(v.abbreviation, E' \t\n\r'), '') IS NOT NULL AS venue_label_is_abbreviation,
                 coalesce((SELECT jsonb_agg(jsonb_build_object(
                     'personId', a.person_id,
                     'name', person.name,
+                    'nameEn', nullif(btrim(person.name_en), ''),
                     'kind', person.kind,
                     'corresponding', a.corresponding
                 ) ORDER BY a.position)

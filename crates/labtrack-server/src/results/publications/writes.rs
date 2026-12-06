@@ -23,6 +23,16 @@ pub(super) struct Input {
     venue: Option<Venue>,
     #[serde(deserialize_with = "Option::deserialize")]
     publication_month: Option<String>,
+    #[serde(default)]
+    language: Option<String>,
+    #[serde(default)]
+    volume: Option<String>,
+    #[serde(default)]
+    issue: Option<String>,
+    #[serde(default)]
+    pages: Option<String>,
+    #[serde(default)]
+    doi: Option<String>,
     project_ids: Vec<Uuid>,
 }
 #[derive(Deserialize)]
@@ -35,6 +45,23 @@ pub(super) struct Update {
 
 fn state_conflict() -> ApiError {
     ApiError::conflict("PUBLICATION_STATE_CONFLICT", "当前论文状态不允许此操作")
+}
+
+fn publication_language(value: Option<&str>) -> ApiResult<Option<&str>> {
+    match value {
+        None => Ok(None),
+        Some("zh") => Ok(Some("zh")),
+        Some("en") => Ok(Some("en")),
+        Some(_) => Err(ApiError::invalid()),
+    }
+}
+
+fn optional_text(value: Option<&str>) -> ApiResult<Option<&str>> {
+    Ok(value
+        .map(bounded_text)
+        .transpose()?
+        .map(str::trim)
+        .filter(|value| !value.is_empty()))
 }
 
 impl Input {
@@ -61,6 +88,11 @@ impl Input {
             return Err(ApiError::invalid());
         }
         let month = self.publication_month.as_deref().map(month).transpose()?;
+        let language = publication_language(self.language.as_deref())?;
+        let volume = optional_text(self.volume.as_deref())?;
+        let issue = optional_text(self.issue.as_deref())?;
+        let pages = optional_text(self.pages.as_deref())?;
+        let doi = optional_text(self.doi.as_deref())?;
         if (status != "draft" && self.venue.is_none()) || (status == "published" && month.is_none())
         {
             return Err(ApiError::invalid());
@@ -109,17 +141,23 @@ impl Input {
         }
         let statement = if id.is_some() {
             "UPDATE labtrack.publication
-             SET title=$1,journal_id=$2,edition_id=$3,publication_month=$4,version=version+1
-             WHERE id=$5 RETURNING id"
+             SET title=$1,journal_id=$2,edition_id=$3,publication_month=$4,
+                 language=$5,volume=$6,issue=$7,pages=$8,doi=$9,version=version+1
+             WHERE id=$10 RETURNING id"
         } else {
-            "INSERT INTO labtrack.publication(title,journal_id,edition_id,publication_month)
-             VALUES ($1,$2,$3,$4) RETURNING id"
+            "INSERT INTO labtrack.publication(title,journal_id,edition_id,publication_month,language,volume,issue,pages,doi)
+             VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9) RETURNING id"
         };
         let mut query = sqlx::query_scalar(statement)
             .bind(title)
             .bind(journal)
             .bind(edition)
-            .bind(month);
+            .bind(month)
+            .bind(language)
+            .bind(volume)
+            .bind(issue)
+            .bind(pages)
+            .bind(doi);
         if let Some(id) = id {
             query = query.bind(id);
         }

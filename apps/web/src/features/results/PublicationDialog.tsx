@@ -9,8 +9,19 @@ import { PublicationVenueSelect, type PublicationVenueChoice } from "./Publicati
 import { listProjects, type Project } from "./queries";
 
 export type Paper = components["schemas"]["PublicationDetail"];
+export type PublicationLanguage = components["schemas"]["PublicationLanguage"];
 type AuthorInput = components["schemas"]["PublicationAuthorInput"];
 type Candidate = components["schemas"]["ContributorCandidate"];
+
+export const PUBLICATION_LANGUAGE_LABELS: Record<PublicationLanguage, string> = {
+  zh: "中文",
+  en: "英文",
+};
+
+const LANGUAGE_OPTIONS = (Object.keys(PUBLICATION_LANGUAGE_LABELS) as PublicationLanguage[]).map((value) => ({
+  value,
+  label: PUBLICATION_LANGUAGE_LABELS[value],
+}));
 
 function selectedVenue(paper?: Paper): PublicationVenueChoice | null {
   if (paper?.venue?.kind === "journal") return { kind: "journal", journalId: paper.venue.id };
@@ -40,6 +51,11 @@ export function PublicationDialog({
   const manager = canManageResults(actor);
   const [title, setTitle] = useState(paper?.title ?? "");
   const [month, setMonth] = useState(paper?.publicationMonth ?? "");
+  const [language, setLanguage] = useState<PublicationLanguage | null>(paper?.language ?? null);
+  const [volume, setVolume] = useState(paper?.volume ?? "");
+  const [issue, setIssue] = useState(paper?.issue ?? "");
+  const [pages, setPages] = useState(paper?.pages ?? "");
+  const [doi, setDoi] = useState(paper?.doi ?? "");
   const [authors, setAuthors] = useState<AuthorInput[]>(
     paper?.authors.map(({ personId, corresponding }) => ({ personId, corresponding })) ?? [
       { personId: actor.personId, corresponding: false },
@@ -96,6 +112,11 @@ export function PublicationDialog({
       authors,
       projectIds,
       publicationMonth: month || null,
+      language,
+      volume: volume.trim() || null,
+      issue: issue.trim() || null,
+      pages: pages.trim() || null,
+      doi: doi.trim() || null,
       venue: !venue
         ? null
         : venue.kind === "journal"
@@ -232,14 +253,60 @@ export function PublicationDialog({
           </div>
         </Form.Item>
         <PublicationVenueSelect value={venue} onChange={setVenue} />
-        <Form.Item label="发表年月">
-          <Input
-            aria-label="发表年月"
-            type="month"
-            value={month}
-            onChange={(e) => setMonth(e.target.value)}
-          />
-        </Form.Item>
+        <div className="lt-form-grid">
+          <Form.Item label="发表年月">
+            <Input
+              aria-label="发表年月"
+              type="month"
+              value={month}
+              onChange={(e) => setMonth(e.target.value)}
+            />
+          </Form.Item>
+          <Form.Item label="论文语种">
+            <Select
+              label="论文语种"
+              placeholder="未选择"
+              clearable
+              value={language}
+              options={LANGUAGE_OPTIONS}
+              onValueChange={(value) => setLanguage((value as PublicationLanguage | null) ?? null)}
+            />
+          </Form.Item>
+          <Form.Item label="卷">
+            <Input
+              aria-label="卷"
+              maxLength={200}
+              value={volume}
+              onChange={(e) => setVolume(e.target.value)}
+            />
+          </Form.Item>
+          <Form.Item label="期">
+            <Input
+              aria-label="期"
+              maxLength={200}
+              value={issue}
+              onChange={(e) => setIssue(e.target.value)}
+            />
+          </Form.Item>
+          <Form.Item label="页码">
+            <Input
+              aria-label="页码"
+              maxLength={200}
+              placeholder="如 65–76"
+              value={pages}
+              onChange={(e) => setPages(e.target.value)}
+            />
+          </Form.Item>
+          <Form.Item label="DOI">
+            <Input
+              aria-label="DOI"
+              maxLength={200}
+              placeholder="如 10.1000/xyz"
+              value={doi}
+              onChange={(e) => setDoi(e.target.value)}
+            />
+          </Form.Item>
+        </div>
         <Form.Item label="资助项目">
           <div className="lt-stack">
             {options?.projects

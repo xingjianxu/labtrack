@@ -33,6 +33,7 @@ export function PersonEditorDialog({ person, canManageGroup, fixedKind, onClose,
   const formId = React.useId();
   const [draft, setDraft] = React.useState({
     name: person?.name ?? "",
+    nameEn: person?.nameEn ?? "",
     kind: person?.kind ?? fixedKind ?? (canManageGroup ? "student" : "external"),
     advisorId: person?.advisorId ?? null,
     directionId: person?.directionId ?? null,
@@ -100,11 +101,13 @@ export function PersonEditorDialog({ person, canManageGroup, fixedKind, onClose,
           homeAddress: draft.homeAddress.trim() || undefined,
         }),
       };
+      const nextNameEn = draft.nameEn.trim() || null;
       const result = person
         ? await api.PATCH("/api/people/{personId}", {
           params: { path: { personId: person.id }, header: originHeader() },
           body: {
             ...fields, version: person.version,
+            ...(nextNameEn !== (person.nameEn ?? null) && { nameEn: nextNameEn }),
             ...(draft.advisorId !== person.advisorId && { advisorId: draft.advisorId }),
             ...(draft.directionId !== person.directionId && { directionId: draft.directionId }),
             ...(draft.kind === "external" && { affiliation: draft.affiliation.trim() || null }),
@@ -114,6 +117,7 @@ export function PersonEditorDialog({ person, canManageGroup, fixedKind, onClose,
           params: { header: originHeader() },
           body: {
             ...fields, kind: draft.kind,
+            ...(nextNameEn && { nameEn: nextNameEn }),
             ...(draft.kind === "student" && {
               advisorId: draft.advisorId ?? undefined,
               directionId: draft.directionId ?? undefined,
@@ -159,6 +163,14 @@ export function PersonEditorDialog({ person, canManageGroup, fixedKind, onClose,
         <div className="lt-form-grid">
           <Form.Item label="姓名" required>
             <Input aria-label="姓名" required value={draft.name} onChange={(e) => put("name", e.target.value)} />
+          </Form.Item>
+          <Form.Item label="英文姓名">
+            <Input
+              aria-label="英文姓名"
+              placeholder="如 Xingjian Xu"
+              value={draft.nameEn}
+              onChange={(e) => put("nameEn", e.target.value)}
+            />
           </Form.Item>
           {!person && !fixedKind && canManageGroup && (
             <Form.Item label="类别" required>
