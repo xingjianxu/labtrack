@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-test.use({ timezoneId: "UTC", launchOptions: { executablePath: process.env.LABTRACK_CHROMIUM } });
+test.use({ timezoneId: "Asia/Shanghai", launchOptions: { executablePath: process.env.LABTRACK_CHROMIUM } });
 
 test("管理员在日志页筛选、前后翻页并看到查询反馈", async ({ context, page }) => {
   const origin = process.env.LABTRACK_PUBLIC_URL!;
@@ -12,6 +12,8 @@ test("管理员在日志页筛选、前后翻页并看到查询反馈", async ({
   const toolbar = page.getByRole("group", { name: "日志筛选" });
   const query = toolbar.getByRole("button", { name: "查询" });
   const target = toolbar.getByRole("textbox", { name: "目标 ID" });
+  const start = toolbar.getByRole("combobox", { name: "开始时间" });
+  const end = toolbar.getByRole("combobox", { name: "截止时间" });
   const pagination = page.getByRole("navigation", { name: "分页" });
   const previous = pagination.getByRole("button", { name: "上一页" });
   const next = pagination.getByRole("button", { name: "下一页" });
@@ -26,6 +28,13 @@ test("管理员在日志页筛选、前后翻页并看到查询反馈", async ({
   await expect(rows).toHaveCount(20);
   await expect(previous).toBeDisabled();
   await expect(toolbar).toBeVisible();
+  for (const name of ["记录类别", "结果"]) {
+    await expect(toolbar.getByRole("combobox", { name, exact: true })).toHaveText(name);
+  }
+  for (const name of ["真实操作者", "有效操作者", "目标 ID", "开始时间", "截止时间"]) {
+    await expect(toolbar.getByPlaceholder(name, { exact: true })).toBeVisible();
+  }
+  await expect(toolbar.locator("label")).toHaveCount(0);
   await toolbar.getByRole("combobox", { name: "记录类别" }).click();
   await page.getByRole("option", { name: "登录", exact: true }).click();
   await toolbar.getByRole("combobox", { name: "结果", exact: true }).click();
@@ -87,18 +96,44 @@ test("管理员在日志页筛选、前后翻页并看到查询反馈", async ({
     await toolbar.getByRole("combobox", { name }).fill("管理员");
     await page.getByRole("option", { name: "管理员 · admin@example.test" }).click();
   }
-  await toolbar.getByLabel("开始时间").fill("2000-01-01T00:00");
-  await toolbar.getByLabel("截止时间").fill("2090-01-01T00:00");
+  await start.fill("2000-01-01 08:00");
+  await end.fill("2090-01-01 08:00");
+  await end.press("ArrowDown");
+  const calendar = page.getByRole("dialog", { name: "截止时间 · 日历" });
+  await calendar.getByRole("gridcell", { name: "2090-01-02" }).click();
+  await calendar.getByLabel("时间", { exact: true }).fill("09:30");
+  await calendar.getByRole("button", { name: "确定" }).click();
   const [named] = await Promise.all([auditResponse(), query.click()]);
   const filters = new URL(named.url()).searchParams;
   expect(filters.get("realAccountId")).toMatch(/^[\da-f-]{36}$/i);
   expect(filters.get("effectiveAccountId")).toBe(filters.get("realAccountId"));
   expect(filters.get("from")).toBe("2000-01-01T00:00:00.000Z");
-  expect(filters.get("until")).toBe("2090-01-01T00:00:00.000Z");
+  expect(filters.get("until")).toBe("2090-01-02T01:30:00.000Z");
   await expect(rows).toHaveCount(1);
   await expect(rows.first().getByRole("cell").nth(3)).toHaveText("管理员 · admin@example.test");
   await expect(rows.first().getByRole("cell").nth(4)).toHaveText("管理员 · admin@example.test");
   await expect(pageButton(1)).toHaveAttribute("aria-current", "page");
   await expect(previous).toBeDisabled();
   await expect(next).toBeDisabled();
+
+  const dateQueries: string[] = [];
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname === "/api/admin/audit") dateQueries.push(request.url());
+  });
+  await start.fill("2000-01-01 25:00");
+  await start.press("Tab");
+  await expect(start).toHaveAttribute("aria-invalid", "true");
+  await query.click();
+  await expect(start).toBeFocused();
+
+  const clearDates = toolbar.getByRole("button", { name: "清除日期" });
+  await clearDates.first().click();
+  await clearDates.first().click();
+  await expect(start).toHaveValue("");
+  await expect(end).toHaveValue("");
+  const [cleared] = await Promise.all([auditResponse(), query.click()]);
+  expect(dateQueries).toEqual([cleared.url()]);
+  const clearedFilters = new URL(cleared.url()).searchParams;
+  expect(clearedFilters.has("from")).toBe(false);
+  expect(clearedFilters.has("until")).toBe(false);
 });

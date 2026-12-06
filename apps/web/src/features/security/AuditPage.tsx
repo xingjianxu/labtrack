@@ -3,6 +3,7 @@ import {
   Alert,
   Button,
   DataTable,
+  DatePicker,
   Empty,
   Form,
   Input,
@@ -142,6 +143,14 @@ export function AuditPage() {
       className="lt-stack lt-stack--sm"
       onSubmit={(event) => {
         event.preventDefault();
+        // mtone DatePicker exposes invalid text through aria-invalid.
+        const invalidTime = event.currentTarget.querySelector<HTMLInputElement>(
+          '.lt-audit-date-filter input[aria-invalid="true"]',
+        );
+        if (invalidTime) {
+          invalidTime.focus();
+          return;
+        }
         if (!busy) void search(filter);
       }}
     >
@@ -149,80 +158,78 @@ export function AuditPage() {
         aria-label="日志筛选"
         start={
           <>
-            <Form.Item label="记录类别">
-              <Select
-                clearable
-                value={filter.kind ?? null}
-                options={[
-                  { value: "login", label: "登录" },
-                  { value: "operation", label: "业务操作" },
-                ]}
-                onValueChange={(v) =>
-                  setFilter({ ...filter, kind: (v as Filter["kind"]) || undefined })
-                }
-              />
-            </Form.Item>
-            <Form.Item label="结果">
-              <Select
-                clearable
-                value={filter.result ?? null}
-                options={[
-                  { value: "success", label: "成功" },
-                  { value: "denied", label: "拒绝" },
-                ]}
-                onValueChange={(v) =>
-                  setFilter({
-                    ...filter,
-                    result: (v as Filter["result"]) || undefined,
-                  })
-                }
-              />
-            </Form.Item>
+            <Select
+              label="记录类别"
+              placeholder="记录类别"
+              clearable
+              value={filter.kind ?? null}
+              options={[
+                { value: "login", label: "登录" },
+                { value: "operation", label: "业务操作" },
+              ]}
+              onValueChange={(v) =>
+                setFilter({ ...filter, kind: (v as Filter["kind"]) || undefined })
+              }
+            />
+            <Select
+              label="结果"
+              placeholder="结果"
+              clearable
+              value={filter.result ?? null}
+              options={[
+                { value: "success", label: "成功" },
+                { value: "denied", label: "拒绝" },
+              ]}
+              onValueChange={(v) =>
+                setFilter({ ...filter, result: (v as Filter["result"]) || undefined })
+              }
+            />
             {(
               [
                 ["realAccountId", "真实操作者"],
                 ["effectiveAccountId", "有效操作者"],
               ] as const
             ).map(([key, label]) => (
-              <Form.Item label={label} key={key}>
-                <Select
-                  clearable
-                  searchable
-                  value={filter[key] ?? null}
-                  options={people}
-                  onValueChange={(v) =>
-                    setFilter({ ...filter, [key]: v || undefined })
-                  }
-                />
-              </Form.Item>
-            ))}
-            <Form.Item label="目标 ID">
-              <Input
-                value={filter.targetId ?? ""}
-                onChange={(e) =>
-                  setFilter({ ...filter, targetId: e.target.value || undefined })
+              <Select
+                key={key}
+                label={label}
+                placeholder={label}
+                clearable
+                searchable
+                value={filter[key] ?? null}
+                options={people}
+                onValueChange={(v) =>
+                  setFilter({ ...filter, [key]: v || undefined })
                 }
               />
-            </Form.Item>
+            ))}
+            <Input
+              aria-label="目标 ID"
+              placeholder="目标 ID"
+              value={filter.targetId ?? ""}
+              onChange={(e) =>
+                setFilter({ ...filter, targetId: e.target.value || undefined })
+              }
+            />
             {(
               [
                 ["from", "开始时间"],
                 ["until", "截止时间"],
               ] as const
             ).map(([key, label]) => (
-              <Form.Item label={label} key={key}>
-                <Input
-                  type="datetime-local"
-                  onChange={(e) =>
-                    setFilter({
-                      ...filter,
-                      [key]: e.target.value
-                        ? new Date(e.target.value).toISOString()
-                        : undefined,
-                    })
-                  }
-                />
-              </Form.Item>
+              <DatePicker
+                key={key}
+                className="lt-audit-date-filter"
+                label={label}
+                placeholder={label}
+                precision="datetime"
+                onValueChange={(value) =>
+                  setFilter({
+                    ...filter,
+                    [key]: value ? new Date(value).toISOString() : undefined,
+                  })
+                }
+              />
             ))}
           </>
         }
