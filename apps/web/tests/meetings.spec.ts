@@ -35,16 +35,22 @@ test("组会列表和月历两栏显示，支持分页、主题搜索和按日�
   await expect(rows).toHaveCount(10);
   await meetingDay.click();
   await expect(rows).toHaveCount(2);
+  await expect(meetingDay).not.toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
   await expect(list.locator("time[datetime='2026-12-08']")).toHaveCount(2);
   await search.fill("meeting 02");
   await expect(rows).toHaveText(["Calendar meeting 02"]);
   await expect(meetingDay).toContainText("2 场");
   await calendar.getByRole("button", { name: "下一月" }).click();
-  await expect(calendar.getByRole("button", { name: "2027-01-04" })).toContainText("1 场");
-  await calendar.getByRole("button", { name: "2027-01-04" }).click();
-  await expect(list.getByText("没有符合条件的组会")).toBeVisible();
-  await toolbar.getByRole("button", { name: "清除日期筛选" }).click();
   await expect(rows).toHaveText(["Calendar meeting 02"]);
+  await expect(calendar.getByRole("button", { name: "2027-01-08" })).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
+  const januaryMeeting = calendar.getByRole("button", { name: "2027-01-04" });
+  await expect(januaryMeeting).toContainText("1 场");
+  await januaryMeeting.click();
+  await expect(list.getByText("没有符合条件的组会")).toBeVisible();
+  await toolbar.getByRole("button", { name: "清除日期筛选" }).press("Enter");
+  await expect(search).toBeFocused();
+  await expect(rows).toHaveText(["Calendar meeting 02"]);
+  await expect(januaryMeeting).toHaveCSS("background-color", "rgba(0, 0, 0, 0)");
 
   await rows.first().click();
   await expect(page).toHaveURL(/\/meetings\/[\w-]+$/);

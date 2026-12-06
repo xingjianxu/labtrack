@@ -63,6 +63,29 @@ body,
   gap: 16px;
 }
 
+/* Month navigation moves the Calendar cursor independently of the list filter. */
+.lt-meeting-calendar[data-mode="month"] .mt-calendar-day[data-selected]:not(:disabled, :has([data-meeting-date-filter])) {
+  background: transparent;
+  color: inherit;
+  font-weight: inherit;
+  forced-color-adjust: auto;
+}
+
+.lt-meeting-calendar .mt-calendar-day:not(:disabled):has([data-meeting-date-filter]) {
+  background: var(--mt-selected-bg, #e9eef4);
+  color: var(--mt-selected-text, var(--mt-fg));
+  font-weight: 600;
+  opacity: 1;
+}
+
+@media (forced-colors: active) {
+  .lt-meeting-calendar .mt-calendar-day:not(:disabled):has([data-meeting-date-filter]) {
+    forced-color-adjust: none;
+    background: Highlight;
+    color: HighlightText;
+  }
+}
+
 /* Fit the built-in page buttons within data lists until mtone #299 is resolved. */
 .lt-meeting-list .mt-pagination-pages,
 .lt-publication-ledger .mt-pagination-pages,

@@ -51,6 +51,7 @@ export function MeetingsPage() {
   const [search, setSearch] = React.useState("");
   const [selectedDate, setSelectedDate] = React.useState<string>();
   const [page, setPage] = React.useState(1);
+  const toolbarRef = React.useRef<HTMLDivElement>(null);
 
   const [createOpen, setCreateOpen] = React.useState(false);
   const [members, setMembers] = React.useState<PersonView[]>([]);
@@ -165,11 +166,19 @@ export function MeetingsPage() {
           pagination={meetings ? { page, pageSize: 10, onPageChange: setPage } : undefined}
           toolbar={
             <Toolbar
+              ref={toolbarRef}
               aria-label="组会列表操作"
               controlStyle="default"
               search={<DataList.Search label="搜索组会主题" placeholder="搜索组会主题" />}
               start={selectedDate && (
-                <Tag closable closeLabel="清除日期筛选" onClose={() => filterByDate()}>
+                <Tag
+                  closable
+                  closeLabel="清除日期筛选"
+                  onClose={() => {
+                    filterByDate();
+                    toolbarRef.current?.querySelector("input")?.focus();
+                  }}
+                >
                   {selectedDate}
                 </Tag>
               )}
@@ -194,14 +203,20 @@ export function MeetingsPage() {
           )}
         />
         <Calendar
+          className="lt-meeting-calendar"
           role="region"
           aria-label="组会日历"
           onSelect={(date, { source }) => {
             if (source === "date") filterByDate(date);
           }}
           cellRender={(date, { type }) => {
+            if (type !== "date") return null;
             const count = meetingCounts.get(date);
-            return type === "date" && count ? <Tag size="sm" tone="info">{count} 场</Tag> : null;
+            return (
+              <span data-meeting-date-filter={date === selectedDate || undefined}>
+                {count && <Text strong>{count} 场</Text>}
+              </span>
+            );
           }}
         />
       </div>
