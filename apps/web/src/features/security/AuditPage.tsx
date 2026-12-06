@@ -35,6 +35,10 @@ export function AuditPage() {
   const [busy, setBusy] = React.useState(true);
   const { applied, pages, page } = results;
   const lastPage = pages.at(-1);
+  // Allow one more page while the server supplies a cursor.
+  const paginationTotal = lastPage
+    ? (pages.length - 1) * PAGE_SIZE + lastPage.items.length + Number(lastPage.nextBeforeId !== null)
+    : 0;
 
   async function search(query: Filter, beforeId?: string) {
     setBusy(true);
@@ -241,13 +245,11 @@ export function AuditPage() {
         scroll={{ x: "max-content" }}
         toolbar={toolbar}
         manual
-        pagination={lastPage && {
+        pagination={paginationTotal > 0 && {
           current: page,
           pageSize: PAGE_SIZE,
-          // Allow one more page while the server supplies a cursor.
-          total: (pages.length - 1) * PAGE_SIZE + lastPage.items.length + Number(lastPage.nextBeforeId !== null),
+          total: paginationTotal,
           showTotal: () => null,
-          hideOnSinglePage: true,
           onPageChange: changePage,
           disabled: busy,
         }}

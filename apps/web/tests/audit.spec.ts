@@ -95,6 +95,10 @@ test("管理员在日志页筛选、前后翻页并看到查询反馈", async ({
   expect(filters.get("effectiveAccountId")).toBe(filters.get("realAccountId"));
   expect(filters.get("from")).toBe("2000-01-01T00:00:00.000Z");
   expect(filters.get("until")).toBe("2090-01-01T00:00:00.000Z");
+  await expect(rows).toHaveCount(1);
   await expect(rows.first().getByRole("cell").nth(3)).toHaveText("管理员 · admin@example.test");
   await expect(rows.first().getByRole("cell").nth(4)).toHaveText("管理员 · admin@example.test");
+  await expect(pageButton(1)).toHaveAttribute("aria-current", "page");
+  await expect(previous).toBeDisabled();
+  await expect(next).toBeDisabled();
 });
