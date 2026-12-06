@@ -1,14 +1,10 @@
-# 实施任务索引
+# 历史任务索引
 
 **里程碑进度：已验收 24 / 24 张任务卡。** 各卡合并和部署、共享开发全模块复验及隔离恢复的证据汇总见[里程碑验收记录](../plans/rebuild-v1-acceptance.md)。每个批次的交付目标见[里程碑计划](../plans/rebuild-v1.md)。
 
-内部 ID 仅供个人引用。取得正式编号、移动卡片或调整顺序时沿用原 ID。领取、依赖、分支、Worktree、提交与 PR 均使用正式的 GitHub Issue 编号。
+此表保留既有任务卡及其 Issue 链接，供查阅验收和交付记录。新任务以 [GitHub Issue](https://github.com/xingjianxu/labtrack/issues) 正文为任务卡，开发入口见 [AGENTS.md](../../AGENTS.md)。
 
-取号后，从表中打开任务卡即可进入对应的 [GitHub Issue](https://github.com/xingjianxu/labtrack/issues)，查看领取、合并和开发部署验收记录。取号时更新卡片链接并保留英文锚点，详见[开发流程](../development-workflow.md)。
-
-按表从上到下优先领取前置已就绪的任务。前三张卡可通过宿主命令、HTTP 和数据库独立验收。随后优先交付开户与首次组会演示的界面。UI 栏的“开发”表示本卡交付页面或组件，“仅验收”表示使用已交付的界面完成跨模块复核。
-
-每卡链接到本库的[业务规则](../business.md)和[架构](../architecture.md)。卡内“直接前置”为任务依赖的权威位置，取号后映射到 GitHub 原生 blocked-by。首卡须先满足[外部启动条件](../development-workflow.md#bootstrap)，后续卡须等直接前置合入并完成适用的部署验证。同批次中前置已满足且写入互不冲突的卡可并行。
+UI 栏的“开发”表示本卡交付页面或组件，“仅验收”表示使用已交付的界面完成跨模块复核。
 
 ## 非 UI 基础
 
