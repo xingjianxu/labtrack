@@ -68,11 +68,11 @@ export function AppShell({
   const booksActive = pathname === books.href || pathname.startsWith(`${books.href}/`);
   const projectsActive = pathname === projects.href || pathname.startsWith(`${projects.href}/`);
   const venuesActive = pathname === venues.href || pathname.startsWith(`${venues.href}/`);
+  const normalizedPath = pathname.replace(/\/+$/, "").toLowerCase();
   const ownAchievementsHref = actor ? `/people/${actor.personId}/achievements` : undefined;
   const ownAchievementsActive = Boolean(
-    ownAchievementsHref && pathname.toLowerCase() === ownAchievementsHref.toLowerCase(),
+    ownAchievementsHref && normalizedPath === ownAchievementsHref.toLowerCase(),
   );
-  const anyAchievementsActive = pathname.toLowerCase().endsWith("/achievements");
 
   const [meetingsOpen, setMeetingsOpen] = useAutoExpand(meetingsActive || meetingStatsActive);
   const [resultsOpen, setResultsOpen] = useAutoExpand(
@@ -282,7 +282,7 @@ export function AppShell({
                     pathname === "/"
                     || pathname === students.href
                     || pathname.startsWith(`${students.href}/`)
-                    || (!isAdmin && pathname.startsWith(`${people.href}/`) && !anyAchievementsActive)
+                    || (!isAdmin && pathname.startsWith(`${people.href}/`) && !ownAchievementsActive)
                   }
                   onClick={() => navigate(students.href)}
                 >

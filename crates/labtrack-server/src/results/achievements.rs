@@ -128,7 +128,7 @@ async fn get_achievements(
         "SELECT p.id, p.title, p.status, p.publication_month,
                 coalesce(nullif(btrim(v.abbreviation, E' \t\n\r'), ''), v.name) AS venue_label,
                 nullif(btrim(v.abbreviation, E' \t\n\r'), '') IS NOT NULL AS venue_label_is_abbreviation,
-                (SELECT jsonb_agg(jsonb_build_object(
+                coalesce((SELECT jsonb_agg(jsonb_build_object(
                     'personId', a.person_id,
                     'name', person.name,
                     'kind', person.kind,
@@ -136,7 +136,7 @@ async fn get_achievements(
                 ) ORDER BY a.position)
                  FROM labtrack.publication_author a
                  JOIN labtrack.person ON person.id = a.person_id
-                 WHERE a.publication_id = p.id) AS authors,
+                 WHERE a.publication_id = p.id), '[]'::jsonb) AS authors,
                 (target.position = 1 OR target.corresponding) AS is_first_or_corresponding,
                 ($2::boolean OR EXISTS (
                     SELECT FROM labtrack.publication_author viewer
@@ -183,14 +183,14 @@ async fn get_achievements(
 
     let books: Vec<AcademicBook> = sqlx::query_as(
         "SELECT book.id, book.kind, book.title, book.publisher, book.publication_month,
-                (SELECT jsonb_agg(jsonb_build_object(
+                coalesce((SELECT jsonb_agg(jsonb_build_object(
                     'id', person.id,
                     'name', person.name,
                     'kind', person.kind
                 ) ORDER BY credit.position)
                  FROM labtrack.book_author credit
                  JOIN labtrack.person person ON person.id = credit.person_id
-                 WHERE credit.book_id = book.id) AS authors,
+                 WHERE credit.book_id = book.id), '[]'::jsonb) AS authors,
                 ($2::boolean OR EXISTS (
                     SELECT FROM labtrack.book_author viewer
                     WHERE viewer.book_id = book.id AND viewer.person_id = $3

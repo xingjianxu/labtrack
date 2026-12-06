@@ -231,6 +231,7 @@ export function AcademicHomepagePage({ personId }: { personId: string }) {
                                       <time dateTime={project.startMonth}>{project.startMonth}</time>
                                     )}
                                     {project.startMonth && project.endMonth && " – "}
+                                    {!project.startMonth && project.endMonth && "至 "}
                                     {project.endMonth && (
                                       <time dateTime={project.endMonth}>{project.endMonth}</time>
                                     )}

@@ -6,6 +6,8 @@ import runpy
 import subprocess
 from uuid import uuid4
 
+from host_db import query
+
 tools = Path(__file__).parent
 identity = runpy.run_path(str(tools / "test-identity"))
 meetings = runpy.run_path(str(tools / "test-meetings"))
@@ -27,17 +29,22 @@ def member(admin, origin, name, email_local, kind, *, pending=False):
 
 
 def run():
-    _, origin = meetings["lease_config"]()
+    db, origin = meetings["lease_config"]()
     binary = Path("bin/labtrack-server").resolve(strict=True)
     with meetings["running"](binary, origin):
         admin, admin_person_id = meetings["bootstrap_admin"](binary, origin)
         advisor, _, advisor_person = member(admin, origin, "张导师", "advisor-zhang", "advisor")
         co_advisor, _, co_advisor_person = member(admin, origin, "李导师", "advisor-li", "advisor")
-        student, _, student_person = member(admin, origin, "王同学", "student-wang", "student")
-        other_student, _, other_student_person = member(admin, origin, "赵同学", "student-zhao", "student")
+        student, student_account_id, student_person = member(admin, origin, "王同学", "student-wang", "student")
+        other_student, other_student_account_id, other_student_person = member(admin, origin, "赵同学", "student-zhao", "student")
         pending_student, _, _ = member(admin, origin, "待补资料学生", "student-pending", "student", pending=True)
         departed, _, departed_person = member(admin, origin, "已离组成员", "student-departed", "student")
-        external = identity["create"](admin, "外部合作者", "external")
+        external = admin.request(
+            "POST",
+            "people",
+            {"name": "外部合作者", "kind": "external", "affiliation": "外校实验室"},
+            status=201,
+        )
 
         direction = admin.request("POST", "directions", {"name": "智能计算"}, status=201)
         student_person = admin.request(
@@ -65,6 +72,9 @@ def run():
         student.request("GET", "people/not-a-uuid/achievements", status=422, code="INVALID_FIELDS")
         student.request("GET", f"people/{uuid4()}/achievements", status=404, code="NOT_FOUND")
         pending_student.request("GET", f"people/{advisor_person['id']}/achievements", status=403, code="PROFILE_REQUIRED")
+        query(db, f"UPDATE labtrack.account SET must_change_password=true WHERE id='{other_student_account_id}'")
+        other_student.request("GET", f"people/{advisor_person['id']}/achievements", status=403, code="PASSWORD_CHANGE_REQUIRED")
+        query(db, f"UPDATE labtrack.account SET must_change_password=false WHERE id='{other_student_account_id}'")
 
         # Venue + publications covering:
         # 1) advisor is first author (published) -> first_or_corresponding
@@ -284,6 +294,36 @@ def run():
         assert student_profile_view["person"]["directionName"] == "智能计算"
         assert student_profile_view["person"]["degree"] == "phd"
         assert student_profile_view["person"]["enrollmentMonth"] == "2024-09"
+
+        # External collaborator academic homepage shows affiliation and participated records.
+        external_view = student.request("GET", f"people/{external['id']}/achievements")
+        assert external_view["person"] == {
+            "id": external["id"],
+            "name": "外部合作者",
+            "kind": "external",
+            "inGroup": False,
+            "degree": None,
+            "enrollmentMonth": None,
+            "affiliation": "外校实验室",
+            "advisorName": None,
+            "directionName": None,
+        }
+        assert [p["id"] for p in external_view["publications"]] == [p_first]
+        assert external_view["publications"][0]["isFirstOrCorresponding"] is False
+        assert [p["id"] for p in external_view["projects"]] == [proj_led_private["id"]]
+        assert external_view["projects"][0]["isLeader"] is False
+
+        # Active impersonation uses effective student's canViewDetail; invalid switch returns 403.
+        admin.request("POST", "session/impersonation", {"targetAccountId": student_account_id})
+        impersonated_view = admin.request("GET", f"people/{advisor_person['id']}/achievements")
+        assert [(p["id"], p["canViewDetail"]) for p in impersonated_view["projects"]] == [
+            (proj_led_private["id"], False),
+            (proj_led_shared["id"], True),
+            (proj_joined["id"], False),
+        ]
+        query(db, f"UPDATE labtrack.identity_session SET switch_invalid=true WHERE target_account_id='{student_account_id}'")
+        admin.request("GET", f"people/{advisor_person['id']}/achievements", status=403, code="IMPERSONATION_INVALID")
+        admin.request("DELETE", "session/impersonation")
 
         # Browser regression for personal academic achievements homepage.
         admin_cookie, = admin.cookies
