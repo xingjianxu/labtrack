@@ -17,7 +17,6 @@ test("著作台账使用带 Toolbar 的 DataList 展示专著与教材，支持�
   const pagination = page.getByRole("navigation", { name: "分页" });
   const rows = page.getByRole("link", { name: /^Ledger book / });
   const nextPage = pagination.getByRole("button", { name: "下一页" });
-  const pageOne = pagination.getByRole("button", { name: "第1页" });
 
   await expect(rows).toHaveCount(10);
 
@@ -45,7 +44,7 @@ test("著作台账使用带 Toolbar 的 DataList 展示专著与教材，支持�
 
   await search.fill(" ledger BOOK 02 ");
   await expect(rows).toHaveText(["Ledger book 02"]);
-  await expect(pageOne).toHaveAttribute("aria-current", "page");
+  await expect(pagination).toContainText("1 / 1");
 
   await search.fill("高等教育出版社");
   await expect(rows).toHaveCount(6);
@@ -63,7 +62,7 @@ test("著作台账使用带 Toolbar 的 DataList 展示专著与教材，支持�
   await expect(page.getByRole("option", { name: "著作", exact: true })).toHaveCount(0);
   await page.getByRole("option", { name: "专著", exact: true }).click();
   await expect(rows).toHaveCount(6);
-  await expect(pageOne).toHaveAttribute("aria-current", "page");
+  await expect(pagination).toContainText("1 / 1");
   await expect(page.getByRole("link", { name: "Ledger book 11", exact: true })).toHaveCount(0);
 
   await kindFilter.click();

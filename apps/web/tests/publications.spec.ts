@@ -14,7 +14,6 @@ test("论文台账先搜索当前范围的完整结果，再分页展示", async
   const pagination = page.getByRole("navigation", { name: "分页" });
   const rows = page.getByRole("link", { name: /^Ledger paper / });
   const nextPage = pagination.getByRole("button", { name: "下一页" });
-  const pageOne = pagination.getByRole("button", { name: "第1页" });
 
   await expect(rows).toHaveCount(10);
   const firstRow = page.getByRole("listitem").filter({
@@ -44,7 +43,7 @@ test("论文台账先搜索当前范围的完整结果，再分页展示", async
   await expect(rows).toHaveText(["Ledger paper 11", "Ledger paper 12"]);
   await search.fill(" ledger PAPER 01 ");
   await expect(rows).toHaveText(["Ledger paper 01"]);
-  await expect(pageOne).toHaveAttribute("aria-current", "page");
+  await expect(pagination).toContainText("1 / 1");
   await search.fill("istanbul");
   await expect(page.getByRole("link", { name: "Pagination paper 53 İstanbul" })).toBeVisible();
   await search.fill("Σ");
@@ -69,7 +68,7 @@ test("论文台账先搜索当前范围的完整结果，再分页展示", async
   await scope.click();
   await page.getByRole("option", { name: "已录用与已发表", exact: true }).click();
   await expect(rows).toHaveCount(10);
-  await expect(pageOne).toHaveAttribute("aria-current", "page");
+  await expect(pagination).toContainText("1 / 7");
   await rows.first().click();
   await expect(page).toHaveURL(/\/publications\/[\w-]+$/);
   await expect(page.getByRole("heading", { name: "Ledger paper 01" })).toBeVisible();
@@ -91,23 +90,34 @@ test("学生可打开论文登记表单并查看本人第一作者草稿", async
   await expect(page.getByRole("dialog", { name: "登记论文" })).toBeVisible();
 });
 
-test("窄屏的七个页码都留在分页区域内", async ({ context, page }) => {
+test("窄屏的分页控件在容器内采用紧凑页码布局", async ({ context, page }) => {
   const origin = process.env.LABTRACK_PUBLIC_URL!;
   await context.addCookies([{ name: "labtrack_session", value: process.env.LABTRACK_BROWSER_SESSION!, url: origin }]);
   await page.setViewportSize({ width: 320, height: 844 });
   await page.goto(new URL("/publications", origin).href);
 
   const pagination = page.getByRole("navigation", { name: "分页" });
-  const lastPage = pagination.getByRole("button", { name: "第7页" });
-  await expect(lastPage).toBeVisible();
+  const nextPage = pagination.getByRole("button", { name: "下一页" });
+  const count = pagination.getByText("1 / 7", { exact: true });
+  await expect(count).toBeVisible();
+  await expect(pagination.getByRole("button", { name: "第7页" })).toBeHidden();
   expect(await pagination.evaluate((nav) => {
     const bounds = nav.getBoundingClientRect();
-    return Array.from(nav.querySelectorAll("button")).every((button) => {
-      const control = button.getBoundingClientRect();
-      return control.left >= bounds.left && control.right <= bounds.right;
+    const visibleButtons = Array.from(nav.querySelectorAll("button")).filter((button) => {
+      const style = window.getComputedStyle(button);
+      const rect = button.getBoundingClientRect();
+      return style.display !== "none" && style.visibility !== "hidden" && rect.width > 0 && rect.height > 0;
     });
+    const indicator = nav.querySelector(".mt-pagination-count-responsive")?.getBoundingClientRect();
+    return visibleButtons.length === 2 && indicator != null
+      && indicator.left >= bounds.left && indicator.right <= bounds.right
+      && visibleButtons.every((button) => {
+        const control = button.getBoundingClientRect();
+        return control.left >= bounds.left && control.right <= bounds.right;
+      });
   })).toBe(true);
 
-  await lastPage.click();
-  await expect(page.getByRole("link", { name: "Pagination paper 49" })).toBeVisible();
+  await nextPage.click();
+  await expect(pagination.getByText("2 / 7", { exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Ledger paper 11" })).toBeVisible();
 });

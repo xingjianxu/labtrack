@@ -63,7 +63,7 @@ test("管理员在日志页筛选、前后翻页并看到查询反馈", async ({
   await query.evaluate((button) => button.scrollIntoView({ block: "center" }));
   await query.click();
   await expect(page.getByText("请核对填写的字段", { exact: true })).toBeInViewport();
-  await expect(pageButton(2)).toHaveAttribute("aria-current", "page");
+  await expect(pagination).toContainText("2 / 3");
   await expect(firstRowTime).toHaveText(secondTime);
   await page.setViewportSize(desktop);
 

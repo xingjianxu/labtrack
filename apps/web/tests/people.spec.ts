@@ -130,8 +130,9 @@ test("系统管理中的成员名册先筛选完整结果，再按所选页容�
 
   await expect(pagination).toContainText("共 38 条");
   await expect(rows).toHaveCount(10);
-  await pagination.getByRole("button", { name: "下一页" }).click();
-  await expect(pagination.getByRole("button", { name: "第2页" })).toHaveAttribute("aria-current", "page");
+  const nextPage = pagination.getByRole("button", { name: "下一页" });
+  await nextPage.click();
+  await expect(pagination).toContainText("2 / 4");
   await expect(rows).toHaveCount(10);
 
   await search.fill("  Roster member  ");
@@ -151,18 +152,21 @@ test("系统管理中的成员名册先筛选完整结果，再按所选页容�
     release();
   }
   await expect(pagination).toContainText("共 21 条");
-  await expect(pagination.getByRole("button", { name: "第1页" })).toHaveAttribute("aria-current", "page");
+  await expect(pagination).toContainText("1 / 3");
   await expect(rows).toHaveCount(10);
   await expect(table.getByRole("link", { name: "Roster member 01" })).toBeVisible();
 
-  await pagination.getByRole("button", { name: "第3页" }).click();
+  await nextPage.click();
+  await expect(pagination).toContainText("2 / 3");
+  await nextPage.click();
+  await expect(pagination).toContainText("3 / 3");
   await expect(rows).toHaveCount(1);
   await expect(table.getByRole("link", { name: "Roster member 21" })).toBeVisible();
 
   const reset = toolbar.getByRole("button", { name: "重置" });
   await reset.click();
   await expect(pagination).toContainText("共 38 条");
-  await expect(pagination.getByRole("button", { name: "第1页" })).toHaveAttribute("aria-current", "page");
+  await expect(pagination).toContainText("1 / 4");
   await expect(rows).toHaveCount(10);
   await expect(search).toHaveValue("");
 
