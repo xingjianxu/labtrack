@@ -31,8 +31,8 @@ test("论文台账先搜索当前范围的完整结果，再分页展示", async
   const fallback = page.getByRole("listitem").filter({
     has: page.getByRole("link", { name: "Ledger paper 02", exact: true }),
   }).getByRole("list");
-  await expect(fallback).toHaveText("测试学生、张导师*·Journal of Browser Tests·2026-01");
-  await expect(fallback.getByText("Journal of Browser Tests", { exact: true })).toHaveCSS("font-variant-caps", "normal");
+  await expect(fallback).toHaveText("测试学生、张导师*·JOURNAL OF BROWSER TESTS·2026-01");
+  await expect(fallback.getByText("JOURNAL OF BROWSER TESTS", { exact: true })).toHaveCSS("font-variant-caps", "normal");
   expect(await fallback.evaluate((list) => {
     const bounds = list.getBoundingClientRect();
     const items = Array.from(list.children, (item) => item.getBoundingClientRect());

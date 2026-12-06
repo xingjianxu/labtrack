@@ -76,7 +76,7 @@ with meetings["running"](binary, origin):
             status=201,
         )
     journal = admin.request("POST", "venues", {"kind": "journal", "name": "浏览器测试期刊"}, status=201)
-    query(db, f"UPDATE labtrack.venue SET abbreviation='BJT' WHERE id='{journal['id']}'")
+    query(db, f"UPDATE labtrack.venue SET abbreviation='Bjt' WHERE id='{journal['id']}'")
     full_name_journal = admin.request(
         "POST", "venues", {"kind": "journal", "name": "Journal of Browser Tests"}, status=201
     )

@@ -53,6 +53,7 @@
 | #160 | <a id="publication-byline"></a>[论文台账第二行展示刊物简称并标记通讯作者](160.md) | Feature | 开发 |
 | #164 | <a id="publication-inline-list"></a>[论文台账用 InlineList 展示作者、刊物与发表时间](164.md) | Feature | 开发 |
 | #168 | <a id="publication-metadata"></a>[论文台账简化发表年月并恢复刊物正常字形](168.md) | Bug | 开发 |
+| #170 | <a id="uppercase-venues"></a>[论文台账统一以大写显示刊物名](170.md) | Feature | 开发 |
 | `LT-20` | <a id="book-register"></a>[归集著作教材及有序署名](34.md) | Feature | 开发 |
 | `LT-21` | <a id="evidence-output"></a>[成员或秘书核缺后导出个人科研佐证](39.md) | Feature | 开发 |
 
