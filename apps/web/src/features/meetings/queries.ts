@@ -10,8 +10,8 @@ export type AdvisorNote = components["schemas"]["AdvisorNote"];
 
 type MeetingStatsQuery = NonNullable<operations["getMeetingStats"]["parameters"]["query"]>;
 
-export function listMeetings() {
-  return api.GET("/api/meetings");
+export function listMeetings(signal?: AbortSignal) {
+  return api.GET("/api/meetings", { signal });
 }
 
 export function getMeeting(meetingId: string) {

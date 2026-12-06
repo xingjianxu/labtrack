@@ -56,7 +56,15 @@ body,
   overflow-x: auto;
 }
 
+.lt-meetings-layout {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 26rem), 1fr));
+  align-items: start;
+  gap: 16px;
+}
+
 /* Fit the built-in page buttons within data lists until mtone #299 is resolved. */
+.lt-meeting-list .mt-pagination-pages,
 .lt-publication-ledger .mt-pagination-pages,
 .lt-project-list .mt-pagination-pages,
 .lt-venue-list .mt-pagination-pages,
