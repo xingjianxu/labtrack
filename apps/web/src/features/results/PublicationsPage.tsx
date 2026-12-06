@@ -194,7 +194,7 @@ export function PublicationsPage() {
                       </span>
                     ))}
                   </span>
-                  {paper.venueLabel && <span>{paper.venueLabel}</span>}
+                  {paper.venueLabel && <span>{paper.venueLabel.toUpperCase()}</span>}
                   {paper.publicationMonth && (
                     <time dateTime={paper.publicationMonth}>{paper.publicationMonth}</time>
                   )}
