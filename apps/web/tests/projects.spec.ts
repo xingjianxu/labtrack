@@ -29,7 +29,7 @@ test("项目台账在窄屏工具栏登记、按名称或资助编号搜索并�
   await search.fill(" ledger PROJECT ");
   await expect(rows).toHaveCount(10);
   await expect(rows.first()).toHaveText("Ledger project 01");
-  await expect(pagination.getByRole("button", { name: "第1页" })).toHaveAttribute("aria-current", "page");
+  await expect(pagination).toContainText("1 / 2");
   await search.fill(" ledger PROJECT 12 ");
   await expect(rows).toHaveText(["Ledger project 12"]);
   await search.fill("fund-01");
@@ -38,7 +38,7 @@ test("项目台账在窄屏工具栏登记、按名称或资助编号搜索并�
   await expect(page.getByText("没有符合搜索条件的项目")).toBeVisible();
   await toolbar.getByRole("button", { name: "清除内容" }).click();
   await expect(rows).toHaveCount(10);
-  await expect(pagination.getByRole("button", { name: "第1页" })).toHaveAttribute("aria-current", "page");
+  await expect(pagination).toContainText("1 / 2");
 
   await rows.first().click();
   await expect(page).toHaveURL(/\/projects\/[\w-]+$/);

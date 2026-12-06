@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Alert, Button, Card, Form, Input, List, ListItem, PropertyItem, PropertyList, Spinner, Tag, Upload, useToast } from "@bixlab/mtone";
+import { Alert, Button, Card, DataList, Form, Input, PropertyItem, PropertyList, Spinner, Tag, Upload, useToast } from "@bixlab/mtone";
 import type { components } from "@labtrack/api-client";
 import { api, errorMessage, originHeader, replaceOwnedFile, uploadOwnedFile } from "../../lib/api";
 
@@ -101,14 +101,28 @@ export function ThesisRecord({ personId, revision = 0 }: { personId: string; rev
             <Button disabled={busy} onClick={() => void submit("rejected")}>驳回题目</Button>
           </>}
         </div>
-        {record.history && record.history.length > 0 && <List aria-label="题目历史">
-          {record.history.map((row) => <ListItem key={row.id} description={
-            [row.previousTitle && `原题目：${row.previousTitle}`,
-             `${row.requestedBy.name} · ${new Date(row.createdAt).toLocaleString("zh-CN")}`,
-             row.decidedBy && row.decidedAt && `${outcomes[row.outcome]}：${row.decidedBy.name} · ${new Date(row.decidedAt).toLocaleString("zh-CN")}`,
-             row.note].filter(Boolean).join(" ｜ ")
-          } actions={<Tag>{outcomes[row.outcome]}</Tag>}>{row.proposedTitle}</ListItem>)}
-        </List>}
+        {record.history && record.history.length > 0 && (
+          <DataList
+            aria-label="题目历史"
+            items={record.history}
+            getKey={(row) => row.id}
+            getLabel={(row) => row.proposedTitle}
+            renderItem={(row) => (
+              <DataList.Item
+                title={row.proposedTitle}
+                description={
+                  [
+                    row.previousTitle && `原题目：${row.previousTitle}`,
+                    `${row.requestedBy.name} · ${new Date(row.createdAt).toLocaleString("zh-CN")}`,
+                    row.decidedBy && row.decidedAt && `${outcomes[row.outcome]}：${row.decidedBy.name} · ${new Date(row.decidedAt).toLocaleString("zh-CN")}`,
+                    row.note,
+                  ].filter(Boolean).join(" ｜ ")
+                }
+                trailing={<Tag>{outcomes[row.outcome]}</Tag>}
+              />
+            )}
+          />
+        )}
       </>}
     </div>
   </Card>;

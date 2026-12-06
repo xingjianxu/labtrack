@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useState } from "react";
-import { Alert, Button, Card, Link, Empty, List, ListItem, PageLayout, Spinner, Tag, Text } from "@bixlab/mtone";
+import { Alert, Button, Card, DataList, Link, Empty, PageLayout, Spinner, Tag, Text } from "@bixlab/mtone";
 import type { components, operations } from "@labtrack/api-client";
 import { api, errorMessage, originHeader } from "../../lib/api";
 import { useSession } from "../auth/session";
@@ -66,32 +66,38 @@ export function NotificationsPage() {
       {(session?.effective.kind === "advisor" || session?.effective.roles.includes("admin")) && <ApprovalTodos />}
       {error && <Alert tone="error" title={error} />}
       {!inbox ? !error && <Spinner label="加载通知" /> : inbox.items.length === 0 ? <Empty title="暂无通知" /> : (
-        <List aria-label="通知">
-          {inbox.items.map((notice) => {
+        <DataList
+          aria-label="通知"
+          items={inbox.items}
+          getKey={(notice) => notice.id}
+          getLabel={(notice) => notice.message}
+          renderItem={(notice) => (
+            <DataList.Item
+              title={<Text strong={!notice.readAt}>{notice.message}</Text>}
+              description={new Date(notice.createdAt).toLocaleString("zh-CN")}
+            />
+          )}
+          renderActions={(notice) => {
             const taskId = notice.source?.kind === "task" ? notice.source.id : undefined;
             const studentId = notice.source && notice.source.kind !== "task" ? notice.source.personId : undefined;
             return (
-              <ListItem key={notice.id} description={new Date(notice.createdAt).toLocaleString("zh-CN")} actions={
-                <div className="lt-row">
-                  {taskId && (
-                    <Button variant="ghost" size="sm" onClick={() => navigate(`/tasks/${taskId}`)}>
-                      查看任务
-                    </Button>
-                  )}
-                  {studentId && <Button variant="ghost" size="sm" onClick={() => navigate(`/people/${studentId}`)}>查看学位论文</Button>}
-                  {!notice.readAt && (
-                    <Button variant="outline" size="sm" loading={busy === notice.id} disabled={Boolean(busy)}
-                      onClick={() => void markRead(notice)}>
-                      标为已读
-                    </Button>
-                  )}
-                </div>
-              }>
-                <Text strong={!notice.readAt}>{notice.message}</Text>
-              </ListItem>
+              <div className="lt-row">
+                {taskId && (
+                  <Button variant="ghost" size="sm" onClick={() => navigate(`/tasks/${taskId}`)}>
+                    查看任务
+                  </Button>
+                )}
+                {studentId && <Button variant="ghost" size="sm" onClick={() => navigate(`/people/${studentId}`)}>查看学位论文</Button>}
+                {!notice.readAt && (
+                  <Button variant="outline" size="sm" loading={busy === notice.id} disabled={Boolean(busy)}
+                    onClick={() => void markRead(notice)}>
+                    标为已读
+                  </Button>
+                )}
+              </div>
             );
-          })}
-        </List>
+          }}
+        />
       )}
     </PageLayout>
   );
@@ -115,15 +121,50 @@ function ApprovalTodos() {
   const theses = items.filter((item) => item.kind === "thesis_request");
   const deadlines = items.filter((item) => item.kind === "task_deadline_request");
   return <>
-    {handoffs.length > 0 && <Card title="离组成员的未结任务"><List>{handoffs.map((item) => <ListItem key={item.taskId} description={item.student.name}>
-      <Link href={`/tasks/${item.taskId}`}>{item.title}</Link>
-    </ListItem>)}</List></Card>}
-    {theses.length > 0 && <Card title="待审题目"><List>{theses.map((item) => <ListItem key={item.requestId} description={item.student.name}>
-      <Link href={`/people/${item.student.id}`}>{item.title}</Link>
-    </ListItem>)}</List></Card>}
-    {deadlines.length > 0 && <Card title="待审改期"><List>{deadlines.map((item) => <ListItem key={item.requestId}
-      description={`${item.student.name} · ${item.currentDueDate ?? "未设置"} → ${item.requestedDueDate}`}>
-      <Link href={`/tasks/${item.taskId}`}>{item.title}</Link>
-    </ListItem>)}</List></Card>}
+    {handoffs.length > 0 && (
+      <Card title="离组成员的未结任务">
+        <DataList
+          items={handoffs}
+          getKey={(item) => item.taskId}
+          getLabel={(item) => item.title}
+          renderItem={(item) => (
+            <DataList.Item
+              title={<Link href={`/tasks/${item.taskId}`}>{item.title}</Link>}
+              description={item.student.name}
+            />
+          )}
+        />
+      </Card>
+    )}
+    {theses.length > 0 && (
+      <Card title="待审题目">
+        <DataList
+          items={theses}
+          getKey={(item) => item.requestId}
+          getLabel={(item) => item.title}
+          renderItem={(item) => (
+            <DataList.Item
+              title={<Link href={`/people/${item.student.id}`}>{item.title}</Link>}
+              description={item.student.name}
+            />
+          )}
+        />
+      </Card>
+    )}
+    {deadlines.length > 0 && (
+      <Card title="待审改期">
+        <DataList
+          items={deadlines}
+          getKey={(item) => item.requestId}
+          getLabel={(item) => item.title}
+          renderItem={(item) => (
+            <DataList.Item
+              title={<Link href={`/tasks/${item.taskId}`}>{item.title}</Link>}
+              description={`${item.student.name} · ${item.currentDueDate ?? "未设置"} → ${item.requestedDueDate}`}
+            />
+          )}
+        />
+      </Card>
+    )}
   </>;
 }
