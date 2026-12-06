@@ -12,7 +12,7 @@ db, origin = meetings["lease_config"]()
 binary = Path("bin/labtrack-server").resolve(strict=True)
 
 with meetings["running"](binary, origin):
-    admin, _ = meetings["bootstrap_admin"](binary, origin)
+    admin, admin_person_id = meetings["bootstrap_admin"](binary, origin)
     advisor_person = admin.request("POST", "people", {"name": "张导师", "kind": "advisor"}, status=201)
     direction = admin.request("POST", "directions", {"name": "人工智能"}, status=201)
     other_direction = admin.request("POST", "directions", {"name": "数据库"}, status=201)
@@ -35,6 +35,13 @@ with meetings["running"](binary, origin):
         "student-route@example.test",
         complete_student=True,
     )
+    for index in range(1, 13):
+        held_date = "2027-01-04" if index == 1 else f"2026-12-{8 if index in (2, 3) else index + 8:02}"
+        admin.request("POST", "meetings", {
+            "heldDate": held_date,
+            "title": f"Calendar meeting {index:02}",
+            "attendeeIds": [admin_person_id, student_person["id"]],
+        }, status=201)
     graduated_student = admin.request(
         "POST",
         "people",
@@ -167,7 +174,7 @@ with meetings["running"](binary, origin):
         ["pnpm", "--filter", "@labtrack/web", "exec", "playwright", "test",
          "tests/navigation.spec.ts", "tests/wiki.spec.ts", "tests/people.spec.ts", "tests/publications.spec.ts",
          "tests/venues.spec.ts", "tests/projects.spec.ts", "tests/books.spec.ts",
-         "tests/audit.spec.ts",
+         "tests/audit.spec.ts", "tests/meetings.spec.ts",
          "--workers=1", "--reporter=list",
          "--output", str(Path(os.environ["LABTRACK_OUTPUT_DIR"]) / "browser-results")],
         env={
