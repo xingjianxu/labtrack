@@ -10,11 +10,18 @@ import {
   FileText,
   FolderKanban,
   GraduationCap,
+  House,
   Library,
   ListTodo,
   ScrollText,
   Users,
 } from "lucide-react";
+
+export const personalHome = { label: "个人主页", icon: <Icon icon={House} /> };
+
+export function personalHomeRoute(personId: string) {
+  return { ...personalHome, href: `/people/${personId}/achievements` };
+}
 
 export const navigationRoutes = {
   tasks: { label: "任务", href: "/tasks", icon: <Icon icon={ListTodo} /> },

@@ -16,7 +16,9 @@ import {
 } from "@bixlab/mtone";
 import { DEGREE_LABELS, errorMessage, KIND_LABELS } from "../../lib/api";
 import { navigate } from "../../lib/navigation";
+import { profile } from "../../lib/route-meta";
 import { useDetailBreadcrumb } from "../../layout/breadcrumbs";
+import { navigationRoutes, personalHome } from "../../layout/navigation-routes";
 import { useSession } from "../auth/session";
 import { bookKindLabels } from "./BookDialog";
 import { getPersonAchievements, type PersonAchievements } from "./queries";
@@ -72,9 +74,14 @@ export function AcademicHomepagePage({ personId }: { personId: string }) {
     return () => controller.abort();
   }, [personId]);
 
-  const person = data?.person;
-  const ready = Boolean(person && !loading && person.id === personId.toLowerCase());
-  useDetailBreadcrumb(ready && person ? `${person.name}的学术成果` : undefined);
+  const normalizedPersonId = personId.toLowerCase();
+  const isOwnHome = session?.effective.personId === normalizedPersonId;
+  const person = !loading && data?.person.id === normalizedPersonId ? data.person : undefined;
+  const title = isOwnHome ? personalHome.label : person ? `${person.name}的学术成果` : "个人学术成果";
+  const parent = session?.access === "departed_read_only"
+    ? profile
+    : session?.effective.roles.includes("admin") ? navigationRoutes.people : navigationRoutes.students;
+  useDetailBreadcrumb(title, isOwnHome ? undefined : parent);
 
   const publications = data
     ? paperScope === "first_or_corresponding"
@@ -92,14 +99,38 @@ export function AcademicHomepagePage({ personId }: { personId: string }) {
 
   return (
     <PageLayout
-      title={ready && person ? `${person.name}的学术成果` : "个人学术成果"}
+      title={title}
       bordered={false}
+      description={person && (
+        <Text muted className="lt-achievement-meta">
+          <InlineList>
+            <span>{KIND_LABELS[person.kind]}</span>
+            {person.kind !== "external" && (
+              <Tag tone={person.inGroup ? "success" : "neutral"}>
+                {person.inGroup ? "在组" : "已离组"}
+              </Tag>
+            )}
+            {person.kind === "external" && person.affiliation && <span>{person.affiliation}</span>}
+            {person.degree && <span>{DEGREE_LABELS[person.degree]}</span>}
+            {person.enrollmentMonth && <span>{person.enrollmentMonth.slice(0, 4)} 级</span>}
+            {person.advisorName && <span>导师 {person.advisorName}</span>}
+            {person.directionName && <span>{person.directionName}</span>}
+          </InlineList>
+        </Text>
+      )}
       actions={
-        ready && person && session?.access === "full" && (
-          <Button variant="outline" onClick={() => navigate(`/people/${person.id}`)}>
-            查看档案
-          </Button>
-        )
+        <>
+          {person && session?.access === "full" && (
+            <Button variant="outline" onClick={() => navigate(`/people/${person.id}`)}>
+              查看档案
+            </Button>
+          )}
+          {isOwnHome && (
+            <Button variant="outline" onClick={() => navigate(navigationRoutes.evidence.href)}>
+              {navigationRoutes.evidence.label}
+            </Button>
+          )}
+        </>
       }
     >
       <div className="lt-stack">
@@ -109,22 +140,6 @@ export function AcademicHomepagePage({ personId }: { personId: string }) {
         ) : (
           data && person && (
             <>
-              <Text muted className="lt-achievement-meta">
-                <InlineList>
-                  <span>{KIND_LABELS[person.kind]}</span>
-                  {person.kind !== "external" && (
-                    <Tag tone={person.inGroup ? "success" : "neutral"}>
-                      {person.inGroup ? "在组" : "已离组"}
-                    </Tag>
-                  )}
-                  {person.kind === "external" && person.affiliation && <span>{person.affiliation}</span>}
-                  {person.degree && <span>{DEGREE_LABELS[person.degree]}</span>}
-                  {person.enrollmentMonth && <span>{person.enrollmentMonth.slice(0, 4)} 级</span>}
-                  {person.advisorName && <span>导师 {person.advisorName}</span>}
-                  {person.directionName && <span>{person.directionName}</span>}
-                </InlineList>
-              </Text>
-
               <Card
                 title="论文"
                 extra={

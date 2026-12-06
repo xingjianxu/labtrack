@@ -1,7 +1,6 @@
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import {
-  Award,
   Bell,
   FlaskConical,
   KeyRound,
@@ -28,7 +27,7 @@ import { KIND_LABELS, ROLE_LABELS } from "../lib/api";
 import { useSession } from "../features/auth/session";
 import { canBrowseTasks } from "../features/tasks/TaskFields";
 import { WikiBreadcrumb } from "./breadcrumbs";
-import { navigationRoutes } from "./navigation-routes";
+import { navigationRoutes, personalHomeRoute } from "./navigation-routes";
 import { navigate, useRoute } from "../lib/navigation";
 
 const { audit, backups, books, directions, evidence, meetings, meetingStats, people, projects, publications, students, tasks, venues, wiki } = navigationRoutes;
@@ -58,7 +57,6 @@ export function AppShell({
 
   const actor = session?.effective;
   const isFull = session?.access === "full";
-  const isDeparted = session?.access === "departed_read_only";
   const isOwnAccount = Boolean(actor && session?.real.accountId === actor.accountId);
   const isAdmin = Boolean(isFull && actor?.inGroup && actor.roles.includes("admin"));
 
@@ -69,9 +67,9 @@ export function AppShell({
   const projectsActive = pathname === projects.href || pathname.startsWith(`${projects.href}/`);
   const venuesActive = pathname === venues.href || pathname.startsWith(`${venues.href}/`);
   const normalizedPath = pathname.replace(/\/+$/, "").toLowerCase();
-  const ownAchievementsHref = actor ? `/people/${actor.personId}/achievements` : undefined;
+  const home = actor && personalHomeRoute(actor.personId);
   const ownAchievementsActive = Boolean(
-    ownAchievementsHref && normalizedPath === ownAchievementsHref.toLowerCase(),
+    home && normalizedPath === home.href.toLowerCase(),
   );
 
   const [meetingsOpen, setMeetingsOpen] = useAutoExpand(meetingsActive || meetingStatsActive);
@@ -94,7 +92,7 @@ export function AppShell({
     }
   };
 
-  const accountMenuItems: MenuEntry[] = actor
+  const accountMenuItems: MenuEntry[] = actor && home
     ? [
         {
           type: "group",
@@ -114,9 +112,9 @@ export function AppShell({
             },
             {
               key: "achievements",
-              label: "个人学术主页",
-              icon: <Icon icon={Award} />,
-              onSelect: () => ownAchievementsHref && navigate(ownAchievementsHref),
+              label: home.label,
+              icon: home.icon,
+              onSelect: () => navigate(home.href),
             },
             ...(isFull
               ? [
@@ -183,6 +181,17 @@ export function AppShell({
         }
       >
         <nav aria-label="主导航">
+          {home && (
+            <NavGroup>
+              <NavItem
+                icon={home.icon}
+                active={ownAchievementsActive || normalizedPath === evidence.href}
+                onClick={() => navigate(home.href)}
+              >
+                {home.label}
+              </NavItem>
+            </NavGroup>
+          )}
           {isFull && (
             <>
               <NavGroup label="日常协作">
@@ -260,20 +269,6 @@ export function AppShell({
                     {venues.label}
                   </NavItem>
                 </NavSubmenu>
-                <NavItem
-                  icon={<Icon icon={Award} />}
-                  active={ownAchievementsActive}
-                  onClick={() => ownAchievementsHref && navigate(ownAchievementsHref)}
-                >
-                  个人学术主页
-                </NavItem>
-                <NavItem
-                  icon={evidence.icon}
-                  active={pathname === evidence.href}
-                  onClick={() => navigate(evidence.href)}
-                >
-                  {evidence.label}
-                </NavItem>
               </NavGroup>
               <NavGroup label="团队成员">
                 <NavItem
@@ -325,24 +320,6 @@ export function AppShell({
                 </NavGroup>
               )}
             </>
-          )}
-          {isDeparted && (
-            <NavGroup label="科研成果">
-              <NavItem
-                icon={<Icon icon={Award} />}
-                active={ownAchievementsActive}
-                onClick={() => ownAchievementsHref && navigate(ownAchievementsHref)}
-              >
-                个人学术主页
-              </NavItem>
-              <NavItem
-                icon={evidence.icon}
-                active={pathname === evidence.href}
-                onClick={() => navigate(evidence.href)}
-              >
-                {evidence.label}
-              </NavItem>
-            </NavGroup>
           )}
         </nav>
       </AdminLayout.Sider>

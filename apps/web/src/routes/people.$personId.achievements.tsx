@@ -1,21 +1,11 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { AcademicHomepagePage } from "../features/results/AcademicHomepagePage";
-import { profile, recordParams } from "../lib/route-meta";
-import { navigationRoutes } from "../layout/navigation-routes";
+import { recordParams } from "../lib/route-meta";
 
 export const Route = createFileRoute("/people/$personId/achievements")({
   caseSensitive: false,
   params: { parse: recordParams },
-  staticData: {
-    access: "departed",
-    title: "个人学术成果",
-    parent: (session) =>
-      session.access === "departed_read_only"
-        ? profile
-        : session.effective.roles.includes("admin")
-          ? navigationRoutes.people
-          : navigationRoutes.students,
-  },
+  staticData: { access: "departed", title: "个人学术成果" },
   component: Page,
 });
 
