@@ -1,6 +1,6 @@
 # LabTrack 开发准则
 
-从 [GitHub Issues](https://github.com/xingjianxu/labtrack/issues) 或[计划索引](docs/plans/README.md)中的 Issue 链接进入任务。Issue 正文是任务卡。按 [github-issue-delivery](.agents/skills/github-issue-delivery/SKILL.md) 建单、领取、实施、验证和交付，按 [git-commit](.agents/skills/git-commit/SKILL.md) 编写提交消息。
+新任务从 [GitHub Issues](https://github.com/xingjianxu/labtrack/issues) 或[计划索引](docs/plans/README.md)中的 Issue 链接进入，以 Issue 正文为任务卡。按 [github-issue-delivery](.agents/skills/github-issue-delivery/SKILL.md) 建单、领取、实施、验证和交付，按 [git-commit](.agents/skills/git-commit/SKILL.md) 编写提交消息。
 
 ## 界面
 
