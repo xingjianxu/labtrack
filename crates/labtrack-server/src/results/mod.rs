@@ -1,3 +1,4 @@
+mod achievements;
 mod books;
 pub(crate) mod evidence;
 mod materials;
@@ -21,7 +22,8 @@ pub(crate) fn routes(app: App) -> Router {
     venues::routes(app.clone())
         .merge(publications::routes(app.clone()))
         .merge(projects::routes(app.clone()))
-        .merge(books::routes(app))
+        .merge(books::routes(app.clone()))
+        .merge(achievements::routes(app))
 }
 
 fn can_manage(principal: &Principal) -> bool {

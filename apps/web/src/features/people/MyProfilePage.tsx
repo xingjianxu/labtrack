@@ -27,6 +27,7 @@ import { AuthorPublications } from "../results/PublicationsPage";
 import { ThesisRecord } from "./ThesisRecord";
 import { StudentActivity } from "./StudentActivity";
 import { useSession } from "../auth/session";
+import { navigate } from "../../lib/navigation";
 import { getPerson } from "./queries";
 
 export function MyProfilePage() {
@@ -104,7 +105,15 @@ export function MyProfilePage() {
   if (!session) return null;
 
   return (
-    <PageLayout title="我的资料" bordered={false}>
+    <PageLayout
+      title="我的资料"
+      bordered={false}
+      actions={
+        <Button variant="outline" onClick={() => navigate(`/people/${session.effective.personId}/achievements`)}>
+          学术成果主页
+        </Button>
+      }
+    >
       <div className="lt-stack">
         {session.access === "departed_read_only" && (
           <Alert tone="warning" title="当前账号已离组，仅保留本人只读访问权限" />

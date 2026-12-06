@@ -662,6 +662,31 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/people/{personId}/achievements": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                personId: components["schemas"]["PersonId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * 查看指定人员的公开学术成果主页
+         * @description 面向全体已完成登录认证并具备常规或离组只读访问资格的用户公开，返回指定人员的公开身份概要及其名下有效论文（已录用、已发表）、主持或参与的项目以及参与署名的著作。
+         *     不返回私密档案字段、离组说明、草稿或已撤下论文，也不返回项目或成果归档材料。
+         *     各条目的 `canViewDetail` 按当前有效访问身份计算，前端据此决定是否提供详情页链接。
+         *     未登录返回 401，未改初始密码或待补齐学生资料返回 403，人员不存在返回 404。
+         */
+        get: operations["getPersonAchievements"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/people/{personId}/thesis": {
         parameters: {
             query?: never;
@@ -2625,6 +2650,79 @@ export interface components {
             entries: (components["schemas"]["TaskLogActivity"] | components["schemas"]["TaskStatusActivity"] | components["schemas"]["PresentationActivity"])[];
             nextOffset: number | null;
         };
+        AcademicProfilePerson: {
+            id: components["schemas"]["PersonId"];
+            name: string;
+            kind: components["schemas"]["Kind"];
+            inGroup: boolean;
+            degree: components["schemas"]["Degree"] | null;
+            enrollmentMonth: components["schemas"]["Month"] | null;
+            affiliation: string | null;
+            advisorName: string | null;
+            directionName: string | null;
+        };
+        AcademicPublicationAuthor: {
+            personId: components["schemas"]["PersonId"];
+            name: string;
+            kind: components["schemas"]["Kind"];
+            corresponding: boolean;
+        };
+        AcademicPublication: {
+            /** Format: uuid */
+            id: string;
+            title: string;
+            /** @enum {string} */
+            status: "accepted" | "published";
+            publicationMonth: components["schemas"]["Month"] | null;
+            venueLabel: string | null;
+            venueLabelIsAbbreviation: boolean;
+            authors: components["schemas"]["AcademicPublicationAuthor"][];
+            /** @description 该主页所属人员是否为该论文的第一作者或通讯作者。 */
+            isFirstOrCorresponding: boolean;
+            /** @description 当前登录访问者是否有权打开该论文详情页。 */
+            canViewDetail: boolean;
+        };
+        AcademicPersonRef: {
+            id: components["schemas"]["PersonId"];
+            name: string;
+            kind: components["schemas"]["Kind"];
+        };
+        AcademicProject: {
+            /** Format: uuid */
+            id: string;
+            title: string;
+            leader: components["schemas"]["AcademicPersonRef"];
+            fundingSource: string | null;
+            fundingNumber: string | null;
+            startMonth: components["schemas"]["Month"] | null;
+            endMonth: components["schemas"]["Month"] | null;
+            /** @description 该主页所属人员是否为该项目负责人（主持）。 */
+            isLeader: boolean;
+            /** @description 当前登录访问者是否有权打开该项目详情页。 */
+            canViewDetail: boolean;
+        };
+        /**
+         * @description 著作类型：专著（monograph）或教材（textbook）。
+         * @enum {string}
+         */
+        BookKind: "monograph" | "textbook";
+        AcademicBook: {
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["BookKind"];
+            title: string;
+            publisher: string;
+            publicationMonth: components["schemas"]["Month"] | null;
+            authors: components["schemas"]["AcademicPersonRef"][];
+            /** @description 当前登录访问者是否有权打开该著作详情页。 */
+            canViewDetail: boolean;
+        };
+        PersonAchievements: {
+            person: components["schemas"]["AcademicProfilePerson"];
+            publications: components["schemas"]["AcademicPublication"][];
+            projects: components["schemas"]["AcademicProject"][];
+            books: components["schemas"]["AcademicBook"][];
+        };
         PersonRef: {
             id: components["schemas"]["PersonId"];
             name: string;
@@ -2886,11 +2984,6 @@ export interface components {
             to: components["schemas"]["MeetingDate"] | null;
             members: components["schemas"]["MemberMeetingStats"][];
         };
-        /**
-         * @description 著作类型：专著（monograph）或教材（textbook）。
-         * @enum {string}
-         */
-        BookKind: "monograph" | "textbook";
         Author: {
             id: components["schemas"]["PersonId"];
             name: string;
@@ -5986,6 +6079,32 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    getPersonAchievements: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                personId: components["schemas"]["PersonId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 指定人员的公开学术成果聚合视图。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PersonAchievements"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             422: components["responses"]["InvalidFields"];
         };
     };

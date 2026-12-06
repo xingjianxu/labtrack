@@ -47,6 +47,7 @@ import { Route as WikiIndexRouteImport } from './routes/wiki.index'
 import { Route as BackupsJobsJobIdRouteImport } from './routes/backups.jobs.$jobId'
 import { Route as PeoplePersonIdIndexRouteImport } from './routes/people.$personId.index'
 import { Route as PeoplePersonIdAccountRouteImport } from './routes/people.$personId.account'
+import { Route as PeoplePersonIdAchievementsRouteImport } from './routes/people.$personId.achievements'
 import { Route as WikiPagesIndexRouteImport } from './routes/wiki.pages.index'
 import { Route as WikiPagesPageIdRouteImport } from './routes/wiki.pages.$pageId'
 import { Route as WikiPagesPageIdEditRouteImport } from './routes/wiki.pages.$pageId_.edit'
@@ -243,6 +244,12 @@ const PeoplePersonIdAccountRoute = PeoplePersonIdAccountRouteImport.update({
   path: '/people/$personId/account',
   getParentRoute: () => rootRouteImport,
 } as any)
+const PeoplePersonIdAchievementsRoute =
+  PeoplePersonIdAchievementsRouteImport.update({
+    id: '/people/$personId/achievements',
+    path: '/people/$personId/achievements',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const WikiPagesIndexRoute = WikiPagesIndexRouteImport.update({
   id: '/pages/',
   path: '/pages/',
@@ -297,6 +304,7 @@ export interface FileRoutesByFullPath {
   '/wiki/': typeof WikiIndexRoute
   '/backups/jobs/$jobId': typeof BackupsJobsJobIdRoute
   '/people/$personId/account': typeof PeoplePersonIdAccountRoute
+  '/people/$personId/achievements': typeof PeoplePersonIdAchievementsRoute
   '/wiki/pages/$pageId': typeof WikiPagesPageIdRoute
   '/people/$personId/': typeof PeoplePersonIdIndexRoute
   '/wiki/pages/': typeof WikiPagesIndexRoute
@@ -339,6 +347,7 @@ export interface FileRoutesByTo {
   '/wiki': typeof WikiIndexRoute
   '/backups/jobs/$jobId': typeof BackupsJobsJobIdRoute
   '/people/$personId/account': typeof PeoplePersonIdAccountRoute
+  '/people/$personId/achievements': typeof PeoplePersonIdAchievementsRoute
   '/wiki/pages/$pageId': typeof WikiPagesPageIdRoute
   '/people/$personId': typeof PeoplePersonIdIndexRoute
   '/wiki/pages': typeof WikiPagesIndexRoute
@@ -383,6 +392,7 @@ export interface FileRoutesById {
   '/wiki/': typeof WikiIndexRoute
   '/backups/jobs/$jobId': typeof BackupsJobsJobIdRoute
   '/people/$personId/account': typeof PeoplePersonIdAccountRoute
+  '/people/$personId/achievements': typeof PeoplePersonIdAchievementsRoute
   '/wiki/pages/$pageId': typeof WikiPagesPageIdRoute
   '/people/$personId/': typeof PeoplePersonIdIndexRoute
   '/wiki/pages/': typeof WikiPagesIndexRoute
@@ -428,6 +438,7 @@ export interface FileRouteTypes {
     | '/wiki/'
     | '/backups/jobs/$jobId'
     | '/people/$personId/account'
+    | '/people/$personId/achievements'
     | '/wiki/pages/$pageId'
     | '/people/$personId/'
     | '/wiki/pages/'
@@ -470,6 +481,7 @@ export interface FileRouteTypes {
     | '/wiki'
     | '/backups/jobs/$jobId'
     | '/people/$personId/account'
+    | '/people/$personId/achievements'
     | '/wiki/pages/$pageId'
     | '/people/$personId'
     | '/wiki/pages'
@@ -513,6 +525,7 @@ export interface FileRouteTypes {
     | '/wiki/'
     | '/backups/jobs/$jobId'
     | '/people/$personId/account'
+    | '/people/$personId/achievements'
     | '/wiki/pages/$pageId'
     | '/people/$personId/'
     | '/wiki/pages/'
@@ -556,6 +569,7 @@ export interface RootRouteChildren {
   VenuesIndexRoute: typeof VenuesIndexRoute
   BackupsJobsJobIdRoute: typeof BackupsJobsJobIdRoute
   PeoplePersonIdAccountRoute: typeof PeoplePersonIdAccountRoute
+  PeoplePersonIdAchievementsRoute: typeof PeoplePersonIdAchievementsRoute
   PeoplePersonIdIndexRoute: typeof PeoplePersonIdIndexRoute
 }
 
@@ -827,6 +841,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PeoplePersonIdAccountRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/people/$personId/achievements': {
+      id: '/people/$personId/achievements'
+      path: '/people/$personId/achievements'
+      fullPath: '/people/$personId/achievements'
+      preLoaderRoute: typeof PeoplePersonIdAchievementsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/wiki/pages/': {
       id: '/wiki/pages/'
       path: '/pages'
@@ -904,6 +925,7 @@ const rootRouteChildren: RootRouteChildren = {
   VenuesIndexRoute: VenuesIndexRoute,
   BackupsJobsJobIdRoute: BackupsJobsJobIdRoute,
   PeoplePersonIdAccountRoute: PeoplePersonIdAccountRoute,
+  PeoplePersonIdAchievementsRoute: PeoplePersonIdAchievementsRoute,
   PeoplePersonIdIndexRoute: PeoplePersonIdIndexRoute,
 }
 export const routeTree = rootRouteImport

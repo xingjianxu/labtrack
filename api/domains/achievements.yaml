@@ -1,0 +1,151 @@
+achievements:
+  parameters:
+    - {in: path, name: personId, required: true, schema: &personId {$ref: '../openapi.yaml#/components/schemas/PersonId'}}
+  get:
+    operationId: getPersonAchievements
+    summary: 查看指定人员的公开学术成果主页
+    description: |
+      面向全体已完成登录认证并具备常规或离组只读访问资格的用户公开，返回指定人员的公开身份概要及其名下有效论文（已录用、已发表）、主持或参与的项目以及参与署名的著作。
+      不返回私密档案字段、离组说明、草稿或已撤下论文，也不返回项目或成果归档材料。
+      各条目的 `canViewDetail` 按当前有效访问身份计算，前端据此决定是否提供详情页链接。
+      未登录返回 401，未改初始密码或待补齐学生资料返回 403，人员不存在返回 404。
+    responses:
+      '200':
+        description: 指定人员的公开学术成果聚合视图。
+        content:
+          application/json:
+            schema: {$ref: '#/schemas/PersonAchievements'}
+      '401': {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
+      '403': {$ref: '../openapi.yaml#/components/responses/Forbidden'}
+      '404': {$ref: '../openapi.yaml#/components/responses/NotFound'}
+      '422': {$ref: '../openapi.yaml#/components/responses/InvalidFields'}
+schemas:
+  AcademicProfilePerson:
+    type: object
+    additionalProperties: false
+    required: [id, name, kind, inGroup, degree, enrollmentMonth, affiliation, advisorName, directionName]
+    properties:
+      id: *personId
+      name: {type: string}
+      kind: {$ref: './people.yaml#/schemas/Kind'}
+      inGroup: {type: boolean}
+      degree:
+        oneOf: [{$ref: './people.yaml#/schemas/Degree'}, {type: 'null'}]
+      enrollmentMonth: &optionalMonth
+        oneOf: [{$ref: './people.yaml#/schemas/Month'}, {type: 'null'}]
+      affiliation: {type: [string, 'null']}
+      advisorName: {type: [string, 'null']}
+      directionName: {type: [string, 'null']}
+  AcademicPersonRef:
+    type: object
+    additionalProperties: false
+    required: [id, name, kind]
+    properties:
+      id: *personId
+      name: {type: string}
+      kind: {$ref: './people.yaml#/schemas/Kind'}
+  AcademicPublicationAuthor:
+    type: object
+    additionalProperties: false
+    required: [personId, name, kind, corresponding]
+    properties:
+      personId: *personId
+      name: {type: string}
+      kind: {$ref: './people.yaml#/schemas/Kind'}
+      corresponding: {type: boolean}
+  AcademicPublication:
+    type: object
+    additionalProperties: false
+    required:
+      - id
+      - title
+      - status
+      - publicationMonth
+      - venueLabel
+      - venueLabelIsAbbreviation
+      - authors
+      - isFirstOrCorresponding
+      - canViewDetail
+    properties:
+      id: {type: string, format: uuid}
+      title: {type: string}
+      status:
+        type: string
+        enum: [accepted, published]
+      publicationMonth: *optionalMonth
+      venueLabel: {type: [string, 'null']}
+      venueLabelIsAbbreviation: {type: boolean}
+      authors:
+        type: array
+        items: {$ref: '#/schemas/AcademicPublicationAuthor'}
+      isFirstOrCorresponding:
+        type: boolean
+        description: 该主页所属人员是否为该论文的第一作者或通讯作者。
+      canViewDetail:
+        type: boolean
+        description: 当前登录访问者是否有权打开该论文详情页。
+  AcademicProject:
+    type: object
+    additionalProperties: false
+    required:
+      - id
+      - title
+      - leader
+      - fundingSource
+      - fundingNumber
+      - startMonth
+      - endMonth
+      - isLeader
+      - canViewDetail
+    properties:
+      id: {type: string, format: uuid}
+      title: {type: string}
+      leader: {$ref: '#/schemas/AcademicPersonRef'}
+      fundingSource: {type: [string, 'null']}
+      fundingNumber: {type: [string, 'null']}
+      startMonth: *optionalMonth
+      endMonth: *optionalMonth
+      isLeader:
+        type: boolean
+        description: 该主页所属人员是否为该项目负责人（主持）。
+      canViewDetail:
+        type: boolean
+        description: 当前登录访问者是否有权打开该项目详情页。
+  AcademicBook:
+    type: object
+    additionalProperties: false
+    required:
+      - id
+      - kind
+      - title
+      - publisher
+      - publicationMonth
+      - authors
+      - canViewDetail
+    properties:
+      id: {type: string, format: uuid}
+      kind: {$ref: './books.yaml#/schemas/BookKind'}
+      title: {type: string}
+      publisher: {type: string}
+      publicationMonth: *optionalMonth
+      authors:
+        type: array
+        items: {$ref: '#/schemas/AcademicPersonRef'}
+      canViewDetail:
+        type: boolean
+        description: 当前登录访问者是否有权打开该著作详情页。
+  PersonAchievements:
+    type: object
+    additionalProperties: false
+    required: [person, publications, projects, books]
+    properties:
+      person: {$ref: '#/schemas/AcademicProfilePerson'}
+      publications:
+        type: array
+        items: {$ref: '#/schemas/AcademicPublication'}
+      projects:
+        type: array
+        items: {$ref: '#/schemas/AcademicProject'}
+      books:
+        type: array
+        items: {$ref: '#/schemas/AcademicBook'}

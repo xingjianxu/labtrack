@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import type { ReactNode } from "react";
 import {
+  Award,
   Bell,
   FlaskConical,
   KeyRound,
@@ -67,6 +68,11 @@ export function AppShell({
   const booksActive = pathname === books.href || pathname.startsWith(`${books.href}/`);
   const projectsActive = pathname === projects.href || pathname.startsWith(`${projects.href}/`);
   const venuesActive = pathname === venues.href || pathname.startsWith(`${venues.href}/`);
+  const normalizedPath = pathname.replace(/\/+$/, "").toLowerCase();
+  const ownAchievementsHref = actor ? `/people/${actor.personId}/achievements` : undefined;
+  const ownAchievementsActive = Boolean(
+    ownAchievementsHref && normalizedPath === ownAchievementsHref.toLowerCase(),
+  );
 
   const [meetingsOpen, setMeetingsOpen] = useAutoExpand(meetingsActive || meetingStatsActive);
   const [resultsOpen, setResultsOpen] = useAutoExpand(
@@ -105,6 +111,12 @@ export function AppShell({
               label: "我的资料",
               icon: <Icon icon={User} />,
               onSelect: () => navigate("/profile"),
+            },
+            {
+              key: "achievements",
+              label: "个人学术主页",
+              icon: <Icon icon={Award} />,
+              onSelect: () => ownAchievementsHref && navigate(ownAchievementsHref),
             },
             ...(isFull
               ? [
@@ -249,6 +261,13 @@ export function AppShell({
                   </NavItem>
                 </NavSubmenu>
                 <NavItem
+                  icon={<Icon icon={Award} />}
+                  active={ownAchievementsActive}
+                  onClick={() => ownAchievementsHref && navigate(ownAchievementsHref)}
+                >
+                  个人学术主页
+                </NavItem>
+                <NavItem
                   icon={evidence.icon}
                   active={pathname === evidence.href}
                   onClick={() => navigate(evidence.href)}
@@ -263,7 +282,7 @@ export function AppShell({
                     pathname === "/"
                     || pathname === students.href
                     || pathname.startsWith(`${students.href}/`)
-                    || (!isAdmin && pathname.startsWith(`${people.href}/`))
+                    || (!isAdmin && pathname.startsWith(`${people.href}/`) && !ownAchievementsActive)
                   }
                   onClick={() => navigate(students.href)}
                 >
@@ -281,7 +300,10 @@ export function AppShell({
                 <NavGroup label="系统管理">
                   <NavItem
                     icon={people.icon}
-                    active={pathname === people.href || pathname.startsWith(`${people.href}/`)}
+                    active={
+                      pathname === people.href
+                      || (pathname.startsWith(`${people.href}/`) && !ownAchievementsActive)
+                    }
                     onClick={() => navigate(people.href)}
                   >
                     {people.label}
@@ -306,6 +328,13 @@ export function AppShell({
           )}
           {isDeparted && (
             <NavGroup label="科研成果">
+              <NavItem
+                icon={<Icon icon={Award} />}
+                active={ownAchievementsActive}
+                onClick={() => ownAchievementsHref && navigate(ownAchievementsHref)}
+              >
+                个人学术主页
+              </NavItem>
               <NavItem
                 icon={evidence.icon}
                 active={pathname === evidence.href}

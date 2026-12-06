@@ -1,0 +1,355 @@
+#!/usr/bin/env -S python3 -B
+"""Verify personal academic achievements API authorization, projections and browser UX."""
+import os
+from pathlib import Path
+import runpy
+import subprocess
+from uuid import uuid4
+
+from host_db import query
+
+tools = Path(__file__).parent
+identity = runpy.run_path(str(tools / "test-identity"))
+meetings = runpy.run_path(str(tools / "test-meetings"))
+Client = identity["Client"]
+
+
+def member(admin, origin, name, email_local, kind, *, pending=False):
+    entry = identity["create"](admin, name, kind)
+    client, account = meetings["setup_account"](
+        admin,
+        origin,
+        entry["id"],
+        entry["version"],
+        f"{email_local}@example.test",
+        complete_student=kind == "student" and not pending,
+    )
+    refreshed = admin.request("GET", f"people/{entry['id']}")
+    return client, account, refreshed
+
+
+def run():
+    db, origin = meetings["lease_config"]()
+    binary = Path("bin/labtrack-server").resolve(strict=True)
+    with meetings["running"](binary, origin):
+        admin, admin_person_id = meetings["bootstrap_admin"](binary, origin)
+        advisor, _, advisor_person = member(admin, origin, "张导师", "advisor-zhang", "advisor")
+        co_advisor, _, co_advisor_person = member(admin, origin, "李导师", "advisor-li", "advisor")
+        student, student_account_id, student_person = member(admin, origin, "王同学", "student-wang", "student")
+        other_student, other_student_account_id, other_student_person = member(admin, origin, "赵同学", "student-zhao", "student")
+        pending_student, _, _ = member(admin, origin, "待补资料学生", "student-pending", "student", pending=True)
+        departed, _, departed_person = member(admin, origin, "已离组成员", "student-departed", "student")
+        external = admin.request(
+            "POST",
+            "people",
+            {"name": "外部合作者", "kind": "external", "affiliation": "外校实验室"},
+            status=201,
+        )
+
+        direction = admin.request("POST", "directions", {"name": "智能计算"}, status=201)
+        student_person = admin.request(
+            "PATCH",
+            f"people/{student_person['id']}",
+            {
+                "version": student_person["version"],
+                "name": "王同学",
+                "advisorId": advisor_person["id"],
+                "directionId": direction["id"],
+                "degree": "phd",
+                "enrollmentMonth": "2024-09",
+            },
+        )
+        admin.request(
+            "POST",
+            f"people/{departed_person['id']}/departure",
+            {"version": departed_person["version"], "kind": "graduated", "note": "仅导师可见的离组说明"},
+            status=204,
+        )
+
+        # Unauthenticated, invalid UUID, missing person, and restricted sessions.
+        anon = Client(origin)
+        anon.request("GET", f"people/{advisor_person['id']}/achievements", status=401, code="UNAUTHENTICATED")
+        student.request("GET", "people/not-a-uuid/achievements", status=422, code="INVALID_FIELDS")
+        student.request("GET", f"people/{uuid4()}/achievements", status=404, code="NOT_FOUND")
+        pending_student.request("GET", f"people/{advisor_person['id']}/achievements", status=403, code="PROFILE_REQUIRED")
+        query(db, f"UPDATE labtrack.account SET must_change_password=true WHERE id='{other_student_account_id}'")
+        other_student.request("GET", f"people/{advisor_person['id']}/achievements", status=403, code="PASSWORD_CHANGE_REQUIRED")
+        query(db, f"UPDATE labtrack.account SET must_change_password=false WHERE id='{other_student_account_id}'")
+
+        # Venue + publications covering:
+        # 1) advisor is first author (published) -> first_or_corresponding
+        # 2) advisor is corresponding author (accepted, student is first) -> first_or_corresponding
+        # 3) advisor is middle non-corresponding author (published, departed is first) -> all-only for advisor
+        # 4) draft paper -> excluded
+        # 5) withdrawn paper -> excluded
+        journal = admin.request("POST", "venues", {"kind": "journal", "name": "Journal of LabTrack"}, status=201)
+
+        def create_paper(title, authors, month, action=None):
+            draft = admin.request(
+                "POST",
+                "publications",
+                {
+                    "title": title,
+                    "authors": authors,
+                    "venue": {"kind": "journal", "id": journal["id"]},
+                    "publicationMonth": month,
+                    "projectIds": [],
+                },
+                status=201,
+            )
+            if action == "withdraw":
+                accepted = admin.request(
+                    "POST",
+                    f"publications/{draft['id']}/status",
+                    {"version": draft["version"], "action": "accept"},
+                )
+                advisor.request(
+                    "POST",
+                    f"publications/{draft['id']}/status",
+                    {"version": accepted["version"], "action": "withdraw"},
+                )
+                return draft["id"]
+            if action:
+                admin.request(
+                    "POST",
+                    f"publications/{draft['id']}/status",
+                    {"version": draft["version"], "action": action},
+                )
+            return draft["id"]
+
+        p_first = create_paper(
+            "Advisor First Paper",
+            [
+                {"personId": advisor_person["id"], "corresponding": False},
+                {"personId": external["id"], "corresponding": False},
+            ],
+            "2026-08",
+            "publish",
+        )
+        p_corr = create_paper(
+            "Advisor Corresponding Paper",
+            [
+                {"personId": student_person["id"], "corresponding": False},
+                {"personId": advisor_person["id"], "corresponding": True},
+            ],
+            "2026-05",
+            "accept",
+        )
+        p_co = create_paper(
+            "Advisor Coauthor Only Paper",
+            [
+                {"personId": departed_person["id"], "corresponding": False},
+                {"personId": advisor_person["id"], "corresponding": False},
+                {"personId": co_advisor_person["id"], "corresponding": True},
+            ],
+            "2026-02",
+            "publish",
+        )
+        create_paper(
+            "Advisor Draft Paper",
+            [{"personId": advisor_person["id"], "corresponding": True}],
+            "2026-09",
+            None,
+        )
+        create_paper(
+            "Advisor Withdrawn Paper",
+            [{"personId": advisor_person["id"], "corresponding": True}],
+            "2026-07",
+            "withdraw",
+        )
+
+        # Projects covering:
+        # 1) advisor leads, other_student is NOT a member, student IS a member
+        # 2) advisor leads, neither student nor other_student is a member
+        # 3) co_advisor leads, advisor participates, other_student participates
+        proj_led_shared = admin.request(
+            "POST",
+            "projects",
+            {
+                "title": "Advisor Led Shared Project",
+                "leaderId": advisor_person["id"],
+                "memberIds": [student_person["id"]],
+                "fundingSource": "国家自然科学基金",
+                "fundingNumber": "NSFC-001",
+                "startMonth": "2025-01",
+                "endMonth": "2028-12",
+            },
+            status=201,
+        )
+        proj_led_private = admin.request(
+            "POST",
+            "projects",
+            {
+                "title": "Advisor Led Private Project",
+                "leaderId": advisor_person["id"],
+                "memberIds": [external["id"]],
+                "fundingSource": "重点研发计划",
+                "fundingNumber": "KEY-002",
+                "startMonth": "2026-03",
+                "endMonth": "2029-02",
+            },
+            status=201,
+        )
+        proj_joined = admin.request(
+            "POST",
+            "projects",
+            {
+                "title": "Advisor Participated Project",
+                "leaderId": co_advisor_person["id"],
+                "memberIds": [advisor_person["id"], other_student_person["id"]],
+                "fundingSource": "省基金",
+                "fundingNumber": "PROV-003",
+                "startMonth": "2024-06",
+                "endMonth": "2026-05",
+            },
+            status=201,
+        )
+
+        # Books covering monograph + textbook.
+        book_mono = admin.request(
+            "POST",
+            "books",
+            {
+                "kind": "monograph",
+                "title": "Advisor Monograph",
+                "publisher": "科学出版社",
+                "publicationMonth": "2026-04",
+                "authorIds": [advisor_person["id"], departed_person["id"]],
+            },
+            status=201,
+        )
+        book_text = admin.request(
+            "POST",
+            "books",
+            {
+                "kind": "textbook",
+                "title": "Advisor Textbook",
+                "publisher": "高等教育出版社",
+                "publicationMonth": "2025-09",
+                "authorIds": [co_advisor_person["id"], advisor_person["id"]],
+            },
+            status=201,
+        )
+
+        # Verify student viewing advisor's academic homepage.
+        student_view = student.request("GET", f"people/{advisor_person['id']}/achievements")
+        assert student_view["person"] == {
+            "id": advisor_person["id"],
+            "name": "张导师",
+            "kind": "advisor",
+            "inGroup": True,
+            "degree": None,
+            "enrollmentMonth": None,
+            "affiliation": None,
+            "advisorName": None,
+            "directionName": None,
+        }
+        assert "private" not in student_view["person"]
+        assert "departure" not in student_view["person"]
+
+        assert [(p["id"], p["isFirstOrCorresponding"], p["canViewDetail"]) for p in student_view["publications"]] == [
+            (p_first, True, True),
+            (p_corr, True, True),
+            (p_co, False, True),
+        ]
+        assert [(p["id"], p["isLeader"], p["canViewDetail"]) for p in student_view["projects"]] == [
+            (proj_led_private["id"], True, False),
+            (proj_led_shared["id"], True, True),
+            (proj_joined["id"], False, False),
+        ]
+        assert [(b["id"], b["canViewDetail"]) for b in student_view["books"]] == [
+            (book_mono["id"], True),
+            (book_text["id"], True),
+        ]
+
+        # Student still cannot open private project detail directly via /api/projects/{id}.
+        student.request("GET", f"projects/{proj_led_private['id']}", status=404)
+
+        # Advisor/admin gets canViewDetail=True on all projects.
+        admin_view = admin.request("GET", f"people/{advisor_person['id']}/achievements")
+        assert all(p["canViewDetail"] for p in admin_view["projects"])
+
+        # Departed user can view both own and another person's academic homepage without leaking private/departure data.
+        departed_view = departed.request("GET", f"people/{advisor_person['id']}/achievements")
+        assert [(p["id"], p["canViewDetail"]) for p in departed_view["publications"]] == [
+            (p_first, False),
+            (p_corr, False),
+            (p_co, True),
+        ]
+        assert all(not p["canViewDetail"] for p in departed_view["projects"])
+        assert [(b["id"], b["canViewDetail"]) for b in departed_view["books"]] == [
+            (book_mono["id"], True),
+            (book_text["id"], False),
+        ]
+
+        departed_self = departed.request("GET", f"people/{departed_person['id']}/achievements")
+        assert departed_self["person"]["inGroup"] is False
+        assert "仅导师可见的离组说明" not in str(departed_self)
+        assert [p["id"] for p in departed_self["publications"]] == [p_co]
+        assert departed_self["publications"][0]["isFirstOrCorresponding"] is True
+
+        # Student profile metadata check (public fields only, no email/studentNumber/phone/homeAddress).
+        student_profile_view = other_student.request("GET", f"people/{student_person['id']}/achievements")
+        assert student_profile_view["person"]["advisorName"] == "张导师"
+        assert student_profile_view["person"]["directionName"] == "智能计算"
+        assert student_profile_view["person"]["degree"] == "phd"
+        assert student_profile_view["person"]["enrollmentMonth"] == "2024-09"
+
+        # External collaborator academic homepage shows affiliation and participated records.
+        external_view = student.request("GET", f"people/{external['id']}/achievements")
+        assert external_view["person"] == {
+            "id": external["id"],
+            "name": "外部合作者",
+            "kind": "external",
+            "inGroup": False,
+            "degree": None,
+            "enrollmentMonth": None,
+            "affiliation": "外校实验室",
+            "advisorName": None,
+            "directionName": None,
+        }
+        assert [p["id"] for p in external_view["publications"]] == [p_first]
+        assert external_view["publications"][0]["isFirstOrCorresponding"] is False
+        assert [p["id"] for p in external_view["projects"]] == [proj_led_private["id"]]
+        assert external_view["projects"][0]["isLeader"] is False
+
+        # Active impersonation uses effective student's canViewDetail; invalid switch returns 403.
+        admin.request("POST", "session/impersonation", {"targetAccountId": student_account_id})
+        impersonated_view = admin.request("GET", f"people/{advisor_person['id']}/achievements")
+        assert [(p["id"], p["canViewDetail"]) for p in impersonated_view["projects"]] == [
+            (proj_led_private["id"], False),
+            (proj_led_shared["id"], True),
+            (proj_joined["id"], False),
+        ]
+        query(db, f"UPDATE labtrack.identity_session SET switch_invalid=true WHERE target_account_id='{student_account_id}'")
+        admin.request("GET", f"people/{advisor_person['id']}/achievements", status=403, code="IMPERSONATION_INVALID")
+        admin.request("DELETE", "session/impersonation")
+
+        # Browser regression for personal academic achievements homepage.
+        admin_cookie, = admin.cookies
+        student_cookie, = student.cookies
+        departed_cookie, = departed.cookies
+        subprocess.run(
+            [
+                "pnpm", "--filter", "@labtrack/web", "exec", "playwright", "test",
+                "tests/achievements.spec.ts",
+                "--workers=1", "--reporter=list",
+                "--output", str(Path(os.environ["LABTRACK_OUTPUT_DIR"]) / "browser-results"),
+            ],
+            env={
+                **os.environ,
+                "LABTRACK_PUBLIC_URL": origin,
+                "LABTRACK_ADMIN_SESSION": admin_cookie.value,
+                "LABTRACK_STUDENT_SESSION": student_cookie.value,
+                "LABTRACK_DEPARTED_SESSION": departed_cookie.value,
+                "LABTRACK_ADVISOR_PERSON_ID": advisor_person["id"],
+                "LABTRACK_STUDENT_PERSON_ID": student_person["id"],
+                "LABTRACK_DEPARTED_PERSON_ID": departed_person["id"],
+                "LABTRACK_ADMIN_PERSON_ID": admin_person_id,
+            },
+            check=True,
+        )
+
+
+if __name__ == "__main__":
+    run()
