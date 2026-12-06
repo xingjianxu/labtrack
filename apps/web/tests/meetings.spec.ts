@@ -22,12 +22,14 @@ test("组会列表和月历两栏显示，支持分页、主题搜索和按日�
   const calendarBox = (await calendar.boundingBox())!;
   expect(listBox.x + listBox.width).toBeLessThanOrEqual(calendarBox.x);
   expect(listBox.y).toBe(calendarBox.y);
+  expect(calendarBox.width).toBeLessThan(listBox.width);
   await expect(toolbar.getByRole("button", { name: "安排组会" })).toHaveCount(0);
   await expect(list.getByRole("listitem").first()).toContainText("参会 2 人");
   await expect(list.getByRole("listitem").first()).toContainText("汇报 0 份");
 
   const meetingDay = calendar.getByRole("button", { name: "2026-12-08" });
   await expect(meetingDay).toContainText("2 场");
+  expect((await meetingDay.boundingBox())!.height).toBeLessThan(64);
   await expect(list.getByRole("link", { name: "Calendar meeting 02" })).toHaveCount(0);
   await pagination.getByRole("button", { name: "下一页" }).click();
   await expect(rows).toHaveCount(2);
