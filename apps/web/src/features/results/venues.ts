@@ -9,33 +9,36 @@ export type Edition = components["schemas"]["Edition"];
 
 export const venueKindLabels: Record<VenueKind, string> = {
   journal: "期刊",
-  conference: "会议系列",
+  conference: "会议",
 };
 
-export const venueKindOptions = Object.entries(venueKindLabels).map(([value, label]) => ({ value, label }));
-
 export function useVenueList(kind?: VenueKind, q?: string) {
-  const [data, setData] = useState<Venue[]>();
-  const [error, setError] = useState("");
+  const [result, setResult] = useState<{
+    kind?: VenueKind;
+    q?: string;
+    data?: Venue[];
+    error?: string;
+  }>();
 
   useEffect(() => {
     const controller = new AbortController();
-    setData(undefined);
-    setError("");
+    const { signal } = controller;
+    setResult(undefined);
     void api.GET("/api/venues", {
       params: { query: { kind, q } },
-      signal: controller.signal,
-    }).then((result) => {
-      if (controller.signal.aborted) return;
-      if (result.data) setData(result.data);
-      else setError(errorMessage(result.error, "无法读取发表载体"));
+      signal,
+    }).then((response) => {
+      if (signal.aborted) return;
+      if (response.data) setResult({ kind, q, data: response.data });
+      else setResult({ kind, q, error: errorMessage(response.error, "无法读取发表刊物") });
     }).catch(() => {
-      if (!controller.signal.aborted) setError("无法读取发表载体");
+      if (!signal.aborted) setResult({ kind, q, error: "无法读取发表刊物" });
     });
     return () => controller.abort();
   }, [kind, q]);
 
-  return { data, error };
+  const matched = result && result.kind === kind && result.q === q ? result : undefined;
+  return { data: matched?.data, error: matched?.error ?? "", loading: !matched };
 }
 
 export function useVenueDetail(venueId: string | null, revision = 0) {
@@ -54,12 +57,12 @@ export function useVenueDetail(venueId: string | null, revision = 0) {
       if (result.data) setData(result.data);
       else {
         setData(undefined);
-        setError(errorMessage(result.error, "无法读取发表载体"));
+        setError(errorMessage(result.error, "无法读取发表刊物"));
       }
     }).catch(() => {
       if (controller.signal.aborted) return;
       setData(undefined);
-      setError("无法读取发表载体");
+      setError("无法读取发表刊物");
     });
     return () => controller.abort();
   }, [venueId, revision]);

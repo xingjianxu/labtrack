@@ -56,8 +56,9 @@ body,
   overflow-x: auto;
 }
 
-/* Fit the built-in page buttons within the ledger until mtone #299 is resolved. */
-.lt-publication-ledger .mt-pagination-pages {
+/* Fit the built-in page buttons within data lists until mtone #299 is resolved. */
+.lt-publication-ledger .mt-pagination-pages,
+.lt-venue-list .mt-pagination-pages {
   max-inline-size: 100%;
   flex-wrap: wrap;
 }

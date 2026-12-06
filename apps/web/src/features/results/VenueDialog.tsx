@@ -1,31 +1,39 @@
 import { useId, useState, type FormEvent } from "react";
-import { Alert, Button, Dialog, Form, Input, Select, Text, useToast } from "@bixlab/mtone";
+import { Alert, Button, Dialog, Form, Input, Text, useToast } from "@bixlab/mtone";
 import { api, errorCode, errorMessage, originHeader, type ApiErrorBody } from "../../lib/api";
-import { venueKindOptions, type Edition, type Venue, type VenueKind } from "./venues";
+import type { Edition, Venue, VenueKind } from "./venues";
 
 export type VenueChange =
-  | { type: "createVenue" }
+  | { type: "createVenue"; kind: VenueKind }
   | { type: "editVenue" | "deleteVenue"; venue: Venue }
   | { type: "createEdition"; venueId: string }
   | { type: "editEdition" | "deleteEdition"; edition: Edition };
 
-const titles: Record<VenueChange["type"], string> = {
-  createVenue: "新建载体",
-  editVenue: "编辑载体",
-  deleteVenue: "删除载体",
-  createEdition: "新建届次",
-  editEdition: "编辑届次",
-  deleteEdition: "删除届次",
-};
+function dialogTitle(change: VenueChange): string {
+  switch (change.type) {
+    case "createVenue":
+      return change.kind === "journal" ? "新建期刊" : "新建会议";
+    case "editVenue":
+      return change.venue.kind === "journal" ? "编辑期刊" : "编辑会议";
+    case "deleteVenue":
+      return change.venue.kind === "journal" ? "删除期刊" : "删除会议";
+    case "createEdition":
+      return "新建届次";
+    case "editEdition":
+      return "编辑届次";
+    case "deleteEdition":
+      return "删除届次";
+  }
+}
 
 type ChangeResult = { response: Response; error?: ApiErrorBody; data?: Venue | Edition };
 
-async function save(change: VenueChange, fields: { kind: VenueKind; name: string; year: number }): Promise<ChangeResult> {
+async function save(change: VenueChange, fields: { name: string; year: number }): Promise<ChangeResult> {
   const header = originHeader();
-  const { kind, name, year } = fields;
+  const { name, year } = fields;
   switch (change.type) {
     case "createVenue":
-      return api.POST("/api/venues", { params: { header }, body: { kind, name } });
+      return api.POST("/api/venues", { params: { header }, body: { kind: change.kind, name } });
     case "editVenue":
       return api.PATCH("/api/venues/{venueId}", {
         params: { header, path: { venueId: change.venue.id } },
@@ -64,7 +72,6 @@ export function VenueDialog({ change, close, saved, refresh }: {
 }) {
   const record = "venue" in change ? change.venue : "edition" in change ? change.edition : undefined;
   const [name, setName] = useState(record?.name ?? "");
-  const [kind, setKind] = useState<VenueKind>("journal");
   const [year, setYear] = useState("edition" in change ? String(change.edition.year) : "");
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
@@ -89,7 +96,7 @@ export function VenueDialog({ change, close, saved, refresh }: {
     setError("");
     setSaving(true);
     try {
-      const result = await save(change, { name: name.trim(), kind, year: yearValue });
+      const result = await save(change, { name: name.trim(), year: yearValue });
       if (!result.response.ok) {
         if (errorCode(result.error) === "STALE_VERSION") {
           setStale(true);
@@ -113,7 +120,7 @@ export function VenueDialog({ change, close, saved, refresh }: {
     <Dialog
       open
       onOpenChange={(open) => { if (!open && !saving) close(); }}
-      title={titles[change.type]}
+      title={dialogTitle(change)}
       footer={
         <div className="lt-row">
           <Button variant="ghost" disabled={saving} onClick={close}>取消</Button>
@@ -136,16 +143,6 @@ export function VenueDialog({ change, close, saved, refresh }: {
           <Text>确认删除「{"edition" in change ? `${year} 年 · ` : ""}{name}」？</Text>
         ) : (
           <>
-            {change.type === "createVenue" && (
-              <Form.Item label="类别" required>
-                <Select
-                  label="类别"
-                  value={kind}
-                  onValueChange={(value) => setKind(value === "conference" ? "conference" : "journal")}
-                  options={venueKindOptions}
-                />
-              </Form.Item>
-            )}
             <Form.Item label="名称" required>
               <Input aria-label="名称" value={name} onChange={(event) => setName(event.target.value)} required />
             </Form.Item>
