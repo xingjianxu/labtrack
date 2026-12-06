@@ -83,12 +83,6 @@ test("登录成员可访问他人个人学术成果主页，通过 RadioGroup �
   await expect(page).toHaveURL(new URL(`/people/${studentId}/achievements`, origin).href);
   await expect(page.getByRole("heading", { name: "个人主页", exact: true })).toBeVisible();
   await expect(page.locator(".mt-page-layout-header").getByText("在组", { exact: true })).toBeVisible();
-  const actions = page.locator(".mt-page-layout-actions");
-  await actions.getByRole("button", { name: "个人科研佐证", exact: true }).click();
-  await expect(page).toHaveURL(new URL("/evidence", origin).href);
-  await expect(page.getByRole("heading", { name: "个人科研佐证", exact: true })).toBeVisible();
-  await page.getByRole("navigation", { name: "面包屑导航" }).getByRole("link", { name: "个人主页" }).click();
-  await expect(page).toHaveURL(new URL(`/people/${studentId}/achievements`, origin).href);
   await expect(page.getByRole("radiogroup", { name: "论文范围" }).getByRole("radio", { name: "第一或通讯" })).toHaveAttribute(
     "aria-checked",
     "true",
@@ -100,6 +94,13 @@ test("登录成员可访问他人个人学术成果主页，通过 RadioGroup �
   await expect(page.getByText("暂无主持项目", { exact: true })).toBeVisible();
   await page.getByRole("radiogroup", { name: "项目范围" }).getByRole("radio", { name: "所有参与" }).click();
   await expect(projectList.getByRole("link", { name: "Advisor Led Shared Project", exact: true })).toBeVisible();
+
+  const actions = page.locator(".mt-page-layout-actions");
+  await actions.getByRole("button", { name: "个人科研佐证", exact: true }).click();
+  await expect(page).toHaveURL(new URL("/evidence", origin).href);
+  await expect(page.getByRole("heading", { name: "个人科研佐证", exact: true })).toBeVisible();
+  await page.getByRole("navigation", { name: "面包屑导航" }).getByRole("link", { name: "个人主页" }).click();
+  await expect(page).toHaveURL(new URL(`/people/${studentId}/achievements`, origin).href);
 
   // Navigate to person detail and back via 学术成果主页 button.
   await page.getByRole("button", { name: "查看档案", exact: true }).click();
