@@ -91,8 +91,8 @@ export function ProjectsPage() {
             }
             description={
               <InlineList>
-                <span>负责人 {project.leader.name}</span>
-                {project.fundingNumber && <span>资助编号 {project.fundingNumber}</span>}
+                <span>{project.leader.name}</span>
+                {project.fundingNumber && <span>{project.fundingNumber}</span>}
                 {project.startMonth && <time dateTime={project.startMonth}>{project.startMonth}</time>}
               </InlineList>
             }
