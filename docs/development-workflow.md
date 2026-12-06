@@ -1,57 +1,17 @@
-# 从 Issue 到开发环境
+# LabTrack 开发与交付约定
 
-本流程供**后续实施**使用。真实 Issue 负责领取、依赖与进度，仓库卡负责规格和验收，PR 负责审查和集成。命令中的变量使用本次实际值。仓库维护者已在 [AGENTS.md](../AGENTS.md) 授权本仓库所有实施会话直接办理建单、提交、推送、审查、合并、共享开发部署、Issue 结项及相关目录清理。按本次任务的明确限制执行。纯问答和规划沿用其任务范围。
+通用流程和提交格式见 [AGENTS.md](../AGENTS.md) 引用的两个项目级 skill。
 
 <a id="bootstrap"></a>
-## 启动条件
+## 仓库设置
 
-2026-12-01 核验时，origin 指向 `xingjianxu/labtrack`，Issues 已开启，仓库提供 Task、Feature 和 Bug 类型。本地尚无提交，远程尚无分支。首次启动由维护者将获准的文档纳入预期默认分支，确认能从 origin 拉取基线。领取前运行 `git status --short --branch`、`git remote -v`、`git ls-remote --symref origin HEAD`、`gh auth status` 和 `gh repo view --json nameWithOwner,url,defaultBranchRef`。若远端已有历史，先核对差异。实施授权、仓库身份和基线确认后，从[第一张卡](tasks/README.md#host-runtime)开始。
-
-基线应忽略主工作区的 `.worktrees/`；若首卡开始时尚无版本化忽略规则，协调者先在主仓库本地的 `info/exclude` 加入根目录模式 `/.worktrees/` 并核验，首卡再在任务分支引入正式规则。不因忽略项或首个契约尚未建立而要求所有卡提前实现工具链。
-
-## 建单、取号与领取
-
-1. 协调者读[计划](plans/rebuild-v1.md)、[任务索引](tasks/README.md)和待编号卡。先查索引，再执行 `gh issue list --state all --search '关键词 in:title,body'`，换业务名、同义词查已关 Issue 和相关 PR。查重命令失败时应重试；若已存在同一交付项，则接续原 Issue 并对照任务卡核对验收条件。
-2. 按直接前置顺序建单。将卡片的目标、范围、依据、步骤、验收及验证方式写入 UTF-8 正文文件。执行 `gh issue create --type "$issue_type" --title "$title" --body-file "$body_file"`，Type 按卡填 Feature 或 Task，缺陷用 Bug。有前置时附加 `--blocked-by "$prerequisites"`，值为逗号分隔的真实 Issue 编号。从返回 URL 取**真实十进制编号**，用 `gh issue view "$issue" --json number,url,title,body,issueType,blockedBy` 核对正文、类型和全部直接前置。缺失的关系可用 `gh issue edit "$issue" --add-blocked-by "$prerequisite"` 逐一补录并读回。遇到权限问题先记录失败操作和恢复条件。
-3. Issue、卡和分支一一对应。取号后把 `docs/tasks/pending/<slug>.md` 移为 `docs/tasks/<编号>.md`，更新相对链接、标题 `# #<编号> <标题>`、Issue URL、Type、前置编号、分支和 Worktree 实值；更新索引里该 slug 的链接，**保留其锚点**。只维护这张原卡。为避免多卡并行修改索引产生合并冲突，提供两条可选路径：
-   - **批次取号文档 PR（推荐）**：协调者按实施批次一次性建单取号，在独立文档分支中批量将本批卡片移至 `docs/tasks/<编号>.md` 并统一更新索引，通过文档 PR（普通引用，不关闭 Issue）先行合入默认分支，再从最新默认分支为各卡创建独立业务 Worktree；
-   - **单卡分支取号**：在单卡独立分支中移动该卡并更新索引（可先合入任务卡文档 PR 再实施）；同一发行批次多人同时改索引须串行合入。
-4. **单一协调者串行分配**。领取前同时查 assignee、开工／交接评论、已关联分支、PR、现存 Worktree 和前置的实际合并／部署回写。若多 Agent 共用同一 GitHub 登录，assignee 不能区分会话，以协调者发出的唯一会话领取记录为准。先登记“由谁／会话标识、何时、预期改动范围、前置已交付”，再让该 Agent 开工；有存续领取只可显式交接，不能以评论时间早晚抢占。另查并行迁移、接口、组件与锁文件落点。即使 Issue 已随合并自动关闭，若缺少必需的开发部署验收，仍须标记“待部署”，后续依赖卡继续等待。
-5. 规格变动影响验收时，按维护者已给出的要求更新业务规则或架构、原卡、Issue 正文和受影响的依赖。运行进度、当前阻塞与恢复条件记录在 Issue。提案、测试失败或外部权限缺失不可悄悄变为新的业务要求。
-
-## 建立或接续 Worktree
-
-从本项目主工作区或链接 Worktree 均可定位主仓库。以下命令适用于普通非裸主仓库，`issue` 填真实编号，`slug` 取自任务索引。
-
-```bash
-project_root=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")
-cd "$project_root"
-base=$(gh repo view --json defaultBranchRef --jq '.defaultBranchRef.name')
-branch="issue-$issue-$slug"
-tree="$project_root/.worktrees/$issue-$slug"
-git status --short --untracked-files=all
-git fetch origin
-git check-ignore -v .worktrees/
-gh issue develop "$issue" --list
-git worktree list --porcelain
-```
-
-首建时先记录 `origin/$base` 的 SHA，并确认关联远程分支实际起点。未有关联分支才运行：
-
-```bash
-gh issue develop "$issue" --base "$base" --name "$branch"
-git fetch origin "$branch"
-git worktree add --track -b "$branch" "$tree" "origin/$branch"
-git -C "$tree" rev-parse HEAD
-```
-
-已关联则 fetch 后复用；本地分支已存在但未检出时用 `git worktree add "$tree" "$branch"`。已有 Worktree 则查状态、取得交接后进入原目录。在 Issue 记录分支、工作区、基线和实际起点 SHA。主工作区保留给协调和主线复核；不挪用其他 Agent 的未提交文件，不嵌套 Worktree。开发可在同一 Issue 中按契约先送一个中间 PR；多个 Agent 写文件时须划分独立分支／Worktree，主责人集成，或拆为独立 Issue。严禁两人同时写同一 Worktree。
+GitHub 仓库为 `xingjianxu/labtrack`，默认分支为 `master`。Issue 按工作性质选择 Task、Feature 或 Bug，直接前置使用 GitHub 的 blocked-by 关系。任务分支通过 `gh issue develop` 关联，名称为 `issue-<编号>-<slug>`，独立 Worktree 位于 `.worktrees/<编号>-<slug>/`。主工作区用于协调和主线复核。
 
 ## 实现和验证
 
-先按规则写成功／拒绝的可观测场景，以 OpenAPI 定请求、响应、错误和样例，再用同一契约实现页面和后端。涉及数据库或文件使用[宿主测试约定](architecture.md#runtime)，每次分配独立库和文件目录，测试仅清理本次资源。迁移在全新库及上一批迁移后的库运行；直接发 HTTP 请求检验授权与状态机，刷新页面后核验持久化和副作用；有文件的任务再验证直接下载链接。第一批演示实际用两个学生、两位导师区分不同身份。
+跨端变更先在 OpenAPI 定义请求、响应、错误和样例，再用同一契约实现页面与后端。从实际入口验证授权、状态变化和副作用。迁移同时覆盖空库及上一版本迁移后的库。
 
-首张运行基础卡在本仓库建立测试、构建和部署入口，登记所需工具、配置、命令及首次实测结果。入口建立后，按卡范围跑 Rust 格式、Clippy、单元／SQLx 集成、契约样例校验及客户端重生成、Web 类型／组件／构建、关键浏览器场景，记录实际命令、输出、运行 ID 与未覆盖项。纯文档卡复核本库内的链接和锚点、规则与验收场景、任务索引及 `git diff --check`。禁止向共享开发数据库写入测试或演示数据。共享开发环境仅做只读验证，涉及数据写入、并发、失败注入、回退或清理的验证使用 `tools/test-run` 分配的隔离测试环境。
+按 Issue 的范围运行适用检查。纯文档改动核对链接、锚点、规则一致性及 `git diff --check`。所有写入性验证使用 `tools/test-run` 分配的隔离库、文件目录及实例，共享开发环境仅做只读验证。
 
 <a id="web-route-workflow"></a>
 ### 开发与验证 Web 路由
@@ -141,13 +101,13 @@ ss -ltnp '( sport >= :15100 and sport <= :15109 )'
 
 文件服务使用 `LABTRACK_UPLOAD_DIR` 下的 `staging/` 暂存上传字节，使用 `objects/` 保存不可变对象。静态站点目录须与上传根目录分开。首次启动时，服务将数据库与空文件根目录配对，标识保存在数据库及上传根下的 `.files-identity`。启动回收、读写附件都核对这对标识。服务仅在标识吻合后回收中断的暂存文件和无记录的对象。数据库暂不可用时稍后重试；恢复数据时应配套恢复根目录及其标识。替换和解绑由业务表解除引用，已登记的对象可供历史版本、导出及备份保留。
 
-在运行环境的 `LABTRACK_FILE_POLICIES` 中按已注册的 `domain.purpose` 提供 JSON 对象。每项的 `maxBytes` 是正整数字节上限，`mediaTypes` 是允许的 MIME 类型数组。例如，业务卡注册汇报课件后可配置：
+在运行环境的 `LABTRACK_FILE_POLICIES` 中按已注册的 `domain.purpose` 提供 JSON 对象。每项的 `maxBytes` 是正整数字节上限，`mediaTypes` 是允许的 MIME 类型数组。汇报课件的配置示例如下。
 
 ```sh
 LABTRACK_FILE_POLICIES='{"presentation.slides":{"maxBytes":20971520,"mediaTypes":["application/pdf","application/vnd.openxmlformats-officedocument.presentationml.presentation"]}}'
 ```
 
-文件服务支持核对 PDF、PNG、JPEG、GIF、WebP、ZIP 及 Office Open XML 的 DOCX、PPTX、XLSX 文件签名。业务域实现 `FileDomain`，用外键连接实际业务记录和 `labtrack.file`，在当前事务锁定授权所依据的记录并复核有效身份与读写引用。配置仅控制已注册用途的类型及大小；空注册表拒绝所有归属。启用新的用途时在对应领域卡中增加注册、策略和验收场景。
+文件服务支持核对 PDF、PNG、JPEG、GIF、WebP、ZIP 及 Office Open XML 的 DOCX、PPTX、XLSX 文件签名。业务域实现 `FileDomain`，用外键连接实际业务记录和 `labtrack.file`，在当前事务锁定授权所依据的记录并复核有效身份与读写引用。配置仅控制已注册用途的类型及大小；空注册表拒绝所有归属。启用新用途时，在对应 Issue 正文中记录注册、策略和验收场景。
 
 著作证明材料在 `LABTRACK_FILE_POLICIES` 配置 `book.cover`、`book.back_cover`、`book.copyright_page`、`book.contents`、`book.first_page`，每项限 `application/pdf`，大小上限由目标环境提供。宿主隔离验收入口为 `tools/test-run tools/test-books`。
 
@@ -161,43 +121,15 @@ LABTRACK_FILE_POLICIES='{"presentation.slides":{"maxBytes":20971520,"mediaTypes"
 
 宿主隔离验收入口为 `tools/test-run tools/test-evidence`。用仅属于本次租约的数据库触发器在发布事务中断服务，重启后核对尝试次数、同一作业 ID 及唯一产物。
 
-## 提交、PR 和普通合并
+## 合并与共享开发验收
 
-显式暂存本卡路径，核对差异、未跟踪文件和敏感值。提交标题用 `<type>(<scope>): <中文摘要>`，正文末尾用 `Refs: #<编号>` 关联 Issue。Agent 参与提交时，使用真实的 Git 作者，在同一尾注块中依次填写以下三行，尾注之间不留空行。以 Codex 为例，其他代理填写自己的署名，模型名取自实际执行会话。仓库已有提交钩子时检查生成结果，避免重复署名。
+独立审查通过后，使用 `gh pr merge "$pr" --merge --match-head-commit "$verified_head"` 创建普通 merge commit。遵守分支保护，通过 PR 集成。
 
-```text
-Refs: #<真实编号>
-Co-authored-by: Codex <codex@openai.com>
-Model: <实际模型名>
-```
+合并后对默认分支执行适用的主线复核。主工作区干净且处于默认分支时，以 `git pull --ff-only origin master` 同步。用上面的宿主命令部署最新默认分支提交，以 `--require` 指定本次合并 SHA。文档任务也需部署。
 
-验证通过后推送任务分支并创建 PR。正文写明 Issue 与卡、实测 head 和 base SHA、成功与拒绝场景、验证命令和结果、未覆盖项及独立审查结论。使用 `Refs: #<编号>` 引用 Issue，部署验收后结项。
+在共享开发环境只读核对健康、实际运行 SHA、发布目录和 Issue 的适用验收场景。回写结项时附 PR、合并 SHA、实际部署 SHA 和只读核验结果。若当前阶段尚未验收，按交付 skill 记录余项并保留任务 Worktree。
 
-```bash
-git -C "$tree" push -u origin "$branch"
-gh pr create --base "$base" --head "$branch" --title "$title" --body-file "$body_file"
-gh pr view "$pr" --json headRefOid,baseRefName,baseRefOid,state,mergeCommit
-```
-
-由独立审查者对照验收、diff 和授权复核。head 变化或 base 前进后同步、解决冲突并重跑受影响门禁。远端检查为空不能代替本地证据。核验通过后直接用普通 merge commit 合并，以 `gh pr merge "$pr" --merge --match-head-commit "$verified_head"` 锁定实测 head。若本次明确要求先看 PR，停在待审。禁止绕过保护或直推默认分支。
-
-**中间 PR 合入后继续原 Issue。** GitHub 可能在关联开发分支的 PR 合入时自动关闭 Issue。合入后核对状态，仍有剩余阶段时重新打开被提前关闭的 Issue。回写本阶段的 PR、SHA 和验证结果，保留领取记录、本地分支和任务 Worktree。完成主线复核与开发部署后，在干净任务分支上将基线快进到最新默认分支（不能快进时先查明分歧）。如果远程自动删除了关联分支，核对并通过 `gh issue develop` 按原名重建关联、重新设置上游，再开始下一阶段。整卡验收后再关闭 Issue 并清理任务目录。
-
-## 主线复核、开发部署和清理
-
-确认 PR 已合入预期 base，记录合并 SHA。主工作区干净且在默认分支时 fetch 并 `git pull --ff-only origin "$base"`。无法快进或有无关改动时保留现场。运行适用的主线复核，随后部署默认分支最新提交，以 `--require` 指定本次合并 SHA。纯文档任务同样部署。部署锁内确认目标包含本次合并和当前运行提交，运行版本已包含目标时直接复核，分叉或陈旧候选先重新选取。核查健康、版本、发布目录和卡上的场景。失败时保留任务 Worktree，回写待部署状态和恢复条件，诊断后修复或重试。如 GitHub 已提前关闭 Issue，验收未完成时重新打开。
-
-整卡最终 PR 验收后，将 PR 链接、已合并 SHA、验收结果、实际部署 SHA 和健康检查回写原 Issue。确认问题已解决后关闭 Issue，并核对远程状态。随后清理自己的任务：
-
-```bash
-git -C "$tree" status --short --untracked-files=all
-git -C "$tree" status --short --ignored
-git -C "$project_root" merge-base --is-ancestor "$branch" "$base"
-```
-
-确认无待保留的未提交／忽略文件且祖先检查成功，再顺序执行 `git -C "$project_root" worktree remove "$tree"`、`git -C "$project_root" branch -d "$branch"`、`git -C "$project_root" worktree list`。检查远程已合并分支是否按仓库策略清理。删除失败先调查，不强制删除或清理其他任务资源。
-
-### 备份与隔离恢复
+## 备份与隔离恢复
 
 在运行配置中用 `LABTRACK_BACKUP_TIME`（24 小时制 `HH:MM`）、`LABTRACK_BACKUP_TIME_ZONE`（PostgreSQL 时区名）和 `LABTRACK_BACKUP_RETENTION_DAYS` 设置每天的执行时刻和定时归档保留天数。默认分别为 `03:00`、`Asia/Shanghai`、`30`。服务在当日时刻到达后补领当日计划；重启沿用该时段的作业 ID。每轮清理保留最新成功的定时包及全部手动包、恢复前包。宿主须提供与数据库兼容的 `pg_dump` 与 `pg_restore`。
 
