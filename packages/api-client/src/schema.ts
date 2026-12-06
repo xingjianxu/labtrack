@@ -545,9 +545,9 @@ export interface paths {
         put?: never;
         /**
          * 导师或管理员建档，秘书可补建外部作者
-         * @description 最小信息为姓名和类别。组内人员默认在组，外部合作者不在组。联系资料可暂缺。
+         * @description 最小信息为姓名和类别。组内人员默认在组，外部合作者不在组。联系资料和英文姓名可暂缺。
          *     只有学生档案可填写指导导师、研究方向、学号、学位和入学年月，均可暂缺。指导导师须为在组导师，方向须已存在。
-         *     仅外部合作者可填写署名单位；秘书仅可提交外部合作者的姓名、类别和署名单位。
+         *     仅外部合作者可填写署名单位；秘书仅可提交外部合作者的姓名、英文姓名、类别和署名单位。
          */
         post: operations["createPerson"];
         delete?: never;
@@ -583,7 +583,7 @@ export interface paths {
          * 导师或管理员修订档案，秘书可修订外部作者署名信息
          * @description 省略的字段沿用原值。学号、学位、入学年月、指导导师和方向限学生档案。
          *     仅在组导师或管理员可修改指导导师及研究方向。用 null 解除对应关系，用非空 ID 分配在组导师或已有方向。
-         *     仅外部合作者可填写或清空署名单位；秘书仅可修改外部合作者的姓名和署名单位。
+         *     仅外部合作者可填写或清空署名单位；秘书仅可修改外部合作者的姓名、英文姓名和署名单位。
          *     普通学生尝试为自己分配导师或方向时返回 403，原归属保持不变。
          */
         patch: operations["updatePerson"];
@@ -2577,6 +2577,8 @@ export interface components {
             id: components["schemas"]["PersonId"];
             version: components["schemas"]["Revision"];
             name: string;
+            /** @description 英文姓名，公开字段，有值时返回。 */
+            nameEn?: components["schemas"]["Text"];
             kind: components["schemas"]["Kind"];
             inGroup: boolean;
             /** Format: uuid */
@@ -2661,9 +2663,12 @@ export interface components {
             advisorName: string | null;
             directionName: string | null;
         };
+        /** @enum {string} */
+        PublicationLanguage: "zh" | "en";
         AcademicPublicationAuthor: {
             personId: components["schemas"]["PersonId"];
             name: string;
+            nameEn: string | null;
             kind: components["schemas"]["Kind"];
             corresponding: boolean;
         };
@@ -2673,7 +2678,16 @@ export interface components {
             title: string;
             /** @enum {string} */
             status: "accepted" | "published";
+            language: components["schemas"]["PublicationLanguage"] | null;
             publicationMonth: components["schemas"]["Month"] | null;
+            venueKind: ("journal" | "conference") | null;
+            venueName: string | null;
+            editionYear: number | null;
+            publisher: string | null;
+            volume: string | null;
+            issue: string | null;
+            pages: string | null;
+            doi: string | null;
             venueLabel: string | null;
             venueLabelIsAbbreviation: boolean;
             authors: components["schemas"]["AcademicPublicationAuthor"][];
@@ -3038,6 +3052,11 @@ export interface components {
             authors: components["schemas"]["PublicationAuthorInput"][];
             venue: components["schemas"]["PublicationVenue"] | null;
             publicationMonth: components["schemas"]["Month"] | null;
+            language?: components["schemas"]["PublicationLanguage"] | null;
+            volume?: string | null;
+            issue?: string | null;
+            pages?: string | null;
+            doi?: string | null;
             projectIds: string[];
         };
         PublicationDetail: {
@@ -3052,6 +3071,11 @@ export interface components {
             /** @description 载体显示名取自简称时为 true。 */
             venueLabelIsAbbreviation: boolean;
             authors: components["schemas"]["PublicationAuthor"][];
+            language: components["schemas"]["PublicationLanguage"] | null;
+            volume: string | null;
+            issue: string | null;
+            pages: string | null;
+            doi: string | null;
             venue: components["schemas"]["PublicationVenue"] | null;
             /** @description 已选择载体时随可读论文返回名称，会议届次同时给出所属系列 ID 以再次编辑。无载体时省略。 */
             venueDisplay?: {
@@ -3074,6 +3098,11 @@ export interface components {
             authors: components["schemas"]["PublicationAuthorInput"][];
             venue: components["schemas"]["PublicationVenue"] | null;
             publicationMonth: components["schemas"]["Month"] | null;
+            language?: components["schemas"]["PublicationLanguage"] | null;
+            volume?: string | null;
+            issue?: string | null;
+            pages?: string | null;
+            doi?: string | null;
             projectIds: string[];
             version: components["schemas"]["Revision"];
         };
@@ -3954,7 +3983,12 @@ export interface components {
                  *       "id": "635fa69b-0e15-458d-bab1-00c93f58cb19",
                  *       "title": "中文检索模型",
                  *       "status": "accepted",
+                 *       "language": "zh",
                  *       "publicationMonth": null,
+                 *       "volume": null,
+                 *       "issue": null,
+                 *       "pages": "12-24",
+                 *       "doi": "10.1000/ltc.2026.001",
                  *       "venueLabel": "LTC",
                  *       "venueLabelIsAbbreviation": true,
                  *       "authors": [
@@ -5733,6 +5767,7 @@ export interface operations {
             content: {
                 "application/json": {
                     name: components["schemas"]["Text"];
+                    nameEn?: components["schemas"]["Text"];
                     kind: components["schemas"]["Kind"];
                     advisorId?: components["schemas"]["PersonId"];
                     directionId?: components["schemas"]["DirectionId"];
@@ -5845,6 +5880,7 @@ export interface operations {
                 "application/json": {
                     version: components["schemas"]["Revision"];
                     name?: components["schemas"]["Text"];
+                    nameEn?: components["schemas"]["Text"] | null;
                     /**
                      * @description 待审题目的处理权限、待办及通知接收人随指导关系在同一事务变更。
                      *     原指导关系授予的裁决与通知来源读取权立即失效。有新导师时定向提醒其接手，原申请时间和流转历史保留。
@@ -7797,7 +7833,12 @@ export interface operations {
                      *       "id": "635fa69b-0e15-458d-bab1-00c93f58cb19",
                      *       "title": "中文检索模型",
                      *       "status": "draft",
+                     *       "language": "zh",
                      *       "publicationMonth": null,
+                     *       "volume": null,
+                     *       "issue": null,
+                     *       "pages": null,
+                     *       "doi": null,
                      *       "venueLabel": null,
                      *       "venueLabelIsAbbreviation": false,
                      *       "authors": [

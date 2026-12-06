@@ -50,7 +50,9 @@ def exercise(binary, db, origin):
             "POST", "publications", {k: v for k, v in draft.items() if k != field}, status=422
         )
     first.request("POST", "publications", draft | {"other": True}, status=422)
+    first.request("POST", "publications", draft | {"language": "fr"}, status=422)
     created = first.request("POST", "publications", draft, status=201)
+    assert created["language"] is None and created["doi"] is None
     pid = created["id"]
     path = "publications/" + pid
 
@@ -102,7 +104,22 @@ def exercise(binary, db, origin):
     other.request("PUT", path, draft | {"version": 3}, status=403)
     change(other, "withdraw", 3, 403)
     change(first, "publish", 3, 422)
-    saved = first.request("PUT", path, draft | {"version": 3, "publicationMonth": "2026-11"})
+    saved = first.request(
+        "PUT",
+        path,
+        draft
+        | {
+            "version": 3,
+            "publicationMonth": "2026-11",
+            "language": "zh",
+            "volume": "44",
+            "issue": "6",
+            "pages": "1683-1698",
+            "doi": "10.1000/test.2026",
+        },
+    )
+    assert saved["language"] == "zh" and saved["volume"] == "44" and saved["issue"] == "6"
+    assert saved["pages"] == "1683-1698" and saved["doi"] == "10.1000/test.2026"
     assert len(secretary.request("GET", path)["projects"]) == 2
     published = change(first, "publish", saved["version"])
     assert query(db, evidence_query).splitlines() == [a["personId"] for a in draft["authors"]]

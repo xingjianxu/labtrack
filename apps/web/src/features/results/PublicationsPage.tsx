@@ -24,7 +24,8 @@ import { api, errorCode, errorMessage, originHeader } from "../../lib/api";
 import { useSession } from "../auth/session";
 import { navigate } from "../../lib/navigation";
 import { canManageResults } from "./access";
-import { PublicationDialog, type Paper } from "./PublicationDialog";
+import { PUBLICATION_LANGUAGE_LABELS, PublicationDialog, type Paper } from "./PublicationDialog";
+import { normalizeDoiUrl } from "./apa-citation";
 import { ResultMaterials } from "./ResultMaterials";
 import { publicationPurposes } from "./material-purposes";
 import { useDetailBreadcrumb } from "../../layout/breadcrumbs";
@@ -304,6 +305,23 @@ export function PublicationDetailPage({ publicationId }: { publicationId: string
                 </PropertyItem>
                 <PropertyItem label="发表载体">{paper.venueDisplay?.name ?? "—"}</PropertyItem>
                 <PropertyItem label="发表年月">{paper.publicationMonth ?? "—"}</PropertyItem>
+                {paper.language && (
+                  <PropertyItem label="论文语种">{PUBLICATION_LANGUAGE_LABELS[paper.language]}</PropertyItem>
+                )}
+                {paper.volume && <PropertyItem label="卷">{paper.volume}</PropertyItem>}
+                {paper.issue && <PropertyItem label="期">{paper.issue}</PropertyItem>}
+                {paper.pages && <PropertyItem label="页码">{paper.pages}</PropertyItem>}
+                {paper.doi && (
+                  <PropertyItem label="DOI">
+                    <Link
+                      href={normalizeDoiUrl(paper.doi)}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                    >
+                      {paper.doi}
+                    </Link>
+                  </PropertyItem>
+                )}
                 {paper.projects.length > 0 && (
                   <PropertyItem label="资助项目">
                     <div className="lt-row">

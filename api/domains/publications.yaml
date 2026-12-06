@@ -51,7 +51,12 @@ publications:
               id: 635fa69b-0e15-458d-bab1-00c93f58cb19
               title: 中文检索模型
               status: draft
+              language: zh
               publicationMonth: null
+              volume: null
+              issue: null
+              pages: null
+              doi: null
               venueLabel: null
               venueLabelIsAbbreviation: false
               authors: [{personId: 7e20680e-e8f4-4a08-a3ba-f3c4d318f721, name: 林宁, kind: student, corresponding: false}]
@@ -166,6 +171,9 @@ status:
       '409': *conflict
       '422': *invalid
 schemas:
+  PublicationLanguage:
+    type: string
+    enum: [zh, en]
   PublicationVenue:
     description: 期刊 ID 或具体会议届次 ID。会议系列本身不能作为发表载体。
     type: object
@@ -199,6 +207,11 @@ schemas:
       authors: {type: array, minItems: 1, items: {$ref: '#/schemas/PublicationAuthorInput'}}
       venue: &venue {oneOf: [{$ref: '#/schemas/PublicationVenue'}, {type: 'null'}]}
       publicationMonth: &month {oneOf: [{$ref: './people.yaml#/schemas/Month'}, {type: 'null'}]}
+      language: &language {oneOf: [{$ref: '#/schemas/PublicationLanguage'}, {type: 'null'}]}
+      volume: &optionalText {type: [string, 'null'], maxLength: 200}
+      issue: *optionalText
+      pages: *optionalText
+      doi: *optionalText
       projectIds: {type: array, uniqueItems: true, items: *id}
   PublicationUpdate:
     type: object
@@ -226,9 +239,14 @@ schemas:
   PublicationDetail:
     type: object
     additionalProperties: false
-    required: [id, title, status, publicationMonth, venueLabel, venueLabelIsAbbreviation, authors, venue, projects, version, actions]
+    required: [id, title, status, language, publicationMonth, volume, issue, pages, doi, venueLabel, venueLabelIsAbbreviation, authors, venue, projects, version, actions]
     properties:
       <<: *summaryFields
+      language: *language
+      volume: *optionalText
+      issue: *optionalText
+      pages: *optionalText
+      doi: *optionalText
       venue: *venue
       venueDisplay:
         description: 已选择载体时随可读论文返回名称，会议届次同时给出所属系列 ID 以再次编辑。无载体时省略。
@@ -266,7 +284,12 @@ responses:
           id: 635fa69b-0e15-458d-bab1-00c93f58cb19
           title: 中文检索模型
           status: accepted
+          language: zh
           publicationMonth: null
+          volume: null
+          issue: null
+          pages: 12-24
+          doi: 10.1000/ltc.2026.001
           venueLabel: LTC
           venueLabelIsAbbreviation: true
           authors:

@@ -47,10 +47,11 @@ schemas:
   AcademicPublicationAuthor:
     type: object
     additionalProperties: false
-    required: [personId, name, kind, corresponding]
+    required: [personId, name, nameEn, kind, corresponding]
     properties:
       personId: *personId
       name: {type: string}
+      nameEn: {type: [string, 'null']}
       kind: {$ref: './people.yaml#/schemas/Kind'}
       corresponding: {type: boolean}
   AcademicPublication:
@@ -60,7 +61,16 @@ schemas:
       - id
       - title
       - status
+      - language
       - publicationMonth
+      - venueKind
+      - venueName
+      - editionYear
+      - publisher
+      - volume
+      - issue
+      - pages
+      - doi
       - venueLabel
       - venueLabelIsAbbreviation
       - authors
@@ -72,7 +82,18 @@ schemas:
       status:
         type: string
         enum: [accepted, published]
+      language:
+        oneOf: [{$ref: './publications.yaml#/schemas/PublicationLanguage'}, {type: 'null'}]
       publicationMonth: *optionalMonth
+      venueKind:
+        oneOf: [{type: string, enum: [journal, conference]}, {type: 'null'}]
+      venueName: {type: [string, 'null']}
+      editionYear: {type: [integer, 'null']}
+      publisher: {type: [string, 'null']}
+      volume: {type: [string, 'null']}
+      issue: {type: [string, 'null']}
+      pages: {type: [string, 'null']}
+      doi: {type: [string, 'null']}
       venueLabel: {type: [string, 'null']}
       venueLabelIsAbbreviation: {type: boolean}
       authors:

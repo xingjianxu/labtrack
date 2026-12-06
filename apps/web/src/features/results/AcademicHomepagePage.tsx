@@ -21,6 +21,7 @@ import { useDetailBreadcrumb } from "../../layout/breadcrumbs";
 import { navigationRoutes, personalHome } from "../../layout/navigation-routes";
 import { useSession } from "../auth/session";
 import { bookKindLabels } from "./BookDialog";
+import { formatApaCitationSegments } from "./apa-citation";
 import { getPersonAchievements, type PersonAchievements } from "./queries";
 
 type PaperScope = "first_or_corresponding" | "all";
@@ -36,9 +37,64 @@ const projectScopeOptions = [
   { value: "all", label: "所有参与" },
 ];
 
-const paperStatusLabels = { accepted: "已录用", published: "已发表" } as const;
-const paperStatusTones = { accepted: "info", published: "success" } as const;
 const bookKindTones = { monograph: undefined, textbook: "info" } as const;
+
+type AcademicPaper = PersonAchievements["publications"][number];
+
+function PaperApaCitation({ paper, ownerId }: { paper: AcademicPaper; ownerId: string }) {
+  const segments = formatApaCitationSegments(paper);
+  let offset = 0;
+  return (
+    <span className="lt-citation-text">
+      {segments.map((segment) => {
+        const key = `${segment.kind}:${offset}`;
+        offset += segment.text.length;
+        switch (segment.kind) {
+          case "text":
+            return <span key={key}>{segment.text}</span>;
+          case "italic":
+            return <em key={key}>{segment.text}</em>;
+          case "title":
+            return paper.canViewDetail ? (
+              <Link key={key} href={`/publications/${paper.id}`}>
+                {segment.text}
+              </Link>
+            ) : (
+              <span key={key}>{segment.text}</span>
+            );
+          case "doi":
+            return (
+              <Link key={key} href={segment.href} target="_blank" rel="noopener noreferrer">
+                {segment.text}
+              </Link>
+            );
+          case "author": {
+            const isOwner = segment.personId === ownerId;
+            return (
+              <span key={key}>
+                {isOwner ? (
+                  <Text strong>{segment.text}</Text>
+                ) : (
+                  <Link href={`/people/${segment.personId}/achievements`}>{segment.text}</Link>
+                )}
+                {segment.corresponding && (
+                  <sup
+                    role="img"
+                    aria-label="通讯作者"
+                    title="通讯作者"
+                    className={isOwner ? "lt-citation-sup--strong" : undefined}
+                  >
+                    *
+                  </sup>
+                )}
+              </span>
+            );
+          }
+        }
+      })}
+    </span>
+  );
+}
 
 export function AcademicHomepagePage({ personId }: { personId: string }) {
   const { session } = useSession();
@@ -158,42 +214,8 @@ export function AcademicHomepagePage({ personId }: { personId: string }) {
                 ) : (
                   <List as="ol" className="lt-achievement-list" aria-label="论文列表">
                     {publications.map((paper) => (
-                      <ListItem key={paper.id} className="lt-achievement-item">
-                        <div className="lt-publication-row">
-                          <div className="lt-publication-copy">
-                            {paper.canViewDetail ? (
-                              <Link href={`/publications/${paper.id}`}>
-                                <Text strong>{paper.title}</Text>
-                              </Link>
-                            ) : (
-                              <Text strong>{paper.title}</Text>
-                            )}
-                            <Text muted className="lt-publication-byline">
-                              <InlineList>
-                                <span>
-                                  {paper.authors.map((author, index) => (
-                                    <span key={author.personId}>
-                                      {index > 0 && "、"}
-                                      {author.personId === person.id ? (
-                                        <Text strong>{author.name}</Text>
-                                      ) : (
-                                        <Link href={`/people/${author.personId}/achievements`}>{author.name}</Link>
-                                      )}
-                                      {author.corresponding && (
-                                        <sup role="img" aria-label="通讯作者" title="通讯作者">*</sup>
-                                      )}
-                                    </span>
-                                  ))}
-                                </span>
-                                {paper.venueLabel && <span>{paper.venueLabel.toUpperCase()}</span>}
-                                {paper.publicationMonth && (
-                                  <time dateTime={paper.publicationMonth}>{paper.publicationMonth}</time>
-                                )}
-                              </InlineList>
-                            </Text>
-                          </div>
-                          <Tag tone={paperStatusTones[paper.status]}>{paperStatusLabels[paper.status]}</Tag>
-                        </div>
+                      <ListItem key={paper.id} className="lt-achievement-citation-item">
+                        <PaperApaCitation paper={paper} ownerId={person.id} />
                       </ListItem>
                     ))}
                   </List>

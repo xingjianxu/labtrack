@@ -138,6 +138,7 @@ export function PersonDetailPage({ personId }: { personId: string }) {
                 <PropertyItem label="人员标识"><Text code copyable={{ text: person.id }}>{person.id}</Text></PropertyItem>
               )}
               <PropertyItem label="类别">{KIND_LABELS[person.kind]}</PropertyItem>
+              {person.nameEn && <PropertyItem label="英文姓名">{person.nameEn}</PropertyItem>}
               {person.kind === "external" ? (
                 <>
                   <PropertyItem label="署名单位">{person.affiliation ?? "—"}</PropertyItem>
