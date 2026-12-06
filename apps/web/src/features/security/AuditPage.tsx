@@ -143,6 +143,14 @@ export function AuditPage() {
       className="lt-stack lt-stack--sm"
       onSubmit={(event) => {
         event.preventDefault();
+        // mtone DatePicker exposes invalid text through aria-invalid.
+        const invalidTime = event.currentTarget.querySelector<HTMLInputElement>(
+          '.lt-audit-date-filter input[aria-invalid="true"]',
+        );
+        if (invalidTime) {
+          invalidTime.focus();
+          return;
+        }
         if (!busy) void search(filter);
       }}
     >

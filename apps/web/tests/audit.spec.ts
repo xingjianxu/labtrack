@@ -116,12 +116,23 @@ test("管理员在日志页筛选、前后翻页并看到查询反馈", async ({
   await expect(previous).toBeDisabled();
   await expect(next).toBeDisabled();
 
+  const dateQueries: string[] = [];
+  page.on("request", (request) => {
+    if (new URL(request.url()).pathname === "/api/admin/audit") dateQueries.push(request.url());
+  });
+  await start.fill("2000-01-01 25:00");
+  await start.press("Tab");
+  await expect(start).toHaveAttribute("aria-invalid", "true");
+  await query.click();
+  await expect(start).toBeFocused();
+
   const clearDates = toolbar.getByRole("button", { name: "清除日期" });
   await clearDates.first().click();
   await clearDates.first().click();
   await expect(start).toHaveValue("");
   await expect(end).toHaveValue("");
   const [cleared] = await Promise.all([auditResponse(), query.click()]);
+  expect(dateQueries).toEqual([cleared.url()]);
   const clearedFilters = new URL(cleared.url()).searchParams;
   expect(clearedFilters.has("from")).toBe(false);
   expect(clearedFilters.has("until")).toBe(false);
