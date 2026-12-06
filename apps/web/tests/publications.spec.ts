@@ -20,12 +20,25 @@ test("论文台账先搜索当前范围的完整结果，再分页展示", async
   const firstRow = page.getByRole("listitem").filter({
     has: page.getByRole("link", { name: "Ledger paper 01", exact: true }),
   });
-  const byline = firstRow.locator(".lt-publication-byline");
-  await expect(byline).toHaveText("BJT · 测试学生、张导师*");
+  const byline = firstRow.getByRole("list");
+  await expect(byline).toHaveText("测试学生、张导师*·BJT·发表时间 2026-01");
+  await expect(byline.getByRole("listitem")).toHaveCount(3);
+  await expect(byline.getByText("BJT", { exact: true })).toHaveCSS("font-variant-caps", "all-small-caps");
+  await expect(byline.locator("time")).toHaveAttribute("datetime", "2026-01");
   await expect(byline.locator("sup")).toHaveText(["*"]);
   await expect(byline.getByRole("img", { name: "通讯作者" })).toBeVisible();
-  await expect(firstRow).toContainText("2026-01");
-  await expect(firstRow).toContainText("已录用");
+  await expect(firstRow.getByText("已录用", { exact: true })).toBeVisible();
+  const fallback = page.getByRole("listitem").filter({
+    has: page.getByRole("link", { name: "Ledger paper 02", exact: true }),
+  }).getByRole("list");
+  await expect(fallback).toHaveText("测试学生、张导师*·Journal of Browser Tests·发表时间 2026-01");
+  await expect(fallback.getByText("Journal of Browser Tests", { exact: true })).toHaveCSS("font-variant-caps", "normal");
+  expect(await fallback.evaluate((list) => {
+    const bounds = list.getBoundingClientRect();
+    const items = Array.from(list.children, (item) => item.getBoundingClientRect());
+    return items.every((item) => item.left >= bounds.left && item.right <= bounds.right)
+      && items[2].top >= items[0].bottom;
+  })).toBe(true);
 
   await nextPage.click();
   await expect(rows).toHaveText(["Ledger paper 11", "Ledger paper 12"]);
@@ -45,8 +58,10 @@ test("论文台账先搜索当前范围的完整结果，再分页展示", async
   await scope.click();
   await page.getByRole("option", { name: "草稿", exact: true }).click();
   const advisorDraft = page.getByRole("listitem").filter({ hasText: "Ledger advisor draft" });
-  await expect(advisorDraft.locator(".lt-publication-byline")).toHaveText("张导师*、测试学生*");
-  await expect(advisorDraft.locator("sup")).toHaveText(["*", "*"]);
+  const draftByline = advisorDraft.getByRole("list");
+  await expect(draftByline).toHaveText("张导师*、测试学生*");
+  await expect(draftByline.getByRole("listitem")).toHaveCount(1);
+  await expect(draftByline.locator("sup")).toHaveText(["*", "*"]);
   await expect(rows).toHaveCount(0);
   await scope.click();
   await page.getByRole("option", { name: "已撤下", exact: true }).click();

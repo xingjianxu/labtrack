@@ -53,6 +53,7 @@ publications:
               status: draft
               publicationMonth: null
               venueLabel: null
+              venueLabelIsAbbreviation: false
               authors: [{personId: 7e20680e-e8f4-4a08-a3ba-f3c4d318f721, name: 林宁, kind: student, corresponding: false}]
               venue: null
               projects: []
@@ -209,7 +210,7 @@ schemas:
   PublicationSummary:
     type: object
     additionalProperties: false
-    required: [id, title, status, publicationMonth, venueLabel, authors]
+    required: [id, title, status, publicationMonth, venueLabel, venueLabelIsAbbreviation, authors]
     properties: &summaryFields
       id: *id
       title: *title
@@ -218,11 +219,14 @@ schemas:
       venueLabel:
         description: 期刊或会议系列的简称，缺少简称时为全称，未选载体时为 null。
         type: [string, 'null']
+      venueLabelIsAbbreviation:
+        description: 载体显示名取自简称时为 true。
+        type: boolean
       authors: {type: array, minItems: 1, items: {$ref: '#/schemas/PublicationAuthor'}}
   PublicationDetail:
     type: object
     additionalProperties: false
-    required: [id, title, status, publicationMonth, venueLabel, authors, venue, projects, version, actions]
+    required: [id, title, status, publicationMonth, venueLabel, venueLabelIsAbbreviation, authors, venue, projects, version, actions]
     properties:
       <<: *summaryFields
       venue: *venue
@@ -264,6 +268,7 @@ responses:
           status: accepted
           publicationMonth: null
           venueLabel: LTC
+          venueLabelIsAbbreviation: true
           authors:
             - {personId: 7e20680e-e8f4-4a08-a3ba-f3c4d318f721, name: 林宁, kind: student, corresponding: false}
             - {personId: dbeaeddb-80eb-4221-b305-3b7ca898e042, name: 周文, kind: external, corresponding: true}

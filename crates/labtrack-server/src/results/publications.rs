@@ -52,12 +52,14 @@ struct Summary {
     status: String,
     publication_month: Option<String>,
     venue_label: Option<String>,
+    venue_label_is_abbreviation: bool,
     #[sqlx(json)]
     authors: Vec<Author>,
 }
 
 const SUMMARY: &str = "p.id,p.title,p.status,p.publication_month,
     coalesce(nullif(btrim(v.abbreviation, E' \t\n\r'), ''), v.name) AS venue_label,
+    nullif(btrim(v.abbreviation, E' \t\n\r'), '') IS NOT NULL AS venue_label_is_abbreviation,
     (SELECT jsonb_agg(jsonb_build_object('personId',a.person_id,'name',person.name,'kind',person.kind,
         'corresponding',a.corresponding) ORDER BY a.position)
      FROM labtrack.publication_author a JOIN labtrack.person ON person.id=a.person_id

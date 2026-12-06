@@ -79,6 +79,7 @@ body,
 
 .lt-publication-byline {
   overflow-wrap: anywhere;
+  font-size: 0.875em;
 }
 
 /* Keep the superscript with the last character of a wrapped author name. */
@@ -86,16 +87,8 @@ body,
   content: "\2060";
 }
 
-.lt-publication-byline,
-.lt-publication-meta {
-  font-size: 0.875em;
-}
-
-.lt-publication-meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
+.lt-publication-venue-abbreviation {
+  font-variant-caps: all-small-caps;
 }
 
 .lt-app-sider {
