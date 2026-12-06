@@ -56,6 +56,11 @@ body,
   overflow-x: auto;
 }
 
+.lt-audit-date-filter {
+  inline-size: 12rem;
+  max-inline-size: 100%;
+}
+
 .lt-meetings-layout {
   display: flex;
   flex-wrap: wrap;
