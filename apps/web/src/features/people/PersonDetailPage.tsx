@@ -106,6 +106,11 @@ export function PersonDetailPage({ personId }: { personId: string }) {
     <PageLayout title={showActions ? person?.name : "成员档案"} bordered={false}
       actions={showActions && (
         <div className="lt-row">
+          {person && (
+            <Button variant="outline" onClick={() => navigate(`/people/${person.id}/achievements`)}>
+              学术成果主页
+            </Button>
+          )}
           {person?.actions.includes("edit_person") && (
             <Button variant="solid" tone="accent" onClick={() => { setError(undefined); setEdit(true); }}>编辑档案</Button>
           )}

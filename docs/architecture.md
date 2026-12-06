@@ -26,7 +26,7 @@ Web 入口 `App.tsx` 挂载 TanStack Router。`apps/web/src/routes/` 下的文�
 | `/people`、`/directions`、`/people/{id}/thesis-requests`、`/people/{id}/activity` | 按授权返回公开与私密档案字段；离组与恢复在组、指导关系转交、题目审批／撤回／直接维护、独立定稿文件按专门操作校验。 |
 | `/meetings`、`/meetings/{id}/presentations`、`/presentations/{id}/score`、`/presentations/{id}/advisor-notes`、`/meeting-stats` | 议程、参会联动、提交与移除材料、纪要、共享评分；私密备注单独读写。普通成员的组内统计只有次数和日期；个人评分视图由服务端裁剪。 |
 | `/tasks` 下的状态、转派、日志、版本、材料与改期操作 | 对当前状态、当前执行人和材料作者分别校验；转派和审批专门命令，禁止通用更新绕开副作用。 |
-| `/venues`、`/publications`、`/books`、`/projects`、`/evidence/previews` | 署名和资助关联，草稿编辑／删除，撤下／恢复，预览候选及缺件；确认预览后创建导出作业。 |
+| `/venues`、`/publications`、`/books`、`/projects`、`/people/{id}/achievements`、`/evidence/previews` | 署名和资助关联，草稿编辑／删除，撤下／恢复，个人公开学术成果聚合，预览候选及缺件；确认预览后创建导出作业。 |
 | `/wiki/pages` 下的草稿、发布、版本、归档／恢复、软删除与附件，`/notifications`、`/todos` | 草稿和公开版本分别查询；私密资源逐次鉴权。通知按本人列出并支持未读计数与全部已读，待办从未结事实产生。 |
 | `/jobs/{id}`、`/files/{id}`、`/admin/backups`、`/admin/audit` | 所有者／资源归属授权，后台作业进度与重试；恢复须显式选择目标并经单独确认。 |
 

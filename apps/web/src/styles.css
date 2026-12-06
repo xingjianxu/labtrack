@@ -121,6 +121,24 @@ body,
   content: "\2060";
 }
 
+.lt-achievement-meta {
+  font-size: 0.925em;
+}
+
+.lt-achievement-list {
+  padding-inline-start: 1.75em;
+}
+
+.lt-achievement-item {
+  padding-block: 6px;
+}
+
+.lt-achievement-item + .lt-achievement-item {
+  border-block-start: 1px solid var(--mt-border, #e9e9e7);
+  padding-block-start: 10px;
+  margin-block-start: 4px;
+}
+
 .lt-app-sider {
   max-inline-size: min(240px, 70vw);
   --mt-layout-footer-height: 52px;

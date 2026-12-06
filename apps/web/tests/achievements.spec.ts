@@ -1,0 +1,131 @@
+import { expect, test } from "@playwright/test";
+
+test.use({ launchOptions: { executablePath: process.env.LABTRACK_CHROMIUM } });
+
+test("登录成员可访问他人个人学术成果主页，通过 RadioGroup 切换论文与项目范围并全部使用 ol 列表", async ({
+  context,
+  page,
+}) => {
+  const origin = process.env.LABTRACK_PUBLIC_URL!;
+  const advisorId = process.env.LABTRACK_ADVISOR_PERSON_ID!;
+  const studentId = process.env.LABTRACK_STUDENT_PERSON_ID!;
+
+  // Unauthenticated access redirects to login.
+  await page.goto(new URL(`/people/${advisorId}/achievements`, origin).href);
+  await expect(page).toHaveURL(new URL("/login", origin).href);
+
+  // Logged-in student views advisor's academic homepage.
+  await context.addCookies([
+    { name: "labtrack_session", value: process.env.LABTRACK_STUDENT_SESSION!, url: origin },
+  ]);
+  await page.goto(new URL(`/people/${advisorId}/achievements`, origin).href);
+
+  await expect(page.getByRole("heading", { name: "张导师的学术成果", exact: true })).toBeVisible();
+
+  // Verify all 3 lists render native <ol> via mtone List (ol.mt-native-list).
+  const paperList = page.locator('ol.mt-native-list[aria-label="论文列表"]');
+  const projectList = page.locator('ol.mt-native-list[aria-label="项目列表"]');
+  const bookList = page.locator('ol.mt-native-list[aria-label="著作列表"]');
+  await expect(paperList).toBeVisible();
+  await expect(projectList).toBeVisible();
+  await expect(bookList).toBeVisible();
+
+  // Papers: default is 第一或通讯 (2 papers: first + corresponding; excludes coauthor-only, draft, withdrawn).
+  const paperGroup = page.getByRole("radiogroup", { name: "论文范围" });
+  const paperFirstOrCorr = paperGroup.getByRole("radio", { name: "第一或通讯" });
+  const paperAll = paperGroup.getByRole("radio", { name: "所有参与" });
+  await expect(paperFirstOrCorr).toHaveAttribute("aria-checked", "true");
+  await expect(paperList.locator("> li.mt-native-list-item")).toHaveCount(2);
+  await expect(paperList.getByRole("link", { name: "Advisor First Paper", exact: true })).toBeVisible();
+  await expect(paperList.getByRole("link", { name: "Advisor Corresponding Paper", exact: true })).toBeVisible();
+  await expect(paperList.getByText("Advisor Coauthor Only Paper")).toHaveCount(0);
+  await expect(paperList.getByText("Advisor Draft Paper")).toHaveCount(0);
+  await expect(paperList.getByText("Advisor Withdrawn Paper")).toHaveCount(0);
+
+  // Switch papers to 所有参与 -> includes coauthor-only, still excludes draft & withdrawn.
+  await paperAll.click();
+  await expect(paperAll).toHaveAttribute("aria-checked", "true");
+  await expect(paperList.locator("> li.mt-native-list-item")).toHaveCount(3);
+  await expect(paperList.getByRole("link", { name: "Advisor Coauthor Only Paper", exact: true })).toBeVisible();
+  await expect(paperList.getByText("Advisor Draft Paper")).toHaveCount(0);
+  await expect(paperList.getByText("Advisor Withdrawn Paper")).toHaveCount(0);
+
+  // Projects: default is 主持 (2 led projects; excludes participated project).
+  const projectGroup = page.getByRole("radiogroup", { name: "项目范围" });
+  const projectLeader = projectGroup.getByRole("radio", { name: "主持" });
+  const projectAll = projectGroup.getByRole("radio", { name: "所有参与" });
+  await expect(projectLeader).toHaveAttribute("aria-checked", "true");
+  await expect(projectList.locator("> li.mt-native-list-item")).toHaveCount(2);
+  // Shared led project is a link for this student; private led project is plain text (no broken link).
+  await expect(projectList.getByRole("link", { name: "Advisor Led Shared Project", exact: true })).toBeVisible();
+  await expect(projectList.getByText("Advisor Led Private Project", { exact: true })).toBeVisible();
+  await expect(projectList.getByRole("link", { name: "Advisor Led Private Project", exact: true })).toHaveCount(0);
+  await expect(projectList.getByText("Advisor Participated Project")).toHaveCount(0);
+
+  // Switch projects to 所有参与 -> shows 3 projects (2 led + 1 participated).
+  await projectAll.click();
+  await expect(projectAll).toHaveAttribute("aria-checked", "true");
+  await expect(projectList.locator("> li.mt-native-list-item")).toHaveCount(3);
+  await expect(projectList.getByText("Advisor Participated Project", { exact: true })).toBeVisible();
+  await expect(projectList.getByRole("link", { name: "Advisor Participated Project", exact: true })).toHaveCount(0);
+
+  // Books: shows all participated books without a filter radiogroup.
+  await expect(bookList.locator("> li.mt-native-list-item")).toHaveCount(2);
+  await expect(bookList.getByRole("link", { name: "Advisor Monograph", exact: true })).toBeVisible();
+  await expect(bookList.getByRole("link", { name: "Advisor Textbook", exact: true })).toBeVisible();
+
+  // Navigate to own academic homepage from sidebar and verify default RadioGroup scopes reset.
+  const nav = page.getByRole("navigation", { name: "主导航" });
+  await nav.getByText("个人学术主页", { exact: true }).click();
+  await expect(page).toHaveURL(new URL(`/people/${studentId}/achievements`, origin).href);
+  await expect(page.getByRole("heading", { name: "王同学的学术成果", exact: true })).toBeVisible();
+  await expect(page.getByRole("radiogroup", { name: "论文范围" }).getByRole("radio", { name: "第一或通讯" })).toHaveAttribute(
+    "aria-checked",
+    "true",
+  );
+  await expect(page.getByRole("radiogroup", { name: "项目范围" }).getByRole("radio", { name: "主持" })).toHaveAttribute(
+    "aria-checked",
+    "true",
+  );
+  await expect(page.getByText("暂无主持项目", { exact: true })).toBeVisible();
+  await page.getByRole("radiogroup", { name: "项目范围" }).getByRole("radio", { name: "所有参与" }).click();
+  await expect(projectList.getByRole("link", { name: "Advisor Led Shared Project", exact: true })).toBeVisible();
+
+  // Navigate to person detail and back via 学术成果主页 button.
+  await page.getByRole("button", { name: "查看档案", exact: true }).click();
+  await expect(page).toHaveURL(new URL(`/people/${studentId}`, origin).href);
+  await page.getByRole("button", { name: "学术成果主页", exact: true }).click();
+  await expect(page).toHaveURL(new URL(`/people/${studentId}/achievements`, origin).href);
+});
+
+test("离组用户也可访问本人与他人的个人学术成果主页", async ({ context, page }) => {
+  const origin = process.env.LABTRACK_PUBLIC_URL!;
+  const advisorId = process.env.LABTRACK_ADVISOR_PERSON_ID!;
+  const departedId = process.env.LABTRACK_DEPARTED_PERSON_ID!;
+
+  await context.addCookies([
+    { name: "labtrack_session", value: process.env.LABTRACK_DEPARTED_SESSION!, url: origin },
+  ]);
+  await page.goto(new URL("/profile", origin).href);
+
+  const nav = page.getByRole("navigation", { name: "主导航" });
+  await nav.getByText("个人学术主页", { exact: true }).click();
+  await expect(page).toHaveURL(new URL(`/people/${departedId}/achievements`, origin).href);
+  await expect(page.getByRole("heading", { name: "已离组成员的学术成果", exact: true })).toBeVisible();
+  await expect(page.locator('ol.mt-native-list[aria-label="论文列表"]').getByRole("link", { name: "Advisor Coauthor Only Paper", exact: true })).toBeVisible();
+
+  // Open another person's academic homepage while departed.
+  await page.goto(new URL(`/people/${advisorId}/achievements`, origin).href);
+  await expect(page.getByRole("heading", { name: "张导师的学术成果", exact: true })).toBeVisible();
+  const paperList = page.locator('ol.mt-native-list[aria-label="论文列表"]');
+  // Non-coauthored paper is plain text for departed user; coauthored paper becomes link under 所有参与.
+  await expect(paperList.getByText("Advisor First Paper", { exact: true })).toBeVisible();
+  await expect(paperList.getByRole("link", { name: "Advisor First Paper", exact: true })).toHaveCount(0);
+  await page.getByRole("radiogroup", { name: "论文范围" }).getByRole("radio", { name: "所有参与" }).click();
+  await expect(paperList.getByRole("link", { name: "Advisor Coauthor Only Paper", exact: true })).toBeVisible();
+  // Non-authored book is plain text; authored monograph is a link.
+  const bookList = page.locator('ol.mt-native-list[aria-label="著作列表"]');
+  await expect(bookList.getByRole("link", { name: "Advisor Monograph", exact: true })).toBeVisible();
+  await expect(bookList.getByText("Advisor Textbook", { exact: true })).toBeVisible();
+  await expect(bookList.getByRole("link", { name: "Advisor Textbook", exact: true })).toHaveCount(0);
+});
