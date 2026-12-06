@@ -21,9 +21,9 @@ test("论文台账先搜索当前范围的完整结果，再分页展示", async
     has: page.getByRole("link", { name: "Ledger paper 01", exact: true }),
   });
   const byline = firstRow.getByRole("list");
-  await expect(byline).toHaveText("测试学生、张导师*·BJT·发表时间 2026-01");
+  await expect(byline).toHaveText("测试学生、张导师*·BJT·2026-01");
   await expect(byline.getByRole("listitem")).toHaveCount(3);
-  await expect(byline.getByText("BJT", { exact: true })).toHaveCSS("font-variant-caps", "all-small-caps");
+  await expect(byline.getByText("BJT", { exact: true })).toHaveCSS("font-variant-caps", "normal");
   await expect(byline.locator("time")).toHaveAttribute("datetime", "2026-01");
   await expect(byline.locator("sup")).toHaveText(["*"]);
   await expect(byline.getByRole("img", { name: "通讯作者" })).toBeVisible();
@@ -31,7 +31,7 @@ test("论文台账先搜索当前范围的完整结果，再分页展示", async
   const fallback = page.getByRole("listitem").filter({
     has: page.getByRole("link", { name: "Ledger paper 02", exact: true }),
   }).getByRole("list");
-  await expect(fallback).toHaveText("测试学生、张导师*·Journal of Browser Tests·发表时间 2026-01");
+  await expect(fallback).toHaveText("测试学生、张导师*·Journal of Browser Tests·2026-01");
   await expect(fallback.getByText("Journal of Browser Tests", { exact: true })).toHaveCSS("font-variant-caps", "normal");
   expect(await fallback.evaluate((list) => {
     const bounds = list.getBoundingClientRect();

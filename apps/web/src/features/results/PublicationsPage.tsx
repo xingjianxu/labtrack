@@ -194,13 +194,9 @@ export function PublicationsPage() {
                       </span>
                     ))}
                   </span>
-                  {paper.venueLabel && (
-                    <span className={paper.venueLabelIsAbbreviation ? "lt-publication-venue-abbreviation" : undefined}>
-                      {paper.venueLabel}
-                    </span>
-                  )}
+                  {paper.venueLabel && <span>{paper.venueLabel}</span>}
                   {paper.publicationMonth && (
-                    <span>发表时间 <time dateTime={paper.publicationMonth}>{paper.publicationMonth}</time></span>
+                    <time dateTime={paper.publicationMonth}>{paper.publicationMonth}</time>
                   )}
                 </InlineList>
               </Text>
