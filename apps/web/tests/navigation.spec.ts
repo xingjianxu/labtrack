@@ -49,7 +49,7 @@ test("会话加载后进入学生名册，侧栏导航与系统管理分组支�
   await expect(runtime).toBeHidden();
 });
 
-test("非管理员侧栏不显示系统管理模块，直达 /people 回落至学生名册", async ({ context, page }) => {
+test("非管理员侧栏不显示系统管理模块，直达管理页面回落至学生名册", async ({ context, page }) => {
   const origin = process.env.LABTRACK_PUBLIC_URL!;
   await context.addCookies([{ name: "labtrack_session", value: process.env.LABTRACK_STUDENT_SESSION!, url: origin }]);
   await page.goto(origin);
@@ -65,6 +65,10 @@ test("非管理员侧栏不显示系统管理模块，直达 /people 回落至�
   await page.goto(new URL("/people", origin).href);
   await expect(page.getByRole("heading", { name: "学生名册", exact: true })).toBeVisible();
   await expect(page.getByRole("heading", { name: "成员名册", exact: true })).toHaveCount(0);
+
+  await page.goto(new URL("/audit", origin).href);
+  await expect(page.getByRole("heading", { name: "学生名册", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "登录与操作日志", exact: true })).toHaveCount(0);
 });
 
 test("匿名访问普通详情跳转登录，备份深链接保留原地址", async ({ page }) => {

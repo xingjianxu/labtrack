@@ -162,12 +162,19 @@ with meetings["running"](binary, origin):
             },
             status=201,
         )
+    query(db, """
+        INSERT INTO labtrack.audit_event (occurred_at, action, target_id, result)
+        SELECT '2026-01-01T00:00:00Z'::timestamptz + n * interval '1 minute',
+               'login', '00000000-0000-4000-8000-000000000178', 'denied'
+        FROM generate_series(1, 52) AS n
+    """)
     cookie, = admin.cookies
     student_cookie, = student_client.cookies
     subprocess.run(
         ["pnpm", "--filter", "@labtrack/web", "exec", "playwright", "test",
          "tests/navigation.spec.ts", "tests/wiki.spec.ts", "tests/people.spec.ts", "tests/publications.spec.ts",
-         "tests/venues.spec.ts", "tests/projects.spec.ts", "tests/books.spec.ts", "tests/meetings.spec.ts",
+         "tests/venues.spec.ts", "tests/projects.spec.ts", "tests/books.spec.ts",
+         "tests/audit.spec.ts", "tests/meetings.spec.ts",
          "--workers=1", "--reporter=list",
          "--output", str(Path(os.environ["LABTRACK_OUTPUT_DIR"]) / "browser-results")],
         env={
