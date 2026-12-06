@@ -98,7 +98,9 @@ test("窄屏的分页控件在容器内采用紧凑页码布局", async ({ conte
 
   const pagination = page.getByRole("navigation", { name: "分页" });
   const nextPage = pagination.getByRole("button", { name: "下一页" });
-  await expect(pagination).toContainText("1 / 7");
+  const count = pagination.getByText("1 / 7", { exact: true });
+  await expect(count).toBeVisible();
+  await expect(pagination.getByRole("button", { name: "第7页" })).toBeHidden();
   expect(await pagination.evaluate((nav) => {
     const bounds = nav.getBoundingClientRect();
     const visibleButtons = Array.from(nav.querySelectorAll("button")).filter((button) => {
@@ -106,13 +108,16 @@ test("窄屏的分页控件在容器内采用紧凑页码布局", async ({ conte
       const rect = button.getBoundingClientRect();
       return style.display !== "none" && style.visibility !== "hidden" && rect.width > 0 && rect.height > 0;
     });
-    return visibleButtons.length > 0 && visibleButtons.every((button) => {
-      const control = button.getBoundingClientRect();
-      return control.left >= bounds.left && control.right <= bounds.right;
-    });
+    const indicator = nav.querySelector(".mt-pagination-count-responsive")?.getBoundingClientRect();
+    return visibleButtons.length === 2 && indicator != null
+      && indicator.left >= bounds.left && indicator.right <= bounds.right
+      && visibleButtons.every((button) => {
+        const control = button.getBoundingClientRect();
+        return control.left >= bounds.left && control.right <= bounds.right;
+      });
   })).toBe(true);
 
   await nextPage.click();
-  await expect(pagination).toContainText("2 / 7");
+  await expect(pagination.getByText("2 / 7", { exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "Ledger paper 11" })).toBeVisible();
 });

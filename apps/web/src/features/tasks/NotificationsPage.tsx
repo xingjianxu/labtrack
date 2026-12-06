@@ -80,6 +80,7 @@ export function NotificationsPage() {
           renderActions={(notice) => {
             const taskId = notice.source?.kind === "task" ? notice.source.id : undefined;
             const studentId = notice.source && notice.source.kind !== "task" ? notice.source.personId : undefined;
+            if (!taskId && !studentId && notice.readAt) return null;
             return (
               <div className="lt-row">
                 {taskId && (
