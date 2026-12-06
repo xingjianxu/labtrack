@@ -1,5 +1,8 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { Alert, Button, Card, Empty, Form, Input, Link, PageLayout, PropertyItem, PropertyList, Spinner, Table } from "@bixlab/mtone";
+import {
+  Alert, Button, Card, DataList, Empty, InlineList, Link, PageLayout, PropertyItem, PropertyList,
+  Spinner, Table, Text, Toolbar,
+} from "@bixlab/mtone";
 import { errorMessage } from "../../lib/api";
 import { useSession } from "../auth/session";
 import { navigate } from "../../lib/navigation";
@@ -10,61 +13,92 @@ import { projectPurposes } from "./material-purposes";
 import { useDetailBreadcrumb } from "../../layout/breadcrumbs";
 import { getProject, listProjects, type Project, type ProjectDetail } from "./queries";
 
+const SEARCH_DEBOUNCE_MS = 150;
+const SEARCH_LENGTH_LIMIT = 200;
+
 export function ProjectsPage() {
   const { session } = useSession();
   const [search, setSearch] = useState("");
   const [query, setQuery] = useState("");
-  const [projects, setProjects] = useState<Project[]>();
-  const [error, setError] = useState("");
+  const [page, setPage] = useState(1);
+  const [result, setResult] = useState<{ query: string; projects?: Project[]; error?: string }>();
   const [creating, setCreating] = useState(false);
 
   useEffect(() => {
+    const nextQuery = search.trim();
+    if (nextQuery === query) return;
+    const commitSearch = () => {
+      setResult(undefined);
+      setPage(1);
+      setQuery(nextQuery);
+    };
+    if (!nextQuery) {
+      commitSearch();
+      return;
+    }
+    const timer = window.setTimeout(commitSearch, SEARCH_DEBOUNCE_MS);
+    return () => window.clearTimeout(timer);
+  }, [search, query]);
+
+  useEffect(() => {
     const controller = new AbortController();
-    setError("");
-    setProjects(undefined);
-    void listProjects({ q: query || undefined, signal: controller.signal }).then((result) => {
-      if (controller.signal.aborted) return;
-      if (result.data) setProjects(result.data);
-      else setError(errorMessage(result.error, "无法读取项目台账"));
+    const { signal } = controller;
+    void listProjects({ q: query || undefined, signal }).then((response) => {
+      if (signal.aborted) return;
+      if (response.data) setResult({ query, projects: response.data });
+      else setResult({ query, error: errorMessage(response.error, "无法读取项目台账") });
     }).catch(() => {
-      if (!controller.signal.aborted) setError("无法读取项目台账");
+      if (!signal.aborted) setResult({ query, error: "无法读取项目台账" });
     });
     return () => controller.abort();
   }, [query]);
 
+  const current = result?.query === query ? result : undefined;
   return (
-    <PageLayout
-      title="项目台账"
-      bordered={false}
-      actions={canManageResults(session?.effective) && (
-        <Button tone="accent" variant="solid" onClick={() => setCreating(true)}>登记项目</Button>
-      )}
-    >
-      <div className="lt-stack">
-        <Form className="lt-row" onSubmit={(event) => { event.preventDefault(); setQuery(search.trim()); }}>
-          <Input aria-label="项目名称或资助编号" placeholder="项目名称或资助编号" maxLength={200} value={search}
-            onChange={(event) => setSearch(event.target.value)} />
-          <Button variant="outline" type="submit">搜索</Button>
-        </Form>
-        {error ? <Alert title={error} tone="error" /> : !projects ? <Spinner label="加载项目" /> :
-          projects.length === 0 ? <Empty title="暂无项目" /> : (
-            <div className="lt-table-wrap">
-              <Table highlightOnHover>
-                <thead><tr><th>项目名称</th><th>负责人</th><th>资助编号</th><th>开始年月</th></tr></thead>
-                <tbody>
-                  {projects.map((project) => (
-                    <tr key={project.id}>
-                      <td><Link href={`/projects/${project.id}`}>{project.title}</Link></td>
-                      <td>{project.leader.name}</td>
-                      <td>{project.fundingNumber ?? "—"}</td>
-                      <td>{project.startMonth ?? "—"}</td>
-                    </tr>
-                  ))}
-                </tbody>
-              </Table>
-            </div>
-          )}
-      </div>
+    <PageLayout title="项目台账" bordered={false}>
+      <DataList
+        className="lt-project-list"
+        items={current?.projects ?? []}
+        getKey={(project) => project.id}
+        getLabel={(project) => project.title}
+        loading={!current}
+        empty={current?.error ? (
+          <Alert title={current.error} tone="error" />
+        ) : (
+          <Empty title={query ? "没有符合搜索条件的项目" : "暂无项目"} />
+        )}
+        search={{
+          value: search,
+          onChange: (value) => setSearch([...value].slice(0, SEARCH_LENGTH_LIMIT).join("")),
+        }}
+        pagination={current?.projects && { page, pageSize: 10, onPageChange: setPage }}
+        toolbar={
+          <Toolbar
+            aria-label="项目台账操作"
+            controlStyle="default"
+            search={<DataList.Search label="项目名称或资助编号" placeholder="项目名称或资助编号" />}
+            end={canManageResults(session?.effective) && (
+              <Button tone="accent" variant="solid" onClick={() => setCreating(true)}>登记项目</Button>
+            )}
+          />
+        }
+        renderItem={(project) => (
+          <DataList.Item
+            title={
+              <Link href={`/projects/${project.id}`}>
+                <Text strong>{project.title}</Text>
+              </Link>
+            }
+            description={
+              <InlineList>
+                <span>负责人 {project.leader.name}</span>
+                {project.fundingNumber && <span>资助编号 {project.fundingNumber}</span>}
+                {project.startMonth && <time dateTime={project.startMonth}>{project.startMonth}</time>}
+              </InlineList>
+            }
+          />
+        )}
+      />
       {creating && (
         <ProjectDialog
           close={() => setCreating(false)}
