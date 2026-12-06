@@ -59,7 +59,8 @@ body,
 /* Fit the built-in page buttons within data lists until mtone #299 is resolved. */
 .lt-publication-ledger .mt-pagination-pages,
 .lt-project-list .mt-pagination-pages,
-.lt-venue-list .mt-pagination-pages {
+.lt-venue-list .mt-pagination-pages,
+.lt-book-ledger .mt-pagination-pages {
   max-inline-size: 100%;
   flex-wrap: wrap;
 }

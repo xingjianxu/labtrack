@@ -5,6 +5,7 @@ books:
     description: 具备完整业务权限的在组成员可查询全部有效记录，按 authorId 查看指定作者的著作。离组账号仅获本人署名的只读记录，不受旧有兼任角色影响。离组账号指定他人 authorId 时返回 403。
     parameters:
       - {in: query, name: authorId, schema: {$ref: '../openapi.yaml#/components/schemas/PersonId'}}
+      - {in: query, name: kind, schema: {$ref: '#/schemas/BookKind'}, description: 按著作类型筛选（专著或教材）。}
       - {in: query, name: q, schema: {type: string, maxLength: 200}, description: 按题名或出版社筛选。}
     responses:
       '200':
@@ -17,7 +18,7 @@ books:
       '422': &invalid {$ref: '../openapi.yaml#/components/responses/InvalidFields'}
   post:
     operationId: createBook
-    summary: 在组导师、秘书或管理员登记著作或教材
+    summary: 在组导师、秘书或管理员登记专著或教材
     description: |
       作者列表至少一人且无重复，按提交次序保存；每位均须使用已存在的人员档案，允许外部作者。
       按去除首尾空白、不区分大小写的题名和出版社以及出版年月判断重复，空年月按同一值比较。重复时返回 409。
@@ -32,7 +33,7 @@ books:
             additionalProperties: false
             required: [kind, title, publisher, authorIds]
             properties: &inputFields
-              kind: &kind {type: string, enum: [book, textbook]}
+              kind: {$ref: '#/schemas/BookKind'}
               title: &text {type: string, minLength: 1, maxLength: 200, pattern: '\S'}
               publisher: *text
               publicationMonth: &month
@@ -103,6 +104,10 @@ book:
       '409': *conflict
       '422': *invalid
 schemas:
+  BookKind:
+    type: string
+    enum: [monograph, textbook]
+    description: 著作类型：专著（monograph）或教材（textbook）。
   Author:
     type: object
     additionalProperties: false
@@ -117,7 +122,7 @@ schemas:
     required: [id, kind, title, publisher, publicationMonth, authors, version, canManage]
     properties:
       id: {type: string, format: uuid}
-      kind: *kind
+      kind: {$ref: '#/schemas/BookKind'}
       title: *text
       publisher: *text
       publicationMonth: *month

@@ -65,20 +65,21 @@ struct BookDetail {
 #[serde(rename_all = "camelCase")]
 struct BookSearch {
     author_id: Option<Uuid>,
+    kind: Option<Kind>,
     q: Option<String>,
 }
 
-#[derive(Deserialize)]
+#[derive(Clone, Copy, Deserialize)]
 #[serde(rename_all = "snake_case")]
 enum Kind {
-    Book,
+    Monograph,
     Textbook,
 }
 
 impl Kind {
-    fn as_str(&self) -> &'static str {
+    fn as_str(self) -> &'static str {
         match self {
-            Self::Book => "book",
+            Self::Monograph => "monograph",
             Self::Textbook => "textbook",
         }
     }
@@ -200,13 +201,16 @@ async fn list(
     let principal = Principal::load(&mut tx, &headers).await?;
     let books = sqlx::query_as(AssertSqlSafe(format!(
         "SELECT {BOOK_FIELDS}
-         WHERE {AUTHOR_FILTER} AND (strpos(lower(book.title), lower($3)) > 0
-                                    OR strpos(lower(book.publisher), lower($3)) > 0)
+         WHERE {AUTHOR_FILTER}
+           AND ($4::text IS NULL OR book.kind = $4)
+           AND (strpos(lower(book.title), lower($3)) > 0
+                OR strpos(lower(book.publisher), lower($3)) > 0)
          ORDER BY book.publication_month DESC NULLS LAST, book.title, book.id"
     )))
     .bind(can_manage(&principal))
     .bind(author_scope(&principal, search.author_id)?)
     .bind(bounded_text(search.q.as_deref().unwrap_or_default())?)
+    .bind(search.kind.map(Kind::as_str))
     .fetch_all(&mut *tx)
     .await?;
     tx.commit().await?;
