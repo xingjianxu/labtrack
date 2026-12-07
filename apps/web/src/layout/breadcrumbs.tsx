@@ -4,7 +4,8 @@ import { Breadcrumb, BreadcrumbProvider, useBreadcrumbs, type BreadcrumbItem } f
 import { navigate } from "../lib/navigation";
 
 type BreadcrumbLabel = Pick<BreadcrumbItem, "label" | "icon">;
-type BreadcrumbParent = { label: string; href: string; icon?: BreadcrumbItem["icon"] };
+type BreadcrumbTitle = { label: string; icon?: BreadcrumbItem["icon"] };
+type BreadcrumbParent = BreadcrumbTitle & { href: string };
 
 function breadcrumbLink({ label, href, icon }: BreadcrumbParent): BreadcrumbItem {
   return {
@@ -30,11 +31,11 @@ export function businessPage(page: ReactNode, current: string | BreadcrumbLabel,
 
 type DetailBreadcrumb = {
   pathname: string;
-  title: string;
+  title: BreadcrumbTitle;
   parents?: readonly BreadcrumbParent[];
 };
 
-type RegisterDetail = (title: string, parents?: readonly BreadcrumbParent[]) => () => void;
+type RegisterDetail = (title: BreadcrumbTitle, parents?: readonly BreadcrumbParent[]) => () => void;
 const DetailBreadcrumbContext = createContext<RegisterDetail | null>(null);
 
 export function RouteBreadcrumbs({ pathname, items, children }: {
@@ -49,11 +50,16 @@ export function RouteBreadcrumbs({ pathname, items, children }: {
     return () => setDetail(current => current === entry ? undefined : current);
   }, [pathname]);
 
+  const current = items.at(-1);
   const currentItems = detail?.pathname === pathname
     ? [
       ...items.slice(0, -1),
       ...(detail.parents?.map(breadcrumbLink) ?? []),
-      { ...items.at(-1), label: <span title={detail.title}>{detail.title}</span> },
+      {
+        ...current,
+        label: <span title={detail.title.label}>{detail.title.label}</span>,
+        icon: detail.title.icon ?? current?.icon,
+      },
     ]
     : items;
 
@@ -64,7 +70,7 @@ export function RouteBreadcrumbs({ pathname, items, children }: {
   );
 }
 
-export function useDetailBreadcrumb(title?: string | null, parent?: BreadcrumbParent) {
+export function useDetailBreadcrumb(title?: string | BreadcrumbTitle | null, parent?: BreadcrumbParent) {
   const parentLabel = parent?.label;
   const parentHref = parent?.href;
   const parentIcon = parent?.icon;
@@ -74,13 +80,14 @@ export function useDetailBreadcrumb(title?: string | null, parent?: BreadcrumbPa
   useDetailBreadcrumbTrail(title, parents);
 }
 
-export function useDetailBreadcrumbTrail(title?: string | null, parents?: readonly BreadcrumbParent[]) {
+export function useDetailBreadcrumbTrail(title?: string | BreadcrumbTitle | null, parents?: readonly BreadcrumbParent[]) {
   const register = useContext(DetailBreadcrumbContext);
+  const { label, icon } = typeof title === "string" ? { label: title } : title ?? {};
   useLayoutEffect(() => {
-    if (register && title) {
-      return register(title, parents);
+    if (register && label) {
+      return register({ label, icon }, parents);
     }
-  }, [register, title, parents]);
+  }, [register, label, icon, parents]);
 }
 
 export function WikiBreadcrumb() {

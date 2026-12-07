@@ -133,7 +133,7 @@ export function AcademicHomepagePage({ personId }: { personId: string }) {
   const normalizedPersonId = personId.toLowerCase();
   const isOwnHome = session?.effective.personId === normalizedPersonId;
   const person = !loading && data?.person.id === normalizedPersonId ? data.person : undefined;
-  const title = isOwnHome ? personalHome.label : person ? `${person.name}的学术成果` : "个人学术成果";
+  const title = isOwnHome ? personalHome : { label: person ? `${person.name}的学术成果` : "个人学术成果" };
   const parent = session?.access === "departed_read_only"
     ? profile
     : session?.effective.roles.includes("admin") ? navigationRoutes.people : navigationRoutes.students;
@@ -155,7 +155,7 @@ export function AcademicHomepagePage({ personId }: { personId: string }) {
 
   return (
     <PageLayout
-      title={title}
+      title={title.label}
       bordered={false}
       description={person && (
         <Text muted className="lt-achievement-meta">
