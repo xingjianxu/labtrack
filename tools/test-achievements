@@ -1,5 +1,6 @@
 #!/usr/bin/env -S python3 -B
 """Verify personal academic achievements API authorization, projections and browser UX."""
+import json
 import os
 from pathlib import Path
 import runpy
@@ -11,6 +12,7 @@ from host_db import query
 tools = Path(__file__).parent
 identity = runpy.run_path(str(tools / "test-identity"))
 meetings = runpy.run_path(str(tools / "test-meetings"))
+files = runpy.run_path(str(tools / "test-files"))
 Client = identity["Client"]
 
 
@@ -32,6 +34,9 @@ def member(admin, origin, name, email_local, kind, *, pending=False, name_en=Non
 def run():
     db, origin = meetings["lease_config"]()
     binary = Path("bin/labtrack-server").resolve(strict=True)
+    os.environ["LABTRACK_FILE_POLICIES"] = json.dumps({
+        "project.completion_certificate": {"maxBytes": 8192, "mediaTypes": ["application/pdf"]},
+    })
     with meetings["running"](binary, origin):
         admin, admin_person_id = meetings["bootstrap_admin"](binary, origin)
         advisor, _, advisor_person = member(admin, origin, "张导师", "advisor-zhang", "advisor", name_en="Wei ZHANG")
@@ -210,7 +215,7 @@ def run():
                 "fundingSource": "国家自然科学基金",
                 "fundingNumber": "NSFC-001",
                 "startMonth": "2025-01",
-                "endMonth": "2028-12",
+                "endMonth": "2025-12",
             },
             status=201,
         )
@@ -221,9 +226,6 @@ def run():
                 "title": "Advisor Led Private Project",
                 "leaderId": advisor_person["id"],
                 "memberIds": [external["id"]],
-                "fundingSource": "重点研发计划",
-                "fundingNumber": "KEY-002",
-                "startMonth": "2026-03",
                 "endMonth": "2029-02",
             },
             status=201,
@@ -242,6 +244,11 @@ def run():
             },
             status=201,
         )
+        certificate_path = f"/api/file-owners/project/{proj_led_private['id']}/completion_certificate/files"
+        certificate_raw, _ = files["request"](
+            admin, "POST", certificate_path + "?filename=certificate.pdf", 201, files["pdf"]("certificate"),
+        )
+        certificate = json.loads(certificate_raw)
 
         # Books covering monograph + textbook.
         book_mono = admin.request(
@@ -302,11 +309,13 @@ def run():
         assert student_view["publications"][2]["venueKind"] == "conference"
         assert student_view["publications"][2]["editionYear"] == 2026
         assert student_view["publications"][2]["publisher"] == "Singapore: Springer Nature Singapore"
-        assert [(p["id"], p["isLeader"], p["canViewDetail"]) for p in student_view["projects"]] == [
-            (proj_led_private["id"], True, False),
-            (proj_led_shared["id"], True, True),
-            (proj_joined["id"], False, False),
+        assert [(p["id"], p["isLeader"], p["canViewDetail"], p["isCompleted"]) for p in student_view["projects"]] == [
+            (proj_led_shared["id"], True, True, False),
+            (proj_joined["id"], False, False, False),
+            (proj_led_private["id"], True, False, True),
         ]
+        assert certificate["id"] not in json.dumps(student_view)
+        assert certificate["filename"] not in json.dumps(student_view)
         assert [(b["id"], b["canViewDetail"]) for b in student_view["books"]] == [
             (book_mono["id"], True),
             (book_text["id"], True),
@@ -367,9 +376,9 @@ def run():
         admin.request("POST", "session/impersonation", {"targetAccountId": student_account_id})
         impersonated_view = admin.request("GET", f"people/{advisor_person['id']}/achievements")
         assert [(p["id"], p["canViewDetail"]) for p in impersonated_view["projects"]] == [
-            (proj_led_private["id"], False),
             (proj_led_shared["id"], True),
             (proj_joined["id"], False),
+            (proj_led_private["id"], False),
         ]
         query(db, f"UPDATE labtrack.identity_session SET switch_invalid=true WHERE target_account_id='{student_account_id}'")
         admin.request("GET", f"people/{advisor_person['id']}/achievements", status=403, code="IMPERSONATION_INVALID")

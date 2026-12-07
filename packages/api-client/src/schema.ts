@@ -2710,6 +2710,8 @@ export interface components {
             fundingNumber: string | null;
             startMonth: components["schemas"]["Month"] | null;
             endMonth: components["schemas"]["Month"] | null;
+            /** @description 该项目是否已归档结题证明。 */
+            isCompleted: boolean;
             /** @description 该主页所属人员是否为该项目负责人（主持）。 */
             isLeader: boolean;
             /** @description 当前登录访问者是否有权打开该项目详情页。 */

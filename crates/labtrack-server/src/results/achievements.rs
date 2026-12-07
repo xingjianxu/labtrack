@@ -82,6 +82,7 @@ struct AcademicProject {
     funding_number: Option<String>,
     start_month: Option<String>,
     end_month: Option<String>,
+    is_completed: bool,
     is_leader: bool,
     can_view_detail: bool,
 }
@@ -182,6 +183,11 @@ async fn get_achievements(
                 jsonb_build_object('id', leader.id, 'name', leader.name, 'kind', leader.kind) AS leader,
                 project.funding_source, project.funding_number,
                 project.start_month, project.end_month,
+                EXISTS (
+                    SELECT FROM labtrack.project_material material
+                    WHERE material.project_id = project.id
+                      AND material.purpose = 'completion_certificate'
+                ) AS is_completed,
                 (project.leader_id = $1) AS is_leader,
                 ($2::boolean AND ($3::boolean OR project.leader_id = $4 OR EXISTS (
                     SELECT FROM labtrack.project_member pm
