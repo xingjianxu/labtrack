@@ -220,6 +220,7 @@ impl Record {
 
     fn editable(&self, actor: &Principal) -> bool {
         actor.access() == "full"
+            && matches!(self.status.as_str(), "draft" | "accepted" | "published")
             && (can_manage(actor)
                 || (actor.effective.kind == "student"
                     && actor.effective.person_id == self.first_author))
