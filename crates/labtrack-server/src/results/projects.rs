@@ -192,7 +192,7 @@ async fn list(
         "SELECT {PROJECT_FIELDS}
          WHERE {PROJECT_VISIBLE} AND (strpos(lower(project.title), lower($3)) > 0
              OR strpos(lower(project.funding_number), lower($3)) > 0)
-         ORDER BY project.title, project.id",
+         ORDER BY project.start_month DESC NULLS LAST, project.title, project.id",
     )))
     .bind(can_manage(&principal))
     .bind(principal.effective.person_id)

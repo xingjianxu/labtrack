@@ -200,6 +200,12 @@ def run():
             "2026-07",
             "withdraw",
         )
+        p_undated = create_paper(
+            "Accepted Paper Without Publication Month",
+            [{"personId": other_student_person["id"], "corresponding": False}],
+            None,
+            "accept",
+        )
 
         # Projects covering:
         # 1) advisor leads, other_student is NOT a member, student IS a member
@@ -276,6 +282,15 @@ def run():
             status=201,
         )
         query(db, f"UPDATE labtrack.book SET isbn=chr(9) || chr(12288) WHERE id='{book_text['id']}'")
+
+        ledger_orders = {
+            "publications": [p_first, p_corr, p_co, p_undated],
+            "projects": [proj_led_shared["id"], proj_joined["id"], proj_led_private["id"]],
+            "books": [book_mono["id"], book_text["id"]],
+        }
+        for ledger, expected_ids in ledger_orders.items():
+            actual_ids = [entry["id"] for entry in admin.request("GET", ledger)]
+            assert actual_ids == expected_ids, f"{ledger}: expected {expected_ids}, got {actual_ids}"
 
         # Verify student viewing advisor's academic homepage.
         student_view = student.request("GET", f"people/{advisor_person['id']}/achievements")

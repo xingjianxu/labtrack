@@ -7,7 +7,7 @@ projects:
       - {in: query, name: q, schema: {type: string, maxLength: 200}, description: 按标题或资助编号子串检索。}
     responses:
       '200':
-        description: 具有访问权的项目。
+        description: 具有访问权的项目，按立项年月倒序。缺少年月的记录排在末尾，同月或同为空时依次按标题和记录 ID 排序。
         content:
           application/json:
             schema: {type: array, items: {$ref: '#/schemas/Project'}}
