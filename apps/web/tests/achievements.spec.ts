@@ -122,7 +122,7 @@ test("登录成员可访问他人个人学术成果主页，通过 RadioGroup �
 
   const bookItems = bookList.locator("> li.mt-native-list-item");
   await expect(bookItems).toHaveText([
-    "《Advisor Monograph》，张导师、已离组成员，科学出版社，2026年4月，ISBN 978-0-306-40615-7",
+    "《Advisor Monograph》，张导师、已离组成员，科学出版社，2026年4月，ISBN: 978-0-306-40615-7",
     "《Advisor Textbook》，李导师、张导师，高等教育出版社",
   ]);
   await expect(bookItems.nth(1)).toHaveCSS("border-block-start-width", "0px");
