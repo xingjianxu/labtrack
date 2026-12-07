@@ -60,6 +60,7 @@ def register_books(binary, db, origin):
     data = {
         "kind": "textbook", "title": "\tLiterature 研习教材 ", "publisher": "\u3000Lab Press ",
         "publicationMonth": "2026-09", "authorIds": [writer["id"], external["id"], staff["id"], teacher["id"]],
+        "isbn": " 978-0-306-40615-7 ",
     }
     reader.request("GET", "books", status=200)
     pending.request("GET", "books", status=403, code="PROFILE_REQUIRED")
@@ -68,6 +69,7 @@ def register_books(binary, db, origin):
         {"title": " \t\u3000"}, {"publisher": "X" * 201}, {"kind": "paper"}, {"kind": "book"}, {"version": 1},
         {"authorIds": []}, {"authorIds": [writer["id"], writer["id"]]},
         {"authorIds": [writer["id"], str(uuid4())]}, {"publicationMonth": "2026-00"},
+        {"isbn": "X" * 33}, {"isbn": "978\0"},
     ):
         secretary.request("POST", "books", data | changes, status=422, code="INVALID_FIELDS")
     assert query(db, "SELECT count(*) FROM labtrack.book") == "0"
@@ -79,6 +81,7 @@ def register_books(binary, db, origin):
     expected = {
         "id": book_id, "kind": "textbook", "title": "Literature 研习教材", "publisher": "Lab Press",
         "publicationMonth": "2026-09", "authors": [author(x) for x in (writer, external, staff, teacher)],
+        "isbn": "978-0-306-40615-7",
         "version": 1, "canManage": True, "materials": [],
     }
     assert created == expected
@@ -101,6 +104,7 @@ def register_books(binary, db, origin):
     duplicate = data | {"kind": "monograph", "title": " LITERATURE 研习教材\n", "publisher": " lab press\t"}
     secretary.request("POST", "books", duplicate, status=409, code="BOOK_EXISTS")
     missing_month = data | {"kind": "monograph", "publicationMonth": None, "authorIds": [teacher["id"]]}
+    del missing_month["isbn"]
     with ThreadPoolExecutor(max_workers=2) as pool:
         def create_without_month(client):
             result = client.request("POST", "books", missing_month, status=(201, 409))
@@ -108,6 +112,7 @@ def register_books(binary, db, origin):
         results = list(pool.map(create_without_month, (advisor, secretary)))
     assert sorted(status for status, _ in results) == [201, 409]
     other = next(result for status, result in results if status == 201)
+    assert other["isbn"] is None
     assert next(result for status, result in results if status == 409)["code"] == "BOOK_EXISTS"
     assert secretary.request("GET", "books?kind=monograph") == [summary(other)]
     assert secretary.request("GET", "books?kind=textbook") == [summary(expected)]
@@ -192,6 +197,7 @@ def archive_and_edit(db, path, data, book, other, people):
     assert next(result for status, result in results if status == 409)["code"] == "STALE_VERSION"
     latest = next(result for status, result in results if status == 200)
     assert latest["kind"] == "monograph" and latest["publicationMonth"] is None and latest["version"] == 2
+    assert latest["isbn"] == book["isbn"]
     assert latest["id"] == book_id and [item["id"] for item in latest["authors"]] == reordered
     assert latest["materials"] == [documents[key][0] for key in purposes if key in documents]
     assert reader.request("GET", "books?authorId=" + reordered[-1]) == [summary(latest) | {"canManage": False}]

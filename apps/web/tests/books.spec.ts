@@ -94,6 +94,7 @@ test("管理员可在工具栏登记并编辑专著与教材，普通学生仅�
   await dialog.getByRole("textbox", { name: "题名" }).fill("现代自然语言处理专著");
   await dialog.getByRole("textbox", { name: "出版社" }).fill("清华大学出版社");
   await dialog.getByLabel("出版年月").fill("2026-12");
+  await dialog.getByRole("textbox", { name: "ISBN" }).fill("978-0-306-40615-7");
   await dialog.getByRole("combobox", { name: "添加作者" }).click();
   await page.getByRole("option", { name: /张导师/ }).click();
   await dialog.getByRole("button", { name: "保存", exact: true }).click();
@@ -101,15 +102,26 @@ test("管理员可在工具栏登记并编辑专著与教材，普通学生仅�
   await expect(page).toHaveURL(/\/books\/[\w-]+$/);
   await expect(page.getByRole("heading", { name: "现代自然语言处理专著", exact: true })).toBeVisible();
   await expect(page.getByText("专著", { exact: true })).toBeVisible();
+  await expect(page.getByText("978-0-306-40615-7", { exact: true })).toBeVisible();
 
   await page.getByRole("button", { name: "编辑著作", exact: true }).click();
   const editDialog = page.getByRole("dialog", { name: "编辑著作" });
   await expect(editDialog).toBeVisible();
+  const isbn = editDialog.getByRole("textbox", { name: "ISBN" });
+  await expect(isbn).toHaveValue("978-0-306-40615-7");
+  await isbn.fill("0-306-40615-2");
   await editDialog.getByRole("combobox", { name: "类型" }).click();
   await page.getByRole("option", { name: "教材", exact: true }).click();
   await editDialog.getByRole("button", { name: "保存", exact: true }).click();
   await expect(editDialog).toHaveCount(0);
   await expect(page.getByText("教材", { exact: true })).toBeVisible();
+  await expect(page.getByText("0-306-40615-2", { exact: true })).toBeVisible();
+
+  await page.getByRole("button", { name: "编辑著作", exact: true }).click();
+  await isbn.clear();
+  await editDialog.getByRole("button", { name: "保存", exact: true }).click();
+  await expect(editDialog).toHaveCount(0);
+  await expect(page.getByText("0-306-40615-2", { exact: true })).toHaveCount(0);
 
   await context.clearCookies();
   await context.addCookies([{ name: "labtrack_session", value: process.env.LABTRACK_STUDENT_SESSION!, url: origin }]);

@@ -20,7 +20,6 @@ import { profile } from "../../lib/route-meta";
 import { useDetailBreadcrumb } from "../../layout/breadcrumbs";
 import { navigationRoutes, personalHome } from "../../layout/navigation-routes";
 import { useSession } from "../auth/session";
-import { bookKindLabels } from "./BookDialog";
 import { formatApaCitationSegments } from "./apa-citation";
 import { getPersonAchievements, type PersonAchievements } from "./queries";
 
@@ -36,8 +35,6 @@ const projectScopeOptions = [
   { value: "leader", label: "主持" },
   { value: "all", label: "所有参与" },
 ];
-
-const bookKindTones = { monograph: undefined, textbook: "info" } as const;
 
 type AcademicPaper = PersonAchievements["publications"][number];
 
@@ -131,7 +128,8 @@ export function AcademicHomepagePage({ personId }: { personId: string }) {
   }, [personId]);
 
   const normalizedPersonId = personId.toLowerCase();
-  const isOwnHome = session?.effective.personId === normalizedPersonId;
+  const viewerId = session?.effective.personId;
+  const isOwnHome = viewerId === normalizedPersonId;
   const person = !loading && data?.person.id === normalizedPersonId ? data.person : undefined;
   const title = isOwnHome ? personalHome : { label: person ? `${person.name}的学术成果` : "个人学术成果" };
   const parent = session?.access === "departed_read_only"
@@ -277,39 +275,35 @@ export function AcademicHomepagePage({ personId }: { personId: string }) {
                 ) : (
                   <List as="ol" className="lt-achievement-list" aria-label="著作列表">
                     {books.map((book) => (
-                      <ListItem key={book.id} className="lt-achievement-item">
-                        <div className="lt-publication-row">
-                          <div className="lt-publication-copy">
-                            {book.canViewDetail ? (
-                              <Link href={`/books/${book.id}`}>
-                                <Text strong>{book.title}</Text>
-                              </Link>
-                            ) : (
-                              <Text strong>{book.title}</Text>
-                            )}
-                            <Text muted className="lt-publication-byline">
-                              <InlineList>
-                                <span>
-                                  {book.authors.map((author, index) => (
-                                    <span key={author.id}>
-                                      {index > 0 && "、"}
-                                      {author.id === person.id ? (
-                                        <Text strong>{author.name}</Text>
-                                      ) : (
-                                        <Link href={`/people/${author.id}/achievements`}>{author.name}</Link>
-                                      )}
-                                    </span>
-                                  ))}
-                                </span>
-                                <span>{book.publisher}</span>
-                                {book.publicationMonth && (
-                                  <time dateTime={book.publicationMonth}>{book.publicationMonth}</time>
+                      <ListItem key={book.id} className="lt-achievement-citation-item">
+                        <span className="lt-citation-text">
+                          {book.canViewDetail ? (
+                            <Link href={`/books/${book.id}`}>《{book.title}》</Link>
+                          ) : (
+                            <span>《{book.title}》</span>
+                          )}
+                          {book.authors.map((author, index) => {
+                            const name = author.id === viewerId ? <Text strong>{author.name}</Text> : author.name;
+                            return (
+                              <span key={author.id}>
+                                {index === 0 ? "，" : "、"}
+                                {author.id === person.id ? name : (
+                                  <Link href={`/people/${author.id}/achievements`}>{name}</Link>
                                 )}
-                              </InlineList>
-                            </Text>
-                          </div>
-                          <Tag tone={bookKindTones[book.kind]}>{bookKindLabels[book.kind]}</Tag>
-                        </div>
+                              </span>
+                            );
+                          })}
+                          {`，${book.publisher}`}
+                          {book.publicationMonth && (
+                            <>
+                              {"，"}
+                              <time dateTime={book.publicationMonth}>
+                                {`${book.publicationMonth.slice(0, 4)}年${Number(book.publicationMonth.slice(5))}月`}
+                              </time>
+                            </>
+                          )}
+                          {book.isbn && `，ISBN ${book.isbn}`}
+                        </span>
                       </ListItem>
                     ))}
                   </List>

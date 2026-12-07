@@ -120,10 +120,17 @@ test("登录成员可访问他人个人学术成果主页，通过 RadioGroup �
   await expect(projectList.getByText("Advisor Participated Project", { exact: true })).toBeVisible();
   await expect(projectList.getByRole("link", { name: "Advisor Participated Project", exact: true })).toHaveCount(0);
 
-  // Books: shows all participated books without a filter radiogroup.
-  await expect(bookList.locator("> li.mt-native-list-item")).toHaveCount(2);
-  await expect(bookList.getByRole("link", { name: "Advisor Monograph", exact: true })).toBeVisible();
-  await expect(bookList.getByRole("link", { name: "Advisor Textbook", exact: true })).toBeVisible();
+  const bookItems = bookList.locator("> li.mt-native-list-item");
+  await expect(bookItems).toHaveText([
+    "《Advisor Monograph》，张导师、已离组成员，科学出版社，2026年4月，ISBN 978-0-306-40615-7",
+    "《Advisor Textbook》，李导师、张导师，高等教育出版社",
+  ]);
+  await expect(bookItems.nth(1)).toHaveCSS("border-block-start-width", "0px");
+  await expect(bookItems.first()).toHaveCSS("padding-block-start", "4px");
+  await expect(bookItems.first().locator("time")).toHaveAttribute("datetime", "2026-04");
+  await expect(bookList.locator("strong")).toHaveCount(0);
+  await expect(bookList.getByRole("link", { name: "《Advisor Monograph》", exact: true })).toBeVisible();
+  await expect(bookList.getByRole("link", { name: "《Advisor Textbook》", exact: true })).toBeVisible();
 
   // Navigate to own academic homepage from sidebar and verify default RadioGroup scopes reset.
   const nav = page.getByRole("navigation", { name: "主导航" });
@@ -229,7 +236,12 @@ test("离组用户也可访问本人与他人的个人学术成果主页", async
   await expect(projectList.getByRole("link", { name: "Advisor Led Shared Project", exact: true })).toHaveCount(0);
   // Non-authored book is plain text; authored monograph is a link.
   const bookList = page.locator('ol.mt-native-list[aria-label="著作列表"]');
-  await expect(bookList.getByRole("link", { name: "Advisor Monograph", exact: true })).toBeVisible();
-  await expect(bookList.getByText("Advisor Textbook", { exact: true })).toBeVisible();
-  await expect(bookList.getByRole("link", { name: "Advisor Textbook", exact: true })).toHaveCount(0);
+  await expect(bookList.getByRole("link", { name: "《Advisor Monograph》", exact: true })).toBeVisible();
+  await expect(bookList.getByText("《Advisor Textbook》", { exact: true })).toBeVisible();
+  await expect(bookList.getByRole("link", { name: "《Advisor Textbook》", exact: true })).toHaveCount(0);
+  await expect(bookList.locator("strong")).toHaveText(["已离组成员"]);
+  await expect(bookList.getByRole("link", { name: "已离组成员", exact: true })).toHaveAttribute(
+    "href",
+    `/people/${departedId}/achievements`,
+  );
 });

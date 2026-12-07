@@ -2,7 +2,7 @@ mod materials;
 
 use super::{bounded_text, can_manage, require_manager};
 use crate::{
-    api::{ApiError, ApiResult, Body, Params, Search},
+    api::{ApiError, ApiResult, Body, Params, Search, present},
     audit,
     files::Metadata,
     identity::{App, Principal, protected},
@@ -47,6 +47,7 @@ struct Book {
     title: String,
     publisher: String,
     publication_month: Option<String>,
+    isbn: Option<String>,
     #[sqlx(json)]
     authors: Vec<Author>,
     version: i64,
@@ -92,6 +93,8 @@ struct Create {
     title: String,
     publisher: String,
     publication_month: Option<String>,
+    #[serde(default, deserialize_with = "present")]
+    isbn: Option<Option<String>>,
     author_ids: Vec<Uuid>,
 }
 
@@ -108,6 +111,7 @@ struct BookInput<'a> {
     title: &'a str,
     publisher: &'a str,
     publication_month: Option<&'a str>,
+    isbn: Option<Option<&'a str>>,
     author_ids: &'a [Uuid],
 }
 
@@ -117,6 +121,17 @@ fn required_text(value: &str) -> ApiResult<&str> {
         return Err(ApiError::invalid());
     }
     Ok(value)
+}
+
+fn parse_isbn(value: Option<&str>) -> ApiResult<Option<&str>> {
+    let Some(value) = value else {
+        return Ok(None);
+    };
+    if value.chars().count() > 32 {
+        return Err(ApiError::invalid());
+    }
+    let value = bounded_text(value)?.trim();
+    Ok((!value.is_empty()).then_some(value))
 }
 
 impl<'a> BookInput<'a> {
@@ -131,6 +146,11 @@ impl<'a> BookInput<'a> {
             title: required_text(&input.title)?,
             publisher: required_text(&input.publisher)?,
             publication_month: input.publication_month.as_deref().map(month).transpose()?,
+            isbn: input
+                .isbn
+                .as_ref()
+                .map(|value| parse_isbn(value.as_deref()))
+                .transpose()?,
             author_ids,
         })
     }
@@ -171,7 +191,7 @@ fn write_error(error: sqlx::Error) -> ApiError {
 }
 
 const BOOK_FIELDS: &str = "book.id, book.kind, book.title, book.publisher, book.publication_month,
-    book.version, $1::boolean AS can_manage,
+    book.isbn, book.version, $1::boolean AS can_manage,
     (SELECT jsonb_agg(jsonb_build_object('id',person.id,'name',person.name,'kind',person.kind)
                       ORDER BY credit.position)
      FROM labtrack.book_author credit JOIN labtrack.person person ON person.id=credit.person_id
@@ -264,13 +284,14 @@ async fn create(
     require_manager(&principal)?;
     let input = BookInput::parse(&input)?;
     let id = sqlx::query_scalar(
-        "INSERT INTO labtrack.book (kind,title,publisher,publication_month)
-         VALUES ($1,$2,$3,$4) RETURNING id",
+        "INSERT INTO labtrack.book (kind,title,publisher,publication_month,isbn)
+         VALUES ($1,$2,$3,$4,$5) RETURNING id",
     )
     .bind(input.kind)
     .bind(input.title)
     .bind(input.publisher)
     .bind(input.publication_month)
+    .bind(input.isbn.flatten())
     .fetch_one(&mut *tx)
     .await
     .map_err(write_error)?;
@@ -312,13 +333,16 @@ async fn update(
         return Err(ApiError::stale());
     }
     sqlx::query(
-        "UPDATE labtrack.book SET kind=$1,title=$2,publisher=$3,publication_month=$4,version=version+1
-         WHERE id=$5",
+        "UPDATE labtrack.book SET kind=$1,title=$2,publisher=$3,publication_month=$4,
+                isbn=CASE WHEN $6 THEN $5 ELSE isbn END,version=version+1
+         WHERE id=$7",
     )
     .bind(input.kind)
     .bind(input.title)
     .bind(input.publisher)
     .bind(input.publication_month)
+    .bind(input.isbn.flatten())
+    .bind(input.isbn.is_some())
     .bind(id)
     .execute(&mut *tx)
     .await

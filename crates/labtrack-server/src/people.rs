@@ -4,7 +4,7 @@ mod membership;
 mod portrait;
 
 use crate::{
-    api::{ApiError, ApiResult, Body, Params, Search},
+    api::{ApiError, ApiResult, Body, Params, Search, present},
     audit,
     identity::{App, Principal},
 };
@@ -313,13 +313,6 @@ struct Create {
     phone: Option<String>,
     #[serde(default, deserialize_with = "present")]
     home_address: Option<String>,
-}
-
-// Deserializing T first distinguishes a missing property from one supplied with an inner null.
-fn present<'de, T: Deserialize<'de>, D: serde::Deserializer<'de>>(
-    deserializer: D,
-) -> Result<Option<T>, D::Error> {
-    T::deserialize(deserializer).map(Some)
 }
 
 async fn create(

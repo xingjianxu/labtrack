@@ -1398,6 +1398,7 @@ export interface paths {
          * 在组导师、秘书或管理员登记专著或教材
          * @description 作者列表至少一人且无重复，按提交次序保存；每位均须使用已存在的人员档案，允许外部作者。
          *     按去除首尾空白、不区分大小写的题名和出版社以及出版年月判断重复，空年月按同一值比较。重复时返回 409。
+         *     ISBN 可省略，填写时去除首尾空白。
          */
         post: operations["createBook"];
         delete?: never;
@@ -1425,7 +1426,7 @@ export interface paths {
         get: operations["getBook"];
         /**
          * 在组导师、秘书或管理员编辑著作及完整有序署名
-         * @description 使用当前版本，沿用登记规则。原著作 ID 和附件归属保持，出版年月为空或省略时清空。
+         * @description 使用当前版本，沿用登记规则。原著作 ID 和附件归属保持，出版年月为空或省略时清空。ISBN 省略时保留，传入 null 或空白时清空。
          */
         put: operations["updateBook"];
         post?: never;
@@ -2722,6 +2723,8 @@ export interface components {
          * @enum {string}
          */
         BookKind: "monograph" | "textbook";
+        /** @description 著作 ISBN，保留连字符等录入格式，无值时返回 null。 */
+        BookIsbn: string | null;
         AcademicBook: {
             /** Format: uuid */
             id: string;
@@ -2729,6 +2732,7 @@ export interface components {
             title: string;
             publisher: string;
             publicationMonth: components["schemas"]["Month"] | null;
+            isbn: components["schemas"]["BookIsbn"];
             authors: components["schemas"]["AcademicPersonRef"][];
             /** @description 当前登录访问者是否有权打开该著作详情页。 */
             canViewDetail: boolean;
@@ -3012,6 +3016,7 @@ export interface components {
             title: string;
             publisher: string;
             publicationMonth: components["schemas"]["Month"] | null;
+            isbn: components["schemas"]["BookIsbn"];
             authors: components["schemas"]["Author"][];
             version: components["schemas"]["Revision"];
             canManage: boolean;
@@ -3945,6 +3950,7 @@ export interface components {
                  *       "title": "文献检索教材",
                  *       "publisher": "科研出版社",
                  *       "publicationMonth": "2026-09",
+                 *       "isbn": "978-0-306-40615-7",
                  *       "authors": [
                  *         {
                  *           "id": "dbeaeddb-80eb-4221-b305-3b7ca898e042",
@@ -7674,6 +7680,7 @@ export interface operations {
                  *       "title": "文献检索教材",
                  *       "publisher": "科研出版社",
                  *       "publicationMonth": "2026-09",
+                 *       "isbn": "978-0-306-40615-7",
                  *       "authorIds": [
                  *         "7e20680e-e8f4-4a08-a3ba-f3c4d318f721",
                  *         "dbeaeddb-80eb-4221-b305-3b7ca898e042"
@@ -7685,6 +7692,8 @@ export interface operations {
                     title: string;
                     publisher: string;
                     publicationMonth?: components["schemas"]["Month"] | null;
+                    /** @description 著作 ISBN，保留连字符等录入格式。 */
+                    isbn?: string | null;
                     authorIds: components["schemas"]["PersonId"][];
                 };
             };
@@ -7739,6 +7748,7 @@ export interface operations {
                  *       "title": "文献检索教材",
                  *       "publisher": "科研出版社",
                  *       "publicationMonth": "2026-09",
+                 *       "isbn": "978-0-306-40615-7",
                  *       "authorIds": [
                  *         "dbeaeddb-80eb-4221-b305-3b7ca898e042",
                  *         "7e20680e-e8f4-4a08-a3ba-f3c4d318f721"
@@ -7750,6 +7760,8 @@ export interface operations {
                     title: string;
                     publisher: string;
                     publicationMonth?: components["schemas"]["Month"] | null;
+                    /** @description 著作 ISBN，保留连字符等录入格式。 */
+                    isbn?: string | null;
                     authorIds: components["schemas"]["PersonId"][];
                     version: components["schemas"]["Revision"];
                 };

@@ -95,6 +95,7 @@ struct AcademicBook {
     title: String,
     publisher: String,
     publication_month: Option<String>,
+    isbn: Option<String>,
     #[sqlx(json)]
     authors: Vec<PersonRef>,
     can_view_detail: bool,
@@ -209,7 +210,7 @@ async fn get_achievements(
     .await?;
 
     let books: Vec<AcademicBook> = sqlx::query_as(
-        "SELECT book.id, book.kind, book.title, book.publisher, book.publication_month,
+        "SELECT book.id, book.kind, book.title, book.publisher, book.publication_month, book.isbn,
                 coalesce((SELECT jsonb_agg(jsonb_build_object(
                     'id', person.id,
                     'name', person.name,

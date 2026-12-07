@@ -263,6 +263,7 @@ def run():
             },
             status=201,
         )
+        query(db, f"UPDATE labtrack.book SET isbn='978-0-306-40615-7' WHERE id='{book_mono['id']}'")
         book_text = admin.request(
             "POST",
             "books",
@@ -270,7 +271,6 @@ def run():
                 "kind": "textbook",
                 "title": "Advisor Textbook",
                 "publisher": "高等教育出版社",
-                "publicationMonth": "2025-09",
                 "authorIds": [co_advisor_person["id"], advisor_person["id"]],
             },
             status=201,
@@ -316,9 +316,9 @@ def run():
         ]
         assert certificate["id"] not in json.dumps(student_view)
         assert certificate["filename"] not in json.dumps(student_view)
-        assert [(b["id"], b["canViewDetail"]) for b in student_view["books"]] == [
-            (book_mono["id"], True),
-            (book_text["id"], True),
+        assert [(b["id"], b["canViewDetail"], b["isbn"]) for b in student_view["books"]] == [
+            (book_mono["id"], True, "978-0-306-40615-7"),
+            (book_text["id"], True, None),
         ]
 
         # Student still cannot open private project detail directly via /api/projects/{id}.
