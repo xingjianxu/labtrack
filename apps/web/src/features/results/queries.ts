@@ -1,12 +1,13 @@
-import type { components } from "@labtrack/api-client";
+import type { components, paths } from "@labtrack/api-client";
 import { api } from "../../lib/api";
 
 export type Project = components["schemas"]["Project"];
 export type ProjectDetail = components["schemas"]["ProjectDetail"];
+export type ProjectQuery = NonNullable<paths["/api/projects"]["get"]["parameters"]["query"]>;
 export type PersonAchievements = components["schemas"]["PersonAchievements"];
 
-export function listProjects({ q, signal }: { q?: string; signal?: AbortSignal } = {}) {
-  return api.GET("/api/projects", { params: { query: { q } }, signal });
+export function listProjects({ signal, ...query }: ProjectQuery & { signal?: AbortSignal } = {}) {
+  return api.GET("/api/projects", { params: { query }, signal });
 }
 
 export function getProject(projectId: string, signal?: AbortSignal) {

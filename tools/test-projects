@@ -7,7 +7,7 @@ import os
 from pathlib import Path
 import runpy
 import sys
-from urllib.parse import quote
+from urllib.parse import quote, urlencode
 from uuid import uuid4
 
 from host_db import query
@@ -88,6 +88,25 @@ def exercise(binary, db, origin):
     assert secretary.request("GET", "projects?q=" + quote("论文")) == [summary]
     assert secretary.request("GET", "projects?q=" + quote("%missing")) == []
     assert unrelated.request("GET", "projects") == []
+    assert secretary.request("GET", f"projects?leaderId={teacher['id']}") == []
+    other = advisor.request("POST", "projects", {
+        "title": "研究论文另一项目", "leaderId": teacher["id"], "memberIds": [],
+        "fundingSource": "Research% Fund", "startMonth": "2026-10",
+    }, status=201)
+    filters = {
+        "q": "论文", "leaderId": teacher["id"], "startMonthFrom": "2026-10",
+        "startMonthTo": "2026-10", "fundingSource": " rESEARCH% ",
+    }
+    filtered = "projects?" + urlencode(filters)
+    assert [row["id"] for row in secretary.request("GET", filtered)] == [other["id"]]
+    assert participant.request("GET", filtered) == []
+    assert secretary.request("GET", "projects?startMonthTo=2026-09") == [summary]
+    assert secretary.request("GET", "projects?fundingSource=" + quote("Research_")) == []
+    for invalid in (
+        {"leaderId": "bad-id"}, {"startMonthFrom": "2026-13"},
+        {"startMonthFrom": "2026-10", "startMonthTo": "2026-09"}, {"fundingSource": "x" * 201},
+    ):
+        secretary.request("GET", "projects?" + urlencode(invalid), status=422, code="INVALID_FIELDS")
     unrelated.request("GET", project, status=404, code="NOT_FOUND")
     participant.request("PUT", project, submitted | {"version": 1}, status=403)
     advisor.request("PUT", project, submitted | {"version": 1, "extra": True}, status=422)
@@ -171,6 +190,7 @@ def exercise(binary, db, origin):
     expected = updated | {"canManage": False}
     del expected["materials"]
     assert participant.request("GET", project) == expected
+    assert participant.request("GET", "projects?startMonthFrom=2026-01") == []
     request_file(participant, "GET", "/api/files/" + new["id"], 404, error="NOT_FOUND")
     edited = admin.request("PUT", project, update | {"version": 2, "leaderId": external["id"]})
     assert edited["version"] == 3
