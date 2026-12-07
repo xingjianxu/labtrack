@@ -94,10 +94,10 @@ test("登录成员可访问他人个人学术成果主页，通过 RadioGroup �
   const projectLeader = projectGroup.getByRole("radio", { name: "主持" });
   const projectAll = projectGroup.getByRole("radio", { name: "所有参与" });
   const projectItems = projectList.locator("> li.mt-native-list-item");
-  const sharedProject = "国家自然科学基金，Advisor Led Shared Project（NSFC-001），张导师，2025年1月，在研";
-  const privateProject = "Advisor Led Private Project，张导师，已结题";
+  const sharedProject = "国家自然科学基金, Advisor Led Shared Project（NSFC-001）, 张导师, 2025年1月, 在研";
+  const privateProject = "Advisor Led Private Project, 张导师, 已结题";
   await expect(projectLeader).toHaveAttribute("aria-checked", "true");
-  await expect(projectItems).toHaveText([sharedProject, privateProject]);
+  await expect.poll(() => projectItems.allTextContents()).toEqual([sharedProject, privateProject]);
   await expect(projectItems.first().getByText("张导师", { exact: true })).toHaveCSS("font-weight", "400");
   await expect(projectItems.nth(1)).toHaveCSS("border-top-width", "0px");
   await expect(projectItems.nth(1)).toHaveCSS("padding-top", "4px");
@@ -110,9 +110,9 @@ test("登录成员可访问他人个人学术成果主页，通过 RadioGroup �
   // Switch projects to 所有参与 -> shows 3 projects (2 led + 1 participated).
   await projectAll.click();
   await expect(projectAll).toHaveAttribute("aria-checked", "true");
-  await expect(projectItems).toHaveText([
+  await expect.poll(() => projectItems.allTextContents()).toEqual([
     sharedProject,
-    "省基金，Advisor Participated Project（PROV-003），李导师，2024年6月，在研",
+    "省基金, Advisor Participated Project（PROV-003）, 李导师, 2024年6月, 在研",
     privateProject,
   ]);
   await expect(projectItems.nth(1).getByRole("link", { name: "李导师", exact: true })).toBeVisible();
@@ -121,9 +121,9 @@ test("登录成员可访问他人个人学术成果主页，通过 RadioGroup �
   await expect(projectList.getByRole("link", { name: "Advisor Participated Project", exact: true })).toHaveCount(0);
 
   const bookItems = bookList.locator("> li.mt-native-list-item");
-  await expect(bookItems).toHaveText([
-    "《Advisor Monograph》，张导师、已离组成员，科学出版社，2026年4月，ISBN: 978-0-306-40615-7",
-    "《Advisor Textbook》，李导师、张导师，高等教育出版社",
+  await expect.poll(() => bookItems.allTextContents()).toEqual([
+    "《Advisor Monograph》, 张导师、已离组成员, 科学出版社, 2026年4月, ISBN: 978-0-306-40615-7",
+    "《Advisor Textbook》, 李导师、张导师, 高等教育出版社",
   ]);
   await expect(bookItems.nth(1)).toHaveCSS("border-block-start-width", "0px");
   await expect(bookItems.first()).toHaveCSS("padding-block-start", "4px");

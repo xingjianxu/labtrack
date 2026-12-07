@@ -240,14 +240,14 @@ export function AcademicHomepagePage({ personId }: { personId: string }) {
                     {projects.map((project) => (
                       <ListItem key={project.id} className="lt-achievement-citation-item">
                         <span className="lt-citation-text">
-                          {project.fundingSource && `${project.fundingSource}，`}
+                          {project.fundingSource && `${project.fundingSource}, `}
                           {project.canViewDetail ? (
                             <Link href={`/projects/${project.id}`}>{project.title}</Link>
                           ) : (
                             <span>{project.title}</span>
                           )}
                           {project.fundingNumber && `（${project.fundingNumber}）`}
-                          {"，"}
+                          {", "}
                           {project.leader.id === person.id ? (
                             <Text>{project.leader.name}</Text>
                           ) : (
@@ -255,13 +255,13 @@ export function AcademicHomepagePage({ personId }: { personId: string }) {
                           )}
                           {project.startMonth && (
                             <>
-                              {"，"}
+                              {", "}
                               <time dateTime={project.startMonth}>
                                 {`${project.startMonth.slice(0, 4)}年${Number(project.startMonth.slice(5))}月`}
                               </time>
                             </>
                           )}
-                          {project.isCompleted ? "，已结题" : "，在研"}
+                          {project.isCompleted ? ", 已结题" : ", 在研"}
                         </span>
                       </ListItem>
                     ))}
@@ -286,23 +286,23 @@ export function AcademicHomepagePage({ personId }: { personId: string }) {
                             const name = author.id === viewerId ? <Text strong>{author.name}</Text> : author.name;
                             return (
                               <span key={author.id}>
-                                {index === 0 ? "，" : "、"}
+                                {index === 0 ? ", " : "、"}
                                 {author.id === person.id ? name : (
                                   <Link href={`/people/${author.id}/achievements`}>{name}</Link>
                                 )}
                               </span>
                             );
                           })}
-                          {`，${book.publisher}`}
+                          {`, ${book.publisher}`}
                           {book.publicationMonth && (
                             <>
-                              {"，"}
+                              {", "}
                               <time dateTime={book.publicationMonth}>
                                 {`${book.publicationMonth.slice(0, 4)}年${Number(book.publicationMonth.slice(5))}月`}
                               </time>
                             </>
                           )}
-                          {book.isbn && `，ISBN: ${book.isbn}`}
+                          {book.isbn && `, ISBN: ${book.isbn}`}
                         </span>
                       </ListItem>
                     ))}
