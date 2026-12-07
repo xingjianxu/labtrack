@@ -522,7 +522,7 @@ schemas:
   MeetingSummary:
     type: object
     additionalProperties: false
-    required: [id, version, heldDate, title, attendeeCount, presentationCount]
+    required: [id, version, heldDate, title, attendeeCount, presentationCount, presenterIds]
     properties:
       id: {type: string, format: uuid}
       version: {$ref: '../openapi.yaml#/components/schemas/Revision'}
@@ -530,6 +530,11 @@ schemas:
       title: {type: string}
       attendeeCount: {type: integer, minimum: 1}
       presentationCount: {type: integer, minimum: 0}
+      presenterIds:
+        type: array
+        description: 议程中的汇报学生 ID，包含仍保留在历史议程中的离组学生。没有汇报安排时为空数组。
+        uniqueItems: true
+        items: {$ref: '../openapi.yaml#/components/schemas/PersonId'}
   MeetingAttendee:
     type: object
     additionalProperties: false

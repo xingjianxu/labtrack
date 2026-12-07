@@ -61,44 +61,14 @@ body,
   max-inline-size: 100%;
 }
 
-.lt-meetings-layout {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: start;
-  gap: 16px;
+.lt-meeting-student-filter {
+  inline-size: 10rem;
+  max-inline-size: 100%;
 }
 
-.lt-meeting-list {
-  flex: 1 1 26rem;
-  min-inline-size: 0;
-}
-
-.lt-meeting-calendar {
-  /* Match the container width in mtone's compact Calendar example. */
-  flex: 0 1 420px;
-}
-
-/* Month navigation moves the Calendar cursor independently of the list filter. */
-.lt-meeting-calendar[data-mode="month"] .mt-calendar-day[data-selected]:not(:disabled, :has([data-meeting-date-filter])) {
-  background: transparent;
-  color: inherit;
-  font-weight: inherit;
-  forced-color-adjust: auto;
-}
-
-.lt-meeting-calendar .mt-calendar-day:not(:disabled):has([data-meeting-date-filter]) {
-  background: var(--mt-selected-bg, #e9eef4);
-  color: var(--mt-selected-text, var(--mt-fg));
-  font-weight: 600;
-  opacity: 1;
-}
-
-@media (forced-colors: active) {
-  .lt-meeting-calendar .mt-calendar-day:not(:disabled):has([data-meeting-date-filter]) {
-    forced-color-adjust: none;
-    background: Highlight;
-    color: HighlightText;
-  }
+.lt-meeting-date-filter {
+  inline-size: 16rem;
+  max-inline-size: 100%;
 }
 
 .lt-publication-row {
