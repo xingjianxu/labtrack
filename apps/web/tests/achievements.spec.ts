@@ -36,6 +36,12 @@ test("登录成员可访问他人个人学术成果主页，通过 RadioGroup �
   await expect(projectList).toBeVisible();
   await expect(bookList).toBeVisible();
 
+  for (const list of [paperList, projectList, bookList]) {
+    const item = list.getByRole("listitem").first();
+    await expect(item).toHaveCSS("padding-block-start", "0px");
+    await expect(item).toHaveCSS("padding-block-end", "0px");
+  }
+
   // Papers: default is 第一或通讯 (2 papers: first + corresponding; excludes coauthor-only, draft, withdrawn).
   const paperGroup = page.getByRole("radiogroup", { name: "论文范围" });
   const paperFirstOrCorr = paperGroup.getByRole("radio", { name: "第一或通讯" });
@@ -100,7 +106,6 @@ test("登录成员可访问他人个人学术成果主页，通过 RadioGroup �
   await expect.poll(() => projectItems.allTextContents()).toEqual([sharedProject, privateProject]);
   await expect(projectItems.first().getByText("张导师", { exact: true })).toHaveCSS("font-weight", "400");
   await expect(projectItems.nth(1)).toHaveCSS("border-top-width", "0px");
-  await expect(projectItems.nth(1)).toHaveCSS("padding-top", "4px");
   // Shared led project is a link for this student; private led project is plain text (no broken link).
   await expect(projectList.getByRole("link", { name: "Advisor Led Shared Project", exact: true })).toBeVisible();
   await expect(projectList.getByText("Advisor Led Private Project", { exact: true })).toBeVisible();
@@ -126,7 +131,6 @@ test("登录成员可访问他人个人学术成果主页，通过 RadioGroup �
     "《Advisor Textbook》, 李导师、张导师, 高等教育出版社",
   ]);
   await expect(bookItems.nth(1)).toHaveCSS("border-block-start-width", "0px");
-  await expect(bookItems.first()).toHaveCSS("padding-block-start", "4px");
   await expect(bookItems.first().locator("time")).toHaveAttribute("datetime", "2026-04");
   await expect(bookList.locator("strong")).toHaveCount(0);
   await expect(bookList.getByRole("link", { name: "《Advisor Monograph》", exact: true })).toBeVisible();
