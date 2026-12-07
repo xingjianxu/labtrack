@@ -31,6 +31,7 @@ export function BookDialog({ book, close, saved, refresh }: {
   const [title, setTitle] = useState(book?.title ?? "");
   const [publisher, setPublisher] = useState(book?.publisher ?? "");
   const [publicationMonth, setPublicationMonth] = useState(book?.publicationMonth ?? "");
+  const [isbn, setIsbn] = useState(book?.isbn ?? "");
   const [authorIds, setAuthorIds] = useState(book?.authors.map(({ id }) => id) ?? []);
   const [candidates, setCandidates] = useState<Contributor[]>();
   const [candidateError, setCandidateError] = useState("");
@@ -89,6 +90,7 @@ export function BookDialog({ book, close, saved, refresh }: {
       title: title.trim(),
       publisher: publisher.trim(),
       publicationMonth: publicationMonth || null,
+      isbn: book && isbn === (book.isbn ?? "") ? undefined : isbn.trim() || null,
       authorIds,
     };
     const header = originHeader();
@@ -146,6 +148,9 @@ export function BookDialog({ book, close, saved, refresh }: {
             <Input aria-label="出版年月" type="month" value={publicationMonth} onChange={(event) => setPublicationMonth(event.target.value)} />
           </Form.Item>
         </div>
+        <Form.Item label="ISBN">
+          <Input aria-label="ISBN" maxLength={32} value={isbn} onChange={(event) => setIsbn(event.target.value)} />
+        </Form.Item>
         {candidateError ? <Alert tone="error" title={candidateError} /> : !candidates ? <Spinner label="加载人员档案" /> : (
           <>
             <Form.Item label="署名作者">

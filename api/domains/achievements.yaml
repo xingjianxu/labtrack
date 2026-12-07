@@ -145,6 +145,7 @@ schemas:
       - title
       - publisher
       - publicationMonth
+      - isbn
       - authors
       - canViewDetail
     properties:
@@ -153,6 +154,7 @@ schemas:
       title: {type: string}
       publisher: {type: string}
       publicationMonth: *optionalMonth
+      isbn: {$ref: './books.yaml#/schemas/BookIsbn'}
       authors:
         type: array
         items: {$ref: '#/schemas/AcademicPersonRef'}

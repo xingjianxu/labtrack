@@ -228,6 +228,7 @@ export function BookDetailPage({ bookId }: { bookId: string }) {
               <PropertyItem label="类型">{bookKindLabels[book.kind]}</PropertyItem>
               <PropertyItem label="出版社">{book.publisher}</PropertyItem>
               <PropertyItem label="出版年月">{book.publicationMonth ?? "—"}</PropertyItem>
+              {book.isbn && <PropertyItem label="ISBN">{book.isbn}</PropertyItem>}
               <PropertyItem label="署名作者">
                 <ol>{book.authors.map(({ id, name }) => <li key={id}>{name}</li>)}</ol>
               </PropertyItem>
