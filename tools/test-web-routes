@@ -35,13 +35,6 @@ with meetings["running"](binary, origin):
         "student-route@example.test",
         complete_student=True,
     )
-    for index in range(1, 13):
-        held_date = "2027-01-04" if index == 1 else f"2026-12-{8 if index in (2, 3) else index + 8:02}"
-        admin.request("POST", "meetings", {
-            "heldDate": held_date,
-            "title": f"Calendar meeting {index:02}",
-            "attendeeIds": [admin_person_id, student_person["id"]],
-        }, status=201)
     graduated_student = admin.request(
         "POST",
         "people",
@@ -55,6 +48,22 @@ with meetings["running"](binary, origin):
         },
         status=201,
     )
+    meetings["setup_account"](
+        admin, origin, graduated_student["id"], graduated_student["version"], "graduate-route@example.test",
+    )
+    for index in range(1, 13):
+        held_date = "2027-01-04" if index == 1 else f"2026-12-{8 if index in (2, 3) else index + 8:02}"
+        meeting = admin.request("POST", "meetings", {
+            "heldDate": held_date,
+            "title": f"Calendar meeting {index:02}",
+            "attendeeIds": [admin_person_id, student_person["id"]],
+        }, status=201)
+        if index in (1, 2, 3, 4, 12):
+            presenter = graduated_student if index in (1, 3) else student_person
+            admin.request("POST", f"meetings/{meeting['id']}/presentations", {
+                "presenterId": presenter["id"], "kind": "work",
+            }, status=201)
+    graduated_student = admin.request("GET", f"people/{graduated_student['id']}")
     admin.request(
         "POST",
         f"people/{graduated_student['id']}/departure",

@@ -2866,6 +2866,8 @@ export interface components {
             title: string;
             attendeeCount: number;
             presentationCount: number;
+            /** @description 议程中的汇报学生 ID，包含仍保留在历史议程中的离组学生。没有汇报安排时为空数组。 */
+            presenterIds: components["schemas"]["PersonId"][];
         };
         MeetingTitle: string;
         /** @description mtone-blockeditor 块数组快照。 */

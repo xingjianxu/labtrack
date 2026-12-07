@@ -85,6 +85,7 @@ struct MeetingSummary {
     title: String,
     attendee_count: i64,
     presentation_count: i64,
+    presenter_ids: Vec<Uuid>,
 }
 
 #[derive(sqlx::FromRow, Serialize)]
@@ -537,8 +538,14 @@ async fn list_meetings(
     let rows: Vec<MeetingSummary> = sqlx::query_as(
         "SELECT m.id, m.version, to_char(m.held_date, 'YYYY-MM-DD') AS held_date, m.title,
                 (SELECT COUNT(*) FROM labtrack.meeting_attendee a WHERE a.meeting_id = m.id) AS attendee_count,
-                (SELECT COUNT(*) FROM labtrack.presentation pr WHERE pr.meeting_id = m.id) AS presentation_count
+                agenda.presentation_count, agenda.presenter_ids
          FROM labtrack.meeting m
+         CROSS JOIN LATERAL (
+             SELECT COUNT(*) AS presentation_count,
+                    COALESCE(array_agg(pr.presenter_id ORDER BY pr.position), '{}'::uuid[]) AS presenter_ids
+             FROM labtrack.presentation pr
+             WHERE pr.meeting_id = m.id
+         ) agenda
          ORDER BY m.held_date DESC, m.created_at DESC, m.id DESC",
     )
     .fetch_all(&mut *tx)

@@ -143,6 +143,9 @@ def exercise(binary, db, origin):
         status=201,
     )
 
+    summaries = {row["id"]: row for row in stu1.request("GET", "meetings")}
+    assert summaries[m1["id"]]["presenterIds"] == []
+
     # Schedule two eligible students (including profile-incomplete stu2) into m1; auto-added to attendees
     m1 = adv1.request(
         "POST",
@@ -160,6 +163,10 @@ def exercise(binary, db, origin):
     assert [p["position"] for p in m1["presentations"]] == [1, 2]
     attendee_ids = {a["personId"] for a in m1["attendees"]}
     assert {adv1_p["id"], stu1_p["id"], stu2_p["id"]} <= attendee_ids
+
+    summaries = {row["id"]: row for row in stu1.request("GET", "meetings")}
+    assert set(summaries[m1["id"]]["presenterIds"]) == {stu1_p["id"], stu2_p["id"]}
+    assert summaries[m1["id"]]["presentationCount"] == 2
 
     # Reorder presentations & verify persistence after reload
     p1_id, p2_id = m1["presentations"][0]["id"], m1["presentations"][1]["id"]

@@ -2,7 +2,6 @@ import * as React from "react";
 import {
   Alert,
   Button,
-  Calendar,
   DataList,
   DatePicker,
   Dialog,
@@ -13,10 +12,10 @@ import {
   Link,
   PageLayout,
   Select,
-  Tag,
   Text,
   Toolbar,
   useToast,
+  type DatePickerRange,
 } from "@bixlab/mtone";
 import {
   api,
@@ -49,9 +48,11 @@ export function MeetingsPage() {
   const [meetings, setMeetings] = React.useState<MeetingSummary[] | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   const [search, setSearch] = React.useState("");
-  const [selectedDate, setSelectedDate] = React.useState<string>();
+  const [students, setStudents] = React.useState<PersonView[] | null>(null);
+  const [studentError, setStudentError] = React.useState<string | null>(null);
+  const [studentId, setStudentId] = React.useState<string | null>(null);
+  const [dateRange, setDateRange] = React.useState<DatePickerRange | null>(null);
   const [page, setPage] = React.useState(1);
-  const toolbarRef = React.useRef<HTMLDivElement>(null);
 
   const [createOpen, setCreateOpen] = React.useState(false);
   const [members, setMembers] = React.useState<PersonView[]>([]);
@@ -77,18 +78,32 @@ export function MeetingsPage() {
     return () => controller.abort();
   }, []);
 
-  const meetingCounts = React.useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const { heldDate } of meetings ?? []) {
-      counts.set(heldDate, (counts.get(heldDate) ?? 0) + 1);
-    }
-    return counts;
-  }, [meetings]);
+  React.useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    void listPeople({ query: { kind: "student" }, signal }).then((res) => {
+      if (signal.aborted) return;
+      if (res.data) {
+        setStudents(res.data);
+      } else {
+        setStudentError(errorMessage(res.error, "无法读取汇报学生"));
+      }
+    }).catch(() => {
+      if (!signal.aborted) setStudentError("无法读取汇报学生");
+    });
+    return () => controller.abort();
+  }, []);
 
-  const filterByDate = (date?: string) => {
-    setSelectedDate(date);
-    setPage(1);
-  };
+  const studentOptions = React.useMemo(() => {
+    const nameCounts = new Map<string, number>();
+    for (const { name } of students ?? []) {
+      nameCounts.set(name, (nameCounts.get(name) ?? 0) + 1);
+    }
+    return (students ?? []).map(({ id, name }) => ({
+      value: id,
+      label: nameCounts.get(name) === 1 ? name : `${name}（${id.slice(0, 6)}）`,
+    }));
+  }, [students]);
 
   const openCreateDialog = async () => {
     setCreateError(null);
@@ -146,81 +161,86 @@ export function MeetingsPage() {
 
   return (
     <PageLayout title="组会" bordered={false}>
-      <div className="lt-meetings-layout">
-        <DataList
-          className="lt-meeting-list"
-          aria-label="组会列表"
-          items={meetings ?? []}
-          getKey={(meeting) => meeting.id}
-          getLabel={(meeting) => meeting.title}
-          loading={meetings === null && !error}
-          empty={error ? <Alert tone="error" title={error} /> : (
-            <Empty title={meetings?.length ? "没有符合条件的组会" : "暂无组会排期"} />
-          )}
-          search={{
-            value: search,
-            onChange: setSearch,
-            match: (meeting, query) => meeting.title.toLocaleLowerCase().includes(query.toLocaleLowerCase()),
-          }}
-          filter={selectedDate ? (meeting) => meeting.heldDate === selectedDate : undefined}
-          pagination={meetings ? { page, pageSize: 10, onPageChange: setPage } : undefined}
-          toolbar={
+      <DataList
+        aria-label="组会列表"
+        items={meetings ?? []}
+        getKey={(meeting) => meeting.id}
+        getLabel={(meeting) => meeting.title}
+        loading={meetings === null && !error}
+        empty={error ? <Alert tone="error" title={error} /> : (
+          <Empty title={meetings?.length ? "没有符合条件的组会" : "暂无组会排期"} />
+        )}
+        search={{
+          value: search,
+          onChange: (value) => {
+            setSearch(value);
+            setPage(1);
+          },
+          match: (meeting, query) => meeting.title.toLocaleLowerCase().includes(query.toLocaleLowerCase()),
+        }}
+        filter={(meeting) =>
+          (!studentId || meeting.presenterIds.includes(studentId)) &&
+          (!dateRange || (meeting.heldDate >= dateRange[0] && meeting.heldDate <= dateRange[1]))
+        }
+        pagination={meetings ? { page, pageSize: 10, onPageChange: setPage } : undefined}
+        toolbar={
+          <>
             <Toolbar
-              ref={toolbarRef}
               aria-label="组会列表操作"
               controlStyle="default"
               search={<DataList.Search label="搜索组会主题" placeholder="搜索组会主题" />}
-              start={selectedDate && (
-                <Tag
-                  closable
-                  closeLabel="清除日期筛选"
-                  onClose={() => {
-                    filterByDate();
-                    toolbarRef.current?.querySelector("input")?.focus();
-                  }}
-                >
-                  {selectedDate}
-                </Tag>
-              )}
+              start={
+                <>
+                  <Select
+                    className="lt-meeting-student-filter"
+                    label="汇报学生"
+                    placeholder="汇报学生"
+                    options={studentOptions}
+                    searchable
+                    clearable
+                    disabled={students === null}
+                    aria-busy={students === null && !studentError}
+                    value={studentId}
+                    onValueChange={(value) => {
+                      setStudentId(value);
+                      setPage(1);
+                    }}
+                  />
+                  <DatePicker
+                    className="lt-meeting-date-filter"
+                    mode="range"
+                    label="举行日期范围"
+                    clearable
+                    value={dateRange}
+                    onValueChange={(value) => {
+                      setDateRange(value);
+                      setPage(1);
+                    }}
+                  />
+                </>
+              }
               end={canManage && (
                 <Button variant="solid" tone="accent" onClick={() => void openCreateDialog()}>
                   安排组会
                 </Button>
               )}
             />
-          }
-          renderItem={(meeting) => (
-            <DataList.Item
-              title={<Link href={`/meetings/${meeting.id}`}><Text strong>{meeting.title}</Text></Link>}
-              description={
-                <InlineList>
-                  <time dateTime={meeting.heldDate}>{meeting.heldDate}</time>
-                  <span>参会 {meeting.attendeeCount} 人</span>
-                  <span>汇报 {meeting.presentationCount} 份</span>
-                </InlineList>
-              }
-            />
-          )}
-        />
-        <Calendar
-          className="lt-meeting-calendar"
-          fullscreen={false}
-          role="region"
-          aria-label="组会日历"
-          onSelect={(date, { source }) => {
-            if (source === "date") filterByDate(date);
-          }}
-          cellRender={(date, { type }) => {
-            if (type !== "date") return null;
-            const count = meetingCounts.get(date);
-            return (
-              <span data-meeting-date-filter={date === selectedDate || undefined}>
-                {count && <Text strong>{count} 场</Text>}
-              </span>
-            );
-          }}
-        />
-      </div>
+            {studentError && <Alert tone="error" title={studentError} />}
+          </>
+        }
+        renderItem={(meeting) => (
+          <DataList.Item
+            title={<Link href={`/meetings/${meeting.id}`}><Text strong>{meeting.title}</Text></Link>}
+            description={
+              <InlineList>
+                <time dateTime={meeting.heldDate}>{meeting.heldDate}</time>
+                <span>参会 {meeting.attendeeCount} 人</span>
+                <span>汇报 {meeting.presentationCount} 份</span>
+              </InlineList>
+            }
+          />
+        )}
+      />
 
       <Dialog
         open={createOpen}
