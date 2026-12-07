@@ -251,7 +251,7 @@ export function AcademicHomepagePage({ personId }: { personId: string }) {
                           {project.fundingNumber && `（${project.fundingNumber}）`}
                           {"，"}
                           {project.leader.id === person.id ? (
-                            <Text strong>{project.leader.name}</Text>
+                            <Text>{project.leader.name}</Text>
                           ) : (
                             <Link href={`/people/${project.leader.id}/achievements`}>{project.leader.name}</Link>
                           )}

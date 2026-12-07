@@ -98,6 +98,7 @@ test("登录成员可访问他人个人学术成果主页，通过 RadioGroup �
   const privateProject = "Advisor Led Private Project，张导师，已结题";
   await expect(projectLeader).toHaveAttribute("aria-checked", "true");
   await expect(projectItems).toHaveText([sharedProject, privateProject]);
+  await expect(projectItems.first().getByText("张导师", { exact: true })).toHaveCSS("font-weight", "400");
   await expect(projectItems.nth(1)).toHaveCSS("border-top-width", "0px");
   await expect(projectItems.nth(1)).toHaveCSS("padding-top", "4px");
   // Shared led project is a link for this student; private led project is plain text (no broken link).
@@ -115,6 +116,7 @@ test("登录成员可访问他人个人学术成果主页，通过 RadioGroup �
     privateProject,
   ]);
   await expect(projectItems.nth(1).getByRole("link", { name: "李导师", exact: true })).toBeVisible();
+  await expect(projectItems.nth(1).getByRole("link", { name: "李导师", exact: true })).toHaveCSS("font-weight", "400");
   await expect(projectList.getByText("Advisor Participated Project", { exact: true })).toBeVisible();
   await expect(projectList.getByRole("link", { name: "Advisor Participated Project", exact: true })).toHaveCount(0);
 
