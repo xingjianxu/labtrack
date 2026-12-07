@@ -858,8 +858,8 @@ export interface paths {
             cookie?: never;
         };
         /**
-         * 在组成员选择成果署名或项目参与人员
-         * @description 含组内成员、历史成员与外部合作者。无需开户，按人员 ID 区分重名；外部合作者可附署名单位。返回公开的选人字段。
+         * 在组成员读取人员选择候选
+         * @description 默认含组内成员、历史成员与外部合作者，按姓名和人员 ID 排序。无需开户，按人员 ID 区分重名；外部合作者可附署名单位。返回公开的选人字段。
          */
         get: operations["listContributorCandidates"];
         put?: never;
@@ -6412,6 +6412,8 @@ export interface operations {
             query?: {
                 /** @description 按姓名子串筛选。 */
                 name?: string;
+                /** @description 仅返回在组及已离组的导师和学生。导师在前，学生按入学年份倒序，缺少年份者排在最后；导师及同年学生按姓名和人员 ID 排序。 */
+                scope?: "advisors_and_students";
             };
             header?: never;
             path?: never;

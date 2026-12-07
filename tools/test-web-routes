@@ -71,26 +71,29 @@ with meetings["running"](binary, origin):
         status=204,
     )
     for index in range(1, 13):
-        admin.request(
-            "POST",
-            "people",
-            {
-                "name": f"在读学生 {index:02}",
-                "kind": "student",
-                "advisorId": advisor_person["id"],
-                "directionId": other_direction["id"] if index == 3 else direction["id"],
-                "degree": "professional_master" if index % 2 == 1 else "academic_master",
-                "enrollmentMonth": "2025-09" if index <= 6 else "2024-09",
-            },
-            status=201,
-        )
+        student = {
+            "name": f"在读学生 {index:02}",
+            "kind": "student",
+            "advisorId": advisor_person["id"],
+            "directionId": other_direction["id"] if index == 3 else direction["id"],
+            "degree": "professional_master" if index % 2 == 1 else "academic_master",
+        }
+        enrollment_month = {2: "2025-12", 12: None}.get(index, "2025-09" if index <= 6 else "2024-09")
+        if enrollment_month is not None:
+            student["enrollmentMonth"] = enrollment_month
+        admin.request("POST", "people", student, status=201)
     for index in range(1, 23):
-        admin.request(
+        person = admin.request(
             "POST",
             "people",
             {"name": f"Roster member {index:02}", "kind": "staff" if index <= 21 else "advisor"},
             status=201,
         )
+        if index == 22:
+            admin.request(
+                "POST", f"people/{person['id']}/departure",
+                {"version": person["version"], "kind": "departed"}, status=204,
+            )
     for index in range(1, 13):
         admin.request(
             "POST",

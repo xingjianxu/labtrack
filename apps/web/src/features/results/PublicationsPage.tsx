@@ -22,9 +22,9 @@ import {
   type DatePickerRange,
 } from "@bixlab/mtone";
 import type { components, paths } from "@labtrack/api-client";
-import { api, errorCode, errorMessage, KIND_LABELS, originHeader } from "../../lib/api";
+import { api, errorCode, errorMessage, originHeader } from "../../lib/api";
 import { useSession } from "../auth/session";
-import { listContributorCandidates } from "../people/queries";
+import { AdvisorStudentSelect } from "../people/AdvisorStudentSelect";
 import { navigate } from "../../lib/navigation";
 import { canManageResults } from "./access";
 import { PUBLICATION_LANGUAGE_LABELS, PublicationDialog, type Paper } from "./PublicationDialog";
@@ -39,7 +39,6 @@ type PublicationQuery = NonNullable<paths["/api/publications"]["get"]["parameter
 type View = NonNullable<PublicationQuery["view"]>;
 type AuthorMode = NonNullable<PublicationQuery["authorMode"]>;
 type Summary = components["schemas"]["PublicationSummary"];
-type Candidate = components["schemas"]["ContributorCandidate"];
 const SEARCH_DEBOUNCE_MS = 150;
 const SEARCH_LENGTH_LIMIT = 200;
 
@@ -121,8 +120,6 @@ export function PublicationsPage() {
   const manager = canManageResults(actor);
   const writer = manager || actor?.kind === "student";
   const [selectedView, setView] = useState<View>("ledger");
-  const [people, setPeople] = useState<Candidate[]>();
-  const [peopleError, setPeopleError] = useState("");
   const [authorId, setAuthorId] = useState<string | null>(null);
   const [authorMode, setAuthorMode] = useState<AuthorMode>("first_or_corresponding");
   const [dateRange, setDateRange] = useState<DatePickerRange | null>(null);
@@ -143,28 +140,6 @@ export function PublicationsPage() {
     venueId: venueId ?? undefined,
   });
   const hasFilters = query || authorId || dateRange || venueId;
-
-  useEffect(() => {
-    const controller = new AbortController();
-    const { signal } = controller;
-    void listContributorCandidates(signal).then((response) => {
-      if (signal.aborted) return;
-      if (response.data) setPeople(response.data);
-      else setPeopleError(errorMessage(response.error, "无法读取人员"));
-    }).catch(() => {
-      if (!signal.aborted) setPeopleError("无法读取人员");
-    });
-    return () => controller.abort();
-  }, []);
-
-  const peopleOptions = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const { name } of people ?? []) counts.set(name, (counts.get(name) ?? 0) + 1);
-    return (people ?? []).map(({ id, name, kind }) => ({
-      value: id,
-      label: counts.get(name) === 1 ? name : `${name}（${KIND_LABELS[kind]} · ${id.slice(0, 6)}）`,
-    }));
-  }, [people]);
 
   useEffect(() => {
     const nextQuery = search.trim() || undefined;
@@ -220,15 +195,9 @@ export function PublicationsPage() {
                       ]}
                     />
                   )}
-                  <Select
+                  <AdvisorStudentSelect
                     className="lt-publication-person-filter"
-                    label="人员"
-                    placeholder="人员"
                     value={authorId}
-                    options={peopleOptions}
-                    disabled={!people}
-                    searchable
-                    clearable
                     onValueChange={(value) => {
                       setAuthorId(value);
                       setPage(1);
@@ -283,7 +252,6 @@ export function PublicationsPage() {
                 </Button>
               )}
             />
-            {peopleError && <Alert tone="error" title={peopleError} />}
             {venues.error && <Alert tone="error" title={venues.error} />}
           </>
         }
