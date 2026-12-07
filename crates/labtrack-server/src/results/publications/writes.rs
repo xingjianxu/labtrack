@@ -1,9 +1,6 @@
 use super::*;
-use crate::{api::Body, audit, people::month};
-use axum::{
-    http::StatusCode,
-    response::{IntoResponse, Response},
-};
+use crate::{api::Body, audit};
+use axum::http::StatusCode;
 use serde_json::json;
 use std::collections::HashSet;
 
@@ -239,9 +236,6 @@ pub(super) async fn update(
     let mut tx = app.pool.begin().await?;
     let actor = Principal::load(&mut tx, &headers).await?;
     let record = locked(&mut tx, id, &actor).await?;
-    if record.status == "withdrawn" {
-        return Err(state_conflict());
-    }
     if !record.editable(&actor) {
         return Err(ApiError::forbidden());
     }
@@ -308,8 +302,6 @@ pub(super) async fn delete(
 enum Action {
     Accept,
     Publish,
-    Withdraw,
-    Restore,
 }
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
@@ -323,31 +315,17 @@ pub(super) async fn transition(
     headers: HeaderMap,
     Params(id): Params<Uuid>,
     Body(input): Body<Transition>,
-) -> ApiResult<Response> {
+) -> ApiResult<Json<Detail>> {
     let mut tx = app.pool.begin().await?;
     let actor = Principal::load(&mut tx, &headers).await?;
     let record = locked(&mut tx, id, &actor).await?;
-    let authorized = match input.action {
-        Action::Accept | Action::Publish => {
-            can_manage(&actor)
-                || (actor.effective.kind == "student"
-                    && record.first_author == actor.effective.person_id)
-        }
-        Action::Withdraw => record.first_author == actor.effective.person_id,
-        Action::Restore => can_manage(&actor),
-    };
-    if !authorized {
+    if !record.editable(&actor) {
         return Err(ApiError::forbidden());
     }
     check_version(&record, input.version)?;
     let next = match (&input.action, record.status.as_str()) {
         (Action::Accept, "draft") => "accepted",
         (Action::Publish, "draft" | "accepted") => "published",
-        (Action::Withdraw, "accepted" | "published") => "withdrawn",
-        (Action::Restore, "withdrawn") => record
-            .withdrawn_from
-            .as_deref()
-            .ok_or_else(ApiError::internal)?,
         _ => return Err(state_conflict()),
     };
     if (record.journal_id.is_none() && record.edition_id.is_none())
@@ -355,14 +333,11 @@ pub(super) async fn transition(
     {
         return Err(ApiError::invalid());
     }
-    sqlx::query(
-        "UPDATE labtrack.publication SET withdrawn_from=CASE WHEN $2='withdrawn' THEN status END,
-         status=$2, version=version+1 WHERE id=$1",
-    )
-    .bind(id)
-    .bind(next)
-    .execute(&mut *tx)
-    .await?;
+    sqlx::query("UPDATE labtrack.publication SET status=$2, version=version+1 WHERE id=$1")
+        .bind(id)
+        .bind(next)
+        .execute(&mut *tx)
+        .await?;
     audit::record(
         &mut tx,
         Some(actor.actors()),
@@ -372,11 +347,7 @@ pub(super) async fn transition(
         json!({"from":record.status,"to":next,"version":record.version+1}),
     )
     .await?;
-    let response = if next == "withdrawn" && !can_manage(&actor) {
-        StatusCode::NO_CONTENT.into_response()
-    } else {
-        Json(detail(&mut tx, id, &actor).await?).into_response()
-    };
+    let result = detail(&mut tx, id, &actor).await?;
     tx.commit().await?;
-    Ok(response)
+    Ok(Json(result))
 }

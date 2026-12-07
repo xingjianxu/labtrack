@@ -71,6 +71,17 @@ body,
   max-inline-size: 100%;
 }
 
+.lt-publication-person-filter,
+.lt-publication-venue-filter {
+  inline-size: 10rem;
+  max-inline-size: 100%;
+}
+
+.lt-publication-date-filter {
+  inline-size: 15rem;
+  max-inline-size: 100%;
+}
+
 .lt-publication-row {
   display: flex;
   flex-wrap: wrap;

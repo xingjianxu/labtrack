@@ -78,7 +78,7 @@ test("登录成员可访问他人个人学术成果主页，通过 RadioGroup �
     await expect(item).toHaveCSS("padding-block-end", "0px");
   }
 
-  // Papers: default is 第一或通讯 (2 papers: first + corresponding; excludes coauthor-only, draft, withdrawn).
+  // Papers: default is 第一或通讯 (2 papers: first + corresponding; excludes coauthor-only and drafts).
   const paperGroup = page.getByRole("radiogroup", { name: "论文范围" });
   const paperFirstOrCorr = paperGroup.getByRole("radio", { name: "第一或通讯" });
   const paperAll = paperGroup.getByRole("radio", { name: "所有参与" });
@@ -116,9 +116,8 @@ test("登录成员可访问他人个人学术成果主页，通过 RadioGroup �
 
   await expect(paperList.getByText("Advisor Coauthor Only Paper")).toHaveCount(0);
   await expect(paperList.getByText("Advisor Draft Paper")).toHaveCount(0);
-  await expect(paperList.getByText("Advisor Withdrawn Paper")).toHaveCount(0);
 
-  // Switch papers to 所有参与 -> includes coauthor-only English conference paper, still excludes draft & withdrawn.
+  // Switch papers to 所有参与 -> includes coauthor-only English conference paper, still excludes drafts.
   await paperAll.click();
   await expect(paperAll).toHaveAttribute("aria-checked", "true");
   await expect(paperItems).toHaveCount(3);
@@ -129,7 +128,6 @@ test("登录成员可访问他人个人学术成果主页，通过 RadioGroup �
   await expect(thirdPaper.getByRole("link", { name: "Advisor Coauthor Only Paper", exact: true })).toBeVisible();
   await expect(thirdPaper.locator("em")).toHaveText(["International Conference on Intelligent Computing"]);
   await expect(paperList.getByText("Advisor Draft Paper")).toHaveCount(0);
-  await expect(paperList.getByText("Advisor Withdrawn Paper")).toHaveCount(0);
 
   // Projects: default is 主持 (2 led projects; excludes participated project).
   const projectGroup = page.getByRole("radiogroup", { name: "项目范围" });

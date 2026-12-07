@@ -64,10 +64,8 @@ test("论文台账先搜索当前范围的完整结果，再分页展示", async
   await expect(draftByline.locator("sup")).toHaveText(["*", "*"]);
   await expect(rows).toHaveCount(0);
   await scope.click();
-  await page.getByRole("option", { name: "已撤下", exact: true }).click();
-  await expect(page.getByRole("link", { name: "Ledger withdrawn paper" })).toBeVisible();
-  await scope.click();
-  await page.getByRole("option", { name: "已录用与已发表", exact: true }).click();
+  await expect(page.getByRole("option")).toHaveText(["录用/发表", "草稿"]);
+  await page.getByRole("option", { name: "录用/发表", exact: true }).click();
   await expect(rows).toHaveCount(10);
   await expect(pagination).toContainText("1 / 7");
   await rows.first().click();
@@ -121,4 +119,53 @@ test("窄屏的分页控件在容器内采用紧凑页码布局", async ({ conte
   await nextPage.click();
   await expect(pagination.getByText("2 / 7", { exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: "Ledger paper 10" })).toBeVisible();
+});
+
+test("论文台账可叠加人员署名模式、发表年月和期刊或会议系列", async ({ context, page }) => {
+  const origin = process.env.LABTRACK_PUBLIC_URL!;
+  await context.addCookies([{ name: "labtrack_session", value: process.env.LABTRACK_BROWSER_SESSION!, url: origin }]);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(new URL("/publications", origin).href);
+
+  const toolbar = page.getByRole("group", { name: "论文台账操作" });
+  const person = toolbar.getByRole("combobox", { name: "人员" });
+  const role = toolbar.getByRole("combobox", { name: "署名模式" });
+  const venue = toolbar.getByRole("combobox", { name: "发表刊物" });
+  const search = toolbar.getByRole("textbox", { name: "搜索论文名称" });
+  const rows = page.getByRole("link", { name: /^Ledger paper / });
+
+  await page.getByRole("button", { name: "下一页" }).click();
+  await expect(rows).toHaveText(["Ledger paper 10", "Ledger paper 12"]);
+  await person.fill("张导师");
+  await page.getByRole("option", { name: "张导师", exact: true }).click();
+  await expect(rows.first()).toHaveText("Ledger paper 11");
+  await expect(role).toHaveText("一作或通讯");
+  await venue.fill("conference Alpha");
+  await page.getByRole("option", { name: "Catalog conference Alpha（会议）", exact: true }).click();
+  await expect(rows).toHaveText(["Ledger paper 11"]);
+  await role.click();
+  await page.getByRole("option", { name: "所有", exact: true }).click();
+  await expect(rows).toHaveText(["Ledger paper 11", "Ledger paper 03"]);
+
+  const start = toolbar.getByRole("combobox", { name: "发表年月 · 开始月份" });
+  const end = toolbar.getByRole("combobox", { name: "发表年月 · 结束月份" });
+  await start.fill("2026-02");
+  await start.press("Enter");
+  await end.fill("2026-02");
+  await end.press("Enter");
+  await expect(rows).toHaveText(["Ledger paper 11"]);
+  await search.fill("paper 03");
+  await expect(page.getByText("没有符合搜索条件的论文")).toBeVisible();
+  await toolbar.getByRole("button", { name: "清除日期" }).click();
+  await expect(rows).toHaveText(["Ledger paper 03"]);
+
+  await search.clear();
+  await venue.fill("浏览器测试期刊");
+  await page.getByRole("option", { name: "浏览器测试期刊（期刊）", exact: true }).click();
+  await expect(rows.first()).toHaveText("Ledger paper 01");
+  await expect(rows).toHaveCount(9);
+  await expect(venue).toBeInViewport();
+  expect(await toolbar.evaluate((element) => element.scrollWidth)).toBeLessThanOrEqual(
+    Math.ceil((await toolbar.boundingBox())!.width),
+  );
 });

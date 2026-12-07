@@ -76,7 +76,7 @@ def project_and_paper_scope(admin, secretary, student, db, selection, month, oth
     assert [(r["purpose"], r["availability"]) for r in rows if r["itemId"] == completed] == [
         ("approval_notice", "not_uploaded"), ("completion_certificate", "unreadable")]
     secretary.request("POST", "evidence/previews", both | {"projectIds": [participant]}, status=404)
-    query(db, f"UPDATE labtrack.publication SET status='withdrawn',withdrawn_from='published' WHERE id='{paper}'")
+    query(db, f"UPDATE labtrack.publication SET publication_month='2000-01',version=version+1 WHERE id='{paper}'")
     confirm(secretary, preview, status=409, code="EVIDENCE_PREVIEW_CHANGED")
     secretary.request("POST", "evidence/previews", both, status=404)
 

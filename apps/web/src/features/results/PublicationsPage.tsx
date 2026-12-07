@@ -1,9 +1,10 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useMemo, useState } from "react";
 import {
   Alert,
   Button,
   Card,
   DataList,
+  DatePicker,
   Empty,
   InlineList,
   Link,
@@ -18,51 +19,59 @@ import {
   Text,
   Toolbar,
   useToast,
+  type DatePickerRange,
 } from "@bixlab/mtone";
-import type { components } from "@labtrack/api-client";
-import { api, errorCode, errorMessage, originHeader } from "../../lib/api";
+import type { components, paths } from "@labtrack/api-client";
+import { api, errorCode, errorMessage, KIND_LABELS, originHeader } from "../../lib/api";
 import { useSession } from "../auth/session";
+import { listContributorCandidates } from "../people/queries";
 import { navigate } from "../../lib/navigation";
 import { canManageResults } from "./access";
 import { PUBLICATION_LANGUAGE_LABELS, PublicationDialog, type Paper } from "./PublicationDialog";
 import { normalizeDoiUrl } from "./apa-citation";
 import { ResultMaterials } from "./ResultMaterials";
 import { publicationPurposes } from "./material-purposes";
+import { useVenueList, venueKindLabels } from "./venues";
 import { useDetailBreadcrumb } from "../../layout/breadcrumbs";
 
-const labels = { draft: "草稿", accepted: "已录用", published: "已发表", withdrawn: "已撤下" };
-type View = "ledger" | "drafts" | "withdrawn";
+const labels = { draft: "草稿", accepted: "已录用", published: "已发表" };
+type PublicationQuery = NonNullable<paths["/api/publications"]["get"]["parameters"]["query"]>;
+type View = NonNullable<PublicationQuery["view"]>;
+type AuthorMode = NonNullable<PublicationQuery["authorMode"]>;
 type Summary = components["schemas"]["PublicationSummary"];
+type Candidate = components["schemas"]["ContributorCandidate"];
 const SEARCH_DEBOUNCE_MS = 150;
 const SEARCH_LENGTH_LIMIT = 200;
 
-const statusTones = { draft: undefined, accepted: "info", published: "success", withdrawn: undefined } as const;
+const statusTones = { draft: undefined, accepted: "info", published: "success" } as const;
 
-function usePublications({ view = "ledger", authorId, q }: { view?: View; authorId?: string; q?: string }) {
+function usePublications({
+  view = "ledger", authorId, authorMode, monthFrom, monthTo, venueId, q,
+}: PublicationQuery) {
+  const filters = useMemo(() => ({
+    view, authorId, authorMode, monthFrom, monthTo, venueId, q,
+  }), [view, authorId, authorMode, monthFrom, monthTo, venueId, q]);
   const [result, setResult] = useState<{
-    view: View;
-    authorId?: string;
-    q?: string;
+    filters: PublicationQuery;
     rows?: Summary[];
     error?: string;
   }>();
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
-    setResult(undefined);
     void api
-      .GET("/api/publications", { params: { query: { view, authorId, q } }, signal })
+      .GET("/api/publications", { params: { query: filters }, signal })
       .then((response) => {
         if (signal.aborted) return;
-        if (response.data) setResult({ view, authorId, q, rows: response.data });
-        else setResult({ view, authorId, q, error: errorMessage(response.error) });
+        if (response.data) setResult({ filters, rows: response.data });
+        else setResult({ filters, error: errorMessage(response.error) });
       })
       .catch(() => {
-        if (!signal.aborted) setResult({ view, authorId, q, error: "无法读取论文" });
+        if (!signal.aborted) setResult({ filters, error: "无法读取论文" });
       });
     return () => controller.abort();
-  }, [view, authorId, q]);
-  return result?.view === view && result.authorId === authorId && result.q === q ? result : undefined;
+  }, [filters]);
+  return result?.filters === filters ? result : undefined;
 }
 
 function AuthorPaperList({ authorId }: { authorId: string }) {
@@ -112,12 +121,50 @@ export function PublicationsPage() {
   const manager = canManageResults(actor);
   const writer = manager || actor?.kind === "student";
   const [selectedView, setView] = useState<View>("ledger");
+  const [people, setPeople] = useState<Candidate[]>();
+  const [peopleError, setPeopleError] = useState("");
+  const [authorId, setAuthorId] = useState<string | null>(null);
+  const [authorMode, setAuthorMode] = useState<AuthorMode>("first_or_corresponding");
+  const [dateRange, setDateRange] = useState<DatePickerRange | null>(null);
+  const [venueId, setVenueId] = useState<string | null>(null);
+  const venues = useVenueList();
   const [search, setSearch] = useState("");
   const [query, setQuery] = useState<string>();
   const [page, setPage] = useState(1);
   const [creating, setCreating] = useState(false);
-  const view = writer && (selectedView !== "withdrawn" || manager) ? selectedView : "ledger";
-  const result = usePublications({ view, q: query });
+  const view = writer ? selectedView : "ledger";
+  const result = usePublications({
+    view,
+    q: query,
+    authorId: authorId ?? undefined,
+    authorMode: authorId ? authorMode : undefined,
+    monthFrom: dateRange?.[0].slice(0, 7),
+    monthTo: dateRange?.[1].slice(0, 7),
+    venueId: venueId ?? undefined,
+  });
+  const hasFilters = query || authorId || dateRange || venueId;
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    void listContributorCandidates(signal).then((response) => {
+      if (signal.aborted) return;
+      if (response.data) setPeople(response.data);
+      else setPeopleError(errorMessage(response.error, "无法读取人员"));
+    }).catch(() => {
+      if (!signal.aborted) setPeopleError("无法读取人员");
+    });
+    return () => controller.abort();
+  }, []);
+
+  const peopleOptions = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const { name } of people ?? []) counts.set(name, (counts.get(name) ?? 0) + 1);
+    return (people ?? []).map(({ id, name, kind }) => ({
+      value: id,
+      label: counts.get(name) === 1 ? name : `${name}（${KIND_LABELS[kind]} · ${id.slice(0, 6)}）`,
+    }));
+  }, [people]);
 
   useEffect(() => {
     const nextQuery = search.trim() || undefined;
@@ -144,7 +191,7 @@ export function PublicationsPage() {
         empty={result?.error ? (
           <Alert tone="error" title={result.error} />
         ) : (
-          <Empty title={query ? "没有符合搜索条件的论文" : "暂无论文"} />
+          <Empty title={hasFilters ? "没有符合搜索条件的论文" : "暂无论文"} />
         )}
         search={{
           value: search,
@@ -152,32 +199,93 @@ export function PublicationsPage() {
         }}
         pagination={result?.rows && { page, pageSize: 10, onPageChange: setPage }}
         toolbar={
-          <Toolbar
-            aria-label="论文台账操作"
-            controlStyle="default"
-            search={<DataList.Search label="搜索论文名称" placeholder="搜索论文名称" />}
-            start={writer && (
-              <Select
-                label="论文范围"
-                value={view}
-                onValueChange={(value) => {
-                  if (!value) return;
-                  setView(value as View);
-                  setPage(1);
-                }}
-                options={[
-                  { value: "ledger", label: "已录用与已发表" },
-                  { value: "drafts", label: "草稿" },
-                  ...(manager ? [{ value: "withdrawn", label: "已撤下" }] : []),
-                ]}
-              />
-            )}
-            end={writer && (
-              <Button tone="accent" variant="solid" onClick={() => setCreating(true)}>
-                登记论文
-              </Button>
-            )}
-          />
+          <>
+            <Toolbar
+              aria-label="论文台账操作"
+              controlStyle="default"
+              search={<DataList.Search label="搜索论文名称" placeholder="搜索论文名称" />}
+              start={
+                <>
+                  {writer && (
+                    <Select
+                      label="论文范围"
+                      value={view}
+                      onValueChange={(value) => {
+                        setView(value === "drafts" ? "drafts" : "ledger");
+                        setPage(1);
+                      }}
+                      options={[
+                        { value: "ledger", label: "录用/发表" },
+                        { value: "drafts", label: "草稿" },
+                      ]}
+                    />
+                  )}
+                  <Select
+                    className="lt-publication-person-filter"
+                    label="人员"
+                    placeholder="人员"
+                    value={authorId}
+                    options={peopleOptions}
+                    disabled={!people}
+                    searchable
+                    clearable
+                    onValueChange={(value) => {
+                      setAuthorId(value);
+                      setPage(1);
+                    }}
+                  />
+                  <Select
+                    label="署名模式"
+                    value={authorMode}
+                    disabled={!authorId}
+                    options={[
+                      { value: "first_or_corresponding", label: "一作或通讯" },
+                      { value: "all", label: "所有" },
+                    ]}
+                    onValueChange={(value) => {
+                      setAuthorMode(value === "all" ? "all" : "first_or_corresponding");
+                      setPage(1);
+                    }}
+                  />
+                  <DatePicker
+                    className="lt-publication-date-filter"
+                    label="发表年月"
+                    mode="range"
+                    precision="month"
+                    value={dateRange}
+                    onValueChange={(value) => {
+                      setDateRange(value);
+                      setPage(1);
+                    }}
+                  />
+                  <Select
+                    className="lt-publication-venue-filter"
+                    label="发表刊物"
+                    placeholder="发表刊物"
+                    value={venueId}
+                    disabled={!venues.data}
+                    options={(venues.data ?? []).map(({ id, kind, name }) => ({
+                      value: id,
+                      label: `${name}（${venueKindLabels[kind]}）`,
+                    }))}
+                    searchable
+                    clearable
+                    onValueChange={(value) => {
+                      setVenueId(value);
+                      setPage(1);
+                    }}
+                  />
+                </>
+              }
+              end={writer && (
+                <Button tone="accent" variant="solid" onClick={() => setCreating(true)}>
+                  登记论文
+                </Button>
+              )}
+            />
+            {peopleError && <Alert tone="error" title={peopleError} />}
+            {venues.error && <Alert tone="error" title={venues.error} />}
+          </>
         }
         renderItem={(paper) => (
           <div className="lt-publication-row">
@@ -216,7 +324,7 @@ export function PublicationsPage() {
   );
 }
 
-type Command = "accept" | "publish" | "withdraw" | "restore" | "deleteDraft";
+type Command = "accept" | "publish" | "deleteDraft";
 
 export function PublicationDetailPage({ publicationId }: { publicationId: string }) {
   const { session } = useSession();
@@ -351,22 +459,6 @@ export function PublicationDetailPage({ publicationId }: { publicationId: string
                   >
                     {paper.status === "draft" ? "提交为已发表" : "更新为已发表"}
                   </Button>
-                )}
-                {allowed("restore") && (
-                  <Button disabled={busy} variant="outline" onClick={() => void perform("restore")}>
-                    恢复论文
-                  </Button>
-                )}
-                {allowed("withdraw") && (
-                  <Popconfirm
-                    title="确认撤下论文？"
-                    onConfirm={() => perform("withdraw")}
-                    trigger={
-                      <Button disabled={busy} variant="ghost" tone="danger">
-                        撤下论文
-                      </Button>
-                    }
-                  />
                 )}
                 {allowed("deleteDraft") && (
                   <Popconfirm

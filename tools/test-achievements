@@ -87,7 +87,6 @@ def run():
         # 2) advisor is corresponding author (accepted, Chinese journal, student is first) -> first_or_corresponding
         # 3) advisor is middle non-corresponding author (published, English conference, departed is first) -> all-only
         # 4) draft paper -> excluded
-        # 5) withdrawn paper -> excluded
         journal = admin.request("POST", "venues", {"kind": "journal", "name": "Journal of LabTrack"}, status=201)
         zh_journal = admin.request("POST", "venues", {"kind": "journal", "name": "计算机应用研究"}, status=201)
         conference = admin.request(
@@ -125,18 +124,6 @@ def run():
                 },
                 status=201,
             )
-            if action == "withdraw":
-                accepted = admin.request(
-                    "POST",
-                    f"publications/{draft['id']}/status",
-                    {"version": draft["version"], "action": "accept"},
-                )
-                advisor.request(
-                    "POST",
-                    f"publications/{draft['id']}/status",
-                    {"version": accepted["version"], "action": "withdraw"},
-                )
-                return draft["id"]
             if action:
                 admin.request(
                     "POST",
@@ -193,12 +180,6 @@ def run():
             [{"personId": advisor_person["id"], "corresponding": True}],
             "2026-09",
             None,
-        )
-        create_paper(
-            "Advisor Withdrawn Paper",
-            [{"personId": advisor_person["id"], "corresponding": True}],
-            "2026-07",
-            "withdraw",
         )
         p_undated = create_paper(
             "Accepted Paper Without Publication Month",

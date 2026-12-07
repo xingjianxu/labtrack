@@ -114,9 +114,12 @@ with meetings["running"](binary, origin):
     conference_alpha = admin.request(
         "POST", "venues", {"kind": "conference", "name": "Catalog conference Alpha"}, status=201
     )
-    admin.request(
-        "POST", f"venues/{conference_alpha['id']}/editions", {"name": "Annual", "year": 2026}, status=201
-    )
+    conference_editions = {
+        index: admin.request(
+            "POST", f"venues/{conference_alpha['id']}/editions", {"name": "Annual", "year": year}, status=201
+        )
+        for index, year in ((3, 2025), (11, 2026))
+    }
     admin.request("POST", "venues", {"kind": "conference", "name": "Catalog conference Beta"}, status=201)
     paper = {
         "authors": [
@@ -131,6 +134,10 @@ with meetings["running"](binary, origin):
         entry = paper | {"title": f"Ledger paper {index:02}"}
         if index == 2:
             entry["venue"] = {"kind": "journal", "id": full_name_journal["id"]}
+        if index in conference_editions:
+            entry["venue"] = {"kind": "edition", "id": conference_editions[index]["id"]}
+        if index == 3:
+            entry["authors"] = [paper["authors"][0], paper["authors"][1] | {"corresponding": False}]
         if index == 11:
             entry["publicationMonth"] = "2026-02"
         draft = admin.request("POST", "publications", entry, status=201)
@@ -156,9 +163,6 @@ with meetings["running"](binary, origin):
             ],
         }, status=201,
     )
-    draft = admin.request("POST", "publications", paper | {"title": "Ledger withdrawn paper"}, status=201)
-    accepted = admin.request("POST", f"publications/{draft['id']}/status", {"version": draft["version"], "action": "accept"})
-    student_client.request("POST", f"publications/{draft['id']}/status", {"version": accepted["version"], "action": "withdraw"}, status=204)
     for index in range(1, 13):
         is_textbook = index % 2 == 1
         admin.request(

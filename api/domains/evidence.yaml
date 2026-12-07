@@ -78,7 +78,7 @@ previews:
       '401': *unauthorized
       '403': *forbidden
       '404':
-        description: 目标无此档案，或条目不属于该目标、章节或期间（含被撤下论文）。
+        description: 目标无此档案，或条目不属于该目标、章节或期间。
         content:
           application/json:
             schema: &error {$ref: '../openapi.yaml#/components/schemas/ApiError'}
