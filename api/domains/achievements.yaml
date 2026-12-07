@@ -116,6 +116,7 @@ schemas:
       - fundingNumber
       - startMonth
       - endMonth
+      - isCompleted
       - isLeader
       - canViewDetail
     properties:
@@ -126,6 +127,9 @@ schemas:
       fundingNumber: {type: [string, 'null']}
       startMonth: *optionalMonth
       endMonth: *optionalMonth
+      isCompleted:
+        type: boolean
+        description: 该项目是否已归档结题证明。
       isLeader:
         type: boolean
         description: 该主页所属人员是否为该项目负责人（主持）。

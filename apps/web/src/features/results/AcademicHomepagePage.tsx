@@ -240,47 +240,31 @@ export function AcademicHomepagePage({ personId }: { personId: string }) {
                 ) : (
                   <List as="ol" className="lt-achievement-list" aria-label="项目列表">
                     {projects.map((project) => (
-                      <ListItem key={project.id} className="lt-achievement-item">
-                        <div className="lt-publication-row">
-                          <div className="lt-publication-copy">
-                            {project.canViewDetail ? (
-                              <Link href={`/projects/${project.id}`}>
-                                <Text strong>{project.title}</Text>
-                              </Link>
-                            ) : (
-                              <Text strong>{project.title}</Text>
-                            )}
-                            <Text muted className="lt-publication-byline">
-                              <InlineList>
-                                <span>
-                                  负责人{" "}
-                                  {project.leader.id === person.id ? (
-                                    <Text strong>{project.leader.name}</Text>
-                                  ) : (
-                                    <Link href={`/people/${project.leader.id}/achievements`}>{project.leader.name}</Link>
-                                  )}
-                                </span>
-                                {project.fundingSource && <span>{project.fundingSource}</span>}
-                                {project.fundingNumber && <span>{project.fundingNumber}</span>}
-                                {(project.startMonth || project.endMonth) && (
-                                  <span>
-                                    {project.startMonth && (
-                                      <time dateTime={project.startMonth}>{project.startMonth}</time>
-                                    )}
-                                    {project.startMonth && project.endMonth && " – "}
-                                    {!project.startMonth && project.endMonth && "至 "}
-                                    {project.endMonth && (
-                                      <time dateTime={project.endMonth}>{project.endMonth}</time>
-                                    )}
-                                  </span>
-                                )}
-                              </InlineList>
-                            </Text>
-                          </div>
-                          <Tag tone={project.isLeader ? "info" : "neutral"}>
-                            {project.isLeader ? "主持" : "参与"}
-                          </Tag>
-                        </div>
+                      <ListItem key={project.id} className="lt-achievement-citation-item">
+                        <span className="lt-citation-text">
+                          {project.fundingSource && `${project.fundingSource}，`}
+                          {project.canViewDetail ? (
+                            <Link href={`/projects/${project.id}`}>{project.title}</Link>
+                          ) : (
+                            <span>{project.title}</span>
+                          )}
+                          {project.fundingNumber && `（${project.fundingNumber}）`}
+                          {"，"}
+                          {project.leader.id === person.id ? (
+                            <Text strong>{project.leader.name}</Text>
+                          ) : (
+                            <Link href={`/people/${project.leader.id}/achievements`}>{project.leader.name}</Link>
+                          )}
+                          {project.startMonth && (
+                            <>
+                              {"，"}
+                              <time dateTime={project.startMonth}>
+                                {`${project.startMonth.slice(0, 4)}年${Number(project.startMonth.slice(5))}月`}
+                              </time>
+                            </>
+                          )}
+                          {project.isCompleted ? "，已结题" : "，在研"}
+                        </span>
                       </ListItem>
                     ))}
                   </List>
