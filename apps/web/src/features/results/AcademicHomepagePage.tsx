@@ -302,7 +302,7 @@ export function AcademicHomepagePage({ personId }: { personId: string }) {
                               </time>
                             </>
                           )}
-                          {book.isbn && `，ISBN ${book.isbn}`}
+                          {book.isbn && `，ISBN: ${book.isbn}`}
                         </span>
                       </ListItem>
                     ))}
