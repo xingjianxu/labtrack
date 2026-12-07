@@ -17,23 +17,24 @@ test("项目台账在窄屏工具栏登记、按名称或资助编号搜索并�
   await expect(toolbar).toBeVisible();
   await expect(page.locator("table")).toHaveCount(0);
   await expect(rows).toHaveCount(10);
-  const firstRow = page.getByRole("listitem").filter({
+  await expect(rows.first()).toHaveText("Ledger project 11");
+  const projectWithFundingNumber = page.getByRole("listitem").filter({
     has: page.getByRole("link", { name: "Ledger project 01", exact: true }),
   });
-  await expect(firstRow.getByRole("list").locator(".mt-inline-list-content")).toHaveText([
+  await expect(projectWithFundingNumber.getByRole("list").locator(".mt-inline-list-content")).toHaveText([
     "张导师", "FUND-01", "2026-01",
   ]);
-  await expect(firstRow.locator("time")).toHaveAttribute("datetime", "2026-01");
+  await expect(projectWithFundingNumber.locator("time")).toHaveAttribute("datetime", "2026-01");
 
   await pagination.getByRole("button", { name: "下一页" }).click();
-  await expect(rows).toHaveText(["Ledger project 11", "Ledger project 12"]);
+  await expect(rows).toHaveText(["Ledger project 10", "Ledger project 12"]);
   const lastRow = page.getByRole("listitem").filter({
     has: page.getByRole("link", { name: "Ledger project 12", exact: true }),
   });
   await expect(lastRow.getByRole("list").locator(".mt-inline-list-content")).toHaveText(["张导师"]);
   await search.fill(" ledger PROJECT ");
   await expect(rows).toHaveCount(10);
-  await expect(rows.first()).toHaveText("Ledger project 01");
+  await expect(rows.first()).toHaveText("Ledger project 11");
   await expect(pagination).toContainText("1 / 2");
   await search.fill(" ledger PROJECT 12 ");
   await expect(rows).toHaveText(["Ledger project 12"]);
@@ -47,7 +48,7 @@ test("项目台账在窄屏工具栏登记、按名称或资助编号搜索并�
 
   await rows.first().click();
   await expect(page).toHaveURL(/\/projects\/[\w-]+$/);
-  await expect(page.getByRole("heading", { name: "Ledger project 01" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Ledger project 11" })).toBeVisible();
   await expect(page.getByText("负责人", { exact: true })).toBeVisible();
   await expect(page.getByText("资助编号", { exact: true })).toBeVisible();
 

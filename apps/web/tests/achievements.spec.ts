@@ -2,6 +2,42 @@ import { expect, test } from "@playwright/test";
 
 test.use({ launchOptions: { executablePath: process.env.LABTRACK_CHROMIUM } });
 
+test("三类成果台账默认按对应年月倒序，搜索后保留顺序", async ({ context, page }) => {
+  const origin = process.env.LABTRACK_PUBLIC_URL!;
+  await context.addCookies([{ name: "labtrack_session", value: process.env.LABTRACK_ADMIN_SESSION!, url: origin }]);
+
+  const ledgers = [
+    {
+      path: "/publications",
+      searchLabel: "搜索论文名称",
+      query: "Paper",
+      titles: ["Advisor First Paper", "中文通讯作者论文", "Advisor Coauthor Only Paper", "Accepted Paper Without Publication Month"],
+      filteredTitles: ["Advisor First Paper", "Advisor Coauthor Only Paper", "Accepted Paper Without Publication Month"],
+    },
+    {
+      path: "/projects",
+      searchLabel: "项目名称或资助编号",
+      query: "Led",
+      titles: ["Advisor Led Shared Project", "Advisor Participated Project", "Advisor Led Private Project"],
+      filteredTitles: ["Advisor Led Shared Project", "Advisor Led Private Project"],
+    },
+    {
+      path: "/books",
+      searchLabel: "搜索题名或出版社",
+      query: "book",
+      titles: ["Advisor Monograph", "Advisor Methods Book", "Advisor Textbook"],
+      filteredTitles: ["Advisor Methods Book", "Advisor Textbook"],
+    },
+  ];
+  for (const { path, searchLabel, query, titles, filteredTitles } of ledgers) {
+    await page.goto(new URL(path, origin).href);
+    const rows = page.getByRole("listitem").getByRole("link").filter({ hasText: new RegExp(titles.join("|")) });
+    await expect(rows).toHaveText(titles);
+    await page.getByRole("textbox", { name: searchLabel }).fill(query);
+    await expect(rows).toHaveText(filteredTitles);
+  }
+});
+
 test("登录成员可访问他人个人学术成果主页，通过 RadioGroup 切换论文与项目范围并全部使用 ol 列表", async ({
   context,
   page,

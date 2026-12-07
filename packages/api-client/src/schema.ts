@@ -676,6 +676,7 @@ export interface paths {
          * @description 面向全体已完成登录认证并具备常规或离组只读访问资格的用户公开，返回指定人员的公开身份概要及其名下有效论文（已录用、已发表）、主持或参与的项目以及参与署名的著作。
          *     不返回私密档案字段、离组说明、草稿或已撤下论文，也不返回项目或成果归档材料。
          *     各条目的 `canViewDetail` 按当前有效访问身份计算，前端据此决定是否提供详情页链接。
+         *     论文、项目、著作分别按发表年月、立项年月、出版年月倒序。缺少年月的记录排在各列表末尾，同月或同为空时依次按标题和记录 ID 排序。
          *     未登录返回 401，未改初始密码或待补齐学生资料返回 403，人员不存在返回 404。
          */
         get: operations["getPersonAchievements"];
@@ -1449,6 +1450,7 @@ export interface paths {
          *     离组身份仅可读取本人署名的有效成果，即使未传 authorId 也限定本人；指定他人返回 403。
          *     drafts 限在组第一作者本人及在组成果维护者（导师、秘书、管理员），withdrawn 仅限在组成果维护者。
          *     作者和标题筛选均在当前可见集合内进行。
+         *     ledger 按发表年月倒序，缺少年月的记录排在末尾，同月或同为空时依次按标题和记录 ID 排序。
          */
         get: operations["listPublications"];
         put?: never;
@@ -7647,7 +7649,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 符合范围的去重记录，列表省略附件元数据。 */
+            /** @description 符合范围的去重记录，列表省略附件元数据。按出版年月倒序，缺少年月的记录排在末尾，同月或同为空时依次按标题和记录 ID 排序。 */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -8050,7 +8052,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 具有访问权的项目。 */
+            /** @description 具有访问权的项目，按立项年月倒序。缺少年月的记录排在末尾，同月或同为空时依次按标题和记录 ID 排序。 */
             200: {
                 headers: {
                     [name: string]: unknown;

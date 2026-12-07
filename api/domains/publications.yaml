@@ -7,6 +7,7 @@ publications:
       离组身份仅可读取本人署名的有效成果，即使未传 authorId 也限定本人；指定他人返回 403。
       drafts 限在组第一作者本人及在组成果维护者（导师、秘书、管理员），withdrawn 仅限在组成果维护者。
       作者和标题筛选均在当前可见集合内进行。
+      ledger 按发表年月倒序，缺少年月的记录排在末尾，同月或同为空时依次按标题和记录 ID 排序。
     parameters:
       - {in: query, name: view, schema: {type: string, enum: [ledger, drafts, withdrawn], default: ledger}}
       - {in: query, name: authorId, schema: &personId {$ref: '../openapi.yaml#/components/schemas/PersonId'}}

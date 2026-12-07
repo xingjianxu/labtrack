@@ -105,9 +105,16 @@ async fn list(
         "withdrawn" => return Err(ApiError::forbidden()),
         _ => return Err(ApiError::invalid()),
     };
-    let statement=format!("SELECT {SUMMARY} WHERE {predicate} AND strpos(lower(p.title),lower($1))>0
-       AND ($2::uuid IS NULL OR EXISTS(SELECT FROM labtrack.publication_author a WHERE a.publication_id=p.id AND a.person_id=$2))
-       ORDER BY p.title,p.id");
+    let order_by = if view == "ledger" {
+        "p.publication_month DESC NULLS LAST, p.title, p.id"
+    } else {
+        "p.title, p.id"
+    };
+    let statement = format!(
+        "SELECT {SUMMARY} WHERE {predicate} AND strpos(lower(p.title),lower($1))>0
+         AND ($2::uuid IS NULL OR EXISTS(SELECT FROM labtrack.publication_author a WHERE a.publication_id=p.id AND a.person_id=$2))
+         ORDER BY {order_by}"
+    );
     let mut query = sqlx::query_as(AssertSqlSafe(statement))
         .bind(bounded_text(filters.q.as_deref().unwrap_or(""))?)
         .bind(author);

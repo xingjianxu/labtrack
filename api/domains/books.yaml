@@ -9,7 +9,7 @@ books:
       - {in: query, name: q, schema: {type: string, maxLength: 200}, description: 按题名或出版社筛选。}
     responses:
       '200':
-        description: 符合范围的去重记录，列表省略附件元数据。
+        description: 符合范围的去重记录，列表省略附件元数据。按出版年月倒序，缺少年月的记录排在末尾，同月或同为空时依次按标题和记录 ID 排序。
         content:
           application/json:
             schema: {type: array, items: {$ref: '#/schemas/Book'}}
