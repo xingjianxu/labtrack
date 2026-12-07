@@ -134,10 +134,6 @@ body,
   padding-inline-start: 1.75em;
 }
 
-.lt-achievement-citation-item {
-  padding-block: 4px;
-}
-
 .lt-citation-text {
   overflow-wrap: anywhere;
   line-height: 1.6;
