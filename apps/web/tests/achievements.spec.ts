@@ -21,6 +21,11 @@ test("登录成员可访问他人个人学术成果主页，通过 RadioGroup �
   await page.goto(new URL(`/people/${advisorId}/achievements`, origin).href);
 
   await expect(page.getByRole("heading", { name: "张导师的学术成果", exact: true })).toBeVisible();
+  const trail = page.getByRole("navigation", { name: "面包屑导航" });
+  const current = trail.locator('[aria-current="page"]');
+  await expect(current).toHaveText("张导师的学术成果");
+  await expect(trail.getByRole("link", { name: "学生名册", exact: true })).toBeVisible();
+  await expect(current.locator("svg.lucide-house")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "个人科研佐证", exact: true })).toHaveCount(0);
 
   // Verify all 3 lists render native <ol> via mtone List (ol.mt-native-list).
@@ -115,6 +120,8 @@ test("登录成员可访问他人个人学术成果主页，通过 RadioGroup �
   await nav.getByText("个人主页", { exact: true }).click();
   await expect(page).toHaveURL(new URL(`/people/${studentId}/achievements`, origin).href);
   await expect(page.getByRole("heading", { name: "个人主页", exact: true })).toBeVisible();
+  await expect(current).toHaveText("个人主页");
+  await expect(current.locator("svg.lucide-house")).toBeVisible();
   await expect(page.locator(".mt-page-layout-header").getByText("在组", { exact: true })).toBeVisible();
   await expect(page.getByRole("radiogroup", { name: "论文范围" }).getByRole("radio", { name: "第一或通讯" })).toHaveAttribute(
     "aria-checked",
@@ -174,12 +181,16 @@ test("离组用户也可访问本人与他人的个人学术成果主页", async
   ]);
   await page.goto(new URL("/profile", origin).href);
 
+  const trail = page.getByRole("navigation", { name: "面包屑导航" });
+  const current = trail.locator('[aria-current="page"]');
   const nav = page.getByRole("navigation", { name: "主导航" });
   await expect(nav.locator(".mt-nav-item").first()).toHaveText("个人主页");
   await expect(nav.getByText("个人科研佐证", { exact: true })).toHaveCount(0);
   await nav.getByText("个人主页", { exact: true }).click();
   await expect(page).toHaveURL(new URL(`/people/${departedId}/achievements`, origin).href);
   await expect(page.getByRole("heading", { name: "个人主页", exact: true })).toBeVisible();
+  await expect(current).toHaveText("个人主页");
+  await expect(current.locator("svg.lucide-house")).toBeVisible();
   await expect(page.getByRole("button", { name: "查看档案", exact: true })).toHaveCount(0);
   await expect(page.locator('ol.mt-native-list[aria-label="论文列表"]').getByRole("link", { name: "Advisor Coauthor Only Paper", exact: true })).toBeVisible();
   await page.locator(".mt-page-layout-actions").getByRole("button", { name: "个人科研佐证", exact: true }).click();
@@ -189,6 +200,9 @@ test("离组用户也可访问本人与他人的个人学术成果主页", async
   // Open another person's academic homepage while departed.
   await page.goto(new URL(`/people/${advisorId}/achievements`, origin).href);
   await expect(page.getByRole("heading", { name: "张导师的学术成果", exact: true })).toBeVisible();
+  await expect(current).toHaveText("张导师的学术成果");
+  await expect(trail.getByRole("link", { name: "我的资料", exact: true })).toBeVisible();
+  await expect(current.locator("svg.lucide-house")).toHaveCount(0);
   await expect(page.getByRole("button", { name: "查看档案", exact: true })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "个人科研佐证", exact: true })).toHaveCount(0);
   const paperList = page.locator('ol.mt-native-list[aria-label="论文列表"]');
