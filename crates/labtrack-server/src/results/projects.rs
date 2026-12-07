@@ -72,8 +72,13 @@ struct ProjectDetail {
 }
 
 #[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
 struct ProjectSearch {
     q: Option<String>,
+    leader_id: Option<Uuid>,
+    start_month_from: Option<String>,
+    start_month_to: Option<String>,
+    funding_source: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -188,15 +193,28 @@ async fn list(
     let mut tx = app.pool.begin().await?;
     let principal = Principal::load(&mut tx, &headers).await?;
     principal.full()?;
+    let month_from = search.start_month_from.as_deref().map(month).transpose()?;
+    let month_to = search.start_month_to.as_deref().map(month).transpose()?;
+    if month_from.zip(month_to).is_some_and(|(from, to)| from > to) {
+        return Err(ApiError::invalid());
+    }
     let projects = sqlx::query_as(AssertSqlSafe(format!(
         "SELECT {PROJECT_FIELDS}
          WHERE {PROJECT_VISIBLE} AND (strpos(lower(project.title), lower($3)) > 0
              OR strpos(lower(project.funding_number), lower($3)) > 0)
+         AND ($4::uuid IS NULL OR project.leader_id = $4)
+         AND ($5::text IS NULL OR project.start_month >= $5)
+         AND ($6::text IS NULL OR project.start_month <= $6)
+         AND ($7::text IS NULL OR strpos(lower(project.funding_source), lower($7)) > 0)
          ORDER BY project.start_month DESC NULLS LAST, project.title, project.id",
     )))
     .bind(can_manage(&principal))
     .bind(principal.effective.person_id)
     .bind(bounded_text(search.q.as_deref().unwrap_or_default())?)
+    .bind(search.leader_id)
+    .bind(month_from)
+    .bind(month_to)
+    .bind(optional_text(search.funding_source.as_deref())?)
     .fetch_all(&mut *tx)
     .await?;
     tx.commit().await?;

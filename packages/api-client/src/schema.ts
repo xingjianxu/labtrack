@@ -1540,6 +1540,7 @@ export interface paths {
         /**
          * 按权限查看项目台账
          * @description 当前有效身份须在组且可进入业务。导师、秘书和管理员可看全部项目。其他在组成员仅能查看本人主持或参与的项目。台账列表省略归档材料，离组成员的本人主持项目由个人成果入口提供。
+         *     筛选条件在当前可见范围内同时生效。立项年月可只传一个边界，包含边界；启用时排除未填写立项年月的项目，起始年月晚于结束年月返回 422。
          */
         get: operations["listProjects"];
         put?: never;
@@ -8043,8 +8044,22 @@ export interface operations {
     listProjects: {
         parameters: {
             query?: {
-                /** @description 按标题或资助编号子串检索。 */
+                /** @description 按标题或资助编号进行不区分大小写的子串匹配。 */
                 q?: string;
+                /** @description 按主持人 ID 匹配。 */
+                leaderId?: components["schemas"]["PersonId"];
+                /**
+                 * @description 立项年月下界。
+                 * @example 2026-01
+                 */
+                startMonthFrom?: components["schemas"]["Month"];
+                /**
+                 * @description 立项年月上界。
+                 * @example 2026-12
+                 */
+                startMonthTo?: components["schemas"]["Month"];
+                /** @description 去除首尾空白后按资助来源进行不区分大小写的子串匹配。 */
+                fundingSource?: string;
             };
             header?: never;
             path?: never;

@@ -1,17 +1,18 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  Alert, Button, Card, DataList, Empty, InlineList, Link, PageLayout, PropertyItem, PropertyList,
-  Spinner, Table, Text, Toolbar,
+  Alert, Button, Card, DataList, DatePicker, Empty, InlineList, Input, Link, PageLayout,
+  PropertyItem, PropertyList, Spinner, Table, Text, Toolbar, type DatePickerRange,
 } from "@bixlab/mtone";
 import { errorMessage } from "../../lib/api";
 import { useSession } from "../auth/session";
+import { AdvisorStudentSelect } from "../people/AdvisorStudentSelect";
 import { navigate } from "../../lib/navigation";
 import { canManageResults } from "./access";
 import { ProjectDialog } from "./ProjectDialog";
 import { ResultMaterials } from "./ResultMaterials";
 import { projectPurposes } from "./material-purposes";
 import { useDetailBreadcrumb } from "../../layout/breadcrumbs";
-import { getProject, listProjects, type Project, type ProjectDetail } from "./queries";
+import { getProject, listProjects, type Project, type ProjectDetail, type ProjectQuery } from "./queries";
 
 const SEARCH_DEBOUNCE_MS = 150;
 const SEARCH_LENGTH_LIMIT = 200;
@@ -19,41 +20,52 @@ const SEARCH_LENGTH_LIMIT = 200;
 export function ProjectsPage() {
   const { session } = useSession();
   const [search, setSearch] = useState("");
-  const [query, setQuery] = useState("");
+  const [fundingSearch, setFundingSearch] = useState("");
+  const [textFilters, setTextFilters] = useState<Pick<ProjectQuery, "q" | "fundingSource">>({});
+  const [leaderId, setLeaderId] = useState<string | null>(null);
+  const [startRange, setStartRange] = useState<DatePickerRange | null>(null);
   const [page, setPage] = useState(1);
-  const [result, setResult] = useState<{ query: string; projects?: Project[]; error?: string }>();
+  const [result, setResult] = useState<{ filters: ProjectQuery; projects?: Project[]; error?: string }>();
   const [creating, setCreating] = useState(false);
 
+  const filters = useMemo<ProjectQuery>(() => ({
+    ...textFilters,
+    leaderId: leaderId ?? undefined,
+    startMonthFrom: startRange?.[0].slice(0, 7),
+    startMonthTo: startRange?.[1].slice(0, 7),
+  }), [textFilters, leaderId, startRange]);
+  const hasFilters = Object.values(filters).some(Boolean);
+
   useEffect(() => {
-    const nextQuery = search.trim();
-    if (nextQuery === query) return;
+    const q = search.trim() || undefined;
+    const fundingSource = fundingSearch.trim() || undefined;
+    if (q === textFilters.q && fundingSource === textFilters.fundingSource) return;
     const commitSearch = () => {
-      setResult(undefined);
       setPage(1);
-      setQuery(nextQuery);
+      setTextFilters({ q, fundingSource });
     };
-    if (!nextQuery) {
+    if ((!q && textFilters.q) || (!fundingSource && textFilters.fundingSource)) {
       commitSearch();
       return;
     }
     const timer = window.setTimeout(commitSearch, SEARCH_DEBOUNCE_MS);
     return () => window.clearTimeout(timer);
-  }, [search, query]);
+  }, [search, fundingSearch, textFilters]);
 
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
-    void listProjects({ q: query || undefined, signal }).then((response) => {
+    void listProjects({ ...filters, signal }).then((response) => {
       if (signal.aborted) return;
-      if (response.data) setResult({ query, projects: response.data });
-      else setResult({ query, error: errorMessage(response.error, "无法读取项目台账") });
+      if (response.data) setResult({ filters, projects: response.data });
+      else setResult({ filters, error: errorMessage(response.error, "无法读取项目台账") });
     }).catch(() => {
-      if (!signal.aborted) setResult({ query, error: "无法读取项目台账" });
+      if (!signal.aborted) setResult({ filters, error: "无法读取项目台账" });
     });
     return () => controller.abort();
-  }, [query]);
+  }, [filters]);
 
-  const current = result?.query === query ? result : undefined;
+  const current = result?.filters === filters ? result : undefined;
   return (
     <PageLayout title="项目台账" bordered={false}>
       <DataList
@@ -65,7 +77,7 @@ export function ProjectsPage() {
         empty={current?.error ? (
           <Alert title={current.error} tone="error" />
         ) : (
-          <Empty title={query ? "没有符合搜索条件的项目" : "暂无项目"} />
+          <Empty title={hasFilters ? "没有符合搜索条件的项目" : "暂无项目"} />
         )}
         search={{
           value: search,
@@ -77,6 +89,41 @@ export function ProjectsPage() {
             aria-label="项目台账操作"
             controlStyle="default"
             search={<DataList.Search label="项目名称或资助编号" placeholder="项目名称或资助编号" />}
+            start={
+              <>
+                <AdvisorStudentSelect
+                  className="lt-project-leader-filter"
+                  label="主持人"
+                  value={leaderId}
+                  onValueChange={(value) => {
+                    setLeaderId(value);
+                    setPage(1);
+                  }}
+                />
+                <div className="lt-project-date-filter">
+                  <Text>立项时间</Text>
+                  <DatePicker
+                    label="立项时间"
+                    mode="range"
+                    precision="month"
+                    value={startRange}
+                    onValueChange={(value) => {
+                      setStartRange(value);
+                      setPage(1);
+                    }}
+                  />
+                </div>
+                <Input
+                  wrapperClassName="lt-project-funding-filter"
+                  aria-label="资助来源"
+                  placeholder="资助来源"
+                  value={fundingSearch}
+                  allowClear
+                  clearLabel="清除资助来源"
+                  onChange={(event) => setFundingSearch([...event.target.value].slice(0, SEARCH_LENGTH_LIMIT).join(""))}
+                />
+              </>
+            }
             end={canManageResults(session?.effective) && (
               <Button tone="accent" variant="solid" onClick={() => setCreating(true)}>登记项目</Button>
             )}

@@ -72,13 +72,24 @@ body,
 }
 
 .lt-publication-person-filter,
-.lt-publication-venue-filter {
+.lt-publication-venue-filter,
+.lt-project-leader-filter,
+.lt-project-funding-filter {
   inline-size: 10rem;
   max-inline-size: 100%;
 }
 
 .lt-publication-date-filter {
   inline-size: 15rem;
+  max-inline-size: 100%;
+}
+
+.lt-project-date-filter {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  align-items: center;
+  gap: 8px;
+  inline-size: 17rem;
   max-inline-size: 100%;
 }
 

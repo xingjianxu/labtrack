@@ -100,9 +100,10 @@ with meetings["running"](binary, origin):
             "projects",
             {
                 "title": f"Ledger project {index:02}",
-                "leaderId": advisor_person["id"],
+                "leaderId": (graduated_student if index == 10 else advisor_person)["id"],
                 "memberIds": [student_person["id"]] if index == 1 else [],
                 "fundingNumber": f"FUND-{index:02}" if index != 12 else None,
+                "fundingSource": "Research Fund" if index in (1, 11) else None,
                 "startMonth": {11: "2026-02", 12: None}.get(index, "2026-01"),
             },
             status=201,
