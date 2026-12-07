@@ -16,17 +16,18 @@ test("论文台账先搜索当前范围的完整结果，再分页展示", async
   const nextPage = pagination.getByRole("button", { name: "下一页" });
 
   await expect(rows).toHaveCount(10);
-  const firstRow = page.getByRole("listitem").filter({
+  await expect(rows.first()).toHaveText("Ledger paper 11");
+  const acceptedPaper = page.getByRole("listitem").filter({
     has: page.getByRole("link", { name: "Ledger paper 01", exact: true }),
   });
-  const byline = firstRow.getByRole("list");
+  const byline = acceptedPaper.getByRole("list");
   await expect(byline).toHaveText("测试学生、张导师*·BJT·2026-01");
   await expect(byline.getByRole("listitem")).toHaveCount(3);
   await expect(byline.getByText("BJT", { exact: true })).toHaveCSS("font-variant-caps", "normal");
   await expect(byline.locator("time")).toHaveAttribute("datetime", "2026-01");
   await expect(byline.locator("sup")).toHaveText(["*"]);
   await expect(byline.getByRole("img", { name: "通讯作者" })).toBeVisible();
-  await expect(firstRow.getByText("已录用", { exact: true })).toBeVisible();
+  await expect(acceptedPaper.getByText("已录用", { exact: true })).toBeVisible();
   const fallback = page.getByRole("listitem").filter({
     has: page.getByRole("link", { name: "Ledger paper 02", exact: true }),
   }).getByRole("list");
@@ -40,7 +41,7 @@ test("论文台账先搜索当前范围的完整结果，再分页展示", async
   })).toBe(true);
 
   await nextPage.click();
-  await expect(rows).toHaveText(["Ledger paper 11", "Ledger paper 12"]);
+  await expect(rows).toHaveText(["Ledger paper 10", "Ledger paper 12"]);
   await search.fill(" ledger PAPER 01 ");
   await expect(rows).toHaveText(["Ledger paper 01"]);
   await expect(pagination).toContainText("1 / 1");
@@ -71,7 +72,7 @@ test("论文台账先搜索当前范围的完整结果，再分页展示", async
   await expect(pagination).toContainText("1 / 7");
   await rows.first().click();
   await expect(page).toHaveURL(/\/publications\/[\w-]+$/);
-  await expect(page.getByRole("heading", { name: "Ledger paper 01" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Ledger paper 11" })).toBeVisible();
 });
 
 test("学生可打开论文登记表单并查看本人第一作者草稿", async ({ context, page }) => {
@@ -119,5 +120,5 @@ test("窄屏的分页控件在容器内采用紧凑页码布局", async ({ conte
 
   await nextPage.click();
   await expect(pagination.getByText("2 / 7", { exact: true })).toBeVisible();
-  await expect(page.getByRole("link", { name: "Ledger paper 11" })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Ledger paper 10" })).toBeVisible();
 });

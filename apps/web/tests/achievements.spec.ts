@@ -24,9 +24,9 @@ test("三类成果台账默认按对应年月倒序，搜索后保留顺序", as
     {
       path: "/books",
       searchLabel: "搜索题名或出版社",
-      query: "Advisor",
-      titles: ["Advisor Monograph", "Advisor Textbook"],
-      filteredTitles: ["Advisor Monograph", "Advisor Textbook"],
+      query: "book",
+      titles: ["Advisor Monograph", "Advisor Methods Book", "Advisor Textbook"],
+      filteredTitles: ["Advisor Methods Book", "Advisor Textbook"],
     },
   ];
   for (const { path, searchLabel, query, titles, filteredTitles } of ledgers) {

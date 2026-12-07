@@ -100,7 +100,7 @@ with meetings["running"](binary, origin):
                 "leaderId": advisor_person["id"],
                 "memberIds": [student_person["id"]] if index == 1 else [],
                 "fundingNumber": f"FUND-{index:02}" if index != 12 else None,
-                "startMonth": "2026-01" if index != 12 else None,
+                "startMonth": {11: "2026-02", 12: None}.get(index, "2026-01"),
             },
             status=201,
         )
@@ -131,6 +131,8 @@ with meetings["running"](binary, origin):
         entry = paper | {"title": f"Ledger paper {index:02}"}
         if index == 2:
             entry["venue"] = {"kind": "journal", "id": full_name_journal["id"]}
+        if index == 11:
+            entry["publicationMonth"] = "2026-02"
         draft = admin.request("POST", "publications", entry, status=201)
         admin.request(
             "POST", f"publications/{draft['id']}/status",
