@@ -25,6 +25,9 @@ export function listStudentCandidates(signal?: AbortSignal) {
   return api.GET("/api/people/student-candidates", { signal });
 }
 
-export function listContributorCandidates(signal?: AbortSignal) {
-  return api.GET("/api/people/contributor-candidates", { signal });
+export function listContributorCandidates(
+  signal?: AbortSignal,
+  query?: operations["listContributorCandidates"]["parameters"]["query"],
+) {
+  return api.GET("/api/people/contributor-candidates", { params: { query }, signal });
 }

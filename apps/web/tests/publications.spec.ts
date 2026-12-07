@@ -79,6 +79,17 @@ test("学生可打开论文登记表单并查看本人第一作者草稿", async
   await page.goto(new URL("/publications", origin).href);
 
   const toolbar = page.getByRole("group", { name: "论文台账操作" });
+  const person = toolbar.getByRole("combobox", { name: "人员", exact: true });
+  await person.click();
+  await expect(page.getByRole("option")).toHaveText([
+    "Roster member 22",
+    "张导师",
+    "测试学生",
+    ...Array.from({ length: 11 }, (_, index) => `在读学生 ${String(index + 1).padStart(2, "0")}`),
+    "毕业学生",
+    "在读学生 12",
+  ]);
+  await person.press("Escape");
   await toolbar.getByRole("combobox", { name: "论文范围" }).click();
   await expect(page.getByRole("option", { name: "已撤下" })).toHaveCount(0);
   await page.getByRole("option", { name: "草稿", exact: true }).click();

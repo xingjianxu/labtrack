@@ -238,6 +238,15 @@ def exercise(binary, db, origin):
         reader.request("GET", "publications?" + invalid, status=422)
 
     query(db, f"UPDATE labtrack.person SET in_group=false WHERE id='{second['id']}'")
+    candidates_path = "people/contributor-candidates"
+    team_candidates_path = candidates_path + "?scope=advisors_and_students"
+    identity["Client"](origin).request("GET", team_candidates_path, status=401)
+    other.request("GET", team_candidates_path, status=403)
+    team_candidates = reader.request("GET", team_candidates_path)
+    assert {candidate["kind"] for candidate in team_candidates} == {"student"}
+    assert any(candidate["id"] == second["id"] and not candidate["inGroup"] for candidate in team_candidates)
+    assert any(candidate["id"] == ext["id"] for candidate in reader.request("GET", candidates_path))
+
     clipped = other.request("GET", path)
     assert clipped["venueDisplay"] == saved["venueDisplay"]
     assert "materials" not in clipped and clipped["projects"] == [] and clipped["actions"] == []

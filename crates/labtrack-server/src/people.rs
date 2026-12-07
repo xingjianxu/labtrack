@@ -231,18 +231,37 @@ struct Contributor {
     affiliation: Option<String>,
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum ContributorScope {
+    AdvisorsAndStudents,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ContributorFilter {
+    name: Option<String>,
+    scope: Option<ContributorScope>,
+}
+
 async fn contributors(
     State(app): State<App>,
     headers: HeaderMap,
-    Search(filter): Search<NameFilter>,
+    Search(filter): Search<ContributorFilter>,
 ) -> ApiResult<Json<Vec<Contributor>>> {
     let mut tx = app.pool.begin().await?;
     Principal::load(&mut tx, &headers).await?.full()?;
+    let advisors_and_students = matches!(filter.scope, Some(ContributorScope::AdvisorsAndStudents));
     let rows = sqlx::query_as(
         "SELECT id,name,kind,in_group,affiliation FROM labtrack.person
-        WHERE ($1::text IS NULL OR strpos(name,$1)>0) ORDER BY name,id",
+        WHERE ($1::text IS NULL OR strpos(name,$1)>0)
+        AND (NOT $2 OR kind IN ('advisor','student'))
+        ORDER BY CASE WHEN $2 THEN kind END,
+                 CASE WHEN $2 AND kind='student' THEN left(enrollment_month,4) END DESC NULLS LAST,
+                 name,id",
     )
     .bind(filter.name)
+    .bind(advisors_and_students)
     .fetch_all(&mut *tx)
     .await?;
     Ok(Json(rows))
