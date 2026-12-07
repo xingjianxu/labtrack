@@ -113,6 +113,8 @@ def register_books(binary, db, origin):
     assert sorted(status for status, _ in results) == [201, 409]
     other = next(result for status, result in results if status == 201)
     assert other["isbn"] is None
+    query(db, f"UPDATE labtrack.book SET isbn=chr(9) || chr(12288) WHERE id='{other['id']}'")
+    assert reader.request("GET", f"books/{other['id']}")["isbn"] is None
     assert next(result for status, result in results if status == 409)["code"] == "BOOK_EXISTS"
     assert secretary.request("GET", "books?kind=monograph") == [summary(other)]
     assert secretary.request("GET", "books?kind=textbook") == [summary(expected)]

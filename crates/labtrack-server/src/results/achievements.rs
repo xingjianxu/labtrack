@@ -1,4 +1,4 @@
-use super::can_manage;
+use super::{books::serialize_isbn, can_manage};
 use crate::{
     api::{ApiError, ApiResult, Params},
     identity::{App, Principal, protected},
@@ -95,6 +95,7 @@ struct AcademicBook {
     title: String,
     publisher: String,
     publication_month: Option<String>,
+    #[serde(serialize_with = "serialize_isbn")]
     isbn: Option<String>,
     #[sqlx(json)]
     authors: Vec<PersonRef>,

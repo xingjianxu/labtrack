@@ -275,6 +275,7 @@ def run():
             },
             status=201,
         )
+        query(db, f"UPDATE labtrack.book SET isbn=chr(9) || chr(12288) WHERE id='{book_text['id']}'")
 
         # Verify student viewing advisor's academic homepage.
         student_view = student.request("GET", f"people/{advisor_person['id']}/achievements")

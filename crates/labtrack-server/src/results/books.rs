@@ -14,7 +14,7 @@ use axum::{
     http::{HeaderMap, StatusCode},
     routing::get,
 };
-use serde::{Deserialize, Serialize};
+use serde::{Deserialize, Serialize, Serializer};
 use serde_json::json;
 use sqlx::{AssertSqlSafe, PgConnection};
 use std::collections::HashSet;
@@ -47,6 +47,7 @@ struct Book {
     title: String,
     publisher: String,
     publication_month: Option<String>,
+    #[serde(serialize_with = "serialize_isbn")]
     isbn: Option<String>,
     #[sqlx(json)]
     authors: Vec<Author>,
@@ -132,6 +133,15 @@ fn parse_isbn(value: Option<&str>) -> ApiResult<Option<&str>> {
     }
     let value = bounded_text(value)?.trim();
     Ok((!value.is_empty()).then_some(value))
+}
+
+pub(super) fn serialize_isbn<S: Serializer>(
+    isbn: &Option<String>,
+    serializer: S,
+) -> Result<S::Ok, S::Error> {
+    isbn.as_deref()
+        .filter(|value| !value.trim().is_empty())
+        .serialize(serializer)
 }
 
 impl<'a> BookInput<'a> {
