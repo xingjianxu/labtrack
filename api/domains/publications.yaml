@@ -3,14 +3,19 @@ publications:
     operationId: listPublications
     summary: 查看论文台账、成员署名成果或可处理的论文
     description: |
-      ledger 返回已录用及已发表论文。按 authorId 筛选任一位次的署名，用于成员成果页。
+      ledger 返回已录用及已发表论文。drafts 限在组第一作者本人及在组成果维护者（导师、秘书、管理员）。
       离组身份仅可读取本人署名的有效成果，即使未传 authorId 也限定本人；指定他人返回 403。
-      drafts 限在组第一作者本人及在组成果维护者（导师、秘书、管理员），withdrawn 仅限在组成果维护者。
-      作者和标题筛选均在当前可见集合内进行。
+      各筛选条件在当前可见集合内同时生效。authorId 默认匹配任一位次，可用 authorMode 限定为第一作者或任一通讯作者。
+      monthFrom 和 monthTo 为含边界的发表年月，可单独使用。填写任一边界时排除无发表年月的记录，开始晚于结束返回 422。
+      venueId 匹配期刊或会议系列的 ID，选择会议系列时涵盖其全部届次。q 按标题进行不区分大小写的子串匹配。
       ledger 按发表年月倒序，缺少年月的记录排在末尾，同月或同为空时依次按标题和记录 ID 排序。
     parameters:
-      - {in: query, name: view, schema: {type: string, enum: [ledger, drafts, withdrawn], default: ledger}}
+      - {in: query, name: view, schema: {type: string, enum: [ledger, drafts], default: ledger}}
       - {in: query, name: authorId, schema: &personId {$ref: '../openapi.yaml#/components/schemas/PersonId'}}
+      - {in: query, name: authorMode, schema: {type: string, enum: [all, first_or_corresponding], default: all}}
+      - {in: query, name: monthFrom, schema: &monthFilter {type: string, pattern: '^[0-9]{4}-(0[1-9]|1[0-2])$'}, example: '2026-01'}
+      - {in: query, name: monthTo, schema: *monthFilter, example: '2026-12'}
+      - {in: query, name: venueId, schema: {type: string, format: uuid}}
       - {in: query, name: q, schema: {type: string, maxLength: 200}}
     responses:
       '200':
@@ -78,7 +83,7 @@ publication:
     description: |
       列表和直链使用相同可见范围；不可见论文统一返回 404。仅返回当前身份可在项目台账读取的资助项目。
       全体业务资料已齐的在组成员（包括非作者）可查看有效论文及全部当前材料。离组成员只读本人署名的有效论文，省略 materials，projects 与 actions 均为空。
-      草稿和撤下论文的材料随论文可见范围裁剪。
+      草稿材料随论文可见范围裁剪。
     responses:
       '200': &detail {$ref: '#/responses/PublicationDetail'}
       '401': *unauthorized
@@ -89,7 +94,7 @@ publication:
     operationId: updatePublication
     summary: 修订论文、署名、载体和当前可见的项目关联
     description: |
-      限在组第一作者学生或在组成果维护者。学生修订后仍须为第一作者。撤下期间须先恢复。
+      限在组第一作者学生或在组成果维护者。学生修订后仍须为第一作者。
       草稿可暂缺载体和年月；有效论文须符合当前状态的完整性要求。署名按数组顺序写入，人员 ID 重复返回 422。
       projectIds 仅替换当前可见项目的关联，保留不可见项目的既有关联。传入不存在或不可见的项目一律返回 422。
       按 version 原子更新作者、载体、关联与论文，过期版本返回 409。
@@ -118,7 +123,7 @@ publication:
   delete:
     operationId: deletePublicationDraft
     summary: 第一作者彻底删除本人未提交的草稿
-    description: 在组第一作者可删除本人草稿，同时解除署名、文件、项目及载体引用。维护权限本身不授予此操作。有效或撤下论文不能彻底删除。
+    description: 在组第一作者可删除本人草稿，同时解除署名、文件、项目及载体引用。维护权限本身不授予此操作。有效论文不能彻底删除。
     parameters:
       - *origin
       - {in: query, name: version, required: true, schema: &revision {$ref: '../openapi.yaml#/components/schemas/Revision'}}
@@ -133,11 +138,10 @@ status:
   parameters: [*publicationId]
   post:
     operationId: changePublicationStatus
-    summary: 提交、正式发表、撤下或恢复论文
+    summary: 提交或正式发表论文
     description: |
       accept 将草稿提交为已录用；publish 将草稿或已录用论文提交为已发表。两者均限在组第一作者学生或在组成果维护者；
       服务端校验已存标题、非空有序署名、有效的期刊或会议届次。publish 还要求已保存发表年月。
-      withdraw 限在组第一作者，已录用及已发表均可撤下。restore 限在组成果维护者，恢复至原状态。
       同事务检查当前版本和状态、记录操作者与状态变化，保留所有署名、载体、材料与资助关系。
       生效状态立即反映到 /api/projects/{projectId} 的 publications 及所有署名人的有效成果。
       科研佐证按已发表状态、目标人员任一署名及发表年月判断资格。
@@ -152,20 +156,17 @@ status:
             required: [version, action]
             properties:
               version: *revision
-              action: {type: string, enum: [accept, publish, withdraw, restore]}
+              action: {type: string, enum: [accept, publish]}
           examples:
             submitAccepted: {value: {version: 2, action: accept}}
             submitPublished: {value: {version: 2, action: publish}}
             promote: {value: {version: 3, action: publish}}
-            withdraw: {value: {version: 4, action: withdraw}}
-            restore: {value: {version: 5, action: restore}}
     responses:
       '200':
-        description: 当前身份仍可见时返回操作后的完整视图。
+        description: 操作后的完整视图。
         content:
           application/json:
             schema: {$ref: '#/schemas/PublicationDetail'}
-      '204': {description: 第一作者已撤下论文并失去查看权限，客户端从列表移除该论文。}
       '401': *unauthorized
       '403': *forbidden
       '404': *missing
@@ -228,7 +229,7 @@ schemas:
     properties: &summaryFields
       id: *id
       title: *title
-      status: {type: string, enum: [draft, accepted, published, withdrawn]}
+      status: {type: string, enum: [draft, accepted, published]}
       publicationMonth: *month
       venueLabel:
         description: 期刊或会议系列的简称，缺少简称时为全称，未选载体时为 null。
@@ -274,7 +275,7 @@ schemas:
       actions:
         type: array
         uniqueItems: true
-        items: {type: string, enum: [edit, accept, publish, withdraw, restore, deleteDraft, manageMaterials]}
+        items: {type: string, enum: [edit, accept, publish, deleteDraft, manageMaterials]}
 responses:
   PublicationDetail:
     description: 当前身份可见的论文、关联与可执行操作。
@@ -301,7 +302,7 @@ responses:
           projects: [{id: fd2b03d8-00da-4bfb-af2b-f4052fa1ff06, title: 中文科研文献检索}]
           materials: []
           version: 3
-          actions: [edit, publish, withdraw, manageMaterials]
+          actions: [edit, publish, manageMaterials]
   PublicationConflict:
     description: 当前版本已经变化，或当前状态不接受该操作。
     content:

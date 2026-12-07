@@ -6,6 +6,7 @@ use crate::{
     api::{ApiError, ApiResult, Params, Search},
     files::Metadata,
     identity::{App, Principal, protected},
+    people::month,
 };
 use axum::{
     Json, Router,
@@ -68,11 +69,33 @@ const SUMMARY: &str = "p.id,p.title,p.status,p.publication_month,
     LEFT JOIN labtrack.conference_edition e ON e.id=p.edition_id
     LEFT JOIN labtrack.venue v ON v.id=coalesce(p.journal_id,e.conference_id)";
 
+#[derive(Default, Deserialize)]
+#[serde(rename_all = "snake_case")]
+enum AuthorMode {
+    #[default]
+    All,
+    FirstOrCorresponding,
+}
+
+#[derive(Default, Deserialize, PartialEq)]
+#[serde(rename_all = "lowercase")]
+enum View {
+    #[default]
+    Ledger,
+    Drafts,
+}
+
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Filters {
-    view: Option<String>,
+    #[serde(default)]
+    view: View,
     author_id: Option<Uuid>,
+    #[serde(default)]
+    author_mode: AuthorMode,
+    month_from: Option<String>,
+    month_to: Option<String>,
+    venue_id: Option<Uuid>,
     q: Option<String>,
 }
 
@@ -83,45 +106,58 @@ async fn list(
 ) -> ApiResult<Json<Vec<Summary>>> {
     let mut tx = app.pool.begin().await?;
     let actor = Principal::load(&mut tx, &headers).await?;
-    let view = filters.view.as_deref().unwrap_or("ledger");
-    let manager = can_manage(&actor);
+    let drafts = filters.view == View::Drafts;
     let me = actor.effective.person_id;
     let mut author = filters.author_id;
     if actor.access() == "departed_read_only" {
-        if view != "ledger" || author.is_some_and(|id| id != me) {
+        if drafts || author.is_some_and(|id| id != me) {
             return Err(ApiError::forbidden());
         }
         author = Some(me);
     } else {
         actor.full()?;
     }
-    let predicate = match view {
-        "ledger" => "p.status IN ('accepted','published')",
-        "drafts" if manager => "p.status='draft'",
-        "drafts" => {
-            "p.status='draft' AND EXISTS(SELECT FROM labtrack.publication_author a WHERE a.publication_id=p.id AND a.person_id=$3 AND a.position=1)"
-        }
-        "withdrawn" if manager => "p.status='withdrawn'",
-        "withdrawn" => return Err(ApiError::forbidden()),
-        _ => return Err(ApiError::invalid()),
-    };
-    let order_by = if view == "ledger" {
-        "p.publication_month DESC NULLS LAST, p.title, p.id"
+    let month_from = filters.month_from.as_deref().map(month).transpose()?;
+    let month_to = filters.month_to.as_deref().map(month).transpose()?;
+    if month_from.zip(month_to).is_some_and(|(from, to)| from > to) {
+        return Err(ApiError::invalid());
+    }
+    let (predicate, order_by) = if drafts {
+        ("p.status='draft'", "p.title, p.id")
     } else {
-        "p.title, p.id"
+        (
+            "p.status IN ('accepted','published')",
+            "p.publication_month DESC NULLS LAST, p.title, p.id",
+        )
     };
+    let own_drafts = (drafts && !can_manage(&actor)).then_some(me);
     let statement = format!(
         "SELECT {SUMMARY} WHERE {predicate} AND strpos(lower(p.title),lower($1))>0
-         AND ($2::uuid IS NULL OR EXISTS(SELECT FROM labtrack.publication_author a WHERE a.publication_id=p.id AND a.person_id=$2))
+         AND ($2::uuid IS NULL OR EXISTS(
+             SELECT FROM labtrack.publication_author a WHERE a.publication_id=p.id AND a.person_id=$2
+             AND (NOT $3 OR a.position=1 OR a.corresponding)
+         ))
+         AND ($4::uuid IS NULL OR EXISTS(
+             SELECT FROM labtrack.publication_author a WHERE a.publication_id=p.id AND a.person_id=$4 AND a.position=1
+         ))
+         AND ($5::text IS NULL OR p.publication_month >= $5)
+         AND ($6::text IS NULL OR p.publication_month <= $6)
+         AND ($7::uuid IS NULL OR v.id=$7)
          ORDER BY {order_by}"
     );
-    let mut query = sqlx::query_as(AssertSqlSafe(statement))
+    let result = sqlx::query_as(AssertSqlSafe(statement))
         .bind(bounded_text(filters.q.as_deref().unwrap_or(""))?)
-        .bind(author);
-    if view == "drafts" && !manager {
-        query = query.bind(me);
-    }
-    let result = query.fetch_all(&mut *tx).await?;
+        .bind(author)
+        .bind(matches!(
+            filters.author_mode,
+            AuthorMode::FirstOrCorresponding
+        ))
+        .bind(own_drafts)
+        .bind(month_from)
+        .bind(month_to)
+        .bind(filters.venue_id)
+        .fetch_all(&mut *tx)
+        .await?;
     tx.commit().await?;
     Ok(Json(result))
 }
@@ -129,7 +165,6 @@ async fn list(
 #[derive(sqlx::FromRow)]
 struct Record {
     status: String,
-    withdrawn_from: Option<String>,
     journal_id: Option<Uuid>,
     edition_id: Option<Uuid>,
     publication_month: Option<String>,
@@ -159,7 +194,7 @@ impl Record {
         .fetch_optional(&mut *db)
         .await?
         .ok_or_else(ApiError::missing)?;
-        Ok(sqlx::query_as("SELECT p.status,p.withdrawn_from,p.journal_id,p.edition_id,p.publication_month,
+        Ok(sqlx::query_as("SELECT p.status,p.journal_id,p.edition_id,p.publication_month,
            CASE WHEN lower(btrim(p.language)) IN ('zh', 'en') THEN lower(btrim(p.language)) END AS language,
            nullif(btrim(p.volume),'') AS volume,
            nullif(btrim(p.issue),'') AS issue,
@@ -178,14 +213,14 @@ impl Record {
         actor.access() == "full"
             && match self.status.as_str() {
                 "draft" => self.first_author == actor.effective.person_id || can_manage(actor),
-                "withdrawn" => can_manage(actor),
-                _ => true,
+                "accepted" | "published" => true,
+                _ => false,
             }
     }
 
     fn editable(&self, actor: &Principal) -> bool {
         actor.access() == "full"
-            && self.status != "withdrawn"
+            && matches!(self.status.as_str(), "draft" | "accepted" | "published")
             && (can_manage(actor)
                 || (actor.effective.kind == "student"
                     && actor.effective.person_id == self.first_author))
@@ -205,16 +240,8 @@ impl Record {
                 actions.push("publish");
             }
         }
-        if self.status == "withdrawn" && can_manage(actor) {
-            actions.push("restore");
-        }
-        if self.first_author == actor.effective.person_id {
-            if self.status == "draft" {
-                actions.push("deleteDraft");
-            }
-            if matches!(self.status.as_str(), "accepted" | "published") {
-                actions.push("withdraw");
-            }
+        if self.first_author == actor.effective.person_id && self.status == "draft" {
+            actions.push("deleteDraft");
         }
         actions
     }

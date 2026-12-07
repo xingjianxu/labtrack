@@ -674,7 +674,7 @@ export interface paths {
         /**
          * 查看指定人员的公开学术成果主页
          * @description 面向全体已完成登录认证并具备常规或离组只读访问资格的用户公开，返回指定人员的公开身份概要及其名下有效论文（已录用、已发表）、主持或参与的项目以及参与署名的著作。
-         *     不返回私密档案字段、离组说明、草稿或已撤下论文，也不返回项目或成果归档材料。
+         *     不返回私密档案字段、离组说明、草稿论文，也不返回项目或成果归档材料。
          *     各条目的 `canViewDetail` 按当前有效访问身份计算，前端据此决定是否提供详情页链接。
          *     论文、项目、著作分别按发表年月、立项年月、出版年月倒序。缺少年月的记录排在各列表末尾，同月或同为空时依次按标题和记录 ID 排序。
          *     未登录返回 401，未改初始密码或待补齐学生资料返回 403，人员不存在返回 404。
@@ -970,7 +970,7 @@ export interface paths {
         };
         /**
          * 按当前会话和业务归属下载文件
-         * @description 每次读取均检查有效身份和当前可读引用。上传者、文件 ID 或曾经有效的链接本身不授予读取权限。 任务文件须有当前附件引用或仍被现行日志、保留快照引用，而且有效身份有当前任务访问权。 著作材料下载限当前在组且具备完整业务访问权限的有效身份，并核对当前材料引用。 论文文件只允许按当前引用读取。有效论文的全部材料可由业务资料已齐的在组成员下载。离组后包括本人署名论文在内的材料直链均返回 404。 草稿限在组第一作者及成果维护者，撤下后仅在组成果维护者可读。旧引用或不可见论文返回 404。 生成客户端用 `parseAs: 'blob'` 或 `parseAs: 'arrayBuffer'` 读取响应字节。
+         * @description 每次读取均检查有效身份和当前可读引用。上传者、文件 ID 或曾经有效的链接本身不授予读取权限。 任务文件须有当前附件引用或仍被现行日志、保留快照引用，而且有效身份有当前任务访问权。 著作材料下载限当前在组且具备完整业务访问权限的有效身份，并核对当前材料引用。 论文文件只允许按当前引用读取。有效论文的全部材料可由业务资料已齐的在组成员下载。离组后包括本人署名论文在内的材料直链均返回 404。 草稿限在组第一作者及成果维护者。旧引用或不可见论文返回 404。 生成客户端用 `parseAs: 'blob'` 或 `parseAs: 'arrayBuffer'` 读取响应字节。
          */
         get: operations["downloadFile"];
         put?: never;
@@ -1001,7 +1001,7 @@ export interface paths {
          * 向有写权限的业务记录添加一个文件引用
          * @description 使用登记的归属和用途检查当前权限及上传策略，在提交前复核。各业务域通过对应的归属适配器管理自己的引用。
          *     任务记录的 domain 为 task，ownerId 为任务 ID。student_material 仅由进行中的当前执行学生上传； advisor_reference 由在组导师在任意任务状态上传。 实际任务附件变更递增任务版本、记录时间线和通知，任务状态与完成时间保持原值。
-         *     论文使用 publication 域，ownerId 为论文 ID。每种材料保留一份当前 PDF；占用的用途返回 409 FILE_REFERENCE_CONFLICT。 在组第一作者学生或在组导师、秘书、管理员可对草稿、已录用或已发表论文上传、更换与移除材料；撤下后只可读取或恢复。 上传、替换与解除引用均在提交时复核状态、角色及当前引用。
+         *     论文使用 publication 域，ownerId 为论文 ID。每种材料保留一份当前 PDF；占用的用途返回 409 FILE_REFERENCE_CONFLICT。 在组第一作者学生或在组导师、秘书、管理员可对草稿、已录用或已发表论文上传、更换与移除材料。 上传、替换与解除引用均在提交时复核状态、角色及当前引用。
          *     通过生成客户端上传时，传入 `body: file`、`headers: {'Content-Type': file.type}` 和本次请求的 `bodySerializer: () => file`，直接发送原始字节。
          */
         post: operations["uploadAttachment"];
@@ -1446,10 +1446,11 @@ export interface paths {
         };
         /**
          * 查看论文台账、成员署名成果或可处理的论文
-         * @description ledger 返回已录用及已发表论文。按 authorId 筛选任一位次的署名，用于成员成果页。
+         * @description ledger 返回已录用及已发表论文。drafts 限在组第一作者本人及在组成果维护者（导师、秘书、管理员）。
          *     离组身份仅可读取本人署名的有效成果，即使未传 authorId 也限定本人；指定他人返回 403。
-         *     drafts 限在组第一作者本人及在组成果维护者（导师、秘书、管理员），withdrawn 仅限在组成果维护者。
-         *     作者和标题筛选均在当前可见集合内进行。
+         *     各筛选条件在当前可见集合内同时生效。authorId 默认匹配任一位次，可用 authorMode 限定为第一作者或任一通讯作者。
+         *     monthFrom 和 monthTo 为含边界的发表年月，可单独使用。填写任一边界时排除无发表年月的记录，开始晚于结束返回 422。
+         *     venueId 匹配期刊或会议系列的 ID，选择会议系列时涵盖其全部届次。q 按标题进行不区分大小写的子串匹配。
          *     ledger 按发表年月倒序，缺少年月的记录排在末尾，同月或同为空时依次按标题和记录 ID 排序。
          */
         get: operations["listPublications"];
@@ -1481,12 +1482,12 @@ export interface paths {
          * 按当前资格查看论文、署名、资助项目与材料
          * @description 列表和直链使用相同可见范围；不可见论文统一返回 404。仅返回当前身份可在项目台账读取的资助项目。
          *     全体业务资料已齐的在组成员（包括非作者）可查看有效论文及全部当前材料。离组成员只读本人署名的有效论文，省略 materials，projects 与 actions 均为空。
-         *     草稿和撤下论文的材料随论文可见范围裁剪。
+         *     草稿材料随论文可见范围裁剪。
          */
         get: operations["getPublication"];
         /**
          * 修订论文、署名、载体和当前可见的项目关联
-         * @description 限在组第一作者学生或在组成果维护者。学生修订后仍须为第一作者。撤下期间须先恢复。
+         * @description 限在组第一作者学生或在组成果维护者。学生修订后仍须为第一作者。
          *     草稿可暂缺载体和年月；有效论文须符合当前状态的完整性要求。署名按数组顺序写入，人员 ID 重复返回 422。
          *     projectIds 仅替换当前可见项目的关联，保留不可见项目的既有关联。传入不存在或不可见的项目一律返回 422。
          *     按 version 原子更新作者、载体、关联与论文，过期版本返回 409。
@@ -1495,7 +1496,7 @@ export interface paths {
         post?: never;
         /**
          * 第一作者彻底删除本人未提交的草稿
-         * @description 在组第一作者可删除本人草稿，同时解除署名、文件、项目及载体引用。维护权限本身不授予此操作。有效或撤下论文不能彻底删除。
+         * @description 在组第一作者可删除本人草稿，同时解除署名、文件、项目及载体引用。维护权限本身不授予此操作。有效论文不能彻底删除。
          */
         delete: operations["deletePublicationDraft"];
         options?: never;
@@ -1515,10 +1516,9 @@ export interface paths {
         get?: never;
         put?: never;
         /**
-         * 提交、正式发表、撤下或恢复论文
+         * 提交或正式发表论文
          * @description accept 将草稿提交为已录用；publish 将草稿或已录用论文提交为已发表。两者均限在组第一作者学生或在组成果维护者；
          *     服务端校验已存标题、非空有序署名、有效的期刊或会议届次。publish 还要求已保存发表年月。
-         *     withdraw 限在组第一作者，已录用及已发表均可撤下。restore 限在组成果维护者，恢复至原状态。
          *     同事务检查当前版本和状态、记录操作者与状态变化，保留所有署名、载体、材料与资助关系。
          *     生效状态立即反映到 /api/projects/{projectId} 的 publications 及所有署名人的有效成果。
          *     科研佐证按已发表状态、目标人员任一署名及发表年月判断资格。
@@ -2141,7 +2141,7 @@ export interface paths {
          * 查询当前身份获准访问的持久作业
          * @description evidence 作业绑定发起时的有效账号与目标人员。每次查询与下载都要求同一有效账号且仍有当前目标办理权。
          *     秘书撤权或离组后不能凭原链接取回代办结果。被代办者及其他管理员也不能凭作业 ID 领取他人发起的作业。
-         *     生成前身份失效或所选成果、材料变化时以失败结束；成功产物保留至到期，后续成果撤下按产物原有效期处理。
+         *     生成前身份失效或所选成果、材料变化时以失败结束；成功产物保留至到期，后续成果变更时产物仍按原有效期处理。
          *     持久状态由 queued 进入 running，再进入 succeeded 或 failed；服务重启可回收过期租约重新领取，attempts 累计实际领取次数。
          *     backup、restore 属于整个实例，具有完整权限的在组管理员均可查询，其他有效身份查询这两类作业返回 404。
          *     维护期间返回 503 RESTORE_MAINTENANCE；恢复后按原作业 ID 查询，已作废的会话须重新登录。
@@ -3038,7 +3038,7 @@ export interface components {
             id: string;
             title: string;
             /** @enum {string} */
-            status: "draft" | "accepted" | "published" | "withdrawn";
+            status: "draft" | "accepted" | "published";
             publicationMonth: components["schemas"]["Month"] | null;
             /** @description 期刊或会议系列的简称，缺少简称时为全称，未选载体时为 null。 */
             venueLabel: string | null;
@@ -3075,7 +3075,7 @@ export interface components {
             id: string;
             title: string;
             /** @enum {string} */
-            status: "draft" | "accepted" | "published" | "withdrawn";
+            status: "draft" | "accepted" | "published";
             publicationMonth: components["schemas"]["Month"] | null;
             /** @description 期刊或会议系列的简称，缺少简称时为全称，未选载体时为 null。 */
             venueLabel: string | null;
@@ -3102,7 +3102,7 @@ export interface components {
             /** @description 具备附件下载权的详情返回全部当前材料，离组身份省略此字段。 */
             materials?: components["schemas"]["FileMetadata"][];
             version: components["schemas"]["Revision"];
-            actions: ("edit" | "accept" | "publish" | "withdraw" | "restore" | "deleteDraft" | "manageMaterials")[];
+            actions: ("edit" | "accept" | "publish" | "deleteDraft" | "manageMaterials")[];
         };
         PublicationUpdate: {
             title: string;
@@ -4036,7 +4036,6 @@ export interface components {
                  *       "actions": [
                  *         "edit",
                  *         "publish",
-                 *         "withdraw",
                  *         "manageMaterials"
                  *       ]
                  *     }
@@ -4114,7 +4113,7 @@ export interface components {
                 "application/json": components["schemas"]["ApiError"];
             };
         };
-        /** @description 草稿、已录用、已发表及撤下论文对期刊或届次的引用均阻止删除，删除会议系列时检查其全部届次。版本变化也返回冲突。 */
+        /** @description 草稿、已录用及已发表论文对期刊或届次的引用均阻止删除，删除会议系列时检查其全部届次。版本变化也返回冲突。 */
         DeleteConflict: {
             headers: {
                 [name: string]: unknown;
@@ -7783,8 +7782,14 @@ export interface operations {
     listPublications: {
         parameters: {
             query?: {
-                view?: "ledger" | "drafts" | "withdrawn";
+                view?: "ledger" | "drafts";
                 authorId?: components["schemas"]["PersonId"];
+                authorMode?: "all" | "first_or_corresponding";
+                /** @example 2026-01 */
+                monthFrom?: string;
+                /** @example 2026-12 */
+                monthTo?: string;
+                venueId?: string;
                 q?: string;
             };
             header?: never;
@@ -8012,12 +8017,12 @@ export interface operations {
                 "application/json": {
                     version: components["schemas"]["Revision"];
                     /** @enum {string} */
-                    action: "accept" | "publish" | "withdraw" | "restore";
+                    action: "accept" | "publish";
                 };
             };
         };
         responses: {
-            /** @description 当前身份仍可见时返回操作后的完整视图。 */
+            /** @description 操作后的完整视图。 */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -8025,13 +8030,6 @@ export interface operations {
                 content: {
                     "application/json": components["schemas"]["PublicationDetail"];
                 };
-            };
-            /** @description 第一作者已撤下论文并失去查看权限，客户端从列表移除该论文。 */
-            204: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content?: never;
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
@@ -9402,7 +9400,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
-            /** @description 目标无此档案，或条目不属于该目标、章节或期间（含被撤下论文）。 */
+            /** @description 目标无此档案，或条目不属于该目标、章节或期间。 */
             404: {
                 headers: {
                     [name: string]: unknown;

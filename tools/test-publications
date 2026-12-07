@@ -5,6 +5,7 @@ from concurrent.futures import ThreadPoolExecutor
 import json
 import os
 from pathlib import Path
+from urllib.parse import urlencode
 import runpy
 import sys
 
@@ -102,7 +103,6 @@ def exercise(binary, db, origin):
     assert other.request("GET", path)["projects"] == [{"id": secret["id"], "title": "其他项目"}]
     assert reader.request("GET", path)["projects"] == []
     other.request("PUT", path, draft | {"version": 3}, status=403)
-    change(other, "withdraw", 3, 403)
     change(first, "publish", 3, 422)
     saved = first.request(
         "PUT",
@@ -126,6 +126,11 @@ def exercise(binary, db, origin):
     assert [(a["personId"], a["corresponding"]) for a in published["authors"]] == [
         (a["personId"], a["corresponding"]) for a in draft["authors"]
     ]
+    matching = reader.request(
+        "GET", f"publications?authorId={second['id']}&authorMode=first_or_corresponding"
+        f"&monthFrom=2026-11&monthTo=2026-11&venueId={conference['id']}"
+    )
+    assert [paper["id"] for paper in matching] == [pid]
     route = "/api/file-owners/publication/" + pid + "/full_text/files"
 
     def upload(client, method, suffix, status, data):
@@ -153,22 +158,15 @@ def exercise(binary, db, origin):
     assert len(published["materials"]) == 5
     for attachment in extra:
         request_file(reader, "GET", attachment, 200)
-    change(first, "withdraw", published["version"], 204)
-    assert query(db, evidence_query) == ""
-    for attachment in extra:
-        request_file(reader, "GET", attachment, 404)
-    assert not first.request("GET", funding)["publications"]
-    assert not other.request("GET", "publications?authorId=" + second["id"])
-    first.request("GET", path, status=404)
-    request_file(other, "GET", url, 404)
-    request_file(secretary, "GET", url, 200)
+    maintained = secretary.request("GET", path)
+    for obsolete in ("withdraw", "restore"):
+        change(first, obsolete, published["version"], 422)
+    secretary.request("GET", "publications?view=withdrawn", status=422)
+    assert secretary.request("GET", path) == maintained
+    assert len(maintained["projects"]) == 2
+    assert first.request("GET", funding)["publications"][0]["status"] == "published"
     admin.request("DELETE", f"venues/{conference['id']}/editions/{edition['id']}?version=1", status=409)
     admin.request("DELETE", f"venues/{conference['id']}?version=1", status=409)
-    restored = change(secretary, "restore", published["version"] + 1)
-    assert query(db, evidence_query).splitlines() == [a["personId"] for a in draft["authors"]]
-    assert restored["status"] == "published" and len(restored["projects"]) == 2
-    request_file(reader, "GET", url, 200)
-    assert first.request("GET", funding)["publications"][0]["status"] == "published"
     another = first.request(
         "POST",
         "publications",
@@ -184,7 +182,6 @@ def exercise(binary, db, origin):
         == "published"
     )
     first.request("DELETE", another_path + "?version=2", status=409)
-    first.request("POST", another_path + "/status", {"version": 2, "action": "withdraw"}, status=204)
     admin.request("DELETE", f"venues/{journal['id']}?version=1", status=409)
     temp = first.request("POST", "publications", draft, status=201)
     temp_path = "publications/" + temp["id"]
@@ -205,8 +202,6 @@ def exercise(binary, db, origin):
 
     with ThreadPoolExecutor(max_workers=2) as executor:
         assert sorted(executor.map(submit, [first, secretary])) == [200, 409]
-    first.request("POST", state, {"version": 2, "action": "withdraw"}, status=204)
-    assert secretary.request("POST", state, {"version": 3, "action": "restore"})["status"] == "accepted"
     assert (
         query(
             db,
@@ -214,13 +209,48 @@ def exercise(binary, db, origin):
         )
         == "3"
     )
+    later_edition = admin.request(
+        "POST", f"venues/{conference['id']}/editions", {"name": "次届", "year": 2027}, status=201
+    )
+    coauthor_only = first.request(
+        "POST", "publications",
+        draft | {"title": "次届会议论文", "venue": {"kind": "edition", "id": later_edition["id"]},
+                 "publicationMonth": "2027-01", "authors": [author(first_person, False), author(second, False)]},
+        status=201,
+    )
+    coauthor_id = coauthor_only["id"]
+    first.request("POST", f"publications/{coauthor_id}/status", {"version": 1, "action": "publish"})
+
+    def listed_ids(**filters):
+        return [row["id"] for row in reader.request("GET", "publications?" + urlencode(filters))]
+
+    conference_papers = f"publications?venueId={conference['id']}"
+    assert listed_ids(venueId=conference["id"]) == [coauthor_id, pid, concurrent["id"]]
+    assert listed_ids(venueId=conference["id"], monthFrom="2026-11") == [coauthor_id, pid]
+    assert listed_ids(venueId=conference["id"], monthTo="2026-11") == [pid]
+    assert listed_ids(venueId=journal["id"]) == [another["id"]]
+    author_query = {"authorId": second["id"], "venueId": conference["id"], "monthFrom": "2026-11"}
+    assert listed_ids(**author_query, authorMode="all") == [coauthor_id, pid]
+    assert listed_ids(**author_query, authorMode="first_or_corresponding") == [pid]
+    assert listed_ids(authorId=first_person["id"], authorMode="first_or_corresponding",
+                      venueId=conference["id"], monthFrom="2026-11", q="次届") == [coauthor_id]
+    for invalid in ("monthFrom=2026-13", "monthFrom=2027-01&monthTo=2026-11", "authorMode=corresponding"):
+        reader.request("GET", "publications?" + invalid, status=422)
+
     query(db, f"UPDATE labtrack.person SET in_group=false WHERE id='{second['id']}'")
     clipped = other.request("GET", path)
     assert clipped["venueDisplay"] == saved["venueDisplay"]
     assert "materials" not in clipped and clipped["projects"] == [] and clipped["actions"] == []
     other.request("GET", "publications?authorId=" + first_person["id"], status=403)
     request_file(other, "GET", url, 404)
-    return secretary, path, restored
+    other.request("GET", "publications?view=drafts", status=403)
+    assert [row["id"] for row in other.request(
+        "GET", conference_papers + "&monthFrom=2026-11"
+    )] == [coauthor_id, pid]
+    assert [row["id"] for row in other.request(
+        "GET", conference_papers + "&monthFrom=2026-11&authorMode=first_or_corresponding"
+    )] == [pid]
+    return secretary, path, maintained
 
 
 if __name__ == "__main__":
