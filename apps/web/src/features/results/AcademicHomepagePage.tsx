@@ -33,7 +33,7 @@ const paperScopeOptions = [
 
 const projectScopeOptions = [
   { value: "leader", label: "主持" },
-  { value: "all", label: "所有参与" },
+  { value: "all", label: "所有" },
 ];
 
 type AcademicPaper = PersonAchievements["publications"][number];
@@ -247,12 +247,7 @@ export function AcademicHomepagePage({ personId }: { personId: string }) {
                             <span>{project.title}</span>
                           )}
                           {project.fundingNumber && `（${project.fundingNumber}）`}
-                          {", "}
-                          {project.leader.id === person.id ? (
-                            <Text>{project.leader.name}</Text>
-                          ) : (
-                            <Link href={`/people/${project.leader.id}/achievements`}>{project.leader.name}</Link>
-                          )}
+                          {project.isLeader ? ", 主持" : ", 参与"}
                           {project.startMonth && (
                             <>
                               {", "}

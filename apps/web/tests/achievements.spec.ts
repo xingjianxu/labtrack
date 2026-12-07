@@ -98,13 +98,12 @@ test("登录成员可访问他人个人学术成果主页，通过 RadioGroup �
   // Projects: default is 主持 (2 led projects; excludes participated project).
   const projectGroup = page.getByRole("radiogroup", { name: "项目范围" });
   const projectLeader = projectGroup.getByRole("radio", { name: "主持" });
-  const projectAll = projectGroup.getByRole("radio", { name: "所有参与" });
+  const projectAll = projectGroup.getByRole("radio", { name: "所有", exact: true });
   const projectItems = projectList.locator("> li.mt-native-list-item");
-  const sharedProject = "国家自然科学基金, Advisor Led Shared Project（NSFC-001）, 张导师, 2025年1月, 在研";
-  const privateProject = "Advisor Led Private Project, 张导师, 已结题";
+  const sharedProject = "国家自然科学基金, Advisor Led Shared Project（NSFC-001）, 主持, 2025年1月, 在研";
+  const privateProject = "Advisor Led Private Project, 主持, 已结题";
   await expect(projectLeader).toHaveAttribute("aria-checked", "true");
   await expect.poll(() => projectItems.allTextContents()).toEqual([sharedProject, privateProject]);
-  await expect(projectItems.first().getByText("张导师", { exact: true })).toHaveCSS("font-weight", "400");
   await expect(projectItems.nth(1)).toHaveCSS("border-top-width", "0px");
   // Shared led project is a link for this student; private led project is plain text (no broken link).
   await expect(projectList.getByRole("link", { name: "Advisor Led Shared Project", exact: true })).toBeVisible();
@@ -112,16 +111,14 @@ test("登录成员可访问他人个人学术成果主页，通过 RadioGroup �
   await expect(projectList.getByRole("link", { name: "Advisor Led Private Project", exact: true })).toHaveCount(0);
   await expect(projectList.getByText("Advisor Participated Project")).toHaveCount(0);
 
-  // Switch projects to 所有参与 -> shows 3 projects (2 led + 1 participated).
+  // Switch projects to 所有 -> shows the profile owner's role in all 3 projects.
   await projectAll.click();
   await expect(projectAll).toHaveAttribute("aria-checked", "true");
   await expect.poll(() => projectItems.allTextContents()).toEqual([
     sharedProject,
-    "省基金, Advisor Participated Project（PROV-003）, 李导师, 2024年6月, 在研",
+    "省基金, Advisor Participated Project（PROV-003）, 参与, 2024年6月, 在研",
     privateProject,
   ]);
-  await expect(projectItems.nth(1).getByRole("link", { name: "李导师", exact: true })).toBeVisible();
-  await expect(projectItems.nth(1).getByRole("link", { name: "李导师", exact: true })).toHaveCSS("font-weight", "400");
   await expect(projectList.getByText("Advisor Participated Project", { exact: true })).toBeVisible();
   await expect(projectList.getByRole("link", { name: "Advisor Participated Project", exact: true })).toHaveCount(0);
 
@@ -155,7 +152,8 @@ test("登录成员可访问他人个人学术成果主页，通过 RadioGroup �
     "true",
   );
   await expect(page.getByText("暂无主持项目", { exact: true })).toBeVisible();
-  await page.getByRole("radiogroup", { name: "项目范围" }).getByRole("radio", { name: "所有参与" }).click();
+  await projectAll.click();
+  await expect(projectItems).toHaveText(["国家自然科学基金, Advisor Led Shared Project（NSFC-001）, 参与, 2025年1月, 在研"]);
   await expect(projectList.getByRole("link", { name: "Advisor Led Shared Project", exact: true })).toBeVisible();
 
   const actions = page.locator(".mt-page-layout-actions");
