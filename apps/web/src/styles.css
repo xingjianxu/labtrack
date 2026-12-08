@@ -45,6 +45,12 @@ body,
   justify-content: space-between;
 }
 
+.lt-student-name {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+}
+
 .lt-person-profile-fields {
   display: grid;
   grid-template-columns: max-content minmax(0, 1fr);

@@ -2,7 +2,7 @@ people:
   get:
     operationId: listPeople
     summary: 在组成员查询名册，管理员可按稳定 ID 选人开户
-    description: 含在组、离组及外部档案。同名者按独立档案返回，筛选条件取交集。各项与详情使用相同的权限裁剪；管理员可读取开户状态、账号 ID 和兼任角色。
+    description: 含在组、离组及外部档案。同名者按独立档案返回，筛选条件取交集。各项与详情使用相同的权限裁剪。有已关联肖像时返回其文件 ID；管理员可读取开户状态、账号 ID 和兼任角色。
     parameters:
       - {in: query, name: name, description: 按姓名子串筛选。, schema: {type: string}}
       - {in: query, name: kind, schema: {$ref: '#/schemas/Kind'}}
@@ -322,7 +322,7 @@ schemas:
       portraitFileId:
         type: string
         format: uuid
-        description: 档案详情中的受保护肖像文件。可通过文件下载接口读取。
+        description: 名册及档案中的已关联肖像文件。具有完整业务权限且有肖像时返回，下载仍通过受保护文件接口校验。
       degree: {oneOf: [{$ref: '#/schemas/Degree'}, {type: 'null'}]}
       enrollmentMonth: {oneOf: [{$ref: '#/schemas/Month'}, {type: 'null'}]}
       departure:

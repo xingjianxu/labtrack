@@ -20,6 +20,7 @@ import {
 } from "../../lib/api";
 import { useSession } from "../auth/session";
 import { DEGREES, PersonEditorDialog } from "./PersonEditorDialog";
+import { PersonProfileCard } from "./PersonProfileCard";
 import { listDirections, listPeople, type Direction, type PeopleQuery } from "./queries";
 
 type StudentSelectFilters = Omit<PeopleQuery, "kind" | "name">;
@@ -154,7 +155,14 @@ export function StudentsPage() {
     {
       key: "name",
       title: "姓名",
-      render: (_, person) => <Link href={`/people/${person.id}`}>{person.name}</Link>,
+      render: (_, person) => (
+        <PersonProfileCard
+          person={person}
+          variant="student-roster"
+          advisorName={person.advisorId ? advisorNames.get(person.advisorId) : undefined}
+          directionName={person.directionId ? directionNames.get(person.directionId) : undefined}
+        />
+      ),
     },
     {
       key: "advisor",

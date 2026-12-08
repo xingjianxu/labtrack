@@ -24,6 +24,7 @@ with meetings["running"](binary, origin):
         "people",
         {
             "name": "测试学生",
+            "nameEn": "Student Test",
             "kind": "student",
             "advisorId": advisor_person["id"],
             "directionId": direction["id"],
