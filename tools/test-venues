@@ -127,7 +127,7 @@ def exercise(binary, db, origin):
         assert sorted(pool.map(add_duplicate, (admin, advisor))) == [201, 409]
 
     student.request("PATCH", hall, {"name": "学生尝试修改", "version": conference["version"]}, status=403)
-    advisor.request("PATCH", hall, {"name": "自然语言技术会议", "version": conference["version"]})
+    renamed = advisor.request("PATCH", hall, {"name": "自然语言技术会议", "version": conference["version"]})
     advisor.request(
         "PATCH", hall, {"name": "陈旧修改", "version": conference["version"]},
         status=409, code="STALE_VERSION",
@@ -137,6 +137,70 @@ def exercise(binary, db, origin):
         {"name": "大会", "year": 2027, "version": second["version"]},
     )
     assert updated["id"] == second["id"] and updated["conferenceId"] == conference["id"]
+    conference_fields = {"abbreviation": "  NLTC  ", "conferenceLevel": "ccf_b"}
+    conference_edit = {"name": renamed["name"], "version": renamed["version"]}
+    student.request("PATCH", hall, conference_edit | conference_fields, status=403)
+    advisor.request(
+        "PATCH", journal_url, {"name": journal["name"], "version": journal["version"], "conferenceLevel": None},
+        status=422,
+    )
+    advisor.request("PATCH", hall, conference_edit | {"publisher": "期刊出版社"}, status=422)
+    conference = advisor.request("PATCH", hall, conference_edit | conference_fields)
+    detail = student.request("GET", hall)
+    assert detail["abbreviation"] == "NLTC" and detail["conferenceLevel"] == "ccf_b"
+    advisor.request("PATCH", hall, conference_edit | {"conferenceLevel": "other"}, status=409, code="STALE_VERSION")
+    conference_edit["version"] = conference["version"]
+    advisor.request("PATCH", hall, conference_edit | {"conferenceLevel": "CCF-A"}, status=422)
+    conference = advisor.request("PATCH", hall, conference_edit)
+    detail = student.request("GET", hall)
+    assert detail["abbreviation"] == "NLTC" and detail["conferenceLevel"] == "ccf_b"
+    assert student.request("GET", conference_summary)[0]["conferenceLevel"] == "ccf_b"
+    advisor.request("PATCH", hall, conference_edit | {
+        "version": conference["version"], "abbreviation": " ", "conferenceLevel": None,
+    })
+    detail = student.request("GET", hall)
+    assert detail["abbreviation"] is None and detail["conferenceLevel"] is None
+
+    details = {
+        "sessionNumber": 32, "country": "日本", "hostCity": "  东京  ", "publisher": "会议出版社",
+        "isbn": "978-1-2345-6789-0", "issn": "1234-567X",
+        "startedAt": "2027-04-10T09:30:15.123456+09:00", "endedAt": "2027-04-12T16:00:00+09:00",
+    }
+    edition_url = f"{hall}/editions/{updated['id']}"
+    edition_edit = {"name": updated["name"], "year": updated["year"], "version": updated["version"]}
+    student.request("PATCH", edition_url, edition_edit | details, status=403)
+    updated = secretary.request("PATCH", edition_url, edition_edit | details)
+    expected_details = details | {
+        "hostCity": "东京", "startedAt": "2027-04-10T00:30:15.123456Z", "endedAt": "2027-04-12T07:00:00Z",
+    }
+    assert all(updated[key] == value for key, value in expected_details.items())
+    advisor.request("PATCH", edition_url, edition_edit | {"hostCity": None}, status=409, code="STALE_VERSION")
+    edition_edit["version"] = updated["version"]
+    for invalid in [
+        {"sessionNumber": 0}, {"sessionNumber": 2147483648},
+        {"endedAt": "2027-04-09T00:00:00Z"}, {"startedAt": "2027-04-13T00:00:00Z"},
+        {"startedAt": "2016-12-31T23:59:60Z"},
+        {"startedAt": "0001-01-01T00:00:00+01:00"},
+        {"endedAt": "9999-12-31T23:59:59-01:00"},
+    ]:
+        advisor.request("PATCH", edition_url, edition_edit | invalid, status=422)
+    assert updated in student.request("GET", hall)["editions"]
+    assert student.request("GET", conference_summary)[0]["acceptedPublicationCount"] == 2
+
+    updated = advisor.request("PATCH", edition_url, edition_edit | {"name": "年度大会"})
+    assert all(updated[key] == value for key, value in expected_details.items())
+    updated = advisor.request("PATCH", edition_url, {
+        "name": updated["name"], "year": updated["year"], "version": updated["version"],
+        "startedAt": "1999-12-31T23:59:59.999999999Z",
+        "endedAt": "1999-12-31T00:00:00Z",
+    })
+    assert updated["startedAt"] == "1999-12-31T23:59:59.999999Z"
+    updated = advisor.request("PATCH", edition_url, {
+        "name": updated["name"], "year": updated["year"], "version": updated["version"],
+        **dict.fromkeys(expected_details), "hostCity": " ",
+    })
+    assert all(updated[key] is None for key in expected_details)
+    assert updated in student.request("GET", hall)["editions"]
     admin.request("DELETE", f"{journal_url}?version={journal['version']}", status=204)
     assert student.request("GET", hall)["editions"][0] == first
     return student, hall, updated

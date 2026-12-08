@@ -10,6 +10,7 @@ use axum::{
     http::{HeaderMap, StatusCode},
     routing::{get, patch, post},
 };
+use chrono::{DateTime, Datelike, Timelike, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::PgConnection;
@@ -60,7 +61,7 @@ enum JournalLevel {
     Other,
 }
 
-#[derive(Serialize, sqlx::Type)]
+#[derive(Deserialize, Serialize, sqlx::Type)]
 #[serde(rename_all = "snake_case")]
 #[sqlx(type_name = "text", rename_all = "snake_case")]
 enum ConferenceLevel {
@@ -93,9 +94,13 @@ struct VenueListItem {
 }
 
 #[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
 struct VenueDetail {
     #[serde(flatten)]
     venue: Venue,
+    abbreviation: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    conference_level: Option<Option<ConferenceLevel>>,
     #[serde(flatten)]
     journal: Option<JournalDetail>,
     editions: Vec<Edition>,
@@ -105,6 +110,8 @@ struct VenueDetail {
 struct VenueDetailRow {
     #[sqlx(flatten)]
     venue: Venue,
+    abbreviation: Option<String>,
+    conference_level: Option<ConferenceLevel>,
     #[sqlx(flatten)]
     journal: JournalDetail,
 }
@@ -112,7 +119,6 @@ struct VenueDetailRow {
 #[derive(Serialize, sqlx::FromRow)]
 #[serde(rename_all = "camelCase")]
 struct JournalDetail {
-    abbreviation: Option<String>,
     issn: Option<String>,
     cn: Option<String>,
     publisher: Option<String>,
@@ -127,6 +133,14 @@ struct Edition {
     name: String,
     year: i32,
     version: i64,
+    session_number: Option<i32>,
+    country: Option<String>,
+    host_city: Option<String>,
+    started_at: Option<DateTime<Utc>>,
+    ended_at: Option<DateTime<Utc>>,
+    publisher: Option<String>,
+    isbn: Option<String>,
+    issn: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -162,6 +176,8 @@ struct UpdateVenue {
     publisher: Option<Option<String>>,
     #[serde(default, deserialize_with = "present")]
     journal_levels: Option<Vec<JournalLevel>>,
+    #[serde(default, deserialize_with = "present")]
+    conference_level: Option<Option<ConferenceLevel>>,
 }
 
 #[derive(Deserialize)]
@@ -172,11 +188,27 @@ struct CreateEdition {
 }
 
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct UpdateEdition {
     name: String,
     year: i32,
     version: i64,
+    #[serde(default, deserialize_with = "present")]
+    session_number: Option<Option<i32>>,
+    #[serde(default, deserialize_with = "present")]
+    country: Option<Option<String>>,
+    #[serde(default, deserialize_with = "present")]
+    host_city: Option<Option<String>>,
+    #[serde(default, deserialize_with = "present")]
+    started_at: Option<Option<DateTime<Utc>>>,
+    #[serde(default, deserialize_with = "present")]
+    ended_at: Option<Option<DateTime<Utc>>>,
+    #[serde(default, deserialize_with = "present")]
+    publisher: Option<Option<String>>,
+    #[serde(default, deserialize_with = "present")]
+    isbn: Option<Option<String>>,
+    #[serde(default, deserialize_with = "present")]
+    issn: Option<Option<String>>,
 }
 
 #[derive(Deserialize)]
@@ -192,7 +224,7 @@ fn name(value: &str) -> ApiResult<&str> {
     Ok(value)
 }
 
-fn journal_text(value: &Option<Option<String>>) -> ApiResult<Option<&str>> {
+fn optional_text(value: &Option<Option<String>>) -> ApiResult<Option<&str>> {
     let value = value.as_ref().and_then(Option::as_deref);
     let value = value.map(bounded_text).transpose()?.map(str::trim);
     Ok(value.filter(|value| !value.is_empty()))
@@ -288,8 +320,13 @@ async fn get_venue(
 ) -> ApiResult<Json<VenueDetail>> {
     let mut tx = app.pool.begin().await?;
     Principal::load(&mut tx, &headers).await?.full()?;
-    let VenueDetailRow { venue, journal } = sqlx::query_as(
-        "SELECT v.id,v.kind,v.name,v.version,v.abbreviation,v.issn,v.cn,v.publisher,
+    let VenueDetailRow {
+        venue,
+        abbreviation,
+        conference_level,
+        journal,
+    } = sqlx::query_as(
+        "SELECT v.id,v.kind,v.name,v.version,v.abbreviation,v.conference_level,v.issn,v.cn,v.publisher,
                 ARRAY(SELECT level FROM labtrack.journal_level WHERE journal_id=v.id ORDER BY level) AS journal_levels
          FROM labtrack.venue v WHERE v.id=$1",
     )
@@ -298,17 +335,19 @@ async fn get_venue(
     .await?
     .ok_or_else(ApiError::missing)?;
     let editions = sqlx::query_as(
-        "SELECT id,conference_id,name,year,version FROM labtrack.conference_edition
+        "SELECT id,conference_id,name,year,version,session_number,country,host_city,started_at,ended_at,publisher,isbn,issn
+         FROM labtrack.conference_edition
          WHERE conference_id=$1 ORDER BY year,name,id",
     )
     .bind(id)
     .fetch_all(&mut *tx)
     .await?;
     tx.commit().await?;
-    let journal = (venue.kind == VenueKind::Journal).then_some(journal);
     Ok(Json(VenueDetail {
+        abbreviation,
+        conference_level: (venue.kind == VenueKind::Conference).then_some(conference_level),
+        journal: (venue.kind == VenueKind::Journal).then_some(journal),
         venue,
-        journal,
         editions,
     }))
 }
@@ -365,12 +404,12 @@ async fn update_venue(
     require_manager(&principal)?;
     let name = name(&input.name)?;
     let kind = lock_venue(&mut tx, id, input.version).await?;
-    if kind == VenueKind::Conference
-        && (input.abbreviation.is_some()
-            || input.issn.is_some()
-            || input.cn.is_some()
-            || input.publisher.is_some()
-            || input.journal_levels.is_some())
+    let has_journal_fields = input.issn.is_some()
+        || input.cn.is_some()
+        || input.publisher.is_some()
+        || input.journal_levels.is_some();
+    if (kind == VenueKind::Conference && has_journal_fields)
+        || (kind == VenueKind::Journal && input.conference_level.is_some())
     {
         return Err(ApiError::invalid());
     }
@@ -384,19 +423,22 @@ async fn update_venue(
             abbreviation=CASE WHEN $3 THEN $4 ELSE abbreviation END,
             issn=CASE WHEN $5 THEN $6 ELSE issn END,
             cn=CASE WHEN $7 THEN $8 ELSE cn END,
-            publisher=CASE WHEN $9 THEN $10 ELSE publisher END
+            publisher=CASE WHEN $9 THEN $10 ELSE publisher END,
+            conference_level=CASE WHEN $11 THEN $12 ELSE conference_level END
          WHERE id=$2 RETURNING id,kind,name,version",
     )
     .bind(name)
     .bind(id)
     .bind(input.abbreviation.is_some())
-    .bind(journal_text(&input.abbreviation)?)
+    .bind(optional_text(&input.abbreviation)?)
     .bind(input.issn.is_some())
-    .bind(journal_text(&input.issn)?)
+    .bind(optional_text(&input.issn)?)
     .bind(input.cn.is_some())
-    .bind(journal_text(&input.cn)?)
+    .bind(optional_text(&input.cn)?)
     .bind(input.publisher.is_some())
-    .bind(journal_text(&input.publisher)?)
+    .bind(optional_text(&input.publisher)?)
+    .bind(input.conference_level.is_some())
+    .bind(input.conference_level.flatten())
     .fetch_one(&mut *tx)
     .await
     .map_err(write_error)?;
@@ -477,7 +519,7 @@ async fn create_edition(
     }
     let edition: Edition = sqlx::query_as(
         "INSERT INTO labtrack.conference_edition (conference_id,name,year) VALUES ($1,$2,$3)
-         RETURNING id,conference_id,name,year,version",
+         RETURNING id,conference_id,name,year,version,session_number,country,host_city,started_at,ended_at,publisher,isbn,issn",
     )
     .bind(conference_id)
     .bind(name(&input.name)?)
@@ -498,22 +540,47 @@ async fn create_edition(
     Ok((StatusCode::CREATED, Json(edition)))
 }
 
+#[derive(sqlx::FromRow)]
+struct EditionVersion {
+    version: i64,
+    started_at: Option<DateTime<Utc>>,
+    ended_at: Option<DateTime<Utc>>,
+}
+
 async fn lock_edition(
     db: &mut PgConnection,
     conference_id: Uuid,
     id: Uuid,
     version: i64,
-) -> ApiResult<()> {
+) -> ApiResult<EditionVersion> {
     validate_version(version)?;
-    let current = sqlx::query_scalar(
-        "SELECT version FROM labtrack.conference_edition WHERE conference_id=$1 AND id=$2 FOR UPDATE",
+    let current: EditionVersion = sqlx::query_as(
+        "SELECT version,started_at,ended_at FROM labtrack.conference_edition
+         WHERE conference_id=$1 AND id=$2 FOR UPDATE",
     )
     .bind(conference_id)
     .bind(id)
     .fetch_optional(db)
     .await?
     .ok_or_else(ApiError::missing)?;
-    check_version(version, current)
+    check_version(version, current.version)?;
+    Ok(current)
+}
+
+fn revised_edition_time(
+    edit: Option<Option<DateTime<Utc>>>,
+    current: Option<DateTime<Utc>>,
+) -> ApiResult<Option<DateTime<Utc>>> {
+    let Some(edit) = edit else { return Ok(current) };
+    let Some(date) = edit else { return Ok(None) };
+    let nanoseconds = date.nanosecond();
+    if !(1..=9999).contains(&date.year()) || nanoseconds >= 1_000_000_000 {
+        return Err(ApiError::invalid());
+    }
+    // Match PostgreSQL's microsecond precision without rolling into the next date.
+    date.with_nanosecond(nanoseconds - nanoseconds % 1_000)
+        .map(Some)
+        .ok_or_else(ApiError::invalid)
 }
 
 async fn update_edition(
@@ -527,14 +594,48 @@ async fn update_edition(
     require_manager(&principal)?;
     let name = name(&input.name)?;
     let year = year(input.year)?;
-    lock_edition(&mut tx, conference_id, id, input.version).await?;
+    let current = lock_edition(&mut tx, conference_id, id, input.version).await?;
+    let started_at = revised_edition_time(input.started_at, current.started_at)?;
+    let ended_at = revised_edition_time(input.ended_at, current.ended_at)?;
+    let dates_reversed = (input.started_at.is_some() || input.ended_at.is_some())
+        && matches!((started_at, ended_at), (Some(start), Some(end)) if start.date_naive() > end.date_naive());
+    if input
+        .session_number
+        .flatten()
+        .is_some_and(|number| number < 1)
+        || dates_reversed
+    {
+        return Err(ApiError::invalid());
+    }
     let edition: Edition = sqlx::query_as(
-        "UPDATE labtrack.conference_edition SET name=$1,year=$2,version=version+1 WHERE id=$3
-         RETURNING id,conference_id,name,year,version",
+        "UPDATE labtrack.conference_edition SET name=$1,year=$2,version=version+1,
+            started_at=$4, ended_at=$5,
+            session_number=CASE WHEN $6 THEN $7 ELSE session_number END,
+            country=CASE WHEN $8 THEN $9 ELSE country END,
+            host_city=CASE WHEN $10 THEN $11 ELSE host_city END,
+            publisher=CASE WHEN $12 THEN $13 ELSE publisher END,
+            isbn=CASE WHEN $14 THEN $15 ELSE isbn END,
+            issn=CASE WHEN $16 THEN $17 ELSE issn END
+         WHERE id=$3
+         RETURNING id,conference_id,name,year,version,session_number,country,host_city,started_at,ended_at,publisher,isbn,issn",
     )
     .bind(name)
     .bind(year)
     .bind(id)
+    .bind(started_at)
+    .bind(ended_at)
+    .bind(input.session_number.is_some())
+    .bind(input.session_number.flatten())
+    .bind(input.country.is_some())
+    .bind(optional_text(&input.country)?)
+    .bind(input.host_city.is_some())
+    .bind(optional_text(&input.host_city)?)
+    .bind(input.publisher.is_some())
+    .bind(optional_text(&input.publisher)?)
+    .bind(input.isbn.is_some())
+    .bind(optional_text(&input.isbn)?)
+    .bind(input.issn.is_some())
+    .bind(optional_text(&input.issn)?)
     .fetch_one(&mut *tx)
     .await
     .map_err(write_error)?;

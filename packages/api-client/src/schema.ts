@@ -1630,8 +1630,8 @@ export interface paths {
         options?: never;
         head?: never;
         /**
-         * 导师、秘书或管理员修改载体名称与期刊资料
-         * @description 保留载体类别、记录 ID 与原引用。期刊专用字段省略时保留原值。文字去除首尾空白后保存，传 null 或空白清空。等级数组替换全部等级，空数组清空。会议收到期刊专用字段时返回 422。
+         * 导师、秘书或管理员修改载体名称与资料
+         * @description 保留载体类别、记录 ID 与原引用。省略可选字段时保留原值。文字去除首尾空白后保存，传 null 或空白清空。期刊等级数组替换全部等级，空数组清空。会议等级传 null 清空。提交另一类别的专用字段返回 422。
          */
         patch: operations["updateVenue"];
         trace?: never;
@@ -1679,8 +1679,8 @@ export interface paths {
         options?: never;
         head?: never;
         /**
-         * 导师、秘书或管理员修改届次标签和年份
-         * @description 保留届次 ID、原会议系列和既有论文引用。其他会议系列的届次返回 404。
+         * 导师、秘书或管理员修改会议届次资料
+         * @description 保留届次 ID、原会议系列和既有论文引用。省略可选字段时保留原值，传 null 清空。文字去除首尾空白后保存，空白清空。会期按 UTC 日期表示。提交的会期年份须在 1 至 9999 之间。时间保留到微秒，闰秒返回 422。开始日期不得晚于结束日期。其他会议系列的届次返回 404。
          */
         patch: operations["updateConferenceEdition"];
         trace?: never;
@@ -3197,6 +3197,17 @@ export interface components {
             id: components["schemas"]["EditionId"];
             conferenceId: components["schemas"]["VenueId"];
             version: components["schemas"]["Revision"];
+            /** Format: int32 */
+            sessionNumber?: number | null;
+            country?: string | null;
+            hostCity?: string | null;
+            /** Format: date-time */
+            startedAt?: string | null;
+            /** Format: date-time */
+            endedAt?: string | null;
+            publisher?: string | null;
+            isbn?: string | null;
+            issn?: string | null;
         };
         VenueDetail: {
             id: components["schemas"]["VenueId"];
@@ -3204,8 +3215,13 @@ export interface components {
             name: components["schemas"]["Name"];
             version: components["schemas"]["Revision"];
             editions: components["schemas"]["Edition"][];
-            /** @description 随期刊返回。 */
+            /** @description 随期刊和会议返回。 */
             abbreviation?: string | null;
+            /**
+             * @description 随会议返回。
+             * @enum {string|null}
+             */
+            conferenceLevel?: "ccf_a" | "ccf_b" | "ccf_c" | "other" | null;
             /** @description 随期刊返回。 */
             issn?: string | null;
             /** @description 随期刊返回。 */
@@ -4152,7 +4168,7 @@ export interface components {
                 "application/json": components["schemas"]["ApiError"];
             };
         };
-        /** @description 会议届次名称、年份、所属系列、ID 与版本。 */
+        /** @description 会议届次资料、所属系列、ID 与版本。 */
         Edition: {
             headers: {
                 [name: string]: unknown;
@@ -8322,7 +8338,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 期刊返回简称、ISSN、CN 刊号、出版社和全部登记等级，届次列表为空。会议届次按年份、名称和 ID 排序。 */
+            /** @description 期刊返回简称、ISSN、CN 刊号、出版社和全部登记等级，届次列表为空。会议返回简称和等级，届次按年份、名称和 ID 排序。 */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -8334,6 +8350,8 @@ export interface operations {
                      *       "kind": "conference",
                      *       "name": "语言技术会议",
                      *       "version": 1,
+                     *       "abbreviation": "NLP",
+                     *       "conferenceLevel": "ccf_a",
                      *       "editions": [
                      *         {
                      *           "id": "5c0a1e18-38f1-4022-a486-88c9e8659503",
@@ -8432,6 +8450,8 @@ export interface operations {
                     issn?: string | null;
                     cn?: string | null;
                     publisher?: string | null;
+                    /** @enum {string|null} */
+                    conferenceLevel?: "ccf_a" | "ccf_b" | "ccf_c" | "other" | null;
                     journalLevels?: components["schemas"]["JournalLevel"][];
                 };
             };
@@ -8539,13 +8559,29 @@ export interface operations {
                  * @example {
                  *       "year": 2027,
                  *       "name": "第三届年会",
-                 *       "version": 1
+                 *       "version": 1,
+                 *       "sessionNumber": 3,
+                 *       "country": "中国",
+                 *       "hostCity": "上海",
+                 *       "startedAt": "2027-04-18T00:00:00Z",
+                 *       "endedAt": "2027-04-20T00:00:00Z"
                  *     }
                  */
                 "application/json": {
                     name: components["schemas"]["Name"];
                     year: components["schemas"]["Year"];
                     version: components["schemas"]["Revision"];
+                    /** Format: int32 */
+                    sessionNumber?: number | null;
+                    country?: string | null;
+                    hostCity?: string | null;
+                    /** Format: date-time */
+                    startedAt?: string | null;
+                    /** Format: date-time */
+                    endedAt?: string | null;
+                    publisher?: string | null;
+                    isbn?: string | null;
+                    issn?: string | null;
                 };
             };
         };
