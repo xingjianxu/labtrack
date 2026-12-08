@@ -4,6 +4,7 @@ import { api, errorMessage } from "../../lib/api";
 
 export type Venue = components["schemas"]["Venue"];
 export type VenueKind = Venue["kind"];
+export type VenueListItem = components["schemas"]["VenueListItem"];
 export type VenueDetail = components["schemas"]["VenueDetail"];
 export type Edition = components["schemas"]["Edition"];
 
@@ -16,7 +17,7 @@ export function useVenueList(kind?: VenueKind, q?: string) {
   const [result, setResult] = useState<{
     kind?: VenueKind;
     q?: string;
-    data?: Venue[];
+    data?: VenueListItem[];
     error?: string;
   }>();
 
@@ -25,7 +26,7 @@ export function useVenueList(kind?: VenueKind, q?: string) {
     const { signal } = controller;
     setResult(undefined);
     void api.GET("/api/venues", {
-      params: { query: { kind, q } },
+      params: { query: { kind, q, includeJournalSummary: kind === "journal" ? true : undefined } },
       signal,
     }).then((response) => {
       if (signal.aborted) return;

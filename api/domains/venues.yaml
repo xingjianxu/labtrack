@@ -4,15 +4,22 @@ venues:
     summary: 在组成员检索期刊与会议系列
     parameters:
       - {in: query, name: kind, schema: {$ref: '#/schemas/Kind'}}
-      - {in: query, name: q, description: 按名称子串匹配，不区分大小写。, schema: {type: string, maxLength: 200}}
+      - {in: query, name: q, description: 按名称子串匹配，忽略大小写。启用期刊摘要时也匹配期刊简称。, schema: {type: string, maxLength: 200}}
+      - {in: query, name: includeJournalSummary, description: 返回期刊等级与录用论文数，并支持按期刊简称检索。, schema: {type: boolean, default: false}}
     responses:
       '200':
         description: 符合条件的载体，按名称和 ID 排序。
         content:
           application/json:
-            schema: {type: array, items: {$ref: '#/schemas/Venue'}}
+            schema: {type: array, items: {$ref: '#/schemas/VenueListItem'}}
             example:
               - {id: 7aa52cc0-27b1-44b1-a063-620630686536, kind: conference, name: 语言技术会议, version: 1}
+              - id: 9ce6d67b-fa77-44dc-b4ca-d1291bfa11cd
+                kind: journal
+                name: 语言学刊
+                version: 1
+                journalLevels: [SCI_II, EI]
+                acceptedPublicationCount: 3
       '401': &unauthorized {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
       '403': &forbidden {$ref: '../openapi.yaml#/components/responses/Forbidden'}
       '422': &invalid {$ref: '../openapi.yaml#/components/responses/InvalidFields'}
@@ -180,6 +187,9 @@ schemas:
   Kind: {type: string, enum: [journal, conference]}
   Name: {type: string, minLength: 1, maxLength: 200}
   Year: {type: integer, minimum: 1, maximum: 9999}
+  JournalLevel:
+    type: string
+    enum: [CCF_A, CCF_B, CCF_C, SCI_I, SCI_II, SCI_III, SCI_IV, CSCD_CORE, CSCD_EXTEND, CORE, EI, OTHER]
   Venue:
     type: object
     additionalProperties: false
@@ -189,6 +199,21 @@ schemas:
       kind: {$ref: '#/schemas/Kind'}
       name: {$ref: '#/schemas/Name'}
       version: *revision
+  VenueListItem:
+    type: object
+    additionalProperties: false
+    required: [id, kind, name, version]
+    properties:
+      <<: *venueFields
+      journalLevels:
+        description: 启用期刊摘要时随期刊返回。包含全部登记等级，未登记时为空数组。
+        type: array
+        items: {$ref: '#/schemas/JournalLevel'}
+      acceptedPublicationCount:
+        description: 启用期刊摘要时随期刊返回。已录用和已发表的论文均计入。
+        type: integer
+        format: int64
+        minimum: 0
   VenueDetail:
     type: object
     additionalProperties: false

@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 
 test.use({ launchOptions: { executablePath: process.env.LABTRACK_CHROMIUM } });
 
-test("发表刊物通过 PageLayout 标签页区分期刊和会议，并在带 Toolbar 的 DataList 中搜索与分页", async ({ context, page }) => {
+test("发表刊物以 DataTable 检索期刊、展示等级和录用数，并保留会议列表", async ({ context, page }) => {
   const origin = process.env.LABTRACK_PUBLIC_URL!;
   await context.addCookies([{ name: "labtrack_session", value: process.env.LABTRACK_BROWSER_SESSION!, url: origin }]);
   await page.goto(origin);
@@ -24,13 +24,16 @@ test("发表刊物通过 PageLayout 标签页区分期刊和会议，并在带 T
   await expect(conferenceTab).toHaveAttribute("aria-selected", "false");
 
   const journalPanel = pageTabs.getByRole("tabpanel", { name: "期刊" });
-  await expect(journalPanel.locator("table")).toHaveCount(0);
+  const journalTable = journalPanel.getByRole("table");
+  await expect(journalTable.getByRole("columnheader")).toHaveText(["期刊名称", "等级", "已录用的论文数"]);
   const journalToolbar = journalPanel.getByRole("group", { name: "期刊操作" });
-  const journalSearch = journalToolbar.getByRole("textbox", { name: "搜索期刊名称" });
+  const journalSearch = journalToolbar.getByRole("textbox", { name: "搜索期刊名称或简称" });
   const journalPagination = journalPanel.getByRole("navigation", { name: "分页" });
-  const journalRows = journalPanel.getByRole("listitem");
+  const journalRows = journalTable.getByRole("row").filter({ has: page.getByRole("link") });
 
   await expect(journalRows).toHaveCount(10);
+  await expect(journalRows.filter({ hasText: "Catalog journal 01" }).getByRole("cell"))
+    .toHaveText(["Catalog journal 01", "—", "0"]);
   await expect(journalPanel.getByRole("link", { name: "Catalog conference Alpha" })).toHaveCount(0);
 
   await journalPagination.getByRole("button", { name: "下一页" }).click();
@@ -40,6 +43,10 @@ test("发表刊物通过 PageLayout 标签页区分期刊和会议，并在带 T
   await expect(journalRows).toHaveCount(1);
   await expect(journalPanel.getByRole("link", { name: "Journal of Browser Tests", exact: true })).toBeVisible();
   await expect(journalPagination.getByRole("button", { name: "第1页" })).toHaveAttribute("aria-current", "page");
+
+  await journalSearch.fill(" bjt ");
+  await expect(journalRows).toHaveCount(1);
+  await expect(journalRows.getByRole("cell")).toHaveText(["浏览器测试期刊", "CCF-A · SCI II", "63"]);
 
   await journalSearch.fill("没有这个期刊");
   await expect(journalPanel.getByText("没有符合搜索条件的期刊")).toBeVisible();
@@ -67,6 +74,10 @@ test("发表刊物通过 PageLayout 标签页区分期刊和会议，并在带 T
   await expect(page.getByRole("button", { name: "编辑会议", exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "删除会议", exact: true })).toBeVisible();
   await expect(trail).toContainText("发表刊物");
+
+  await nav.getByText("发表刊物", { exact: true }).click();
+  await journalPanel.getByRole("link", { name: "Catalog journal 01", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Catalog journal 01", exact: true })).toBeVisible();
 });
 
 test("管理员可在对应标签页新建期刊与会议，普通学生仅可查阅", async ({ context, page }) => {

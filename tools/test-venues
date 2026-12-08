@@ -5,6 +5,8 @@ from pathlib import Path
 import runpy
 import sys
 
+from host_db import query
+
 identity = runpy.run_path(str(Path(__file__).with_name("test-identity")))
 meetings = runpy.run_path(str(Path(__file__).with_name("test-meetings")))
 Client = identity["Client"]
@@ -22,7 +24,7 @@ def create_member(admin, origin, name, kind):
     )
 
 
-def exercise(binary, origin):
+def exercise(binary, db, origin):
     Client(origin).request("GET", "venues", status=401, code="UNAUTHENTICATED")
     admin, _ = bootstrap_admin(binary, origin)
     advisor, _ = create_member(admin, origin, "advisor", "advisor")
@@ -36,7 +38,19 @@ def exercise(binary, origin):
     hall = f"venues/{conference['id']}"
     journal = secretary.request("POST", "venues", {"kind": "journal", "name": "语言学刊"}, status=201)
     journal_url = f"venues/{journal['id']}"
+    journal_summary = journal | {"journalLevels": [], "acceptedPublicationCount": 0}
     assert student.request("GET", "venues?kind=journal&q=%E8%AF%AD%E8%A8%80") == [journal]
+    assert student.request("GET", "venues?kind=journal&includeJournalSummary=true") == [journal_summary]
+    query(db, f"UPDATE labtrack.venue SET abbreviation='JL' WHERE id='{journal['id']}'")
+    query(db, f"""
+        INSERT INTO labtrack.journal_level (journal_id, level)
+        VALUES ('{journal['id']}', 'CCF_B'), ('{journal['id']}', 'SCI_II')
+    """)
+    assert student.request("GET", "venues?kind=journal&q=jl") == []
+    assert student.request("GET", "venues?kind=journal&includeJournalSummary=true&q=jl") == [
+        journal_summary | {"journalLevels": ["CCF_B", "SCI_II"]}
+    ]
+    assert student.request("GET", "venues?kind=conference&includeJournalSummary=true&q=jl") == []
     assert student.request("GET", journal_url)["editions"] == []
     advisor.request("POST", f"{journal_url}/editions", {"name": "第一届", "year": 2026}, status=422)
     student.request("POST", f"{hall}/editions", {"name": "第一届", "year": 2026}, status=403)
@@ -83,9 +97,9 @@ def exercise(binary, origin):
 
 if __name__ == "__main__":
     binary = Path(sys.argv[1] if len(sys.argv) == 2 else "bin/labtrack-server").resolve(strict=True)
-    _, origin = lease_config()
+    db, origin = lease_config()
     with running(binary, origin):
-        student, url, updated = exercise(binary, origin)
+        student, url, updated = exercise(binary, db, origin)
     with running(binary, origin) as sha:
         persisted = student.request("GET", url)
         assert persisted["name"] == "自然语言技术会议" and updated in persisted["editions"]
