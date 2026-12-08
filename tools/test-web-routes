@@ -1,9 +1,12 @@
 #!/usr/bin/env -S python3 -B
 """Exercise browser routing against the built application in one tools/test-run lease."""
+from base64 import b64decode
+from hashlib import sha256
 import os
 from pathlib import Path
 import runpy
 import subprocess
+from uuid import uuid4
 
 from host_db import query
 
@@ -39,6 +42,16 @@ with meetings["running"](binary, origin):
         student_person["version"],
         "student-route@example.test",
     )
+    portrait_id = uuid4()
+    portrait = b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGOwyFgBAAIkAUk4MMtNAAAAAElFTkSuQmCC")
+    (Path(os.environ["LABTRACK_UPLOAD_DIR"]) / "objects" / str(portrait_id)).write_bytes(portrait)
+    query(db, f"""
+        INSERT INTO labtrack.file (id, storage_key, domain, owner_id, purpose, filename, media_type, byte_length, sha256, uploader_id)
+        SELECT '{portrait_id}', '{portrait_id}', 'person', '{student_person['id']}', 'portrait', 'portrait.png',
+               'image/png', {len(portrait)}, '{sha256(portrait).hexdigest()}', id
+        FROM labtrack.account WHERE person_id = '{admin_person_id}';
+        UPDATE labtrack.person SET portrait_file_id = '{portrait_id}' WHERE id = '{student_person['id']}';
+    """)
     graduated_student = admin.request(
         "POST",
         "people",

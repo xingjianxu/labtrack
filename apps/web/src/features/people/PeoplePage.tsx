@@ -9,7 +9,6 @@ import {
   Empty,
   Form,
   Input,
-  Link,
   PageLayout,
   Select,
   Switch,
@@ -208,10 +207,10 @@ export function PeoplePage() {
       title: "姓名",
       render: (_, person) => (
         <>
-          <div className="lt-row">
-            <Link href={`/people/${person.id}`}>{person.name}</Link>
+          <div>
             <PersonProfileCard
               person={person}
+              showAvatar
               advisorName={person.advisorId ? advisorNames.get(person.advisorId) : undefined}
               directionName={person.directionId ? directionNames.get(person.directionId) : undefined}
             />
