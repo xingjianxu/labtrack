@@ -2,7 +2,7 @@ import { expect, test } from "@playwright/test";
 
 test.use({ launchOptions: { executablePath: process.env.LABTRACK_CHROMIUM } });
 
-test("发表刊物以 DataTable 检索期刊、在工具栏筛选等级、排序已录用数，并保留会议列表", async ({ context, page }) => {
+test("发表刊物以 DataTable 搜索期刊和会议、筛选等级及排序已录用数", async ({ context, page }) => {
   const origin = process.env.LABTRACK_PUBLIC_URL!;
   await context.addCookies([{ name: "labtrack_session", value: process.env.LABTRACK_BROWSER_SESSION!, url: origin }]);
   await page.goto(origin);
@@ -27,6 +27,8 @@ test("发表刊物以 DataTable 检索期刊、在工具栏筛选等级、排序
   const journalTable = journalPanel.getByRole("table");
   await expect(journalTable.getByRole("columnheader")).toHaveText(["期刊名称", "等级", "已录用"]);
   const journalToolbar = journalPanel.getByRole("group", { name: "期刊操作" });
+  await expect(journalToolbar).toHaveAttribute("data-background", "white");
+  await expect(journalToolbar).toHaveAttribute("data-control-style", "default");
   const journalSearch = journalToolbar.getByRole("textbox", { name: "搜索期刊名称或简称" });
   const levelFilter = journalToolbar.getByRole("combobox", { name: "等级", exact: true });
   const levelOptions = page.getByRole("listbox");
@@ -103,16 +105,42 @@ test("发表刊物以 DataTable 检索期刊、在工具栏筛选等级、排序
   await conferenceTab.click();
   await expect(conferenceTab).toHaveAttribute("aria-selected", "true");
   const conferencePanel = pageTabs.getByRole("tabpanel", { name: "会议" });
-  await expect(conferencePanel.locator("table")).toHaveCount(0);
+  const conferenceTable = conferencePanel.getByRole("table");
+  await expect(conferenceTable.getByRole("columnheader")).toHaveText(["会议名称", "等级", "已录用"]);
   const conferenceToolbar = conferencePanel.getByRole("group", { name: "会议操作" });
   const conferenceSearch = conferenceToolbar.getByRole("textbox", { name: "搜索会议名称" });
+  const conferenceLevel = conferenceToolbar.getByRole("combobox", { name: "等级", exact: true });
+  const conferencePagination = conferencePanel.getByRole("navigation", { name: "分页" });
+  const conferenceRows = conferenceTable.getByRole("row").filter({ has: page.getByRole("link") });
 
-  await expect(conferencePanel.getByRole("link", { name: "Catalog conference Alpha", exact: true })).toBeVisible();
-  await expect(conferencePanel.getByRole("link", { name: "Catalog conference Beta", exact: true })).toBeVisible();
+  await expect(conferenceToolbar).toHaveAttribute("data-background", "white");
+  await expect(conferenceToolbar).toHaveAttribute("data-control-style", "default");
+  await expect(conferenceRows).toHaveCount(10);
+  await expect(conferenceRows.first().getByRole("cell")).toHaveText(["Catalog conference 01", "—", "0"]);
   await expect(conferencePanel.getByRole("link", { name: "Journal of Browser Tests" })).toHaveCount(0);
+  await conferencePagination.getByRole("button", { name: "下一页" }).click();
+  await expect(conferencePagination.getByRole("button", { name: "第2页" })).toHaveAttribute("aria-current", "page");
+  await conferenceLevel.click();
+  await expect(levelOptions).not.toHaveAttribute("aria-multiselectable", "true");
+  await levelOptions.getByRole("option", { name: "CCF-A", exact: true }).click();
+  await expect(conferencePagination.getByRole("button", { name: "第1页" })).toHaveAttribute("aria-current", "page");
+  await expect(conferencePagination.getByRole("button", { name: "下一页" })).toBeEnabled();
+  await expect(conferenceRows.first().getByRole("cell")).toHaveText(["Catalog conference 02", "CCF-A", "0"]);
 
+  await conferenceSearch.fill(" beta ");
+  await expect(conferencePanel.getByText("没有符合筛选条件的会议")).toBeVisible();
+  await conferenceLevel.click();
+  await levelOptions.getByRole("option", { name: "CCF-B", exact: true }).click();
+  await expect(conferenceRows.getByRole("cell")).toHaveText(["Catalog conference Beta", "CCF-B", "0"]);
   await conferenceSearch.fill("alpha");
-  await expect(conferencePanel.getByRole("listitem")).toHaveCount(1);
+  await expect(conferencePanel.getByText("没有符合筛选条件的会议")).toBeVisible();
+  await conferenceLevel.hover();
+  await conferenceToolbar.getByRole("button", { name: "清除选择", exact: true }).click();
+  await expect(conferenceRows.getByRole("cell")).toHaveText(["Catalog conference Alpha", "CCF-A", "2"]);
+  await conferenceToolbar.getByRole("button", { name: "清除内容" }).click();
+  await expect(conferenceRows).toHaveCount(10);
+  await conferenceTable.getByRole("button", { name: "已录用", exact: true }).click();
+  await expect(conferenceRows.first().getByRole("link")).toHaveText("Catalog conference Alpha");
   await conferencePanel.getByRole("link", { name: "Catalog conference Alpha", exact: true }).click();
   await expect(page).toHaveURL(/\/venues\/[\w-]+$/);
   await expect(page.getByRole("heading", { name: "Catalog conference Alpha", exact: true })).toBeVisible();
@@ -159,8 +187,9 @@ test("管理员可在对应标签页新建期刊与会议，普通学生仅可�
   await page.goto(new URL("/venues", origin).href);
   await expect(pageTabs.getByRole("tabpanel", { name: "期刊" }).getByRole("button", { name: "新建期刊" })).toHaveCount(0);
   await pageTabs.getByRole("tab", { name: "会议", exact: true }).click();
-  await expect(pageTabs.getByRole("tabpanel", { name: "会议" }).getByRole("button", { name: "新建会议" })).toHaveCount(0);
-  await expect(pageTabs.getByRole("tabpanel", { name: "会议" }).getByRole("link", { name: "新建测试会议", exact: true })).toBeVisible();
+  await expect(conferencePanel.getByRole("button", { name: "新建会议" })).toHaveCount(0);
+  await conferencePanel.getByRole("textbox", { name: "搜索会议名称" }).fill("新建测试会议");
+  await expect(conferencePanel.getByRole("link", { name: "新建测试会议", exact: true })).toBeVisible();
 });
 
 test("管理员可以修改和清空期刊资料，学生可查阅", async ({ context, page }) => {

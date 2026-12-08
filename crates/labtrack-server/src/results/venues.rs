@@ -60,6 +60,16 @@ enum JournalLevel {
     Other,
 }
 
+#[derive(Serialize, sqlx::Type)]
+#[serde(rename_all = "snake_case")]
+#[sqlx(type_name = "text", rename_all = "snake_case")]
+enum ConferenceLevel {
+    CcfA,
+    CcfB,
+    CcfC,
+    Other,
+}
+
 #[derive(Serialize, sqlx::FromRow)]
 struct Venue {
     id: Uuid,
@@ -76,6 +86,8 @@ struct VenueListItem {
     venue: Venue,
     #[serde(skip_serializing_if = "Option::is_none")]
     journal_levels: Option<Vec<String>>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    conference_level: Option<ConferenceLevel>,
     #[serde(skip_serializing_if = "Option::is_none")]
     accepted_publication_count: Option<i64>,
 }
@@ -124,6 +136,8 @@ struct VenueSearch {
     q: Option<String>,
     #[serde(default)]
     include_journal_summary: bool,
+    #[serde(default)]
+    include_conference_summary: bool,
 }
 
 #[derive(Deserialize)]
@@ -234,14 +248,24 @@ async fn list_venues(
                 CASE WHEN $3 AND v.kind = 'journal' THEN ARRAY(
                     SELECT level FROM labtrack.journal_level WHERE journal_id = v.id ORDER BY level
                 ) END AS journal_levels,
-                CASE WHEN $3 AND v.kind = 'journal' THEN coalesce(p.total, 0) END AS accepted_publication_count
+                CASE WHEN $4 AND v.kind = 'conference' THEN v.conference_level END AS conference_level,
+                CASE WHEN $3 AND v.kind = 'journal' THEN coalesce(j.total, 0)
+                     WHEN $4 AND v.kind = 'conference' THEN coalesce(c.total, 0)
+                END AS accepted_publication_count
          FROM labtrack.venue v
          LEFT JOIN (
              SELECT journal_id, count(*) AS total
              FROM labtrack.publication
              WHERE $3 AND journal_id IS NOT NULL AND status IN ('accepted', 'published')
              GROUP BY journal_id
-         ) p ON p.journal_id = v.id
+         ) j ON j.journal_id = v.id
+         LEFT JOIN (
+             SELECT e.conference_id, count(*) AS total
+             FROM labtrack.publication p
+             JOIN labtrack.conference_edition e ON e.id = p.edition_id
+             WHERE $4 AND p.status IN ('accepted', 'published')
+             GROUP BY e.conference_id
+         ) c ON c.conference_id = v.id
          WHERE ($1::text IS NULL OR v.kind = $1)
            AND (strpos(lower(v.name), lower($2)) > 0
                 OR ($3 AND v.kind = 'journal' AND strpos(lower(v.abbreviation), lower($2)) > 0))
@@ -250,6 +274,7 @@ async fn list_venues(
     .bind(search.kind)
     .bind(bounded_text(search.q.as_deref().unwrap_or(""))?)
     .bind(search.include_journal_summary)
+    .bind(search.include_conference_summary)
     .fetch_all(&mut *tx)
     .await?;
     tx.commit().await?;

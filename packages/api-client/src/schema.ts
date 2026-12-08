@@ -3165,6 +3165,8 @@ export interface components {
         Name: string;
         /** @enum {string} */
         JournalLevel: "CCF_A" | "CCF_B" | "CCF_C" | "SCI_I" | "SCI_II" | "SCI_III" | "SCI_IV" | "CSCD_CORE" | "CSCD_EXTEND" | "CORE" | "EI" | "OTHER";
+        /** @enum {string} */
+        ConferenceLevel: "ccf_a" | "ccf_b" | "ccf_c" | "other";
         VenueListItem: {
             id: components["schemas"]["VenueId"];
             kind: components["schemas"]["schemas-Kind"];
@@ -3172,9 +3174,11 @@ export interface components {
             version: components["schemas"]["Revision"];
             /** @description 启用期刊摘要时随期刊返回。包含全部登记等级，未登记时为空数组。 */
             journalLevels?: components["schemas"]["JournalLevel"][];
+            /** @description 启用会议摘要且会议已登记等级时返回。 */
+            conferenceLevel?: components["schemas"]["ConferenceLevel"];
             /**
              * Format: int64
-             * @description 启用期刊摘要时随期刊返回。已录用和已发表的论文均计入。
+             * @description 启用对应类别的摘要时返回。期刊按直接关联统计，会议系列汇总全部届次。已录用和已发表的论文均计入。
              */
             acceptedPublicationCount?: number;
         };
@@ -8226,6 +8230,8 @@ export interface operations {
                 q?: string;
                 /** @description 返回期刊等级与录用论文数，并支持按期刊简称检索。 */
                 includeJournalSummary?: boolean;
+                /** @description 返回会议系列的等级与全部届次的录用论文数。 */
+                includeConferenceSummary?: boolean;
             };
             header?: never;
             path?: never;
@@ -8245,7 +8251,9 @@ export interface operations {
                      *         "id": "7aa52cc0-27b1-44b1-a063-620630686536",
                      *         "kind": "conference",
                      *         "name": "语言技术会议",
-                     *         "version": 1
+                     *         "version": 1,
+                     *         "conferenceLevel": "ccf_a",
+                     *         "acceptedPublicationCount": 5
                      *       },
                      *       {
                      *         "id": "9ce6d67b-fa77-44dc-b4ca-d1291bfa11cd",

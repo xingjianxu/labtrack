@@ -41,6 +41,11 @@ def exercise(binary, db, origin):
     journal_summary = journal | {"journalLevels": [], "acceptedPublicationCount": 0}
     assert student.request("GET", "venues?kind=journal&q=%E8%AF%AD%E8%A8%80") == [journal]
     assert student.request("GET", "venues?kind=journal&includeJournalSummary=true") == [journal_summary]
+    conference_summary = "venues?kind=conference&includeConferenceSummary=true"
+    assert student.request("GET", conference_summary) == [conference | {"acceptedPublicationCount": 0}]
+    query(db, f"UPDATE labtrack.venue SET conference_level='ccf_a' WHERE id='{conference['id']}'")
+    assert student.request("GET", "venues?kind=conference") == [conference]
+    assert student.request("GET", "venues?kind=journal&includeConferenceSummary=true") == [journal]
     query(db, f"UPDATE labtrack.venue SET abbreviation='JL' WHERE id='{journal['id']}'")
     query(db, f"""
         INSERT INTO labtrack.journal_level (journal_id, level)
@@ -98,6 +103,15 @@ def exercise(binary, db, origin):
         status=409, code="EDITION_EXISTS",
     )
     advisor.request("DELETE", f"{hall}?version={conference['version']}", status=409, code="VENUE_REFERENCED")
+    query(db, f"""
+        INSERT INTO labtrack.publication (title, status, edition_id, publication_month) VALUES
+            ('Accepted', 'accepted', '{first["id"]}', NULL),
+            ('Published', 'published', '{second["id"]}', '2027-04'),
+            ('Draft', 'draft', '{second["id"]}', NULL)
+    """)
+    assert student.request("GET", conference_summary) == [
+        conference | {"conferenceLevel": "ccf_a", "acceptedPublicationCount": 2}
+    ]
 
     other = admin.request("POST", "venues", {"kind": "conference", "name": "研究工作坊"}, status=201)
     other_hall = f"venues/{other['id']}"

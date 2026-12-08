@@ -8,6 +8,7 @@ export type VenueListItem = components["schemas"]["VenueListItem"];
 export type VenueDetail = components["schemas"]["VenueDetail"];
 export type Edition = components["schemas"]["Edition"];
 export type JournalLevel = components["schemas"]["JournalLevel"];
+type ConferenceLevel = components["schemas"]["ConferenceLevel"];
 
 export const venueKindLabels: Record<VenueKind, string> = {
   journal: "期刊",
@@ -32,6 +33,16 @@ export const journalLevelLabels: Record<JournalLevel, string> = {
 export const journalLevelOptions = (Object.keys(journalLevelLabels) as JournalLevel[])
   .map((value) => ({ value, label: journalLevelLabels[value] }));
 
+export const conferenceLevelLabels: Record<ConferenceLevel, string> = {
+  ccf_a: "CCF-A",
+  ccf_b: "CCF-B",
+  ccf_c: "CCF-C",
+  other: "其他",
+};
+
+export const conferenceLevelOptions = Object.entries(conferenceLevelLabels)
+  .map(([value, label]) => ({ value, label }));
+
 export function useVenueList(kind?: VenueKind, q?: string) {
   const [result, setResult] = useState<{
     kind?: VenueKind;
@@ -45,7 +56,14 @@ export function useVenueList(kind?: VenueKind, q?: string) {
     const { signal } = controller;
     setResult(undefined);
     void api.GET("/api/venues", {
-      params: { query: { kind, q, includeJournalSummary: kind === "journal" ? true : undefined } },
+      params: {
+        query: {
+          kind,
+          q,
+          includeJournalSummary: kind === "journal" ? true : undefined,
+          includeConferenceSummary: kind === "conference" ? true : undefined,
+        },
+      },
       signal,
     }).then((response) => {
       if (signal.aborted) return;
