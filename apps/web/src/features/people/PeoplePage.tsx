@@ -1,5 +1,15 @@
 import { navigate } from "../../lib/navigation";
 import * as React from "react";
+import {
+  ArrowLeftRight,
+  Ban,
+  KeyRound,
+  Link2,
+  LogOut,
+  Power,
+  Shield,
+  UserCog,
+} from "lucide-react";
 import { navigationRoutes } from "../../layout/navigation-routes";
 import {
   Alert,
@@ -8,14 +18,19 @@ import {
   Dialog,
   Empty,
   Form,
+  Icon,
+  InlineList,
   Input,
   PageLayout,
+  Popover,
   Select,
   Switch,
   Tag,
   Text,
   Toolbar,
+  Tooltip,
   type DataTableColumn,
+  type MenuEntry,
   useToast,
 } from "@bixlab/mtone";
 import {
@@ -32,6 +47,7 @@ import {
 import { useSession } from "../auth/session";
 import { PERSON_KINDS, PersonEditorDialog } from "./PersonEditorDialog";
 import { PersonProfileCard } from "./PersonProfileCard";
+import { SetupPanel } from "./SetupPanel";
 import { listDirections, listPeople, type Direction, type PeopleQuery } from "./queries";
 
 const ALL_ROLES: RoleName[] = ["admin", "secretary"];
@@ -39,7 +55,7 @@ const SEARCH_DEBOUNCE_MS = 150;
 type UserFilters = Pick<PeopleQuery, "name" | "kind">;
 
 export function PeoplePage() {
-  const { session, refreshSession } = useSession();
+  const { session, setSession, refreshSession } = useSession();
   const toast = useToast();
   const actor = session?.effective;
   const canManageGroup = actor?.kind === "advisor" || Boolean(actor?.roles.includes("admin"));
@@ -69,6 +85,15 @@ export function PeoplePage() {
   const [roleTarget, setRoleTarget] = React.useState<PersonView | null>(null);
   const [roleError, setRoleError] = React.useState<string | null>(null);
   const [roleBusy, setRoleBusy] = React.useState<RoleName | null>(null);
+
+  // Account management state
+  const [accountBusyId, setAccountBusyId] = React.useState<string | null>(null);
+  const [resetResult, setResetResult] = React.useState<{
+    person: PersonView;
+    resetUrl: string;
+    expiresAt: string;
+  } | null>(null);
+  const [setupTarget, setSetupTarget] = React.useState<PersonView | null>(null);
 
   const name = searchText.trim() || undefined;
   const { name: appliedName, kind } = query;
@@ -209,6 +234,146 @@ export function PeoplePage() {
     }
   };
 
+  const handleAccountAction = async (
+    person: PersonView,
+    action: "status" | "revoke" | "reset" | "switch",
+  ) => {
+    const acct = person.account;
+    if (!acct || accountBusyId !== null) return;
+    const own = acct.id === session?.real.accountId;
+    const params = { path: { accountId: acct.id }, header: originHeader() };
+    setAccountBusyId(acct.id);
+    try {
+      if (action === "status") {
+        const res = await api.PUT("/api/admin/accounts/{accountId}/status", {
+          params,
+          body: { enabled: !acct.enabled, version: acct.version },
+        });
+        if (res.data) {
+          reloadPeople();
+          toast.success({ title: res.data.enabled ? "账号已启用" : "账号已禁用，原会话已撤销" });
+        } else {
+          if (errorCode(res.error) === "STALE_VERSION") reloadPeople();
+          toast.error({ title: errorMessage(res.error, "更新账号状态失败") });
+        }
+      } else if (action === "revoke") {
+        const res = await api.DELETE("/api/admin/accounts/{accountId}/sessions", { params });
+        if (res.error) {
+          toast.error({ title: errorMessage(res.error, "强制下线失败") });
+        } else if (own) {
+          await refreshSession();
+        } else {
+          toast.success({ title: "全部会话已下线" });
+        }
+      } else if (action === "reset") {
+        const res = await api.POST("/api/admin/accounts/{accountId}/password-resets", { params });
+        if (res.data) {
+          setResetResult({ person, resetUrl: res.data.resetUrl, expiresAt: res.data.expiresAt });
+        } else {
+          toast.error({ title: errorMessage(res.error, "生成密码重置链接失败") });
+        }
+      } else {
+        const res = await api.POST("/api/session/impersonation", {
+          params: { header: originHeader() },
+          body: { targetAccountId: acct.id },
+        });
+        if (res.data) {
+          setSession(res.data);
+          navigate("/", { replace: true });
+        } else {
+          toast.error({ title: errorMessage(res.error, "切换身份失败") });
+        }
+      }
+    } catch {
+      toast.error({ title: "账号操作失败" });
+    } finally {
+      setAccountBusyId(null);
+    }
+  };
+
+  const buildAccountMenuItems = (person: PersonView): MenuEntry[] => {
+    const acct = person.account;
+    if (!acct) return [];
+    const own = acct.id === session?.real.accountId;
+    const busy = accountBusyId !== null;
+    const items: MenuEntry[] = [];
+    if (acct.enabled) {
+      if (!own && !acct.roles.includes("admin")) {
+        items.push({
+          key: "switch",
+          label: "切换至此身份",
+          icon: <Icon icon={ArrowLeftRight} size="sm" />,
+          disabled: busy,
+          onSelect: () => {
+            void handleAccountAction(person, "switch");
+          },
+        });
+      }
+      items.push(
+        {
+          key: "reset",
+          label: "生成密码重置链接",
+          icon: <Icon icon={KeyRound} size="sm" />,
+          disabled: busy,
+          onSelect: () => {
+            void handleAccountAction(person, "reset");
+          },
+        },
+        {
+          key: "revoke",
+          label: "强制下线",
+          icon: <Icon icon={LogOut} size="sm" />,
+          disabled: busy,
+          onSelect: () => {
+            void handleAccountAction(person, "revoke");
+          },
+        },
+        {
+          key: "setup",
+          label: "初始设密",
+          icon: <Icon icon={Link2} size="sm" />,
+          disabled: busy,
+          onSelect: () => setSetupTarget(person),
+        },
+      );
+      if (!own) {
+        items.push(
+          { type: "divider", key: "status-divider" },
+          {
+            key: "status",
+            label: "禁用账号",
+            icon: <Icon icon={Ban} size="sm" />,
+            danger: true,
+            disabled: busy,
+            onSelect: () => {
+              void handleAccountAction(person, "status");
+            },
+          },
+        );
+      }
+    } else {
+      if (!own) {
+        items.push({
+          key: "status",
+          label: "启用账号",
+          icon: <Icon icon={Power} size="sm" />,
+          disabled: busy,
+          onSelect: () => {
+            void handleAccountAction(person, "status");
+          },
+        });
+      }
+      items.push({
+        key: "setup",
+        label: "初始设密",
+        icon: <Icon icon={Link2} size="sm" />,
+        disabled: busy,
+        onSelect: () => setSetupTarget(person),
+      });
+    }
+    return items;
+  };
+
   const columns: DataTableColumn<PersonView>[] = [
     {
       key: "name",
@@ -259,7 +424,7 @@ export function PeoplePage() {
         key: "actions",
         title: "操作",
         render: (_, person) => (
-          <div className="lt-row">
+          <InlineList separator={InlineList.separators.none}>
             {person.actions.includes("open_account") && (
               <Button size="sm" variant="outline" onClick={() => {
                 setOpenTarget(person);
@@ -271,19 +436,40 @@ export function PeoplePage() {
               </Button>
             )}
             {person.account && (
-              <Button size="sm" variant="outline" onClick={() => navigate(`/people/${person.id}/account`)}>
-                账号管理
-              </Button>
+              <Popover.Menu
+                triggerMode="hover"
+                align="end"
+                label={`${person.name} 账号管理`}
+                trigger={
+                  <Button
+                    size="sm"
+                    variant="ghost"
+                    iconOnly
+                    aria-label="账号管理"
+                  >
+                    <Icon icon={UserCog} size="sm" />
+                  </Button>
+                }
+                items={buildAccountMenuItems(person)}
+              />
             )}
             {person.actions.includes("manage_roles") && (
-              <Button size="sm" variant="outline" onClick={() => {
-                setRoleTarget(person);
-                setRoleError(null);
-              }}>
-                角色
-              </Button>
+              <Tooltip content="角色">
+                <Button
+                  size="sm"
+                  variant="ghost"
+                  iconOnly
+                  aria-label="角色"
+                  onClick={() => {
+                    setRoleTarget(person);
+                    setRoleError(null);
+                  }}
+                >
+                  <Icon icon={Shield} size="sm" />
+                </Button>
+              </Tooltip>
             )}
-          </div>
+          </InlineList>
         ),
       },
     );
@@ -427,6 +613,51 @@ export function PeoplePage() {
               />
             </Form.Item>
           </Form>
+        )}
+      </Dialog>
+
+      <Dialog
+        open={resetResult !== null}
+        onOpenChange={(open) => {
+          if (!open) setResetResult(null);
+        }}
+        title={resetResult ? `${resetResult.person.name} 密码重置链接` : "密码重置链接"}
+        footer={
+          <Button variant="solid" tone="accent" onClick={() => setResetResult(null)}>
+            完成
+          </Button>
+        }
+      >
+        {resetResult && (
+          <div className="lt-stack">
+            <Alert tone="success" title="一次性密码重置链接已生成，请线下核实身份后交付本人" />
+            <Text code copyable={{ text: resetResult.resetUrl }}>
+              {resetResult.resetUrl}
+            </Text>
+            <Text muted>有效期至：{new Date(resetResult.expiresAt).toLocaleString("zh-CN")}</Text>
+          </div>
+        )}
+      </Dialog>
+
+      <Dialog
+        open={setupTarget !== null}
+        onOpenChange={(open) => {
+          if (!open) setSetupTarget(null);
+        }}
+        title={setupTarget ? `${setupTarget.name} 初始设密` : "初始设密"}
+        footer={
+          <Button variant="solid" onClick={() => setSetupTarget(null)}>
+            关闭
+          </Button>
+        }
+      >
+        {setupTarget?.account && (
+          <SetupPanel
+            key={setupTarget.account.id}
+            accountId={setupTarget.account.id}
+            enabled={Boolean(setupTarget.account.enabled && setupTarget.inGroup)}
+            embedded
+          />
         )}
       </Dialog>
 

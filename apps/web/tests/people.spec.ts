@@ -335,3 +335,127 @@ test("用户管理悬停姓名显示人员资料与头像", async ({ context, pa
   await expect(staffCard.getByRole("definition")).toHaveText(["—", "—", "—", "—", "—", "—", "—"]);
   await expect(staffCard.getByText("RO", { exact: true })).toBeVisible();
 });
+
+test("用户管理操作列使用 InlineList 包裹悬停账号管理菜单与角色图标按钮", async ({ context, page }) => {
+  const origin = process.env.LABTRACK_PUBLIC_URL!;
+  await context.addCookies([{ name: "labtrack_session", value: process.env.LABTRACK_BROWSER_SESSION!, url: origin }]);
+  await page.goto(new URL("/people", origin).href);
+
+  const table = page.getByRole("table");
+  const search = page.getByRole("textbox", { name: "按姓名筛选" });
+
+  // Unopened account still renders the open-account action inside InlineList.
+  await search.fill("Roster member 01");
+  await search.press("Enter");
+  const unopenedRow = table.getByRole("row").filter({ has: page.getByRole("link", { name: "Roster member 01", exact: true }) });
+  await expect(unopenedRow.getByRole("button", { name: "开户" })).toBeVisible();
+  await expect(unopenedRow.getByRole("button", { name: "账号管理" })).toHaveCount(0);
+  await expect(unopenedRow.getByRole("button", { name: "角色" })).toHaveCount(0);
+
+  // Admin's own row hides disable and impersonate options in the hover menu.
+  await search.fill("管理员");
+  await search.press("Enter");
+  const adminRow = table.getByRole("row").filter({ has: page.getByRole("link", { name: "管理员", exact: true }) });
+  const adminActionList = adminRow.getByRole("list");
+  await expect(adminActionList.getByRole("listitem")).toHaveCount(2);
+  await expect(adminActionList).not.toContainText("·");
+  const adminAccountBtn = adminActionList.getByRole("button", { name: "账号管理" });
+  const adminRoleBtn = adminActionList.getByRole("button", { name: "角色" });
+  await expect(adminAccountBtn).toHaveClass(/mt-icon-btn/);
+  await expect(adminRoleBtn).toHaveClass(/mt-icon-btn/);
+  await adminAccountBtn.hover();
+  const adminMenu = page.getByRole("menu", { name: "管理员 账号管理" });
+  await expect(adminMenu).toBeVisible();
+  await expect(adminMenu.getByRole("menuitem")).toHaveText(["生成密码重置链接", "强制下线", "初始设密"]);
+  await expect(adminMenu.getByRole("menuitem", { name: "禁用账号" })).toHaveCount(0);
+  await expect(adminMenu.getByRole("menuitem", { name: "切换至此身份" })).toHaveCount(0);
+  await page.mouse.move(10, 10);
+  await expect(adminMenu).toBeHidden();
+
+  // Exercise account actions and role dialog on graduated student without affecting student_client.
+  await search.fill("毕业学生");
+  await search.press("Enter");
+  const row = table.getByRole("row").filter({ has: page.getByRole("link", { name: "毕业学生", exact: true }) });
+  const actionList = row.getByRole("list");
+  await expect(actionList.getByRole("listitem")).toHaveCount(2);
+  const accountBtn = actionList.getByRole("button", { name: "账号管理" });
+  const roleBtn = actionList.getByRole("button", { name: "角色" });
+  await expect(accountBtn).toHaveClass(/mt-icon-btn/);
+  await expect(roleBtn).toHaveClass(/mt-icon-btn/);
+  await expect(accountBtn).toHaveText("");
+  await expect(roleBtn).toHaveText("");
+
+  // Hover opens the dropdown menu with full options.
+  await accountBtn.hover();
+  const menu = page.getByRole("menu", { name: "毕业学生 账号管理" });
+  await expect(menu).toBeVisible();
+  await expect(menu.getByRole("menuitem")).toHaveText([
+    "切换至此身份",
+    "生成密码重置链接",
+    "强制下线",
+    "初始设密",
+    "禁用账号",
+  ]);
+
+  // Initial setup dialog.
+  await menu.getByRole("menuitem", { name: "初始设密" }).click();
+  const setupDialog = page.getByRole("dialog", { name: "毕业学生 初始设密" });
+  await expect(setupDialog).toBeVisible();
+  await expect(setupDialog).toContainText("已使用");
+  await setupDialog.getByRole("button", { name: "关闭" }).last().click();
+  await expect(setupDialog).toBeHidden();
+
+  // Password reset link dialog.
+  await accountBtn.hover();
+  await expect(menu).toBeVisible();
+  await menu.getByRole("menuitem", { name: "生成密码重置链接" }).click();
+  const resetDialog = page.getByRole("dialog", { name: "毕业学生 密码重置链接" });
+  await expect(resetDialog).toBeVisible();
+  await expect(resetDialog).toContainText("/reset-password#token=");
+  await resetDialog.getByRole("button", { name: "完成" }).click();
+  await expect(resetDialog).toBeHidden();
+
+  // Disable account -> menu switches to enable -> re-enable account.
+  await accountBtn.hover();
+  await expect(menu).toBeVisible();
+  await menu.getByRole("menuitem", { name: "禁用账号" }).click();
+  await expect(row).toContainText("已禁用");
+  await accountBtn.hover();
+  await expect(menu).toBeVisible();
+  await expect(menu.getByRole("menuitem")).toHaveText(["启用账号", "初始设密"]);
+  await menu.getByRole("menuitem", { name: "启用账号" }).click();
+  await expect(row).toContainText("已开户");
+
+  // Server rejection displays error feedback and preserves table state.
+  await page.route("**/api/admin/accounts/*/status", async (route) => {
+    await route.fulfill({
+      status: 409,
+      contentType: "application/json",
+      body: JSON.stringify({ code: "STALE_VERSION", message: "记录已更新，请刷新" }),
+    });
+  }, { times: 1 });
+  await accountBtn.hover();
+  await expect(menu).toBeVisible();
+  await menu.getByRole("menuitem", { name: "禁用账号" }).click();
+  await expect(page.getByText("记录已更新，请刷新")).toBeVisible();
+  await expect(row).toContainText("已开户");
+
+  // Role icon button shows tooltip on hover and opens the role management dialog.
+  await roleBtn.hover();
+  await expect(page.getByRole("tooltip")).toHaveText("角色");
+  await roleBtn.click();
+  const roleDialog = page.getByRole("dialog", { name: "毕业学生 的兼任角色" });
+  await expect(roleDialog).toBeVisible();
+  await expect(roleDialog.getByRole("switch", { name: "系统管理员" })).toBeVisible();
+  await expect(roleDialog.getByRole("switch", { name: "团队秘书" })).toBeVisible();
+  await roleDialog.getByRole("button", { name: "关闭" }).last().click();
+  await expect(roleDialog).toBeHidden();
+
+  // Switch identity from dropdown enters impersonation and can restore admin.
+  await accountBtn.hover();
+  await expect(menu).toBeVisible();
+  await menu.getByRole("menuitem", { name: "切换至此身份" }).click();
+  await expect(page.getByText("管理员 正在代办 毕业学生")).toBeVisible();
+  await page.getByRole("button", { name: "退出切换" }).click();
+  await expect(page.getByText("管理员 正在代办 毕业学生")).toBeHidden();
+});
