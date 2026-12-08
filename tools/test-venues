@@ -51,7 +51,40 @@ def exercise(binary, db, origin):
         journal_summary | {"journalLevels": ["CCF_B", "SCI_II"]}
     ]
     assert student.request("GET", "venues?kind=conference&includeJournalSummary=true&q=jl") == []
-    assert student.request("GET", journal_url)["editions"] == []
+    assert student.request("GET", journal_url) == journal | {
+        "editions": [], "abbreviation": "JL", "issn": None, "cn": None, "publisher": None,
+        "journalLevels": ["CCF_B", "SCI_II"],
+    }
+    fields = {
+        "abbreviation": "  JLT  ", "issn": "1234-567X", "cn": "11-1234/T", "publisher": "语言技术出版社",
+        "journalLevels": ["SCI_III", "CCF_B"],
+    }
+    edit = fields | {"name": journal["name"], "version": journal["version"]}
+    student.request("PATCH", journal_url, edit, status=403)
+    advisor.request(
+        "PATCH", hall, {"name": conference["name"], "version": conference["version"], "journalLevels": []},
+        status=422,
+    )
+    journal = secretary.request("PATCH", journal_url, edit)
+    assert journal["version"] == edit["version"] + 1
+    expected = fields | {"abbreviation": "JLT", "journalLevels": ["CCF_B", "SCI_III"]}
+    assert student.request("GET", journal_url) == journal | {"editions": []} | expected
+    advisor.request("PATCH", journal_url, edit | {"journalLevels": ["EI"]}, status=409, code="STALE_VERSION")
+    for invalid in (["UNKNOWN"], ["EI", "EI"], None):
+        advisor.request(
+            "PATCH", journal_url, edit | {"version": journal["version"], "journalLevels": invalid},
+            status=422,
+        )
+    assert student.request("GET", journal_url) == journal | {"editions": []} | expected
+    journal = advisor.request("PATCH", journal_url, {"name": "语言技术学刊", "version": journal["version"]})
+    assert student.request("GET", journal_url) == journal | {"editions": []} | expected
+    journal = advisor.request("PATCH", journal_url, {
+        "name": journal["name"], "version": journal["version"], "abbreviation": "  ", "issn": None,
+        "cn": None, "publisher": None, "journalLevels": [],
+    })
+    assert student.request("GET", journal_url) == journal | {
+        "editions": [], "abbreviation": None, "issn": None, "cn": None, "publisher": None, "journalLevels": [],
+    }
     advisor.request("POST", f"{journal_url}/editions", {"name": "第一届", "year": 2026}, status=422)
     student.request("POST", f"{hall}/editions", {"name": "第一届", "year": 2026}, status=403)
 

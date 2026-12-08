@@ -17,35 +17,19 @@ import {
   Toolbar,
   type DataTableColumn,
 } from "@bixlab/mtone";
-import type { components } from "@labtrack/api-client";
 import { useSession } from "../auth/session";
 import { navigate } from "../../lib/navigation";
 import { ConferenceEditionSelect } from "./PublicationVenueSelect";
 import { canManageResults } from "./access";
 import { VenueDialog, type VenueChange } from "./VenueDialog";
-import { useVenueDetail, useVenueList, venueKindLabels, type VenueKind, type VenueListItem } from "./venues";
+import {
+  journalLevelLabels, journalLevelOptions, useVenueDetail, useVenueList, venueKindLabels, type VenueKind, type VenueListItem,
+} from "./venues";
 import { useDetailBreadcrumb } from "../../layout/breadcrumbs";
 
 const SEARCH_DEBOUNCE_MS = 150;
 const SEARCH_LENGTH_LIMIT = 200;
 const JOURNAL_SEARCH_LABEL = "搜索期刊名称或简称";
-
-const journalLevelLabels: Record<components["schemas"]["JournalLevel"], string> = {
-  CCF_A: "CCF-A",
-  CCF_B: "CCF-B",
-  CCF_C: "CCF-C",
-  SCI_I: "SCI I",
-  SCI_II: "SCI II",
-  SCI_III: "SCI III",
-  SCI_IV: "SCI IV",
-  CSCD_CORE: "CSCD核心",
-  CSCD_EXTEND: "CSCD扩展",
-  CORE: "北大核心",
-  EI: "EI期刊",
-  OTHER: "其他",
-};
-
-const journalLevelOptions = Object.entries(journalLevelLabels).map(([value, label]) => ({ value, label }));
 
 const journalColumns: DataTableColumn<VenueListItem>[] = [
   {

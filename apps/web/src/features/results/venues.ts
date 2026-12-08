@@ -7,11 +7,30 @@ export type VenueKind = Venue["kind"];
 export type VenueListItem = components["schemas"]["VenueListItem"];
 export type VenueDetail = components["schemas"]["VenueDetail"];
 export type Edition = components["schemas"]["Edition"];
+export type JournalLevel = components["schemas"]["JournalLevel"];
 
 export const venueKindLabels: Record<VenueKind, string> = {
   journal: "期刊",
   conference: "会议",
 };
+
+export const journalLevelLabels: Record<JournalLevel, string> = {
+  CCF_A: "CCF-A",
+  CCF_B: "CCF-B",
+  CCF_C: "CCF-C",
+  SCI_I: "SCI I",
+  SCI_II: "SCI II",
+  SCI_III: "SCI III",
+  SCI_IV: "SCI IV",
+  CSCD_CORE: "CSCD核心",
+  CSCD_EXTEND: "CSCD扩展",
+  CORE: "北大核心",
+  EI: "EI期刊",
+  OTHER: "其他",
+};
+
+export const journalLevelOptions = (Object.keys(journalLevelLabels) as JournalLevel[])
+  .map((value) => ({ value, label: journalLevelLabels[value] }));
 
 export function useVenueList(kind?: VenueKind, q?: string) {
   const [result, setResult] = useState<{

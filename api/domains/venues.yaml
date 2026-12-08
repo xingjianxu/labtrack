@@ -52,10 +52,10 @@ venue:
     - &venueId {in: path, name: venueId, required: true, schema: {$ref: '#/schemas/VenueId'}}
   get:
     operationId: getVenue
-    summary: 在组成员查看载体及可选择的会议届次
+    summary: 在组成员查看期刊资料或会议及其届次
     responses:
       '200':
-        description: 期刊的届次列表为空，会议届次按年份、名称和 ID 排序。
+        description: 期刊返回简称、ISSN、CN 刊号、出版社和全部登记等级，届次列表为空。会议届次按年份、名称和 ID 排序。
         content:
           application/json:
             schema: {$ref: '#/schemas/VenueDetail'}
@@ -73,8 +73,8 @@ venue:
       '422': *invalid
   patch:
     operationId: updateVenue
-    summary: 导师、秘书或管理员修改载体名称
-    description: 保留载体类别、记录 ID 与原引用。
+    summary: 导师、秘书或管理员修改载体名称与期刊资料
+    description: 保留载体类别、记录 ID 与原引用。期刊专用字段省略时保留原值。文字去除首尾空白后保存，传 null 或空白清空。等级数组替换全部等级，空数组清空。会议收到期刊专用字段时返回 422。
     parameters:
       - *origin
     requestBody:
@@ -88,7 +88,22 @@ venue:
             properties:
               name: {$ref: '#/schemas/Name'}
               version: &revision {$ref: '../openapi.yaml#/components/schemas/Revision'}
-          example: {name: 自然语言技术会议, version: 1}
+              abbreviation: &journalText {type: [string, 'null'], maxLength: 200}
+              issn: *journalText
+              cn: *journalText
+              publisher: *journalText
+              journalLevels:
+                type: array
+                uniqueItems: true
+                items: {$ref: '#/schemas/JournalLevel'}
+          example:
+            name: 语言学刊
+            version: 1
+            abbreviation: JL
+            issn: 1234-567X
+            cn: 11-1234/T
+            publisher: 语言技术出版社
+            journalLevels: [CCF_B, SCI_II]
     responses:
       '200': *venueResponse
       '401': *unauthorized
@@ -221,6 +236,14 @@ schemas:
     properties:
       <<: *venueFields
       editions: {type: array, items: {$ref: '#/schemas/Edition'}}
+      abbreviation: &journalDetailText {type: [string, 'null'], description: 随期刊返回。}
+      issn: *journalDetailText
+      cn: *journalDetailText
+      publisher: *journalDetailText
+      journalLevels:
+        description: 随期刊返回。未登记等级时为空数组。
+        type: array
+        items: {$ref: '#/schemas/JournalLevel'}
   Edition:
     type: object
     additionalProperties: false

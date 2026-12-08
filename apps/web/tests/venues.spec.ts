@@ -162,3 +162,76 @@ test("管理员可在对应标签页新建期刊与会议，普通学生仅可�
   await expect(pageTabs.getByRole("tabpanel", { name: "会议" }).getByRole("button", { name: "新建会议" })).toHaveCount(0);
   await expect(pageTabs.getByRole("tabpanel", { name: "会议" }).getByRole("link", { name: "新建测试会议", exact: true })).toBeVisible();
 });
+
+test("管理员可以修改和清空期刊资料，学生可查阅", async ({ context, page }) => {
+  const origin = process.env.LABTRACK_PUBLIC_URL!;
+  await context.addCookies([{ name: "labtrack_session", value: process.env.LABTRACK_BROWSER_SESSION!, url: origin }]);
+  const headers = { Origin: new URL(origin).origin };
+  const name = "期刊编辑浏览器测试";
+  const created = await page.request.post(new URL("/api/venues", origin).href, {
+    headers, data: { kind: "journal", name },
+  });
+  expect(created.status(), await created.text()).toBe(201);
+  const { id, version } = await created.json();
+  const url = new URL(`/venues/${id}`, origin).href;
+  const seeded = await page.request.patch(new URL(`/api/venues/${id}`, origin).href, {
+    headers, data: { name, version, abbreviation: "Bjt", journalLevels: ["CCF_A", "SCI_II"] },
+  });
+  expect(seeded.ok(), await seeded.text()).toBe(true);
+  await page.goto(url);
+  const editButton = page.getByRole("button", { name: "编辑期刊", exact: true });
+  const editor = page.getByRole("dialog", { name: "编辑期刊" });
+  const abbreviation = editor.getByRole("textbox", { name: "简称", exact: true });
+  const issn = editor.getByRole("textbox", { name: "ISSN", exact: true });
+  const cn = editor.getByRole("textbox", { name: "CN 刊号", exact: true });
+  const publisher = editor.getByRole("textbox", { name: "出版社", exact: true });
+  const levels = editor.getByRole("combobox", { name: "等级", exact: true });
+  const options = page.getByRole("listbox");
+  const save = editor.getByRole("button", { name: "保存", exact: true });
+
+  await editButton.click();
+  await expect(abbreviation).toHaveValue("Bjt");
+  await expect(editor.getByRole("button", { name: "移除 CCF-A", exact: true })).toBeVisible();
+  await expect(editor.getByRole("button", { name: "移除 SCI II", exact: true })).toBeVisible();
+  await abbreviation.fill(" ReBJT ");
+  await issn.fill("1234-567X");
+  await cn.fill("11-1234/T");
+  await publisher.fill("测试出版社");
+  await levels.click();
+  await options.getByRole("option", { name: "SCI II", exact: true }).click();
+  await options.getByRole("option", { name: "EI期刊", exact: true }).click();
+  await levels.press("Escape");
+  await save.click();
+  await expect(editor).toBeHidden();
+
+  await page.goto(new URL("/venues", origin).href);
+  await page.getByRole("textbox", { name: "搜索期刊名称或简称" }).fill("rebjt");
+  await expect(page.getByRole("row").filter({ hasText: name }).getByRole("cell"))
+    .toHaveText([name, "CCF-A · EI期刊", "0"]);
+  await page.getByRole("link", { name, exact: true }).click();
+  await editButton.click();
+  await expect(abbreviation).toHaveValue("ReBJT");
+  await expect(issn).toHaveValue("1234-567X");
+  await expect(cn).toHaveValue("11-1234/T");
+  await expect(publisher).toHaveValue("测试出版社");
+  await expect(editor.getByRole("button", { name: "移除 CCF-A", exact: true })).toBeVisible();
+  await expect(editor.getByRole("button", { name: "移除 EI期刊", exact: true })).toBeVisible();
+
+  for (const field of [abbreviation, issn, cn, publisher]) await field.clear();
+  await levels.hover();
+  await editor.getByRole("button", { name: "清除选择", exact: true }).click();
+  await save.click();
+  await expect(editor).toBeHidden();
+  await page.reload();
+  await editButton.click();
+  for (const field of [abbreviation, issn, cn, publisher]) await expect(field).toHaveValue("");
+  await levels.click();
+  await expect(options).toBeVisible();
+  await expect(options.getByRole("option", { selected: true })).toHaveCount(0);
+
+  await context.clearCookies();
+  await context.addCookies([{ name: "labtrack_session", value: process.env.LABTRACK_STUDENT_SESSION!, url: origin }]);
+  await page.goto(url);
+  await expect(page.getByRole("heading", { name, exact: true })).toBeVisible();
+  await expect(editButton).toHaveCount(0);
+});
