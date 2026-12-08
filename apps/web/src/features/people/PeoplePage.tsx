@@ -35,6 +35,7 @@ import { PersonProfileCard } from "./PersonProfileCard";
 import { listDirections, listPeople, type Direction, type PeopleQuery } from "./queries";
 
 const ALL_ROLES: RoleName[] = ["admin", "secretary"];
+const SEARCH_DEBOUNCE_MS = 150;
 type UserFilters = Pick<PeopleQuery, "name" | "kind">;
 
 export function PeoplePage() {
@@ -45,7 +46,7 @@ export function PeoplePage() {
   const canCreate = canManageGroup || Boolean(actor?.roles.includes("secretary"));
 
   const [people, setPeople] = React.useState<PersonView[]>([]);
-  const [filters, setFilters] = React.useState<UserFilters>({});
+  const [searchText, setSearchText] = React.useState("");
   const [query, setQuery] = React.useState<UserFilters>({});
   const [page, setPage] = React.useState(1);
   const [reloadCount, reloadPeople] = React.useReducer((count: number) => count + 1, 0);
@@ -68,6 +69,24 @@ export function PeoplePage() {
   const [roleTarget, setRoleTarget] = React.useState<PersonView | null>(null);
   const [roleError, setRoleError] = React.useState<string | null>(null);
   const [roleBusy, setRoleBusy] = React.useState<RoleName | null>(null);
+
+  const name = searchText.trim() || undefined;
+  const { name: appliedName, kind } = query;
+  const applyFilters = React.useCallback((next: UserFilters) => {
+    setLoading(true);
+    setPage(1);
+    setQuery(next);
+  }, []);
+
+  React.useEffect(() => {
+    if (name === appliedName) return;
+    if (name === undefined) {
+      applyFilters({ kind });
+      return;
+    }
+    const timer = window.setTimeout(() => applyFilters({ name, kind }), SEARCH_DEBOUNCE_MS);
+    return () => window.clearTimeout(timer);
+  }, [name, appliedName, kind, applyFilters]);
 
   React.useEffect(() => {
     const controller = new AbortController();
@@ -112,21 +131,10 @@ export function PeoplePage() {
 
   const advisorNames = new Map(advisors.map(({ id, name }) => [id, name]));
   const directionNames = new Map(directions.map(({ id, name }) => [id, name]));
-  const hasQuery = Object.values(query).some((value) => value !== undefined);
-  const hasDraft = Object.values(filters).some((value) => value !== undefined && value !== "");
-
-  function filter<K extends keyof UserFilters>(key: K, value: UserFilters[K]) {
-    setFilters((prior) => ({ ...prior, [key]: value }));
-  }
-
-  function applyFilters(next: UserFilters) {
-    setLoading(true);
-    setPage(1);
-    setQuery(next);
-  }
+  const hasQuery = Boolean(appliedName || kind);
 
   function resetFilters() {
-    setFilters({});
+    setSearchText("");
     applyFilters({});
   }
 
@@ -312,28 +320,34 @@ export function PeoplePage() {
             disabled: loading,
           }}
           toolbar={
-            <Form onSubmit={(event) => {
-              event.preventDefault();
-              applyFilters({ ...filters, name: filters.name?.trim() || undefined });
-            }}>
-              <Toolbar
-                aria-label="用户筛选"
-                search={
-                  <Input aria-label="按姓名筛选" placeholder="按姓名筛选" value={filters.name ?? ""}
-                    onChange={(event) => filter("name", event.target.value)} />
-                }
-                start={
-                  <Select label="类别" placeholder="类别" options={PERSON_KINDS} clearable
-                    value={filters.kind ?? null} onValueChange={(value) => filter("kind", (value ?? undefined) as PersonKind | undefined)} />
-                }
-                end={
-                  <>
-                    {(hasQuery || hasDraft) && <Button variant="ghost" onClick={resetFilters}>重置</Button>}
-                    <Button type="submit" variant="solid" tone="accent">筛选</Button>
-                  </>
-                }
-              />
-            </Form>
+            <Toolbar
+              aria-label="用户筛选"
+              search={
+                <Input
+                  aria-label="按姓名筛选"
+                  placeholder="按姓名筛选"
+                  allowClear
+                  value={searchText}
+                  onChange={(event) => setSearchText(event.target.value)}
+                  onKeyDown={(event) => {
+                    if (event.key === "Enter" && !event.nativeEvent.isComposing && name !== appliedName) {
+                      applyFilters({ name, kind });
+                    }
+                  }}
+                />
+              }
+              start={
+                <Select
+                  label="类别"
+                  placeholder="类别"
+                  options={PERSON_KINDS}
+                  clearable
+                  value={kind ?? null}
+                  onValueChange={(value) => applyFilters({ name, kind: (value ?? undefined) as PersonKind | undefined })}
+                />
+              }
+              end={(hasQuery || searchText !== "") && <Button variant="ghost" onClick={resetFilters}>重置</Button>}
+            />
           }
         />
       </div>
