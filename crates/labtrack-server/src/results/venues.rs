@@ -10,7 +10,7 @@ use axum::{
     http::{HeaderMap, StatusCode},
     routing::{get, patch, post},
 };
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, Datelike, Timelike, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::PgConnection;
@@ -567,6 +567,22 @@ async fn lock_edition(
     Ok(current)
 }
 
+fn revised_edition_time(
+    edit: Option<Option<DateTime<Utc>>>,
+    current: Option<DateTime<Utc>>,
+) -> ApiResult<Option<DateTime<Utc>>> {
+    let Some(edit) = edit else { return Ok(current) };
+    let Some(date) = edit else { return Ok(None) };
+    let nanoseconds = date.nanosecond();
+    if !(1..=9999).contains(&date.year()) || nanoseconds >= 1_000_000_000 {
+        return Err(ApiError::invalid());
+    }
+    // Match PostgreSQL's microsecond precision without rolling into the next date.
+    date.with_nanosecond(nanoseconds - nanoseconds % 1_000)
+        .map(Some)
+        .ok_or_else(ApiError::invalid)
+}
+
 async fn update_edition(
     State(app): State<App>,
     headers: HeaderMap,
@@ -579,14 +595,15 @@ async fn update_edition(
     let name = name(&input.name)?;
     let year = year(input.year)?;
     let current = lock_edition(&mut tx, conference_id, id, input.version).await?;
-    let started_at = input.started_at.unwrap_or(current.started_at);
-    let ended_at = input.ended_at.unwrap_or(current.ended_at);
+    let started_at = revised_edition_time(input.started_at, current.started_at)?;
+    let ended_at = revised_edition_time(input.ended_at, current.ended_at)?;
+    let dates_reversed = (input.started_at.is_some() || input.ended_at.is_some())
+        && matches!((started_at, ended_at), (Some(start), Some(end)) if start.date_naive() > end.date_naive());
     if input
         .session_number
         .flatten()
         .is_some_and(|number| number < 1)
-        || ((input.started_at.is_some() || input.ended_at.is_some())
-            && matches!((started_at, ended_at), (Some(start), Some(end)) if start.date_naive() > end.date_naive()))
+        || dates_reversed
     {
         return Err(ApiError::invalid());
     }

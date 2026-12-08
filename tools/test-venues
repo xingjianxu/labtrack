@@ -179,6 +179,9 @@ def exercise(binary, db, origin):
     for invalid in [
         {"sessionNumber": 0}, {"sessionNumber": 2147483648},
         {"endedAt": "2027-04-09T00:00:00Z"}, {"startedAt": "2027-04-13T00:00:00Z"},
+        {"startedAt": "2016-12-31T23:59:60Z"},
+        {"startedAt": "0001-01-01T00:00:00+01:00"},
+        {"endedAt": "9999-12-31T23:59:59-01:00"},
     ]:
         advisor.request("PATCH", edition_url, edition_edit | invalid, status=422)
     assert updated in student.request("GET", hall)["editions"]
@@ -186,6 +189,12 @@ def exercise(binary, db, origin):
 
     updated = advisor.request("PATCH", edition_url, edition_edit | {"name": "年度大会"})
     assert all(updated[key] == value for key, value in expected_details.items())
+    updated = advisor.request("PATCH", edition_url, {
+        "name": updated["name"], "year": updated["year"], "version": updated["version"],
+        "startedAt": "1999-12-31T23:59:59.999999999Z",
+        "endedAt": "1999-12-31T00:00:00Z",
+    })
+    assert updated["startedAt"] == "1999-12-31T23:59:59.999999Z"
     updated = advisor.request("PATCH", edition_url, {
         "name": updated["name"], "year": updated["year"], "version": updated["version"],
         **dict.fromkeys(expected_details), "hostCity": " ",
