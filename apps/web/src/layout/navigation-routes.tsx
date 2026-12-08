@@ -35,7 +35,7 @@ export const navigationRoutes = {
   evidence: { label: "个人科研佐证", href: "/evidence", icon: <Icon icon={FileBadge} /> },
   students: { label: "学生名册", href: "/students", icon: <Icon icon={GraduationCap} /> },
   directions: { label: "研究方向", href: "/directions", icon: <Icon icon={Compass} /> },
-  people: { label: "成员名册", href: "/people", icon: <Icon icon={Users} /> },
+  people: { label: "用户管理", href: "/people", icon: <Icon icon={Users} /> },
   audit: { label: "登录与操作日志", href: "/audit", icon: <Icon icon={ScrollText} /> },
   backups: { label: "备份与恢复", href: "/backups", icon: <Icon icon={DatabaseBackup} /> },
 };
