@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  Alert, Button, Card, DataList, DatePicker, Empty, InlineList, Input, Link, PageLayout,
-  PropertyItem, PropertyList, Spinner, Table, Text, Toolbar, type DatePickerRange,
+  Alert, Button, Card, DataList, Empty, InlineList, Input, Link, PageLayout,
+  PropertyItem, PropertyList, Select, Spinner, Table, Text, Toolbar,
 } from "@bixlab/mtone";
 import { errorMessage } from "../../lib/api";
 import { useSession } from "../auth/session";
@@ -16,6 +16,27 @@ import { getProject, listProjects, type Project, type ProjectDetail, type Projec
 
 const SEARCH_DEBOUNCE_MS = 150;
 const SEARCH_LENGTH_LIMIT = 200;
+const ALL_PROJECTS: ProjectQuery = {};
+
+function useProjectList(filters?: ProjectQuery) {
+  const [result, setResult] = useState<{ filters: ProjectQuery; projects?: Project[]; error?: string }>();
+
+  useEffect(() => {
+    if (!filters) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    void listProjects({ ...filters, signal }).then((response) => {
+      if (signal.aborted) return;
+      if (response.data) setResult({ filters, projects: response.data });
+      else setResult({ filters, error: errorMessage(response.error, "无法读取项目台账") });
+    }).catch(() => {
+      if (!signal.aborted) setResult({ filters, error: "无法读取项目台账" });
+    });
+    return () => controller.abort();
+  }, [filters]);
+
+  return result?.filters === filters ? result : undefined;
+}
 
 export function ProjectsPage() {
   const { session } = useSession();
@@ -23,18 +44,40 @@ export function ProjectsPage() {
   const [fundingSearch, setFundingSearch] = useState("");
   const [textFilters, setTextFilters] = useState<Pick<ProjectQuery, "q" | "fundingSource">>({});
   const [leaderId, setLeaderId] = useState<string | null>(null);
-  const [startRange, setStartRange] = useState<DatePickerRange | null>(null);
+  const [startYears, setStartYears] = useState<string[]>([]);
   const [page, setPage] = useState(1);
-  const [result, setResult] = useState<{ filters: ProjectQuery; projects?: Project[]; error?: string }>();
+  const [visibleProjects, setVisibleProjects] = useState<Project[]>();
   const [creating, setCreating] = useState(false);
 
   const filters = useMemo<ProjectQuery>(() => ({
     ...textFilters,
     leaderId: leaderId ?? undefined,
-    startMonthFrom: startRange?.[0].slice(0, 7),
-    startMonthTo: startRange?.[1].slice(0, 7),
-  }), [textFilters, leaderId, startRange]);
-  const hasFilters = Object.values(filters).some(Boolean);
+  }), [textFilters, leaderId]);
+  const hasServerFilters = Boolean(filters.q || filters.leaderId || filters.fundingSource);
+  const hasFilters = hasServerFilters || startYears.length > 0;
+  const current = useProjectList(filters);
+  // The first search can start before the unfiltered list finishes loading.
+  const fallback = useProjectList(hasServerFilters && !visibleProjects ? ALL_PROJECTS : undefined);
+  const unfilteredProjects = hasServerFilters ? fallback?.projects : current?.projects;
+  const projectsForYears = unfilteredProjects ?? visibleProjects;
+
+  useEffect(() => {
+    if (unfilteredProjects) setVisibleProjects(unfilteredProjects);
+  }, [unfilteredProjects]);
+
+  const yearOptions = useMemo(() => {
+    const years = new Set<string>();
+    for (const project of projectsForYears ?? []) {
+      if (project.startMonth) years.add(project.startMonth.slice(0, 4));
+    }
+    return [...years].sort().reverse().map((year) => ({ value: year, label: `${year}年` }));
+  }, [projectsForYears]);
+  const projects = useMemo(() => {
+    const rows = current?.projects;
+    if (!startYears.length) return rows;
+    const selectedYears = new Set(startYears);
+    return rows?.filter((project) => project.startMonth && selectedYears.has(project.startMonth.slice(0, 4)));
+  }, [current, startYears]);
 
   useEffect(() => {
     const q = search.trim() || undefined;
@@ -52,25 +95,11 @@ export function ProjectsPage() {
     return () => window.clearTimeout(timer);
   }, [search, fundingSearch, textFilters]);
 
-  useEffect(() => {
-    const controller = new AbortController();
-    const { signal } = controller;
-    void listProjects({ ...filters, signal }).then((response) => {
-      if (signal.aborted) return;
-      if (response.data) setResult({ filters, projects: response.data });
-      else setResult({ filters, error: errorMessage(response.error, "无法读取项目台账") });
-    }).catch(() => {
-      if (!signal.aborted) setResult({ filters, error: "无法读取项目台账" });
-    });
-    return () => controller.abort();
-  }, [filters]);
-
-  const current = result?.filters === filters ? result : undefined;
   return (
     <PageLayout title="项目台账" bordered={false}>
       <DataList
         className="lt-project-list"
-        items={current?.projects ?? []}
+        items={projects ?? []}
         getKey={(project) => project.id}
         getLabel={(project) => project.title}
         loading={!current}
@@ -83,7 +112,7 @@ export function ProjectsPage() {
           value: search,
           onChange: (value) => setSearch([...value].slice(0, SEARCH_LENGTH_LIMIT).join("")),
         }}
-        pagination={current?.projects && { page, pageSize: 10, onPageChange: setPage }}
+        pagination={projects && { page, pageSize: 10, onPageChange: setPage }}
         toolbar={
           <Toolbar
             aria-label="项目台账操作"
@@ -100,19 +129,20 @@ export function ProjectsPage() {
                     setPage(1);
                   }}
                 />
-                <div className="lt-project-date-filter">
-                  <Text>立项时间</Text>
-                  <DatePicker
-                    label="立项时间"
-                    mode="range"
-                    precision="month"
-                    value={startRange}
-                    onValueChange={(value) => {
-                      setStartRange(value);
-                      setPage(1);
-                    }}
-                  />
-                </div>
+                <Select
+                  className="lt-project-year-filter"
+                  label="立项年份"
+                  placeholder="立项年份"
+                  mode="multiple"
+                  clearable
+                  options={yearOptions}
+                  value={startYears}
+                  disabled={!projectsForYears}
+                  onValueChange={(value) => {
+                    setStartYears(value);
+                    setPage(1);
+                  }}
+                />
                 <Input
                   wrapperClassName="lt-project-funding-filter"
                   aria-label="资助来源"

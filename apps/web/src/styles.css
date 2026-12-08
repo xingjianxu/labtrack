@@ -84,12 +84,8 @@ body,
   max-inline-size: 100%;
 }
 
-.lt-project-date-filter {
-  display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
-  align-items: center;
-  gap: 8px;
-  inline-size: 17rem;
+.lt-project-year-filter {
+  inline-size: 14rem;
   max-inline-size: 100%;
 }
 
