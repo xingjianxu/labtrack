@@ -16,7 +16,6 @@ import { getProject, listProjects, type Project, type ProjectDetail, type Projec
 
 const SEARCH_DEBOUNCE_MS = 150;
 const SEARCH_LENGTH_LIMIT = 200;
-const ALL_PROJECTS: ProjectQuery = {};
 
 function useProjectList(filters?: ProjectQuery) {
   const [result, setResult] = useState<{ filters: ProjectQuery; projects?: Project[]; error?: string }>();
@@ -47,6 +46,7 @@ export function ProjectsPage() {
   const [startYears, setStartYears] = useState<string[]>([]);
   const [page, setPage] = useState(1);
   const [visibleProjects, setVisibleProjects] = useState<Project[]>();
+  const [yearOptionsQuery, setYearOptionsQuery] = useState<ProjectQuery>({});
   const [creating, setCreating] = useState(false);
 
   const filters = useMemo<ProjectQuery>(() => ({
@@ -57,7 +57,7 @@ export function ProjectsPage() {
   const hasFilters = hasServerFilters || startYears.length > 0;
   const current = useProjectList(filters);
   // The first search can start before the unfiltered list finishes loading.
-  const fallback = useProjectList(hasServerFilters && !visibleProjects ? ALL_PROJECTS : undefined);
+  const fallback = useProjectList(hasServerFilters && !visibleProjects ? yearOptionsQuery : undefined);
   const unfilteredProjects = hasServerFilters ? fallback?.projects : current?.projects;
   const projectsForYears = unfilteredProjects ?? visibleProjects;
 
@@ -143,6 +143,13 @@ export function ProjectsPage() {
                     setPage(1);
                   }}
                 />
+                {fallback?.error && current?.projects && (
+                  <Alert
+                    title="无法读取立项年份"
+                    tone="error"
+                    action={<Button variant="ghost" onClick={() => setYearOptionsQuery({})}>重试</Button>}
+                  />
+                )}
                 <Input
                   wrapperClassName="lt-project-funding-filter"
                   aria-label="资助来源"

@@ -94,7 +94,8 @@ with meetings["running"](binary, origin):
                 "POST", f"people/{person['id']}/departure",
                 {"version": person["version"], "kind": "departed"}, status=204,
             )
-    for index in range(1, 13):
+    project_start_months = {8: "2024-01", 9: "2025-12", 10: "2024-01", 11: "2026-02", 12: None, 13: "2024-01"}
+    for index in range(1, 14):
         admin.request(
             "POST",
             "projects",
@@ -104,7 +105,7 @@ with meetings["running"](binary, origin):
                 "memberIds": [student_person["id"]] if index == 1 else [],
                 "fundingNumber": f"FUND-{index:02}" if index != 12 else None,
                 "fundingSource": "Research Fund" if index in (1, 8, 11) else None,
-                "startMonth": {8: "2024-01", 9: "2025-12", 10: "2024-01", 11: "2026-02", 12: None}.get(index, "2026-01"),
+                "startMonth": project_start_months.get(index, "2026-01"),
             },
             status=201,
         )
