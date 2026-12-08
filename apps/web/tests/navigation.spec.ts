@@ -11,7 +11,7 @@ test("会话加载后进入学生名册，侧栏导航与系统管理分组支�
   await expect(page).toHaveURL(new URL("/students", origin).href);
   await expect(trail).toContainText("学生名册");
   await expect(nav.getByText("系统管理", { exact: true })).toBeVisible();
-  await expect(nav.getByText("成员名册", { exact: true })).toBeVisible();
+  await expect(nav.getByText("用户管理", { exact: true })).toBeVisible();
   await expect(nav.getByText("登录与操作日志", { exact: true })).toBeVisible();
   await expect(nav.getByText("备份与恢复", { exact: true })).toBeVisible();
 
@@ -19,14 +19,15 @@ test("会话加载后进入学生名册，侧栏导航与系统管理分组支�
   const runtime = footer.getByTestId("runtime-version");
   await expect(runtime.getByTitle("服务正常")).toHaveText(/^[a-f0-9]{12}$/);
 
-  await nav.getByText("成员名册", { exact: true }).click();
+  await nav.getByText("用户管理", { exact: true }).click();
   await expect(page).toHaveURL(new URL("/people", origin).href);
-  await expect(trail).toContainText("成员名册");
+  await expect(trail).toContainText("用户管理");
+  await expect(page.getByRole("heading", { name: "用户管理", exact: true })).toBeVisible();
 
   await nav.getByText("团队 Wiki", { exact: true }).click();
   await expect(trail).toContainText("团队 Wiki");
   await page.goBack();
-  await expect(trail).toContainText("成员名册");
+  await expect(trail).toContainText("用户管理");
   await page.goBack();
   await expect(trail).toContainText("学生名册");
   await page.goForward();
@@ -58,13 +59,13 @@ test("非管理员侧栏不显示系统管理模块，直达管理页面回落�
   await expect(page).toHaveURL(new URL("/students", origin).href);
   await expect(nav.getByText("学生名册", { exact: true })).toBeVisible();
   await expect(nav.getByText("系统管理", { exact: true })).toHaveCount(0);
-  await expect(nav.getByText("成员名册", { exact: true })).toHaveCount(0);
+  await expect(nav.getByText("用户管理", { exact: true })).toHaveCount(0);
   await expect(nav.getByText("登录与操作日志", { exact: true })).toHaveCount(0);
   await expect(nav.getByText("备份与恢复", { exact: true })).toHaveCount(0);
 
   await page.goto(new URL("/people", origin).href);
   await expect(page.getByRole("heading", { name: "学生名册", exact: true })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "成员名册", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("heading", { name: "用户管理", exact: true })).toHaveCount(0);
 
   await page.goto(new URL("/audit", origin).href);
   await expect(page.getByRole("heading", { name: "学生名册", exact: true })).toBeVisible();

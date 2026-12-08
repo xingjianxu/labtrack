@@ -1,5 +1,6 @@
 import { navigate } from "../../lib/navigation";
 import * as React from "react";
+import { navigationRoutes } from "../../layout/navigation-routes";
 import {
   Alert,
   Button,
@@ -20,22 +21,22 @@ import {
 } from "@bixlab/mtone";
 import {
   api,
-  DEGREE_LABELS,
   errorCode,
   errorMessage,
   KIND_LABELS,
   originHeader,
   ROLE_LABELS,
-  type DegreeName,
   type PersonKind,
   type PersonView,
   type RoleName,
 } from "../../lib/api";
 import { useSession } from "../auth/session";
-import { DEGREES, PERSON_KINDS, PersonEditorDialog } from "./PersonEditorDialog";
+import { PERSON_KINDS, PersonEditorDialog } from "./PersonEditorDialog";
+import { PersonProfileCard } from "./PersonProfileCard";
 import { listDirections, listPeople, type Direction, type PeopleQuery } from "./queries";
 
 const ALL_ROLES: RoleName[] = ["admin", "secretary"];
+type UserFilters = Pick<PeopleQuery, "name" | "kind">;
 
 export function PeoplePage() {
   const { session, refreshSession } = useSession();
@@ -45,13 +46,13 @@ export function PeoplePage() {
   const canCreate = canManageGroup || Boolean(actor?.roles.includes("secretary"));
 
   const [people, setPeople] = React.useState<PersonView[]>([]);
-  const [filters, setFilters] = React.useState<PeopleQuery>({});
-  const [query, setQuery] = React.useState<PeopleQuery>({});
+  const [filters, setFilters] = React.useState<UserFilters>({});
+  const [query, setQuery] = React.useState<UserFilters>({});
   const [page, setPage] = React.useState(1);
   const [reloadCount, reloadPeople] = React.useReducer((count: number) => count + 1, 0);
   const [advisors, setAdvisors] = React.useState<PersonView[]>([]);
   const [directions, setDirections] = React.useState<Direction[]>([]);
-  const [filterError, setFilterError] = React.useState<string>();
+  const [lookupError, setLookupError] = React.useState<string>();
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
 
@@ -102,10 +103,10 @@ export function PeoplePage() {
       if (peopleResponse.data) setAdvisors(peopleResponse.data);
       if (directionsResponse.data) setDirections(directionsResponse.data);
       if (!peopleResponse.data || !directionsResponse.data) {
-        setFilterError(errorMessage(peopleResponse.error ?? directionsResponse.error, "无法读取导师或研究方向"));
+        setLookupError(errorMessage(peopleResponse.error ?? directionsResponse.error, "无法读取导师或研究方向"));
       }
     }).catch(() => {
-      if (!controller.signal.aborted) setFilterError("无法读取导师或研究方向");
+      if (!controller.signal.aborted) setLookupError("无法读取导师或研究方向");
     });
     return () => controller.abort();
   }, []);
@@ -115,11 +116,11 @@ export function PeoplePage() {
   const hasQuery = Object.values(query).some((value) => value !== undefined);
   const hasDraft = Object.values(filters).some((value) => value !== undefined && value !== "");
 
-  function filter<K extends keyof PeopleQuery>(key: K, value: PeopleQuery[K]) {
+  function filter<K extends keyof UserFilters>(key: K, value: UserFilters[K]) {
     setFilters((prior) => ({ ...prior, [key]: value }));
   }
 
-  function applyFilters(next: PeopleQuery) {
+  function applyFilters(next: UserFilters) {
     setLoading(true);
     setPage(1);
     setQuery(next);
@@ -209,7 +210,11 @@ export function PeoplePage() {
         <>
           <div className="lt-row">
             <Link href={`/people/${person.id}`}>{person.name}</Link>
-            <Text muted code>{person.id.slice(0, 8)}</Text>
+            <PersonProfileCard
+              person={person}
+              advisorName={person.advisorId ? advisorNames.get(person.advisorId) : undefined}
+              directionName={person.directionId ? directionNames.get(person.directionId) : undefined}
+            />
           </div>
           {person.affiliation && <Text muted>{person.affiliation}</Text>}
         </>
@@ -225,33 +230,9 @@ export function PeoplePage() {
         </Tag>
       ),
     },
-    {
-      key: "advisor",
-      title: "指导导师",
-      render: (_, person) => (person.advisorId && advisorNames.get(person.advisorId)) || "—",
-    },
-    {
-      key: "direction",
-      title: "研究方向",
-      render: (_, person) => {
-        const name = person.directionId && directionNames.get(person.directionId);
-        return name ? <Link href={`/directions/${person.directionId}`}>{name}</Link> : "—";
-      },
-    },
-    {
-      key: "degree",
-      title: "学位 / 入学",
-      render: (_, person) => [person.degree ? DEGREE_LABELS[person.degree] : null, person.enrollmentMonth]
-        .filter(Boolean).join(" · ") || "—",
-    },
   ];
   if (people.some((person) => person.private !== undefined)) {
-    columns.push(
-      { key: "email", title: "登录邮箱", render: (_, person) => person.private?.loginEmail ?? "—" },
-      { key: "studentNumber", title: "学号", render: (_, person) => person.private?.studentNumber ?? "—" },
-      { key: "phone", title: "手机号", render: (_, person) => person.private?.phone ?? "—" },
-      { key: "homeAddress", title: "家庭住址", render: (_, person) => person.private?.homeAddress ?? "—" },
-    );
+    columns.push({ key: "email", title: "登录邮箱", render: (_, person) => person.private?.loginEmail ?? "—" });
   }
   if (people.some((person) => person.account !== undefined)) {
     columns.push(
@@ -303,7 +284,7 @@ export function PeoplePage() {
 
   return (
     <PageLayout
-      title="成员名册"
+      title={navigationRoutes.people.label}
       bordered={false}
       actions={canCreate && (
         <div className="lt-row">
@@ -315,7 +296,7 @@ export function PeoplePage() {
       )}
     >
       <div className="lt-stack">
-        {filterError && <Alert tone="error" title={filterError} />}
+        {lookupError && <Alert tone="error" title={lookupError} />}
         {error && <Alert tone="error" title={error} />}
         <DataTable
           rowKey="id"
@@ -337,28 +318,14 @@ export function PeoplePage() {
               applyFilters({ ...filters, name: filters.name?.trim() || undefined });
             }}>
               <Toolbar
-                aria-label="成员筛选"
+                aria-label="用户筛选"
                 search={
                   <Input aria-label="按姓名筛选" placeholder="按姓名筛选" value={filters.name ?? ""}
                     onChange={(event) => filter("name", event.target.value)} />
                 }
                 start={
-                  <>
-                    <Select label="类别" placeholder="类别" options={PERSON_KINDS} clearable
-                      value={filters.kind ?? null} onValueChange={(value) => filter("kind", (value ?? undefined) as PersonKind | undefined)} />
-                    <Select label="在组状态" placeholder="在组状态" clearable
-                      options={[{ value: "true", label: "在组" }, { value: "false", label: "离组 / 外部" }]}
-                      value={filters.inGroup === undefined ? null : String(filters.inGroup)}
-                      onValueChange={(value) => filter("inGroup", value === null ? undefined : value === "true")} />
-                    <Select label="学位" placeholder="学位" options={DEGREES} clearable
-                      value={filters.degree ?? null} onValueChange={(value) => filter("degree", (value ?? undefined) as DegreeName | undefined)} />
-                    <Select label="指导导师" placeholder="指导导师" clearable searchable
-                      options={advisors.map(({ id, name }) => ({ value: id, label: `${name} · ${id.slice(0, 8)}` }))}
-                      value={filters.advisorId ?? null} onValueChange={(value) => filter("advisorId", value ?? undefined)} />
-                    <Select label="研究方向" placeholder="研究方向" clearable searchable
-                      options={directions.map(({ id, name }) => ({ value: id, label: name }))}
-                      value={filters.directionId ?? null} onValueChange={(value) => filter("directionId", value ?? undefined)} />
-                  </>
+                  <Select label="类别" placeholder="类别" options={PERSON_KINDS} clearable
+                    value={filters.kind ?? null} onValueChange={(value) => filter("kind", (value ?? undefined) as PersonKind | undefined)} />
                 }
                 end={
                   <>

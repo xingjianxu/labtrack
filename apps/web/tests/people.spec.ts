@@ -116,7 +116,7 @@ test("学生名册仅显示学生、固定展示 5 列并支持实时搜索过�
   await expect(toolbar.getByRole("button", { name: "重置" })).toHaveCount(0);
 });
 
-test("系统管理中的成员名册先筛选完整结果，再按所选页容量分页", async ({ context, page }) => {
+test("系统管理中的用户管理先筛选完整结果，再按所选页容量分页", async ({ context, page }) => {
   const origin = process.env.LABTRACK_PUBLIC_URL!;
   await context.addCookies([{ name: "labtrack_session", value: process.env.LABTRACK_BROWSER_SESSION!, url: origin }]);
   await page.setViewportSize({ width: 390, height: 844 });
@@ -125,9 +125,11 @@ test("系统管理中的成员名册先筛选完整结果，再按所选页容�
   const table = page.getByRole("table");
   const rows = table.getByRole("row").filter({ has: page.getByRole("cell") });
   const pagination = page.getByRole("navigation", { name: "分页" });
-  const toolbar = page.getByRole("group", { name: "成员筛选" });
+  const toolbar = page.getByRole("group", { name: "用户筛选" });
   const search = toolbar.getByRole("textbox", { name: "按姓名筛选" });
 
+  await expect(toolbar.getByRole("combobox")).toHaveCount(1);
+  await expect(toolbar.getByRole("combobox", { name: "类别" })).toBeVisible();
   await expect(pagination).toContainText("共 38 条");
   await expect(rows).toHaveCount(10);
   const nextPage = pagination.getByRole("button", { name: "下一页" });
@@ -180,4 +182,45 @@ test("系统管理中的成员名册先筛选完整结果，再按所选页容�
   await reset.click();
   await expect(pagination).toContainText("共 38 条");
   await expect(rows).toHaveCount(20);
+});
+
+test("用户管理把人员资料收进姓名列的弹出卡", async ({ context, page }) => {
+  const origin = process.env.LABTRACK_PUBLIC_URL!;
+  await context.addCookies([{ name: "labtrack_session", value: process.env.LABTRACK_BROWSER_SESSION!, url: origin }]);
+  await page.setViewportSize({ width: 390, height: 844 });
+  await page.goto(new URL("/people", origin).href);
+
+  const search = page.getByRole("textbox", { name: "按姓名筛选" });
+  await search.fill("测试学生");
+  await search.press("Enter");
+
+  const table = page.getByRole("table");
+  await expect(table.getByRole("columnheader")).toHaveText(["姓名", "类别", "状态", "登录邮箱", "账号与角色", "操作"]);
+  const studentName = page.getByRole("link", { name: "测试学生", exact: true });
+  const nameCell = table.getByRole("cell").filter({ has: studentName });
+  await expect(nameCell).toHaveText("测试学生");
+  await expect(nameCell.getByRole("link")).toHaveAttribute("href", `/people/${process.env.LABTRACK_STUDENT_PERSON_ID}`);
+  await expect(table.getByRole("button", { name: "账号管理" })).toBeVisible();
+
+  const trigger = nameCell.getByRole("button", { name: "查看测试学生的资料" });
+  const card = page.getByRole("dialog", { name: "测试学生" });
+  await expect(card).toBeHidden();
+  await trigger.focus();
+  await page.keyboard.press("Enter");
+  await expect(card).toBeInViewport({ ratio: 1 });
+  await expect(card.getByRole("term")).toHaveText(["指导教师", "研究方向", "学位", "入学", "学号", "手机号", "家庭住址"]);
+  await expect(card.getByRole("definition")).toHaveText([
+    "张导师", "人工智能", "学硕", "2026-09", "S2026001", "13800001234", "示例街道 88 号",
+  ]);
+  await expect(card.getByRole("link", { name: "人工智能" })).toHaveAttribute("href", /\/directions\//);
+  await page.keyboard.press("Escape");
+  await expect(card).toBeHidden();
+  await expect(trigger).toBeFocused();
+
+  await search.fill("Roster member 01");
+  await search.press("Enter");
+  await table.getByRole("button", { name: "查看Roster member 01的资料" }).click();
+  await expect(page.getByRole("dialog", { name: "Roster member 01" }).getByRole("definition")).toHaveText([
+    "—", "—", "—", "—", "—", "—", "—",
+  ]);
 });

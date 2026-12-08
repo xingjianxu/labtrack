@@ -45,6 +45,17 @@ body,
   justify-content: space-between;
 }
 
+.lt-person-profile-fields {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 6px 12px;
+  margin: 0;
+}
+
+.lt-person-profile-fields dd {
+  margin: 0;
+}
+
 .lt-form-grid {
   display: grid;
   grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));

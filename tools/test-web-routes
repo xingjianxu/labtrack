@@ -24,6 +24,11 @@ with meetings["running"](binary, origin):
             "kind": "student",
             "advisorId": advisor_person["id"],
             "directionId": direction["id"],
+            "degree": "academic_master",
+            "enrollmentMonth": "2026-09",
+            "studentNumber": "S2026001",
+            "phone": "13800001234",
+            "homeAddress": "示例街道 88 号",
         },
         status=201,
     )
@@ -33,7 +38,6 @@ with meetings["running"](binary, origin):
         student_person["id"],
         student_person["version"],
         "student-route@example.test",
-        complete_student=True,
     )
     graduated_student = admin.request(
         "POST",
