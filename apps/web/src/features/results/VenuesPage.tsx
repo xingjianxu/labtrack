@@ -53,12 +53,16 @@ const journalColumns: DataTableColumn<VenueListItem>[] = [
   {
     key: "journalLevels",
     title: "等级",
+    filters: Object.entries(journalLevelLabels).map(([value, text]) => ({ value, text })),
+    onFilter: (value, journal) => journal.journalLevels?.some((level) => level === value) ?? false,
     render: (_, journal) => journal.journalLevels?.map((level) => journalLevelLabels[level]).join(" · ") || "—",
   },
   {
     key: "acceptedPublicationCount",
-    title: "已录用的论文数",
+    title: "已录用",
     align: "right",
+    sorter: (a, b) => (a.acceptedPublicationCount ?? 0) - (b.acceptedPublicationCount ?? 0),
+    sortDirections: ["descend", "ascend"],
     render: (_, journal) => journal.acceptedPublicationCount ?? 0,
   },
 ];
@@ -123,6 +127,7 @@ function VenueTabList({
   );
 
   if (kind === "journal") {
+    const journalEmpty = venues.data?.length ? <Empty title="没有符合筛选条件的期刊" /> : empty;
     return (
       <DataTable
         rowKey="id"
@@ -130,8 +135,9 @@ function VenueTabList({
         columns={journalColumns}
         scroll={{ x: "max-content" }}
         loading={{ spinning: venues.loading, tip: "加载期刊", delay: 150 }}
-        empty={venues.loading ? "" : empty}
-        pagination={{ current: page, pageSize: 10, onPageChange: setPage, disabled: venues.loading }}
+        empty={venues.loading ? "" : journalEmpty}
+        pagination={{ current: page, pageSize: 10, disabled: venues.loading }}
+        onTableChange={({ current = 1 }) => setPage(current)}
         toolbar={toolbar}
       />
     );

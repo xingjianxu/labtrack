@@ -118,6 +118,10 @@ with meetings["running"](binary, origin):
     full_name_journal = admin.request(
         "POST", "venues", {"kind": "journal", "name": "Journal of Browser Tests"}, status=201
     )
+    query(db, f"""
+        INSERT INTO labtrack.journal_level (journal_id, level)
+        VALUES ('{full_name_journal['id']}', 'CCF_B')
+    """)
     for index in range(1, 11):
         admin.request("POST", "venues", {"kind": "journal", "name": f"Catalog journal {index:02}"}, status=201)
     conference_alpha = admin.request(
@@ -156,13 +160,14 @@ with meetings["running"](binary, origin):
         )
     for index in range(1, 55):
         suffix = {53: " İstanbul", 54: " ΟΣ"}.get(index, "")
-        draft = admin.request(
-            "POST", "publications", paper | {"title": f"Pagination paper {index:02}{suffix}"}, status=201
-        )
+        entry = paper | {"title": f"Pagination paper {index:02}{suffix}"}
+        if index <= 8:
+            entry["venue"] = {"kind": "journal", "id": full_name_journal["id"]}
+        draft = admin.request("POST", "publications", entry, status=201)
         admin.request("POST", f"publications/{draft['id']}/status", {"version": draft["version"], "action": "accept"})
     student_client.request("POST", "publications", paper | {"title": "Ledger student draft"}, status=201)
     assert student_client.request("GET", "venues?kind=journal&includeJournalSummary=true&q=bjt") == [
-        journal | {"journalLevels": ["CCF_A", "SCI_II"], "acceptedPublicationCount": 63}
+        journal | {"journalLevels": ["CCF_A", "SCI_II"], "acceptedPublicationCount": 55}
     ]
     admin.request(
         "POST", "publications", paper | {
