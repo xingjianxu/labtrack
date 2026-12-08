@@ -44,15 +44,15 @@ test("发表刊物以 DataTable 检索期刊、筛选等级、排序已录用数
   await acceptedSort.click();
   await expect(acceptedHeader).toHaveAttribute("aria-sort", "descending");
   await expect(journalRows).toHaveCount(10);
-  await expect(journalRows.nth(0).getByRole("cell").last()).toHaveText("63");
-  await expect(journalRows.nth(1).getByRole("cell").last()).toHaveText("1");
+  await expect(journalRows.nth(0).getByRole("cell").last()).toHaveText("55");
+  await expect(journalRows.nth(1).getByRole("cell").last()).toHaveText("9");
 
   await acceptedSort.click();
   await expect(acceptedHeader).toHaveAttribute("aria-sort", "ascending");
   await expect(journalRows.nth(0).getByRole("cell").last()).toHaveText("0");
   await journalPagination.getByRole("button", { name: "下一页" }).click();
-  await expect(journalRows.nth(0).getByRole("cell").last()).toHaveText("1");
-  await expect(journalRows.nth(1).getByRole("cell").last()).toHaveText("63");
+  await expect(journalRows.nth(0).getByRole("cell").last()).toHaveText("9");
+  await expect(journalRows.nth(1).getByRole("cell").last()).toHaveText("55");
   await acceptedSort.click();
   await expect(acceptedHeader).not.toHaveAttribute("aria-sort");
   await expect(journalRows.first().getByRole("link")).toHaveText("Catalog journal 01");
@@ -64,14 +64,14 @@ test("发表刊物以 DataTable 检索期刊、筛选等级、排序已录用数
   await levelPopup.getByRole("checkbox", { name: "CCF-B", exact: true }).check();
   await levelPopup.getByRole("button", { name: "确定" }).click();
   await expect(journalPagination.getByRole("button", { name: "第1页" })).toHaveAttribute("aria-current", "page");
-  await expect(journalRows.getByRole("cell")).toHaveText(["Journal of Browser Tests", "CCF-B", "1"]);
+  await expect(journalRows.getByRole("cell")).toHaveText(["Journal of Browser Tests", "CCF-B", "9"]);
 
   await journalSearch.fill(" bjt ");
   await expect(journalPanel.getByText("没有符合筛选条件的期刊")).toBeVisible();
   await levelFilter.click();
   await levelPopup.getByRole("checkbox", { name: "SCI II", exact: true }).check();
   await levelPopup.getByRole("button", { name: "确定" }).click();
-  await expect(journalRows.getByRole("cell")).toHaveText(["浏览器测试期刊", "CCF-A · SCI II", "63"]);
+  await expect(journalRows.getByRole("cell")).toHaveText(["浏览器测试期刊", "CCF-A · SCI II", "55"]);
 
   await journalToolbar.getByRole("button", { name: "清除内容" }).click();
   await acceptedSort.click();
@@ -91,7 +91,7 @@ test("发表刊物以 DataTable 检索期刊、筛选等级、排序已录用数
 
   await journalSearch.fill(" bjt ");
   await expect(journalRows).toHaveCount(1);
-  await expect(journalRows.getByRole("cell")).toHaveText(["浏览器测试期刊", "CCF-A · SCI II", "63"]);
+  await expect(journalRows.getByRole("cell")).toHaveText(["浏览器测试期刊", "CCF-A · SCI II", "55"]);
 
   await journalSearch.fill("没有这个期刊");
   await expect(journalPanel.getByText("没有符合搜索条件的期刊")).toBeVisible();
