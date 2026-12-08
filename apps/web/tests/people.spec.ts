@@ -177,7 +177,7 @@ for (const [viewer, session] of [
   });
 }
 
-test("系统管理中的用户管理先筛选完整结果，再按所选页容量分页", async ({ context, page }) => {
+test("系统管理中的用户管理实时筛选完整结果，再按所选页容量分页", async ({ context, page }) => {
   const origin = process.env.LABTRACK_PUBLIC_URL!;
   await context.addCookies([{ name: "labtrack_session", value: process.env.LABTRACK_BROWSER_SESSION!, url: origin }]);
   await page.setViewportSize({ width: 390, height: 844 });
@@ -188,9 +188,10 @@ test("系统管理中的用户管理先筛选完整结果，再按所选页容�
   const pagination = page.getByRole("navigation", { name: "分页" });
   const toolbar = page.getByRole("group", { name: "用户筛选" });
   const search = toolbar.getByRole("textbox", { name: "按姓名筛选" });
+  const kind = toolbar.getByRole("combobox", { name: "类别" });
 
   await expect(toolbar.getByRole("combobox")).toHaveCount(1);
-  await expect(toolbar.getByRole("combobox", { name: "类别" })).toBeVisible();
+  await expect(kind).toBeVisible();
   await expect(pagination).toContainText("共 38 条");
   await expect(rows).toHaveCount(10);
   const nextPage = pagination.getByRole("button", { name: "下一页" });
@@ -198,9 +199,6 @@ test("系统管理中的用户管理先筛选完整结果，再按所选页容�
   await expect(pagination).toContainText("2 / 4");
   await expect(rows).toHaveCount(10);
 
-  await search.fill("  Roster member  ");
-  await toolbar.getByRole("combobox", { name: "类别" }).click();
-  await page.getByRole("option", { name: "专职人员", exact: true }).click();
   const isFilteredRequest = (url: URL) => url.pathname === "/api/people" && url.searchParams.get("name") === "Roster member";
   let release!: () => void;
   const pending = new Promise<void>((resolve) => { release = resolve; });
@@ -209,11 +207,19 @@ test("系统管理中的用户管理先筛选完整结果，再按所选页容�
     await route.continue();
   }, { times: 1 });
   try {
-    await search.press("Enter");
+    await search.fill("  Roster member  ");
     await expect(table.getByRole("link")).toHaveCount(0);
   } finally {
     release();
   }
+  await expect(pagination).toContainText("共 22 条");
+  await expect(pagination).toContainText("1 / 3");
+  await expect(toolbar.getByRole("button", { name: "筛选", exact: true })).toHaveCount(0);
+
+  await nextPage.click();
+  await expect(pagination).toContainText("2 / 3");
+  await kind.click();
+  await page.getByRole("option", { name: "专职人员", exact: true }).click();
   await expect(pagination).toContainText("共 21 条");
   await expect(pagination).toContainText("1 / 3");
   await expect(rows).toHaveCount(10);
@@ -226,6 +232,12 @@ test("系统管理中的用户管理先筛选完整结果，再按所选页容�
   await expect(rows).toHaveCount(1);
   await expect(table.getByRole("link", { name: "Roster member 21" })).toBeVisible();
 
+  await kind.hover();
+  await toolbar.getByRole("button", { name: "清除选择" }).click();
+  await expect(pagination).toContainText("共 22 条");
+  await expect(pagination).toContainText("1 / 3");
+  await expect(search).toHaveValue("  Roster member  ");
+
   const reset = toolbar.getByRole("button", { name: "重置" });
   await reset.click();
   await expect(pagination).toContainText("共 38 条");
@@ -237,12 +249,20 @@ test("系统管理中的用户管理先筛选完整结果，再按所选页容�
   await page.getByRole("option", { name: "20 条/页", exact: true }).click();
   await expect(rows).toHaveCount(20);
 
+  await kind.click();
+  await page.getByRole("option", { name: "专职人员", exact: true }).click();
+  await expect(pagination).toContainText("共 22 条");
+  await expect(rows).toHaveCount(20);
   await search.fill("没有匹配的成员");
-  await toolbar.getByRole("button", { name: "筛选", exact: true }).click();
   await expect(table.getByText("没有符合筛选条件的成员")).toBeVisible();
+  await toolbar.getByRole("button", { name: "清除内容" }).click();
+  await expect(pagination).toContainText("共 22 条");
+  await expect(kind).toHaveText("专职人员");
+  await expect(rows).toHaveCount(20);
   await reset.click();
   await expect(pagination).toContainText("共 38 条");
   await expect(rows).toHaveCount(20);
+  await expect(kind).toHaveText("类别");
 });
 
 test("用户管理悬停姓名显示人员资料与头像", async ({ context, page }) => {
