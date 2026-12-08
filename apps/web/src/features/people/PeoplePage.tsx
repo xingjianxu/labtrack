@@ -210,7 +210,7 @@ export function PeoplePage() {
           <div>
             <PersonProfileCard
               person={person}
-              showAvatar
+              variant="user-management"
               advisorName={person.advisorId ? advisorNames.get(person.advisorId) : undefined}
               directionName={person.directionId ? directionNames.get(person.directionId) : undefined}
             />

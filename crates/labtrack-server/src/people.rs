@@ -54,6 +54,8 @@ struct PersonView {
     #[serde(skip_serializing_if = "Option::is_none")]
     affiliation: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    portrait_file_id: Option<Uuid>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     private: Option<DbJson<Value>>,
     #[serde(skip_serializing_if = "Option::is_none")]
     departure: Option<DbJson<Value>>,
@@ -64,15 +66,6 @@ struct PersonView {
     actions: Vec<&'static str>,
     #[serde(skip)]
     profile_complete: bool,
-}
-
-#[derive(Serialize)]
-#[serde(rename_all = "camelCase")]
-struct PersonDetail {
-    #[serde(flatten)]
-    person: PersonView,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    portrait_file_id: Option<Uuid>,
 }
 
 async fn views(
@@ -87,6 +80,7 @@ async fn views(
     // Select private and account fields only for the viewers entitled to their respective projections.
     let mut rows: Vec<PersonView> = sqlx::query_as("SELECT p.id,p.name,nullif(btrim(p.name_en),'') AS name_en,p.version,p.kind,p.in_group,p.advisor_id,p.direction_id,
         p.degree,p.enrollment_month,p.profile_complete,p.affiliation,
+        CASE WHEN $11 THEN p.portrait_file_id END AS portrait_file_id,
         CASE WHEN $2 AND NOT p.in_group THEN
             (SELECT jsonb_strip_nulls(jsonb_build_object('kind',d.kind,'recordedAt',d.recorded_at,'note',d.note))
              FROM labtrack.member_departure d WHERE d.person_id=p.id ORDER BY d.person_version DESC LIMIT 1)
@@ -103,7 +97,7 @@ async fn views(
         ORDER BY p.name,p.id")
         .bind(id).bind(privileged).bind(p.effective.person_id).bind(admin).bind(&filter.name)
         .bind(&filter.kind).bind(filter.in_group).bind(filter.advisor_id).bind(filter.direction_id)
-        .bind(&filter.degree).fetch_all(db).await?;
+        .bind(&filter.degree).bind(p.full().is_ok()).fetch_all(db).await?;
     for row in &mut rows {
         if privileged || (row.kind == "external" && manages_external) {
             row.actions.extend(["edit_person", "delete_person"]);
@@ -177,21 +171,11 @@ async fn detail(
     State(app): State<App>,
     headers: HeaderMap,
     Params(id): Params<Uuid>,
-) -> ApiResult<Json<PersonDetail>> {
+) -> ApiResult<Json<PersonView>> {
     let mut tx = app.pool.begin().await?;
     let p = Principal::load(&mut tx, &headers).await?;
     p.full()?;
-    let Json(person) = view(&mut tx, &p, id).await?;
-    let portrait_file_id =
-        sqlx::query_scalar("SELECT portrait_file_id FROM labtrack.person WHERE id=$1")
-            .bind(id)
-            .fetch_optional(&mut *tx)
-            .await?
-            .flatten();
-    Ok(Json(PersonDetail {
-        person,
-        portrait_file_id,
-    }))
+    view(&mut tx, &p, id).await
 }
 
 async fn profile(State(app): State<App>, headers: HeaderMap) -> ApiResult<Json<PersonView>> {

@@ -24,6 +24,7 @@ with meetings["running"](binary, origin):
         "people",
         {
             "name": "测试学生",
+            "nameEn": "Student Test",
             "kind": "student",
             "advisorId": advisor_person["id"],
             "directionId": direction["id"],
@@ -244,3 +245,8 @@ with meetings["running"](binary, origin):
         },
         check=True,
     )
+    query(db, f"UPDATE labtrack.person SET portrait_file_id = NULL WHERE id = '{student_person['id']}'")
+    student_client.request("GET", f"files/{portrait_id}", status=404, code="NOT_FOUND")
+    students = student_client.request("GET", "people?kind=student")
+    roster_student = next(person for person in students if person["id"] == student_person["id"])
+    assert "portraitFileId" not in roster_student

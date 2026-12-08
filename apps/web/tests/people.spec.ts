@@ -116,6 +116,67 @@ test("学生名册仅显示学生、固定展示 5 列并支持实时搜索过�
   await expect(toolbar.getByRole("button", { name: "重置" })).toHaveCount(0);
 });
 
+for (const [viewer, session] of [
+  ["学生", process.env.LABTRACK_STUDENT_SESSION!],
+  ["管理员", process.env.LABTRACK_BROWSER_SESSION!],
+]) {
+  test(`${viewer}在学生名册姓名左侧看到肖像，悬停只显示公开资料`, async ({ context, page, request }) => {
+    const origin = process.env.LABTRACK_PUBLIC_URL!;
+    await context.addCookies([{ name: "labtrack_session", value: session, url: origin }]);
+    await page.goto(new URL("/students", origin).href);
+
+    const table = page.getByRole("table");
+    const search = page.getByRole("textbox", { name: "按姓名筛选" });
+    await search.fill("测试学生");
+    const studentName = page.getByRole("link", { name: "测试学生", exact: true });
+    const nameCell = table.getByRole("cell").filter({ has: studentName });
+    const portrait = nameCell.locator("img");
+    await expect(portrait).toHaveJSProperty("naturalWidth", 1);
+    const portraitPath = (await portrait.getAttribute("src"))!;
+    expect(portraitPath).toMatch(/^\/api\/files\//);
+    expect((await request.get(new URL(portraitPath, origin).href)).status()).toBe(401);
+    const portraitBox = (await portrait.boundingBox())!;
+    const nameBox = (await studentName.boundingBox())!;
+    expect(portraitBox.x + portraitBox.width).toBeLessThan(nameBox.x);
+
+    const card = page.getByRole("group", { name: "测试学生的资料", exact: true });
+    await portrait.hover();
+    await expect(card).toBeHidden();
+    await studentName.hover();
+    await expect(card).toBeVisible();
+    await expect(card.getByText("Student Test", { exact: true })).toBeVisible();
+    await expect(card.getByRole("term")).toHaveText(["在读状态", "指导教师", "研究方向", "学位", "入学"]);
+    await expect(card.getByRole("definition")).toHaveText(["在读", "张导师", "人工智能", "学硕", "2026-09"]);
+    await expect(card).not.toContainText(/S2026001|13800001234|示例街道|student-route@example/);
+    await search.hover();
+    await expect(card).toBeHidden();
+
+    await studentName.focus();
+    await expect(card).toBeVisible();
+    await page.keyboard.press("Tab");
+    await expect(card.getByRole("link", { name: "人工智能" })).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(card).toBeHidden();
+    await expect(studentName).toBeFocused();
+    await studentName.click();
+    await expect(page).toHaveURL(new URL(`/people/${process.env.LABTRACK_STUDENT_PERSON_ID}`, origin).href);
+    const detailPortrait = page.getByRole("img", { name: "测试学生的肖像" });
+    await expect(detailPortrait).toHaveAttribute("src", portraitPath);
+    await expect(detailPortrait).toHaveJSProperty("naturalWidth", 1);
+
+    await page.goto(new URL("/students", origin).href);
+    await page.getByRole("combobox", { name: "在读状态" }).click();
+    await page.getByRole("option", { name: "已毕业 / 离组", exact: true }).click();
+    const graduateName = page.getByRole("link", { name: "毕业学生", exact: true });
+    const graduateNameCell = table.getByRole("cell").filter({ has: graduateName });
+    await expect(graduateNameCell.getByText("毕业", { exact: true })).toBeVisible();
+    await expect(graduateNameCell.locator("img")).toHaveCount(0);
+    await graduateName.hover();
+    const graduateCard = page.getByRole("group", { name: "毕业学生的资料" });
+    await expect(graduateCard.getByRole("definition")).toHaveText(["已毕业 / 离组", "张导师", "人工智能", "专硕", "2023-09"]);
+  });
+}
+
 test("系统管理中的用户管理先筛选完整结果，再按所选页容量分页", async ({ context, page }) => {
   const origin = process.env.LABTRACK_PUBLIC_URL!;
   await context.addCookies([{ name: "labtrack_session", value: process.env.LABTRACK_BROWSER_SESSION!, url: origin }]);
