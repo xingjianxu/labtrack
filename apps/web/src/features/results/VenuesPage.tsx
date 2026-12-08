@@ -8,6 +8,7 @@ import {
   Input,
   Link,
   PageLayout,
+  Select,
   Spinner,
   Table,
   Tabs,
@@ -44,6 +45,8 @@ const journalLevelLabels: Record<components["schemas"]["JournalLevel"], string> 
   OTHER: "其他",
 };
 
+const journalLevelOptions = Object.entries(journalLevelLabels).map(([value, label]) => ({ value, label }));
+
 const journalColumns: DataTableColumn<VenueListItem>[] = [
   {
     key: "name",
@@ -53,8 +56,6 @@ const journalColumns: DataTableColumn<VenueListItem>[] = [
   {
     key: "journalLevels",
     title: "等级",
-    filters: Object.entries(journalLevelLabels).map(([value, text]) => ({ value, text })),
-    onFilter: (value, journal) => journal.journalLevels?.some((level) => level === value) ?? false,
     render: (_, journal) => journal.journalLevels?.map((level) => journalLevelLabels[level]).join(" · ") || "—",
   },
   {
@@ -78,6 +79,7 @@ function VenueTabList({
 }) {
   const [search, setSearch] = useState("");
   const [query, setQuery] = useState<string>();
+  const [selectedLevels, setSelectedLevels] = useState<string[]>([]);
   const [page, setPage] = useState(1);
   const venues = useVenueList(kind, query);
   const kindLabel = venueKindLabels[kind];
@@ -118,6 +120,20 @@ function VenueTabList({
       ) : (
         <DataList.Search label="搜索会议名称" placeholder="搜索会议名称" />
       )}
+      start={kind === "journal" && (
+        <Select
+          label="等级"
+          placeholder="等级"
+          mode="multiple"
+          clearable
+          options={journalLevelOptions}
+          value={selectedLevels}
+          onValueChange={(levels) => {
+            setSelectedLevels(levels);
+            setPage(1);
+          }}
+        />
+      )}
       end={manager && (
         <Button tone="accent" variant="solid" onClick={onCreate}>
           {`新建${kindLabel}`}
@@ -127,11 +143,14 @@ function VenueTabList({
   );
 
   if (kind === "journal") {
+    const journals = selectedLevels.length
+      ? venues.data?.filter((journal) => journal.journalLevels?.some((level) => selectedLevels.includes(level)))
+      : venues.data;
     const journalEmpty = venues.data?.length ? <Empty title="没有符合筛选条件的期刊" /> : empty;
     return (
       <DataTable
         rowKey="id"
-        dataSource={venues.data ?? []}
+        dataSource={journals ?? []}
         columns={journalColumns}
         scroll={{ x: "max-content" }}
         loading={{ spinning: venues.loading, tip: "加载期刊", delay: 150 }}
