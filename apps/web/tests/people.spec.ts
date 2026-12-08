@@ -160,6 +160,9 @@ for (const [viewer, session] of [
     await expect(studentName).toBeFocused();
     await studentName.click();
     await expect(page).toHaveURL(new URL(`/people/${process.env.LABTRACK_STUDENT_PERSON_ID}`, origin).href);
+    const detailPortrait = page.getByRole("img", { name: "测试学生的肖像" });
+    await expect(detailPortrait).toHaveAttribute("src", portraitPath);
+    await expect(detailPortrait).toHaveJSProperty("naturalWidth", 1);
 
     await page.goto(new URL("/students", origin).href);
     await page.getByRole("combobox", { name: "在读状态" }).click();
