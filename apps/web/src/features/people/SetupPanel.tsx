@@ -6,7 +6,15 @@ import { LINK_STATUS } from "./InvitationPanel";
 
 type Setup = operations["getAccountSetupStatus"]["responses"][200]["content"]["application/json"];
 
-export function SetupPanel({ accountId, enabled }: { accountId: string; enabled: boolean }) {
+export function SetupPanel({
+  accountId,
+  enabled,
+  embedded = false,
+}: {
+  accountId: string;
+  enabled: boolean;
+  embedded?: boolean;
+}) {
   const [state, setState] = React.useState<Setup>();
   const [url, setUrl] = React.useState("");
   const [busy, setBusy] = React.useState(false);
@@ -37,7 +45,7 @@ export function SetupPanel({ accountId, enabled }: { accountId: string; enabled:
       setBusy(false);
     }
   }
-  return <Card title="初始设密">
+  const content = (
     <div className="lt-stack">
       {error && <Alert tone="error" title={error} />}
       {state && <div className="lt-row">
@@ -48,5 +56,6 @@ export function SetupPanel({ accountId, enabled }: { accountId: string; enabled:
       </div>}
       {url && <Text code copyable={{ text: url }}>{url}</Text>}
     </div>
-  </Card>;
+  );
+  return embedded ? content : <Card title="初始设密">{content}</Card>;
 }
