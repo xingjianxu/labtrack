@@ -1,5 +1,5 @@
 import { Avatar, HoverCard, Link, Text } from "@bixlab/mtone";
-import { Fragment, useEffect, useState, type ReactNode } from "react";
+import { Fragment, useEffect, useRef, useState, type ReactNode } from "react";
 import { DEGREE_LABELS, type PersonView } from "../../lib/api";
 import { getPerson } from "./queries";
 
@@ -38,11 +38,24 @@ function PersonProfileAvatar({ id, name }: Pick<PersonView, "id" | "name">) {
 }
 
 export function PersonProfileCard({ person, advisorName, directionName, showAvatar = false }: PersonProfileCardProps) {
+  const nameLink = useRef<HTMLAnchorElement>(null);
+  const directionLink = useRef<HTMLAnchorElement>(null);
   const fields: [string, ReactNode][] = [
     ["指导教师", advisorName],
-    ["研究方向", person.directionId && directionName
-      ? <Link href={`/directions/${person.directionId}`}>{directionName}</Link>
-      : null],
+    ["研究方向", person.directionId && directionName && (
+      <Link
+        ref={directionLink}
+        href={`/directions/${person.directionId}`}
+        onKeyDown={(event) => {
+          if (event.key === "Tab" || event.key === "Escape") {
+            nameLink.current?.focus();
+            if (event.key === "Tab" && event.shiftKey) event.preventDefault();
+          }
+        }}
+      >
+        {directionName}
+      </Link>
+    )],
     ["学位", person.degree && DEGREE_LABELS[person.degree]],
     ["入学", person.enrollmentMonth],
   ];
@@ -59,7 +72,22 @@ export function PersonProfileCard({ person, advisorName, directionName, showAvat
       align="start"
       width={304}
       openDelay={0}
-      trigger={<Link href={`/people/${person.id}`}>{person.name}</Link>}
+      trigger={
+        <Link
+          ref={nameLink}
+          href={`/people/${person.id}`}
+          onKeyDown={(event) => {
+            const link = directionLink.current;
+            if (event.key === "Tab" && !event.shiftKey && link) {
+              // HoverCard portals the research link outside the row's tab order.
+              link.focus();
+              if (link.ownerDocument.activeElement === link) event.preventDefault();
+            }
+          }}
+        >
+          {person.name}
+        </Link>
+      }
       content={
         <div className="lt-stack lt-stack--sm" role="group" aria-label={`${person.name}的资料`}>
           <div className="lt-row">

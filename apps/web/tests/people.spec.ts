@@ -222,6 +222,20 @@ test("用户管理悬停姓名显示人员资料与头像", async ({ context, pa
 
   await studentName.focus();
   await expect(card).toBeVisible();
+  await page.keyboard.press("Tab");
+  await expect(directionLink).toBeFocused();
+  await page.keyboard.press("Shift+Tab");
+  await expect(studentName).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(directionLink).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(table.getByRole("button", { name: "账号管理" })).toBeFocused();
+  await expect(card).toBeHidden();
+
+  await studentName.focus();
+  await expect(card).toBeVisible();
+  await page.keyboard.press("Tab");
+  await expect(directionLink).toBeFocused();
   await page.keyboard.press("Escape");
   await expect(card).toBeHidden();
   await expect(studentName).toBeFocused();
