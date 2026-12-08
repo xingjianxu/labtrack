@@ -138,8 +138,12 @@ with meetings["running"](binary, origin):
         "POST", "venues", {"kind": "conference", "name": "Catalog conference Beta"}, status=201
     )
     query(db, f"UPDATE labtrack.venue SET conference_level='ccf_b' WHERE id='{conference_beta['id']}'")
-    for index in range(1, 11):
-        admin.request("POST", "venues", {"kind": "conference", "name": f"Catalog conference {index:02}"}, status=201)
+    for index in range(1, 13):
+        conference = admin.request(
+            "POST", "venues", {"kind": "conference", "name": f"Catalog conference {index:02}"}, status=201
+        )
+        if index > 1:
+            query(db, f"UPDATE labtrack.venue SET conference_level='ccf_a' WHERE id='{conference['id']}'")
     paper = {
         "authors": [
             {"personId": student_person["id"], "corresponding": False},

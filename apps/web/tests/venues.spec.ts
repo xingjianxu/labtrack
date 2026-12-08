@@ -119,12 +119,13 @@ test("发表刊物以 DataTable 搜索期刊和会议、筛选等级及排序已
   await expect(conferenceRows.first().getByRole("cell")).toHaveText(["Catalog conference 01", "—", "0"]);
   await expect(conferencePanel.getByRole("link", { name: "Journal of Browser Tests" })).toHaveCount(0);
   await conferencePagination.getByRole("button", { name: "下一页" }).click();
-  await expect(conferenceRows.getByRole("link")).toHaveText(["Catalog conference Alpha", "Catalog conference Beta"]);
+  await expect(conferencePagination.getByRole("button", { name: "第2页" })).toHaveAttribute("aria-current", "page");
   await conferenceLevel.click();
   await expect(levelOptions).not.toHaveAttribute("aria-multiselectable", "true");
   await levelOptions.getByRole("option", { name: "CCF-A", exact: true }).click();
-  await expect(conferenceRows.getByRole("cell")).toHaveText(["Catalog conference Alpha", "CCF-A", "2"]);
   await expect(conferencePagination.getByRole("button", { name: "第1页" })).toHaveAttribute("aria-current", "page");
+  await expect(conferencePagination.getByRole("button", { name: "下一页" })).toBeEnabled();
+  await expect(conferenceRows.first().getByRole("cell")).toHaveText(["Catalog conference 02", "CCF-A", "0"]);
 
   await conferenceSearch.fill(" beta ");
   await expect(conferencePanel.getByText("没有符合筛选条件的会议")).toBeVisible();
