@@ -1,6 +1,6 @@
 use super::{bounded_text, require_manager};
 use crate::{
-    api::{ApiError, ApiResult, Body, Params, Search},
+    api::{ApiError, ApiResult, Body, Params, Search, present},
     audit,
     identity::{App, Principal, protected},
 };
@@ -13,6 +13,7 @@ use axum::{
 use serde::{Deserialize, Serialize};
 use serde_json::json;
 use sqlx::PgConnection;
+use std::collections::HashSet;
 use uuid::Uuid;
 
 pub(crate) fn routes(app: App) -> Router {
@@ -41,6 +42,24 @@ enum VenueKind {
     Conference,
 }
 
+#[derive(Deserialize, Eq, Hash, PartialEq, sqlx::Type)]
+#[serde(rename_all = "SCREAMING_SNAKE_CASE")]
+#[sqlx(type_name = "text", rename_all = "SCREAMING_SNAKE_CASE")]
+enum JournalLevel {
+    CcfA,
+    CcfB,
+    CcfC,
+    SciI,
+    SciIi,
+    SciIii,
+    SciIv,
+    CscdCore,
+    CscdExtend,
+    Core,
+    Ei,
+    Other,
+}
+
 #[derive(Serialize, sqlx::FromRow)]
 struct Venue {
     id: Uuid,
@@ -65,7 +84,27 @@ struct VenueListItem {
 struct VenueDetail {
     #[serde(flatten)]
     venue: Venue,
+    #[serde(flatten)]
+    journal: Option<JournalDetail>,
     editions: Vec<Edition>,
+}
+
+#[derive(sqlx::FromRow)]
+struct VenueDetailRow {
+    #[sqlx(flatten)]
+    venue: Venue,
+    #[sqlx(flatten)]
+    journal: JournalDetail,
+}
+
+#[derive(Serialize, sqlx::FromRow)]
+#[serde(rename_all = "camelCase")]
+struct JournalDetail {
+    abbreviation: Option<String>,
+    issn: Option<String>,
+    cn: Option<String>,
+    publisher: Option<String>,
+    journal_levels: Vec<String>,
 }
 
 #[derive(Serialize, sqlx::FromRow)]
@@ -95,10 +134,20 @@ struct CreateVenue {
 }
 
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct UpdateVenue {
     name: String,
     version: i64,
+    #[serde(default, deserialize_with = "present")]
+    abbreviation: Option<Option<String>>,
+    #[serde(default, deserialize_with = "present")]
+    issn: Option<Option<String>>,
+    #[serde(default, deserialize_with = "present")]
+    cn: Option<Option<String>>,
+    #[serde(default, deserialize_with = "present")]
+    publisher: Option<Option<String>>,
+    #[serde(default, deserialize_with = "present")]
+    journal_levels: Option<Vec<JournalLevel>>,
 }
 
 #[derive(Deserialize)]
@@ -127,6 +176,12 @@ fn name(value: &str) -> ApiResult<&str> {
         return Err(ApiError::invalid());
     }
     Ok(value)
+}
+
+fn journal_text(value: &Option<Option<String>>) -> ApiResult<Option<&str>> {
+    let value = value.as_ref().and_then(Option::as_deref);
+    let value = value.map(bounded_text).transpose()?.map(str::trim);
+    Ok(value.filter(|value| !value.is_empty()))
 }
 
 fn year(value: i32) -> ApiResult<i32> {
@@ -208,11 +263,15 @@ async fn get_venue(
 ) -> ApiResult<Json<VenueDetail>> {
     let mut tx = app.pool.begin().await?;
     Principal::load(&mut tx, &headers).await?.full()?;
-    let venue = sqlx::query_as("SELECT id,kind,name,version FROM labtrack.venue WHERE id=$1")
-        .bind(id)
-        .fetch_optional(&mut *tx)
-        .await?
-        .ok_or_else(ApiError::missing)?;
+    let VenueDetailRow { venue, journal } = sqlx::query_as(
+        "SELECT v.id,v.kind,v.name,v.version,v.abbreviation,v.issn,v.cn,v.publisher,
+                ARRAY(SELECT level FROM labtrack.journal_level WHERE journal_id=v.id ORDER BY level) AS journal_levels
+         FROM labtrack.venue v WHERE v.id=$1",
+    )
+    .bind(id)
+    .fetch_optional(&mut *tx)
+    .await?
+    .ok_or_else(ApiError::missing)?;
     let editions = sqlx::query_as(
         "SELECT id,conference_id,name,year,version FROM labtrack.conference_edition
          WHERE conference_id=$1 ORDER BY year,name,id",
@@ -221,7 +280,12 @@ async fn get_venue(
     .fetch_all(&mut *tx)
     .await?;
     tx.commit().await?;
-    Ok(Json(VenueDetail { venue, editions }))
+    let journal = (venue.kind == VenueKind::Journal).then_some(journal);
+    Ok(Json(VenueDetail {
+        venue,
+        journal,
+        editions,
+    }))
 }
 
 async fn create_venue(
@@ -253,14 +317,16 @@ async fn create_venue(
     Ok((StatusCode::CREATED, Json(venue)))
 }
 
-async fn lock_venue(db: &mut PgConnection, id: Uuid, version: i64) -> ApiResult<()> {
+async fn lock_venue(db: &mut PgConnection, id: Uuid, version: i64) -> ApiResult<VenueKind> {
     validate_version(version)?;
-    let current = sqlx::query_scalar("SELECT version FROM labtrack.venue WHERE id=$1 FOR UPDATE")
-        .bind(id)
-        .fetch_optional(db)
-        .await?
-        .ok_or_else(ApiError::missing)?;
-    check_version(version, current)
+    let (current, kind) =
+        sqlx::query_as("SELECT version,kind FROM labtrack.venue WHERE id=$1 FOR UPDATE")
+            .bind(id)
+            .fetch_optional(db)
+            .await?
+            .ok_or_else(ApiError::missing)?;
+    check_version(version, current)?;
+    Ok(kind)
 }
 
 async fn update_venue(
@@ -273,15 +339,58 @@ async fn update_venue(
     let principal = Principal::load(&mut tx, &headers).await?;
     require_manager(&principal)?;
     let name = name(&input.name)?;
-    lock_venue(&mut tx, id, input.version).await?;
+    let kind = lock_venue(&mut tx, id, input.version).await?;
+    if kind == VenueKind::Conference
+        && (input.abbreviation.is_some()
+            || input.issn.is_some()
+            || input.cn.is_some()
+            || input.publisher.is_some()
+            || input.journal_levels.is_some())
+    {
+        return Err(ApiError::invalid());
+    }
+    if let Some(levels) = &input.journal_levels
+        && levels.iter().collect::<HashSet<_>>().len() != levels.len()
+    {
+        return Err(ApiError::invalid());
+    }
     let venue: Venue = sqlx::query_as(
-        "UPDATE labtrack.venue SET name=$1,version=version+1 WHERE id=$2 RETURNING id,kind,name,version",
+        "UPDATE labtrack.venue SET name=$1, version=version+1,
+            abbreviation=CASE WHEN $3 THEN $4 ELSE abbreviation END,
+            issn=CASE WHEN $5 THEN $6 ELSE issn END,
+            cn=CASE WHEN $7 THEN $8 ELSE cn END,
+            publisher=CASE WHEN $9 THEN $10 ELSE publisher END
+         WHERE id=$2 RETURNING id,kind,name,version",
     )
     .bind(name)
     .bind(id)
+    .bind(input.abbreviation.is_some())
+    .bind(journal_text(&input.abbreviation)?)
+    .bind(input.issn.is_some())
+    .bind(journal_text(&input.issn)?)
+    .bind(input.cn.is_some())
+    .bind(journal_text(&input.cn)?)
+    .bind(input.publisher.is_some())
+    .bind(journal_text(&input.publisher)?)
     .fetch_one(&mut *tx)
     .await
     .map_err(write_error)?;
+    if let Some(levels) = &input.journal_levels {
+        sqlx::query("DELETE FROM labtrack.journal_level WHERE journal_id=$1 AND NOT (level=ANY($2::text[]))")
+            .bind(id)
+            .bind(levels)
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query(
+            "INSERT INTO labtrack.journal_level (journal_id,level)
+             SELECT $1,level FROM unnest($2::text[]) AS level
+             ON CONFLICT (journal_id,level) DO NOTHING",
+        )
+        .bind(id)
+        .bind(levels)
+        .execute(&mut *tx)
+        .await?;
+    }
     audit::record(
         &mut tx,
         Some(principal.actors()),

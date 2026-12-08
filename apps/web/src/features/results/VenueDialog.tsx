@@ -1,11 +1,11 @@
 import { useId, useState, type FormEvent } from "react";
-import { Alert, Button, Dialog, Form, Input, Text, useToast } from "@bixlab/mtone";
+import { Alert, Button, Dialog, Form, Input, Select, Text, useToast } from "@bixlab/mtone";
 import { api, errorCode, errorMessage, originHeader, type ApiErrorBody } from "../../lib/api";
-import type { Edition, Venue, VenueKind } from "./venues";
+import { journalLevelOptions, type Edition, type JournalLevel, type Venue, type VenueDetail, type VenueKind } from "./venues";
 
 export type VenueChange =
   | { type: "createVenue"; kind: VenueKind }
-  | { type: "editVenue" | "deleteVenue"; venue: Venue }
+  | { type: "editVenue" | "deleteVenue"; venue: VenueDetail }
   | { type: "createEdition"; venueId: string }
   | { type: "editEdition" | "deleteEdition"; edition: Edition };
 
@@ -28,7 +28,17 @@ function dialogTitle(change: VenueChange): string {
 
 type ChangeResult = { response: Response; error?: ApiErrorBody; data?: Venue | Edition };
 
-async function save(change: VenueChange, fields: { name: string; year: number }): Promise<ChangeResult> {
+const journalTextFields = [
+  ["abbreviation", "简称"],
+  ["issn", "ISSN"],
+  ["cn", "CN 刊号"],
+  ["publisher", "出版社"],
+] as const;
+
+type JournalTextFields = Pick<VenueDetail, (typeof journalTextFields)[number][0]>;
+type JournalFields = JournalTextFields & Pick<VenueDetail, "journalLevels">;
+
+async function save(change: VenueChange, fields: { name: string; year: number; journalFields: JournalFields }): Promise<ChangeResult> {
   const header = originHeader();
   const { name, year } = fields;
   switch (change.type) {
@@ -37,7 +47,7 @@ async function save(change: VenueChange, fields: { name: string; year: number })
     case "editVenue":
       return api.PATCH("/api/venues/{venueId}", {
         params: { header, path: { venueId: change.venue.id } },
-        body: { name, version: change.venue.version },
+        body: { name, version: change.venue.version, ...fields.journalFields },
       });
     case "deleteVenue":
       return api.DELETE("/api/venues/{venueId}", {
@@ -71,8 +81,11 @@ export function VenueDialog({ change, close, saved, refresh }: {
   refresh?: () => void;
 }) {
   const record = "venue" in change ? change.venue : "edition" in change ? change.edition : undefined;
+  const journal = change.type === "editVenue" && change.venue.kind === "journal" ? change.venue : undefined;
   const [name, setName] = useState(record?.name ?? "");
   const [year, setYear] = useState("edition" in change ? String(change.edition.year) : "");
+  const [journalTextEdits, setJournalTextEdits] = useState<JournalTextFields>({});
+  const [journalLevels, setJournalLevels] = useState<JournalLevel[]>(journal?.journalLevels ?? []);
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const [stale, setStale] = useState(false);
@@ -93,10 +106,11 @@ export function VenueDialog({ change, close, saved, refresh }: {
       setError("请填写 1 至 9999 之间的年份");
       return;
     }
+    const journalFields = journal ? { ...journalTextEdits, journalLevels } : {};
     setError("");
     setSaving(true);
     try {
-      const result = await save(change, { name: name.trim(), year: yearValue });
+      const result = await save(change, { name: name.trim(), year: yearValue, journalFields });
       if (!result.response.ok) {
         if (errorCode(result.error) === "STALE_VERSION") {
           setStale(true);
@@ -146,6 +160,35 @@ export function VenueDialog({ change, close, saved, refresh }: {
             <Form.Item label="名称" required>
               <Input aria-label="名称" value={name} onChange={(event) => setName(event.target.value)} required />
             </Form.Item>
+            {journal && (
+              <>
+                {journalTextFields.map(([field, label]) => (
+                  <Form.Item key={field} label={label}>
+                    <Input
+                      aria-label={label}
+                      defaultValue={journal[field] ?? ""}
+                      maxLength={200}
+                      onChange={(event) => {
+                        const value = event.target.value;
+                        setJournalTextEdits((previous) => ({ ...previous, [field]: value }));
+                      }}
+                    />
+                  </Form.Item>
+                ))}
+                <Form.Item label="等级">
+                  <Select
+                    label="等级"
+                    mode="multiple"
+                    clearable
+                    options={journalLevelOptions}
+                    value={journalLevels}
+                    onValueChange={(levels) => setJournalLevels(
+                      journalLevelOptions.filter(({ value }) => levels.includes(value)).map(({ value }) => value),
+                    )}
+                  />
+                </Form.Item>
+              </>
+            )}
             {hasYear && (
               <Form.Item label="年份" required>
                 <Input
