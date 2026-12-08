@@ -4,7 +4,6 @@ import {
   Button,
   DataTable,
   Empty,
-  Input,
   Link,
   PageLayout,
   Select,
@@ -206,6 +205,7 @@ export function StudentsPage() {
           rowKey="id"
           dataSource={error ? [] : students}
           columns={columns}
+          search={{ value: searchText, onChange: setSearchText }}
           scroll={{ x: "max-content" }}
           loading={{ spinning: loading, tip: "加载学生", delay: 150 }}
           empty={loading || error ? "" : <Empty title={isDefaultQuery ? "暂无在读学生" : "没有符合筛选条件的学生"} />}
@@ -213,23 +213,28 @@ export function StudentsPage() {
             current: page,
             showSizeChanger: true,
             pageSizeOptions: [10, 20, 50, 100],
-            onPageChange: setPage,
             disabled: loading,
+          }}
+          onTableChange={({ current = 1 }, _filters, _sorter, { action }) => {
+            if (action === "paginate") setPage(current);
           }}
           toolbar={
             <Toolbar
               aria-label="学生筛选"
               search={
-                <Input
-                  aria-label="按姓名筛选"
-                  placeholder="按姓名筛选"
-                  allowClear
-                  value={searchText}
-                  onChange={(event) => setSearchText(event.target.value)}
+                <div
                   onKeyDown={(event) => {
-                    if (event.key === "Enter" && !event.nativeEvent.isComposing) commitNameNow();
+                    if (
+                      event.target instanceof HTMLInputElement &&
+                      event.key === "Enter" &&
+                      !event.nativeEvent.isComposing
+                    ) {
+                      commitNameNow();
+                    }
                   }}
-                />
+                >
+                  <DataTable.Search label="按姓名筛选" placeholder="按姓名筛选" />
+                </div>
               }
               start={
                 <>

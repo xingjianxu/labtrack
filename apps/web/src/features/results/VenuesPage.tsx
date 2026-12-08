@@ -4,7 +4,6 @@ import {
   Button,
   DataTable,
   Empty,
-  Input,
   Link,
   PageLayout,
   Select,
@@ -121,15 +120,7 @@ function VenueTabTable({
   const toolbar = (
     <Toolbar
       aria-label={`${kindLabel}操作`}
-      search={
-        <Input
-          aria-label={searchLabel}
-          placeholder={searchLabel}
-          allowClear
-          value={search}
-          onChange={(event) => setSearch([...event.target.value].slice(0, SEARCH_LENGTH_LIMIT).join(""))}
-        />
-      }
+      search={<DataTable.Search label={searchLabel} placeholder={searchLabel} />}
       start={kind === "journal" ? (
         <Select
           label="等级"
@@ -169,11 +160,17 @@ function VenueTabTable({
       rowKey="id"
       dataSource={rows ?? []}
       columns={venueColumns[kind]}
+      search={{
+        value: search,
+        onChange: (value) => setSearch([...value].slice(0, SEARCH_LENGTH_LIMIT).join("")),
+      }}
       scroll={{ x: "max-content" }}
       loading={{ spinning: venues.loading, tip: `加载${kindLabel}`, delay: 150 }}
       empty={venues.loading ? "" : empty}
       pagination={{ current: page, pageSize: 10, disabled: venues.loading }}
-      onTableChange={({ current = 1 }) => setPage(current)}
+      onTableChange={({ current = 1 }, _filters, _sorter, { action }) => {
+        if (action === "paginate" || action === "sort") setPage(current);
+      }}
       toolbar={toolbar}
     />
   );

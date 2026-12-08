@@ -218,6 +218,10 @@ test("系统管理中的用户管理实时筛选完整结果，再按所选页�
 
   await nextPage.click();
   await expect(pagination).toContainText("2 / 3");
+  await search.fill("Roster member");
+  await expect(pagination).toContainText("2 / 3");
+  await search.fill("  Roster member  ");
+
   await kind.click();
   await page.getByRole("option", { name: "专职人员", exact: true }).click();
   await expect(pagination).toContainText("共 21 条");
