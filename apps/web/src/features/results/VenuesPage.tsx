@@ -3,7 +3,9 @@ import {
   Alert,
   Button,
   DataList,
+  DataTable,
   Empty,
+  Input,
   Link,
   PageLayout,
   Spinner,
@@ -12,17 +14,54 @@ import {
   Text,
   Title,
   Toolbar,
+  type DataTableColumn,
 } from "@bixlab/mtone";
+import type { components } from "@labtrack/api-client";
 import { useSession } from "../auth/session";
 import { navigate } from "../../lib/navigation";
 import { ConferenceEditionSelect } from "./PublicationVenueSelect";
 import { canManageResults } from "./access";
 import { VenueDialog, type VenueChange } from "./VenueDialog";
-import { useVenueDetail, useVenueList, venueKindLabels, type VenueKind } from "./venues";
+import { useVenueDetail, useVenueList, venueKindLabels, type VenueKind, type VenueListItem } from "./venues";
 import { useDetailBreadcrumb } from "../../layout/breadcrumbs";
 
 const SEARCH_DEBOUNCE_MS = 150;
 const SEARCH_LENGTH_LIMIT = 200;
+const JOURNAL_SEARCH_LABEL = "搜索期刊名称或简称";
+
+const journalLevelLabels: Record<components["schemas"]["JournalLevel"], string> = {
+  CCF_A: "CCF-A",
+  CCF_B: "CCF-B",
+  CCF_C: "CCF-C",
+  SCI_I: "SCI I",
+  SCI_II: "SCI II",
+  SCI_III: "SCI III",
+  SCI_IV: "SCI IV",
+  CSCD_CORE: "CSCD核心",
+  CSCD_EXTEND: "CSCD扩展",
+  CORE: "北大核心",
+  EI: "EI期刊",
+  OTHER: "其他",
+};
+
+const journalColumns: DataTableColumn<VenueListItem>[] = [
+  {
+    key: "name",
+    title: "期刊名称",
+    render: (_, journal) => <Link href={`/venues/${journal.id}`}>{journal.name}</Link>,
+  },
+  {
+    key: "journalLevels",
+    title: "等级",
+    render: (_, journal) => journal.journalLevels?.map((level) => journalLevelLabels[level]).join(" · ") || "—",
+  },
+  {
+    key: "acceptedPublicationCount",
+    title: "已录用的论文数",
+    align: "right",
+    render: (_, journal) => journal.acceptedPublicationCount ?? 0,
+  },
+];
 
 function VenueTabList({
   kind,
@@ -54,6 +93,50 @@ function VenueTabList({
     return () => window.clearTimeout(timer);
   }, [search, query]);
 
+  const changeSearch = (value: string) => setSearch([...value].slice(0, SEARCH_LENGTH_LIMIT).join(""));
+  const empty = venues.error ? (
+    <Alert tone="error" title={venues.error} />
+  ) : (
+    <Empty title={query ? `没有符合搜索条件的${kindLabel}` : `暂无${kindLabel}`} />
+  );
+  const toolbar = (
+    <Toolbar
+      aria-label={`${kindLabel}操作`}
+      controlStyle="default"
+      search={kind === "journal" ? (
+        <Input
+          aria-label={JOURNAL_SEARCH_LABEL}
+          placeholder={JOURNAL_SEARCH_LABEL}
+          allowClear
+          value={search}
+          onChange={(event) => changeSearch(event.target.value)}
+        />
+      ) : (
+        <DataList.Search label="搜索会议名称" placeholder="搜索会议名称" />
+      )}
+      end={manager && (
+        <Button tone="accent" variant="solid" onClick={onCreate}>
+          {`新建${kindLabel}`}
+        </Button>
+      )}
+    />
+  );
+
+  if (kind === "journal") {
+    return (
+      <DataTable
+        rowKey="id"
+        dataSource={venues.data ?? []}
+        columns={journalColumns}
+        scroll={{ x: "max-content" }}
+        loading={{ spinning: venues.loading, tip: "加载期刊", delay: 150 }}
+        empty={venues.loading ? "" : empty}
+        pagination={{ current: page, pageSize: 10, onPageChange: setPage, disabled: venues.loading }}
+        toolbar={toolbar}
+      />
+    );
+  }
+
   return (
     <DataList
       className="lt-venue-list"
@@ -61,28 +144,10 @@ function VenueTabList({
       getKey={(venue) => venue.id}
       getLabel={(venue) => venue.name}
       loading={venues.loading}
-      empty={venues.error ? (
-        <Alert tone="error" title={venues.error} />
-      ) : (
-        <Empty title={query ? `没有符合搜索条件的${kindLabel}` : `暂无${kindLabel}`} />
-      )}
-      search={{
-        value: search,
-        onChange: (value) => setSearch([...value].slice(0, SEARCH_LENGTH_LIMIT).join("")),
-      }}
+      empty={empty}
+      search={{ value: search, onChange: changeSearch }}
       pagination={venues.data && { page, pageSize: 10, onPageChange: setPage }}
-      toolbar={
-        <Toolbar
-          aria-label={`${kindLabel}操作`}
-          controlStyle="default"
-          search={<DataList.Search label={`搜索${kindLabel}名称`} placeholder={`搜索${kindLabel}名称`} />}
-          end={manager && (
-            <Button tone="accent" variant="solid" onClick={onCreate}>
-              {`新建${kindLabel}`}
-            </Button>
-          )}
-        />
-      }
+      toolbar={toolbar}
       renderItem={(venue) => (
         <DataList.Item
           title={

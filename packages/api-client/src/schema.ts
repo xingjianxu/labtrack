@@ -3163,6 +3163,21 @@ export interface components {
         /** Format: uuid */
         VenueId: string;
         Name: string;
+        /** @enum {string} */
+        JournalLevel: "CCF_A" | "CCF_B" | "CCF_C" | "SCI_I" | "SCI_II" | "SCI_III" | "SCI_IV" | "CSCD_CORE" | "CSCD_EXTEND" | "CORE" | "EI" | "OTHER";
+        VenueListItem: {
+            id: components["schemas"]["VenueId"];
+            kind: components["schemas"]["schemas-Kind"];
+            name: components["schemas"]["Name"];
+            version: components["schemas"]["Revision"];
+            /** @description 启用期刊摘要时随期刊返回。包含全部登记等级，未登记时为空数组。 */
+            journalLevels?: components["schemas"]["JournalLevel"][];
+            /**
+             * Format: int64
+             * @description 启用期刊摘要时随期刊返回。已录用和已发表的论文均计入。
+             */
+            acceptedPublicationCount?: number;
+        };
         Venue: {
             id: components["schemas"]["VenueId"];
             kind: components["schemas"]["schemas-Kind"];
@@ -8197,8 +8212,10 @@ export interface operations {
         parameters: {
             query?: {
                 kind?: components["schemas"]["schemas-Kind"];
-                /** @description 按名称子串匹配，不区分大小写。 */
+                /** @description 按名称子串匹配，忽略大小写。启用期刊摘要时也匹配期刊简称。 */
                 q?: string;
+                /** @description 返回期刊等级与录用论文数，并支持按期刊简称检索。 */
+                includeJournalSummary?: boolean;
             };
             header?: never;
             path?: never;
@@ -8219,10 +8236,21 @@ export interface operations {
                      *         "kind": "conference",
                      *         "name": "语言技术会议",
                      *         "version": 1
+                     *       },
+                     *       {
+                     *         "id": "9ce6d67b-fa77-44dc-b4ca-d1291bfa11cd",
+                     *         "kind": "journal",
+                     *         "name": "语言学刊",
+                     *         "version": 1,
+                     *         "journalLevels": [
+                     *           "SCI_II",
+                     *           "EI"
+                     *         ],
+                     *         "acceptedPublicationCount": 3
                      *       }
                      *     ]
                      */
-                    "application/json": components["schemas"]["Venue"][];
+                    "application/json": components["schemas"]["VenueListItem"][];
                 };
             };
             401: components["responses"]["Unauthorized"];

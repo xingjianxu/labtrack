@@ -111,6 +111,10 @@ with meetings["running"](binary, origin):
         )
     journal = admin.request("POST", "venues", {"kind": "journal", "name": "浏览器测试期刊"}, status=201)
     query(db, f"UPDATE labtrack.venue SET abbreviation='Bjt' WHERE id='{journal['id']}'")
+    query(db, f"""
+        INSERT INTO labtrack.journal_level (journal_id, level)
+        VALUES ('{journal['id']}', 'CCF_A'), ('{journal['id']}', 'SCI_II')
+    """)
     full_name_journal = admin.request(
         "POST", "venues", {"kind": "journal", "name": "Journal of Browser Tests"}, status=201
     )
@@ -157,6 +161,9 @@ with meetings["running"](binary, origin):
         )
         admin.request("POST", f"publications/{draft['id']}/status", {"version": draft["version"], "action": "accept"})
     student_client.request("POST", "publications", paper | {"title": "Ledger student draft"}, status=201)
+    assert student_client.request("GET", "venues?kind=journal&includeJournalSummary=true&q=bjt") == [
+        journal | {"journalLevels": ["CCF_A", "SCI_II"], "acceptedPublicationCount": 63}
+    ]
     admin.request(
         "POST", "publications", paper | {
             "title": "Ledger advisor draft",
