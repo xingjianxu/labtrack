@@ -118,6 +118,10 @@ with meetings["running"](binary, origin):
     full_name_journal = admin.request(
         "POST", "venues", {"kind": "journal", "name": "Journal of Browser Tests"}, status=201
     )
+    query(db, f"""
+        INSERT INTO labtrack.journal_level (journal_id, level)
+        VALUES ('{full_name_journal['id']}', 'CCF_B')
+    """)
     for index in range(1, 11):
         admin.request("POST", "venues", {"kind": "journal", "name": f"Catalog journal {index:02}"}, status=201)
     conference_alpha = admin.request(
