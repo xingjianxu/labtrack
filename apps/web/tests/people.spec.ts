@@ -184,7 +184,7 @@ test("系统管理中的用户管理先筛选完整结果，再按所选页容�
   await expect(rows).toHaveCount(20);
 });
 
-test("用户管理把人员资料收进姓名列的弹出卡", async ({ context, page }) => {
+test("用户管理悬停姓名显示人员资料与头像", async ({ context, page }) => {
   const origin = process.env.LABTRACK_PUBLIC_URL!;
   await context.addCookies([{ name: "labtrack_session", value: process.env.LABTRACK_BROWSER_SESSION!, url: origin }]);
   await page.setViewportSize({ width: 390, height: 844 });
@@ -202,25 +202,37 @@ test("用户管理把人员资料收进姓名列的弹出卡", async ({ context,
   await expect(nameCell.getByRole("link")).toHaveAttribute("href", `/people/${process.env.LABTRACK_STUDENT_PERSON_ID}`);
   await expect(table.getByRole("button", { name: "账号管理" })).toBeVisible();
 
-  const trigger = nameCell.getByRole("button", { name: "查看测试学生的资料" });
-  const card = page.getByRole("dialog", { name: "测试学生" });
+  const card = page.getByRole("group", { name: "测试学生的资料", exact: true });
   await expect(card).toBeHidden();
-  await trigger.focus();
-  await page.keyboard.press("Enter");
+  await studentName.hover();
   await expect(card).toBeInViewport({ ratio: 1 });
+  await expect(nameCell.getByRole("button")).toHaveCount(0);
   await expect(card.getByRole("term")).toHaveText(["指导教师", "研究方向", "学位", "入学", "学号", "手机号", "家庭住址"]);
   await expect(card.getByRole("definition")).toHaveText([
     "张导师", "人工智能", "学硕", "2026-09", "S2026001", "13800001234", "示例街道 88 号",
   ]);
-  await expect(card.getByRole("link", { name: "人工智能" })).toHaveAttribute("href", /\/directions\//);
+  const portrait = card.getByRole("img", { name: "测试学生的头像" });
+  await expect(portrait).toHaveJSProperty("naturalWidth", 1);
+  const directionLink = card.getByRole("link", { name: "人工智能" });
+  await expect(directionLink).toHaveAttribute("href", /\/directions\//);
+  await directionLink.hover();
+  await expect(card).toBeVisible();
+  await search.hover();
+  await expect(card).toBeHidden();
+
+  await studentName.focus();
+  await expect(card).toBeVisible();
   await page.keyboard.press("Escape");
   await expect(card).toBeHidden();
-  await expect(trigger).toBeFocused();
+  await expect(studentName).toBeFocused();
+  await studentName.click();
+  await expect(page).toHaveURL(new URL(`/people/${process.env.LABTRACK_STUDENT_PERSON_ID}`, origin).href);
 
+  await page.goto(new URL("/people", origin).href);
   await search.fill("Roster member 01");
   await search.press("Enter");
-  await table.getByRole("button", { name: "查看Roster member 01的资料" }).click();
-  await expect(page.getByRole("dialog", { name: "Roster member 01" }).getByRole("definition")).toHaveText([
-    "—", "—", "—", "—", "—", "—", "—",
-  ]);
+  await table.getByRole("link", { name: "Roster member 01", exact: true }).hover();
+  const staffCard = page.getByRole("group", { name: "Roster member 01的资料", exact: true });
+  await expect(staffCard.getByRole("definition")).toHaveText(["—", "—", "—", "—", "—", "—", "—"]);
+  await expect(staffCard.getByText("RO", { exact: true })).toBeVisible();
 });
