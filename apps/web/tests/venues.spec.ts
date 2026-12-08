@@ -264,3 +264,135 @@ test("管理员可以修改和清空期刊资料，学生可查阅", async ({ co
   await expect(page.getByRole("heading", { name, exact: true })).toBeVisible();
   await expect(editButton).toHaveCount(0);
 });
+
+test("会议和届次的编辑控件回填、保存和清空资料", async ({ context, page }) => {
+  const origin = process.env.LABTRACK_PUBLIC_URL!;
+  await context.addCookies([{ name: "labtrack_session", value: process.env.LABTRACK_BROWSER_SESSION!, url: origin }]);
+  const headers = { Origin: new URL(origin).origin };
+  const name = "会议资料浏览器测试";
+  const created = await page.request.post(new URL("/api/venues", origin).href, {
+    headers, data: { kind: "conference", name },
+  });
+  expect(created.status(), await created.text()).toBe(201);
+  const conference = await created.json();
+  const venueApi = new URL(`/api/venues/${conference.id}`, origin).href;
+  const venuePage = new URL(`/venues/${conference.id}`, origin).href;
+  const seeded = await page.request.patch(venueApi, {
+    headers, data: { name, version: conference.version, abbreviation: "BCT", conferenceLevel: "ccf_a" },
+  });
+  expect(seeded.ok(), await seeded.text()).toBe(true);
+  const entry = await page.request.post(`${venueApi}/editions`, {
+    headers, data: { name: "年度大会", year: 2027 },
+  });
+  expect(entry.status(), await entry.text()).toBe(201);
+  const edition = await entry.json();
+  const editionSeed = await page.request.patch(`${venueApi}/editions/${edition.id}`, {
+    headers, data: {
+      name: edition.name, year: edition.year, version: edition.version,
+      sessionNumber: 17, country: "新加坡", hostCity: "新加坡", publisher: "旧出版社",
+      isbn: "978-1-2345-6789-0", issn: "1234-567X",
+      startedAt: "2027-04-10T00:00:00Z", endedAt: "2027-04-12T00:00:00Z",
+    },
+  });
+  expect(editionSeed.ok(), await editionSeed.text()).toBe(true);
+
+  await page.goto(venuePage);
+  const conferenceButton = page.getByRole("button", { name: "编辑会议", exact: true });
+  const conferenceEditor = page.getByRole("dialog", { name: "编辑会议" });
+  const abbreviation = conferenceEditor.getByRole("textbox", { name: "简称", exact: true });
+  const level = conferenceEditor.getByRole("combobox", { name: "等级", exact: true });
+  const options = page.getByRole("listbox");
+  await conferenceButton.click();
+  await expect(abbreviation).toHaveValue("BCT");
+  await expect(level).toContainText("CCF-A");
+  await abbreviation.fill("BCT-NEW");
+  await level.click();
+  await options.getByRole("option", { name: "CCF-C", exact: true }).click();
+  await conferenceEditor.getByRole("button", { name: "保存", exact: true }).click();
+  await expect(conferenceEditor).toBeHidden();
+
+  await page.goto(new URL("/venues", origin).href);
+  await page.getByRole("tab", { name: "会议", exact: true }).click();
+  await page.getByRole("textbox", { name: "搜索会议名称" }).fill(name);
+  const row = page.getByRole("row").filter({ has: page.getByRole("link", { name, exact: true }) });
+  await expect(row.getByRole("cell")).toHaveText([name, "CCF-C", "0"]);
+  await row.getByRole("link").click();
+  await conferenceButton.click();
+  await expect(abbreviation).toHaveValue("BCT-NEW");
+  await abbreviation.clear();
+  await level.hover();
+  await conferenceEditor.getByRole("button", { name: "清除选择", exact: true }).click();
+  await conferenceEditor.getByRole("button", { name: "保存", exact: true }).click();
+  await expect(conferenceEditor).toBeHidden();
+
+  const editionButton = page.getByRole("button", { name: "编辑届次", exact: true });
+  const editionEditor = page.getByRole("dialog", { name: "编辑届次" });
+  const editionSave = editionEditor.getByRole("button", { name: "保存", exact: true });
+  const sessionNumber = editionEditor.getByRole("spinbutton", { name: "届数" });
+  const start = editionEditor.getByRole("combobox", { name: "开始日期" });
+  const end = editionEditor.getByRole("combobox", { name: "结束日期" });
+  const textValues = [
+    ["国家或地区", "新加坡", "中国"],
+    ["举办城市", "新加坡", "上海"],
+    ["出版社", "旧出版社", "新出版社"],
+    ["ISBN", "978-1-2345-6789-0", "978-7-0000-0000-1"],
+    ["ISSN", "1234-567X", "2049-3630"],
+  ];
+  await editionButton.click();
+  await expect(editionEditor.getByRole("spinbutton", { name: "年份" })).toHaveValue("2027");
+  await expect(sessionNumber).toHaveValue("17");
+  await sessionNumber.fill("18");
+  for (const [label, before, after] of textValues) {
+    const field = editionEditor.getByRole("textbox", { name: label, exact: true });
+    await expect(field).toHaveValue(before);
+    await field.fill(after);
+  }
+  await expect(start).toHaveValue("2027-04-10");
+  await expect(end).toHaveValue("2027-04-12");
+  await end.fill("2027-04-09");
+  await end.press("Tab");
+  await editionSave.click();
+  await expect(editionEditor.getByRole("alert")).toContainText("开始日期不能晚于结束日期");
+  await start.fill("2027-04-18");
+  await start.press("Tab");
+  await end.fill("2027-04-20");
+  await end.press("Tab");
+  await editionSave.click();
+  await expect(editionEditor).toBeHidden();
+
+  await page.reload();
+  await conferenceButton.click();
+  await expect(abbreviation).toHaveValue("");
+  await level.click();
+  await expect(options.getByRole("option", { selected: true })).toHaveCount(0);
+  await page.goto(venuePage);
+  await editionButton.click();
+  await expect(sessionNumber).toHaveValue("18");
+  await sessionNumber.clear();
+  for (const [label, , after] of textValues) {
+    const field = editionEditor.getByRole("textbox", { name: label, exact: true });
+    await expect(field).toHaveValue(after);
+    await field.clear();
+  }
+  await expect(start).toHaveValue("2027-04-18");
+  await expect(end).toHaveValue("2027-04-20");
+  await start.clear();
+  await start.press("Tab");
+  await end.clear();
+  await end.press("Tab");
+  await editionSave.click();
+  await expect(editionEditor).toBeHidden();
+  await page.reload();
+  await editionButton.click();
+  for (const field of [sessionNumber, start, end]) await expect(field).toHaveValue("");
+  for (const [label] of textValues) {
+    await expect(editionEditor.getByRole("textbox", { name: label, exact: true })).toHaveValue("");
+  }
+
+  await context.clearCookies();
+  await context.addCookies([{ name: "labtrack_session", value: process.env.LABTRACK_STUDENT_SESSION!, url: origin }]);
+  await page.goto(venuePage);
+  await expect(page.getByRole("heading", { name, exact: true })).toBeVisible();
+  await expect(conferenceButton).toHaveCount(0);
+  await expect(editionButton).toHaveCount(0);
+});

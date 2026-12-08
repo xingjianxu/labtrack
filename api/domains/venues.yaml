@@ -61,7 +61,7 @@ venue:
     summary: 在组成员查看期刊资料或会议及其届次
     responses:
       '200':
-        description: 期刊返回简称、ISSN、CN 刊号、出版社和全部登记等级，届次列表为空。会议届次按年份、名称和 ID 排序。
+        description: 期刊返回简称、ISSN、CN 刊号、出版社和全部登记等级，届次列表为空。会议返回简称和等级，届次按年份、名称和 ID 排序。
         content:
           application/json:
             schema: {$ref: '#/schemas/VenueDetail'}
@@ -70,6 +70,8 @@ venue:
               kind: conference
               name: 语言技术会议
               version: 1
+              abbreviation: NLP
+              conferenceLevel: ccf_a
               editions:
                 - {id: 5c0a1e18-38f1-4022-a486-88c9e8659503, conferenceId: 7aa52cc0-27b1-44b1-a063-620630686536, year: 2026, name: 第二届, version: 1}
                 - {id: 93eb1a0d-e42e-4d79-a089-2a926b435078, conferenceId: 7aa52cc0-27b1-44b1-a063-620630686536, year: 2027, name: 第三届, version: 1}
@@ -79,8 +81,8 @@ venue:
       '422': *invalid
   patch:
     operationId: updateVenue
-    summary: 导师、秘书或管理员修改载体名称与期刊资料
-    description: 保留载体类别、记录 ID 与原引用。期刊专用字段省略时保留原值。文字去除首尾空白后保存，传 null 或空白清空。等级数组替换全部等级，空数组清空。会议收到期刊专用字段时返回 422。
+    summary: 导师、秘书或管理员修改载体名称与资料
+    description: 保留载体类别、记录 ID 与原引用。省略可选字段时保留原值。文字去除首尾空白后保存，传 null 或空白清空。期刊等级数组替换全部等级，空数组清空。会议等级传 null 清空。提交另一类别的专用字段返回 422。
     parameters:
       - *origin
     requestBody:
@@ -94,10 +96,13 @@ venue:
             properties:
               name: {$ref: '#/schemas/Name'}
               version: &revision {$ref: '../openapi.yaml#/components/schemas/Revision'}
-              abbreviation: &journalText {type: [string, 'null'], maxLength: 200}
-              issn: *journalText
-              cn: *journalText
-              publisher: *journalText
+              abbreviation: &optionalText {type: [string, 'null'], maxLength: 200}
+              issn: *optionalText
+              cn: *optionalText
+              publisher: *optionalText
+              conferenceLevel: &nullableConferenceLevel
+                type: [string, 'null']
+                enum: [ccf_a, ccf_b, ccf_c, other, null]
               journalLevels:
                 type: array
                 uniqueItems: true
@@ -165,8 +170,8 @@ edition:
     - {in: path, name: editionId, required: true, schema: {$ref: '#/schemas/EditionId'}}
   patch:
     operationId: updateConferenceEdition
-    summary: 导师、秘书或管理员修改届次标签和年份
-    description: 保留届次 ID、原会议系列和既有论文引用。其他会议系列的届次返回 404。
+    summary: 导师、秘书或管理员修改会议届次资料
+    description: 保留届次 ID、原会议系列和既有论文引用。省略可选字段时保留原值，传 null 清空。文字去除首尾空白后保存，空白清空。会期按 UTC 日期表示。更新会期时，开始日期不得晚于结束日期。其他会议系列的届次返回 404。
     parameters:
       - *origin
     requestBody:
@@ -180,7 +185,23 @@ edition:
             properties:
               <<: *editionFields
               version: *revision
-          example: {year: 2027, name: 第三届年会, version: 1}
+              sessionNumber: &sessionNumber {type: [integer, 'null'], format: int32, minimum: 1, maximum: 2147483647}
+              country: *optionalText
+              hostCity: *optionalText
+              startedAt: &editionTime {type: [string, 'null'], format: date-time}
+              endedAt: *editionTime
+              publisher: *optionalText
+              isbn: *optionalText
+              issn: *optionalText
+          example:
+            year: 2027
+            name: 第三届年会
+            version: 1
+            sessionNumber: 3
+            country: 中国
+            hostCity: 上海
+            startedAt: '2027-04-18T00:00:00Z'
+            endedAt: '2027-04-20T00:00:00Z'
     responses:
       '200': *editionResponse
       '401': *unauthorized
@@ -248,8 +269,11 @@ schemas:
     properties:
       <<: *venueFields
       editions: {type: array, items: {$ref: '#/schemas/Edition'}}
-      abbreviation: &journalDetailText {type: [string, 'null'], description: 随期刊返回。}
-      issn: *journalDetailText
+      abbreviation: {type: [string, 'null'], description: 随期刊和会议返回。}
+      conferenceLevel:
+        <<: *nullableConferenceLevel
+        description: 随会议返回。
+      issn: &journalDetailText {type: [string, 'null'], description: 随期刊返回。}
       cn: *journalDetailText
       publisher: *journalDetailText
       journalLevels:
@@ -265,6 +289,14 @@ schemas:
       id: {$ref: '#/schemas/EditionId'}
       conferenceId: {$ref: '#/schemas/VenueId'}
       version: *revision
+      sessionNumber: *sessionNumber
+      country: &editionDetailText {type: [string, 'null']}
+      hostCity: *editionDetailText
+      startedAt: *editionTime
+      endedAt: *editionTime
+      publisher: *editionDetailText
+      isbn: *editionDetailText
+      issn: *editionDetailText
 responses:
   Venue:
     description: 载体类别、名称、ID 与版本。
@@ -273,7 +305,7 @@ responses:
         schema: {$ref: '#/schemas/Venue'}
         example: {id: 7aa52cc0-27b1-44b1-a063-620630686536, kind: conference, name: 语言技术会议, version: 1}
   Edition:
-    description: 会议届次名称、年份、所属系列、ID 与版本。
+    description: 会议届次资料、所属系列、ID 与版本。
     content:
       application/json:
         schema: {$ref: '#/schemas/Edition'}

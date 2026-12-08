@@ -8,7 +8,7 @@ export type VenueListItem = components["schemas"]["VenueListItem"];
 export type VenueDetail = components["schemas"]["VenueDetail"];
 export type Edition = components["schemas"]["Edition"];
 export type JournalLevel = components["schemas"]["JournalLevel"];
-type ConferenceLevel = components["schemas"]["ConferenceLevel"];
+export type ConferenceLevel = components["schemas"]["ConferenceLevel"];
 
 export const venueKindLabels: Record<VenueKind, string> = {
   journal: "期刊",
@@ -40,8 +40,8 @@ export const conferenceLevelLabels: Record<ConferenceLevel, string> = {
   other: "其他",
 };
 
-export const conferenceLevelOptions = Object.entries(conferenceLevelLabels)
-  .map(([value, label]) => ({ value, label }));
+export const conferenceLevelOptions = (Object.keys(conferenceLevelLabels) as ConferenceLevel[])
+  .map((value) => ({ value, label: conferenceLevelLabels[value] }));
 
 export function useVenueList(kind?: VenueKind, q?: string) {
   const [result, setResult] = useState<{
