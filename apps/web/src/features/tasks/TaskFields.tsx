@@ -5,7 +5,7 @@ import type { ActorInfo } from "../../lib/api";
 export type Task = components["schemas"]["TaskView"];
 export type TaskDetail = components["schemas"]["TaskDetail"];
 export type TaskStatus = components["schemas"]["TaskStatus"];
-type TaskPriority = components["schemas"]["TaskPriority"];
+export type TaskPriority = components["schemas"]["TaskPriority"];
 
 export const statusLabels: Record<TaskStatus, string> = {
   not_started: "待开始",
@@ -15,13 +15,21 @@ export const statusLabels: Record<TaskStatus, string> = {
   completed: "已完成",
 };
 
+export const statusOptions = (Object.entries(statusLabels) as [TaskStatus, string][]).map(([value, label]) => ({
+  value,
+  label,
+}));
+
 export const priorityLabels: Record<TaskPriority, string> = {
   low: "低",
   medium: "中",
   high: "高",
 };
 
-const priorityOptions = Object.entries(priorityLabels).map(([value, label]) => ({ value, label }));
+export const priorityOptions = (Object.entries(priorityLabels) as [TaskPriority, string][]).map(([value, label]) => ({
+  value,
+  label,
+}));
 
 export function canManageTasks(actor?: ActorInfo) {
   return actor?.kind === "advisor" || Boolean(actor?.roles.includes("admin"));
