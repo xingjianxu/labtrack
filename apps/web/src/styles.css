@@ -88,6 +88,17 @@ body,
   max-inline-size: 100%;
 }
 
+.lt-task-assignee-filter {
+  inline-size: 10rem;
+  max-inline-size: 100%;
+}
+
+.lt-task-status-filter,
+.lt-task-priority-filter {
+  inline-size: 8rem;
+  max-inline-size: 100%;
+}
+
 .lt-publication-person-filter,
 .lt-publication-venue-filter,
 .lt-project-leader-filter,
