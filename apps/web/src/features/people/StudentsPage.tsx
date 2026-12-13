@@ -25,7 +25,20 @@ import { listDirections, listPeople, type Direction, type PeopleQuery } from "./
 type StudentSelectFilters = Omit<PeopleQuery, "kind" | "name">;
 
 const DEFAULT_FILTERS: StudentSelectFilters = { inGroup: true };
+const ALL_YEARS = "all";
+const DEGREE_ORDER = new Map(DEGREES.map(({ value }, index) => [value, index]));
+const NAME_ORDER = new Intl.Collator("zh-CN");
 const SEARCH_DEBOUNCE_MS = 150;
+
+function enrollmentYear(person: PersonView) {
+  return person.enrollmentMonth?.slice(0, 4);
+}
+
+function compareAdvisorNames(left?: string, right?: string) {
+  if (left === undefined) return right === undefined ? 0 : 1;
+  if (right === undefined) return -1;
+  return NAME_ORDER.compare(left, right);
+}
 
 function isDefaultFilters(value: StudentSelectFilters, name?: string) {
   return (
@@ -45,6 +58,7 @@ export function StudentsPage() {
 
   const [students, setStudents] = React.useState<PersonView[]>([]);
   const [filters, setFilters] = React.useState<StudentSelectFilters>(DEFAULT_FILTERS);
+  const [year, setYear] = React.useState(ALL_YEARS);
   const [searchText, setSearchText] = React.useState("");
   const [committedName, setCommittedName] = React.useState<string | undefined>(undefined);
   const [page, setPage] = React.useState(1);
@@ -123,8 +137,31 @@ export function StudentsPage() {
 
   const advisorNames = new Map(advisors.map(({ id, name }) => [id, name]));
   const directionNames = new Map(directions.map(({ id, name }) => [id, name]));
-  const isDefaultQuery = isDefaultFilters(filters, committedName);
+  const isDefaultQuery = year === ALL_YEARS && isDefaultFilters(filters, committedName);
   const showReset = !isDefaultFilters(filters, searchText) || !isDefaultQuery;
+
+  const years = new Set(students.map(enrollmentYear).filter((value) => value !== undefined));
+  if (year !== ALL_YEARS) years.add(year);
+  const yearOptions = [
+    { value: ALL_YEARS, label: "全部年份" },
+    ...[...years].sort((left, right) => Number(right) - Number(left))
+      .map((value) => ({ value, label: value })),
+  ];
+
+  function degreePosition(person: PersonView) {
+    return (person.degree && DEGREE_ORDER.get(person.degree)) ?? DEGREE_ORDER.size;
+  }
+
+  // DataTable's stable year sort preserves this order within each cohort.
+  const rows = students.filter((person) => year === ALL_YEARS || enrollmentYear(person) === year)
+    .sort((left, right) =>
+      compareAdvisorNames(
+        advisorNames.get(left.advisorId ?? ""),
+        advisorNames.get(right.advisorId ?? ""),
+      ) ||
+      degreePosition(left) - degreePosition(right) ||
+      NAME_ORDER.compare(left.name, right.name),
+    );
 
   function commitNameNow() {
     const trimmed = searchText.trim() || undefined;
@@ -147,6 +184,7 @@ export function StudentsPage() {
     setSearchText("");
     setCommittedName(undefined);
     setFilters(DEFAULT_FILTERS);
+    setYear(ALL_YEARS);
     setPage(1);
   }
 
@@ -184,7 +222,16 @@ export function StudentsPage() {
     {
       key: "enrollmentYear",
       title: "入学年份",
-      render: (_, person) => (person.enrollmentMonth ? person.enrollmentMonth.slice(0, 4) : "—"),
+      defaultSortOrder: "descend",
+      sortDirections: ["descend", "ascend", "descend"],
+      sorter: (left, right, order) => {
+        const leftYear = enrollmentYear(left);
+        const rightYear = enrollmentYear(right);
+        if (leftYear === rightYear) return 0;
+        const missingYear = order === "descend" ? -Infinity : Infinity;
+        return Number(leftYear ?? missingYear) - Number(rightYear ?? missingYear);
+      },
+      render: (_, person) => enrollmentYear(person) ?? "—",
     },
   ];
 
@@ -203,7 +250,7 @@ export function StudentsPage() {
         {error && <Alert tone="error" title={error} />}
         <DataTable
           rowKey="id"
-          dataSource={error ? [] : students}
+          dataSource={rows}
           columns={columns}
           search={{ value: searchText, onChange: setSearchText }}
           scroll={{ x: "max-content" }}
@@ -216,7 +263,7 @@ export function StudentsPage() {
             disabled: loading,
           }}
           onTableChange={({ current = 1 }, _filters, _sorter, { action }) => {
-            if (action === "paginate") setPage(current);
+            if (action === "paginate" || action === "sort") setPage(current);
           }}
           toolbar={
             <Toolbar
@@ -248,6 +295,16 @@ export function StudentsPage() {
                     ]}
                     value={filters.inGroup === undefined ? null : String(filters.inGroup)}
                     onValueChange={(value) => updateFilter("inGroup", value === null ? undefined : value === "true")}
+                  />
+                  <Select
+                    label="入学年份"
+                    options={yearOptions}
+                    value={year}
+                    onValueChange={(value) => {
+                      commitNameNow();
+                      setPage(1);
+                      setYear(value ?? ALL_YEARS);
+                    }}
                   />
                   <Select
                     label="导师"
