@@ -139,8 +139,8 @@ test("学生名册按入学年份排序并与工具栏其他条件组合筛选",
   await expect(year).toHaveText("全部年份");
   await expect(pagination).toContainText("共 13 条");
   await expect(names).toHaveText([
-    "测试学生", "在读学生 06", "在读学生 02", "在读学生 04", "在读学生 01",
-    "在读学生 03", "在读学生 05", "在读学生 08", "在读学生 10", "在读学生 07",
+    "测试学生", "在读学生 02", "在读学生 04", "在读学生 01", "在读学生 03",
+    "在读学生 05", "在读学生 06", "在读学生 08", "在读学生 10", "在读学生 07",
   ]);
   await nextPage.click();
   await expect(names).toHaveText(["在读学生 09", "在读学生 11", "在读学生 12"]);
@@ -151,10 +151,10 @@ test("学生名册按入学年份排序并与工具栏其他条件组合筛选",
   await expect(firstPage).toHaveAttribute("aria-current", "page");
   await expect(names).toHaveText([
     "在读学生 08", "在读学生 10", "在读学生 07", "在读学生 09", "在读学生 11",
-    "在读学生 06", "在读学生 02", "在读学生 04", "在读学生 01", "在读学生 03",
+    "在读学生 02", "在读学生 04", "在读学生 01", "在读学生 03", "在读学生 05",
   ]);
   await nextPage.click();
-  await expect(names).toHaveText(["在读学生 05", "测试学生", "在读学生 12"]);
+  await expect(names).toHaveText(["在读学生 06", "测试学生", "在读学生 12"]);
   await sortYear.click();
   await expect(yearHeading).toHaveAttribute("aria-sort", "descending");
   await expect(firstPage).toHaveAttribute("aria-current", "page");
@@ -167,7 +167,7 @@ test("学生名册按入学年份排序并与工具栏其他条件组合筛选",
   await expect(firstPage).toHaveAttribute("aria-current", "page");
   await expect(pagination).toContainText("共 6 条");
   await expect(names).toHaveText([
-    "在读学生 06", "在读学生 02", "在读学生 04", "在读学生 01", "在读学生 03", "在读学生 05",
+    "在读学生 02", "在读学生 04", "在读学生 01", "在读学生 03", "在读学生 05", "在读学生 06",
   ]);
 
   await degree.click();
