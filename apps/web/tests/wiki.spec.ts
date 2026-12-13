@@ -8,7 +8,6 @@ test("团队 Wiki 采用无内边距 SplitterLayout 左右分栏，默认打开�
 }) => {
   const origin = process.env.LABTRACK_PUBLIC_URL!;
   const bodyText = "请严格遵循光谱仪校准步骤与日常维护要求。";
-  const draftTitleColor = "color(srgb 0.419608 0.414902 0.400784)";
   const documentFont = 'Inter, -apple-system, BlinkMacSystemFont, "PingFang SC", "Hiragino Sans GB", "Microsoft YaHei", sans-serif';
   await page.setViewportSize({ width: 1280, height: 800 });
   await context.addCookies([
@@ -118,6 +117,17 @@ test("团队 Wiki 采用无内边距 SplitterLayout 左右分栏，默认打开�
       expect(padding).toEqual(["20px", otherPadding, otherPadding, otherPadding]);
     }
     await page.setViewportSize({ width: 1280, height: 800 });
+  });
+
+  const draftTitleColor = await sidebar.evaluate((element) => {
+    const probe = document.createElement("span");
+    probe.style.color = "color-mix(in srgb, var(--mt-muted) 80%, var(--mt-fg))";
+    element.append(probe);
+    try {
+      return getComputedStyle(probe).color;
+    } finally {
+      probe.remove();
+    }
   });
 
   let parentUrl = "";
