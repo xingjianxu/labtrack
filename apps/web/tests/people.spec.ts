@@ -116,6 +116,79 @@ test("学生名册仅显示学生、固定展示 5 列并支持实时搜索过�
   await expect(toolbar.getByRole("button", { name: "重置" })).toHaveCount(0);
 });
 
+test("学生名册按入学年份排序并与工具栏其他条件组合筛选", async ({ context, page }) => {
+  const origin = process.env.LABTRACK_PUBLIC_URL!;
+  await context.addCookies([{ name: "labtrack_session", value: process.env.LABTRACK_STUDENT_SESSION!, url: origin }]);
+  await page.goto(new URL("/students", origin).href);
+
+  const table = page.getByRole("table");
+  const rows = table.getByRole("row").filter({ has: page.getByRole("cell") });
+  const names = rows.getByRole("link", { name: /^(测试学生|在读学生)/ });
+  const yearHeading = table.getByRole("columnheader", { name: "入学年份", exact: true });
+  const sortYear = yearHeading.getByRole("button");
+  const pagination = page.getByRole("navigation", { name: "分页" });
+  const firstPage = pagination.getByRole("button", { name: "第1页" });
+  const nextPage = pagination.getByRole("button", { name: "下一页" });
+  const toolbar = page.getByRole("group", { name: "学生筛选" });
+  const year = toolbar.getByRole("combobox", { name: "入学年份", exact: true });
+  const degree = toolbar.getByRole("combobox", { name: "学位", exact: true });
+  const options = page.getByRole("option");
+  const reset = toolbar.getByRole("button", { name: "重置", exact: true });
+
+  await expect(yearHeading).toHaveAttribute("aria-sort", "descending");
+  await expect(year).toHaveText("全部年份");
+  await expect(pagination).toContainText("共 13 条");
+  await expect(names).toHaveText([
+    "测试学生", "在读学生 02", "在读学生 04", "在读学生 01", "在读学生 03",
+    "在读学生 05", "在读学生 06", "在读学生 08", "在读学生 10", "在读学生 07",
+  ]);
+  await nextPage.click();
+  await expect(names).toHaveText(["在读学生 09", "在读学生 11", "在读学生 12"]);
+  await expect(rows.last().getByRole("cell").last()).toHaveText("—");
+
+  await sortYear.press("Enter");
+  await expect(yearHeading).toHaveAttribute("aria-sort", "ascending");
+  await expect(firstPage).toHaveAttribute("aria-current", "page");
+  await expect(names).toHaveText([
+    "在读学生 08", "在读学生 10", "在读学生 07", "在读学生 09", "在读学生 11",
+    "在读学生 02", "在读学生 04", "在读学生 01", "在读学生 03", "在读学生 05",
+  ]);
+  await nextPage.click();
+  await expect(names).toHaveText(["在读学生 06", "测试学生", "在读学生 12"]);
+  await sortYear.click();
+  await expect(yearHeading).toHaveAttribute("aria-sort", "descending");
+  await expect(firstPage).toHaveAttribute("aria-current", "page");
+
+  await nextPage.click();
+  await year.click();
+  await expect(options).toHaveText(["全部年份", "2026", "2025", "2024"]);
+  await expect(options.first()).toHaveAttribute("aria-selected", "true");
+  await page.getByRole("option", { name: "2025", exact: true }).click();
+  await expect(firstPage).toHaveAttribute("aria-current", "page");
+  await expect(pagination).toContainText("共 6 条");
+  await expect(names).toHaveText([
+    "在读学生 02", "在读学生 04", "在读学生 01", "在读学生 03", "在读学生 05", "在读学生 06",
+  ]);
+
+  await degree.click();
+  await page.getByRole("option", { name: "专硕", exact: true }).click();
+  await expect(names).toHaveText(["在读学生 01", "在读学生 03", "在读学生 05"]);
+  await year.click();
+  await page.getByRole("option", { name: "全部年份", exact: true }).click();
+  await expect(degree).toHaveText("专硕");
+  await expect(pagination).toContainText("共 6 条");
+
+  await year.click();
+  await page.getByRole("option", { name: "2024", exact: true }).click();
+  await expect(names).toHaveText(["在读学生 07", "在读学生 09", "在读学生 11"]);
+  await toolbar.getByRole("textbox", { name: "按姓名筛选" }).fill("测试学生");
+  await expect(table.getByText("没有符合筛选条件的学生")).toBeVisible();
+  await expect(year).toHaveText("2024");
+  await reset.click();
+  await expect(year).toHaveText("全部年份");
+  await expect(pagination).toContainText("共 13 条");
+});
+
 for (const [viewer, session] of [
   ["学生", process.env.LABTRACK_STUDENT_SESSION!],
   ["管理员", process.env.LABTRACK_BROWSER_SESSION!],
