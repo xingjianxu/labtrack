@@ -501,6 +501,7 @@ export function PeoplePage() {
           empty={loading || error ? "" : <Empty title={hasQuery ? "没有符合筛选条件的成员" : "暂无成员档案"} />}
           pagination={{
             current: page,
+            defaultPageSize: 10,
             showSizeChanger: true,
             pageSizeOptions: [10, 20, 50, 100],
             disabled: loading,
