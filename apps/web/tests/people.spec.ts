@@ -403,10 +403,18 @@ test("用户管理悬停姓名显示人员资料与头像", async ({ context, pa
   await page.goto(new URL("/people", origin).href);
   await search.fill("Roster member 01");
   await search.press("Enter");
-  await table.getByRole("link", { name: "Roster member 01", exact: true }).hover();
+  const staffName = page.getByRole("link", { name: "Roster member 01", exact: true });
+  await staffName.hover();
   const staffCard = page.getByRole("group", { name: "Roster member 01的资料", exact: true });
   await expect(staffCard.getByRole("definition")).toHaveText(["—", "—", "—", "—", "—", "—", "—"]);
   await expect(staffCard.getByText("RO", { exact: true })).toBeVisible();
+  await search.hover();
+  await expect(staffCard).toBeHidden();
+  await staffName.focus();
+  await expect(staffCard).toBeVisible();
+  await page.keyboard.press("Tab");
+  const staffRow = table.getByRole("row").filter({ has: staffName });
+  await expect(staffRow.getByRole("button", { name: "开户", exact: true })).toBeFocused();
 });
 
 test("用户管理操作列使用 InlineList 包裹悬停账号管理菜单与角色图标按钮", async ({ context, page }) => {
