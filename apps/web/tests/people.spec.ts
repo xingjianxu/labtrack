@@ -256,6 +256,7 @@ for (const [viewer, session] of [
     await expect(card).toBeHidden();
     await studentName.hover();
     await expect(card).toBeVisible();
+    await expect(card.getByRole("img", { name: "测试学生的头像" })).toHaveJSProperty("naturalWidth", 1);
     await expect(card.getByText("Student Test", { exact: true })).toBeVisible();
     await expect(card.getByRole("term")).toHaveText(["在读状态", "指导教师", "研究方向", "学位", "入学"]);
     await expect(card.getByRole("definition")).toHaveText(["在读", "张导师", "人工智能", "学硕", "2026-09"]);
@@ -285,9 +286,212 @@ for (const [viewer, session] of [
     await expect(graduateNameCell.locator("img")).toHaveCount(0);
     await graduateName.hover();
     const graduateCard = page.getByRole("group", { name: "毕业学生的资料" });
+    await expect(graduateCard.getByText("毕业", { exact: true })).toBeVisible();
     await expect(graduateCard.getByRole("definition")).toHaveText(["已毕业 / 离组", "张导师", "人工智能", "专硕", "2023-09"]);
   });
 }
+
+test("全站学生姓名统一显示悬停资料卡与卡内头像，非学生不误弹", async ({ context, page }) => {
+  const origin = process.env.LABTRACK_PUBLIC_URL!;
+  const studentId = process.env.LABTRACK_STUDENT_PERSON_ID!;
+  await context.addCookies([{ name: "labtrack_session", value: process.env.LABTRACK_BROWSER_SESSION!, url: origin }]);
+  await page.setViewportSize({ width: 1280, height: 800 });
+
+  async function expectStudentHoverCard(
+    trigger: ReturnType<typeof page.getByRole>,
+    {
+      name,
+      hasPortrait,
+      placeholder,
+      statusText,
+      degreeText,
+      enrollmentText,
+    }: {
+      name: string;
+      hasPortrait: boolean;
+      placeholder?: string;
+      statusText: string;
+      degreeText: string;
+      enrollmentText: string;
+    },
+  ) {
+    await trigger.hover();
+    const card = page.getByRole("group", { name: `${name}的资料`, exact: true });
+    await expect(card).toBeVisible();
+    if (hasPortrait) {
+      await expect(card.getByRole("img", { name: `${name}的头像` })).toHaveJSProperty("naturalWidth", 1);
+    } else if (placeholder) {
+      await expect(card.getByText(placeholder, { exact: true })).toBeVisible();
+    }
+    await expect(card.getByRole("term")).toHaveText(["在读状态", "指导教师", "研究方向", "学位", "入学"]);
+    await expect(card.getByRole("definition")).toHaveText([statusText, "张导师", "人工智能", degreeText, enrollmentText]);
+    await expect(card).not.toContainText(/S2026001|13800001234|示例街道|student-route@example/);
+    await page.mouse.move(0, 0);
+    await expect(card).toBeHidden();
+  }
+
+  // 1. 研究方向详情
+  await page.goto(new URL("/directions", origin).href);
+  await page.getByRole("link", { name: "人工智能", exact: true }).click();
+  const dirStudentLink = page.getByRole("link", { name: "测试学生", exact: true });
+  await expect(dirStudentLink).toHaveAttribute("href", `/people/${studentId}`);
+  const dirStudentCell = page.getByRole("table").getByRole("cell").filter({ has: dirStudentLink });
+  await expect(dirStudentCell.locator("img")).toHaveCount(0);
+  await expectStudentHoverCard(dirStudentLink, {
+    name: "测试学生",
+    hasPortrait: true,
+    statusText: "在读",
+    degreeText: "学硕",
+    enrollmentText: "2026-09",
+  });
+
+  // 2. 组会详情 & 汇报详情
+  await page.goto(new URL("/meetings", origin).href);
+  await page.getByRole("link", { name: "Calendar meeting 12", exact: true }).click();
+  const meetingTables = page.getByRole("table");
+  const agendaLink = meetingTables.nth(0).getByRole("link", { name: "测试学生", exact: true });
+  await expect(agendaLink).toHaveAttribute("href", `/people/${studentId}`);
+  await expect(meetingTables.nth(0).locator("img")).toHaveCount(0);
+  await expectStudentHoverCard(agendaLink, {
+    name: "测试学生",
+    hasPortrait: true,
+    statusText: "在读",
+    degreeText: "学硕",
+    enrollmentText: "2026-09",
+  });
+  const rosterTable = meetingTables.nth(1);
+  await expect(rosterTable.getByRole("link", { name: "测试学生", exact: true })).toHaveAttribute("href", `/people/${studentId}`);
+  await expect(rosterTable.getByRole("link", { name: "管理员" })).toHaveCount(0);
+
+  await meetingTables.nth(0).getByRole("button", { name: /维护 \/ 查看|查看材料/ }).first().click();
+  const presHeading = page.getByRole("heading", { level: 1 });
+  const presLink = presHeading.getByRole("link", { name: "测试学生", exact: true });
+  await expect(presLink).toHaveAttribute("href", `/people/${studentId}`);
+  await expectStudentHoverCard(presLink, {
+    name: "测试学生",
+    hasPortrait: true,
+    statusText: "在读",
+    degreeText: "学硕",
+    enrollmentText: "2026-09",
+  });
+
+  // 3. 汇报统计
+  await page.goto(new URL("/meeting-stats", origin).href);
+  const statsLink = page.getByRole("table").getByRole("link", { name: "测试学生", exact: true });
+  await expect(statsLink).toHaveAttribute("href", `/people/${studentId}`);
+  await expectStudentHoverCard(statsLink, {
+    name: "测试学生",
+    hasPortrait: true,
+    statusText: "在读",
+    degreeText: "学硕",
+    enrollmentText: "2026-09",
+  });
+
+  // 4. 任务列表 & 任务详情
+  await page.goto(new URL("/tasks", origin).href);
+  const taskList = page.getByRole("region", { name: "任务列表", exact: true });
+  await taskList.getByRole("textbox", { name: "搜索任务标题" }).fill("List task 03");
+  const task03Item = taskList.locator("> ul > li").filter({
+    has: page.getByRole("link", { name: "List task 03", exact: true }),
+  });
+  const taskAssigneeLink = task03Item.getByRole("link", { name: "测试学生", exact: true });
+  await expect(taskAssigneeLink).toHaveAttribute("href", `/people/${studentId}`);
+  await expect(task03Item.locator("img")).toHaveCount(0);
+  await expectStudentHoverCard(taskAssigneeLink, {
+    name: "测试学生",
+    hasPortrait: true,
+    statusText: "在读",
+    degreeText: "学硕",
+    enrollmentText: "2026-09",
+  });
+  await task03Item.getByRole("link", { name: "List task 03", exact: true }).click();
+  const taskDetailAssignee = page.getByRole("link", { name: "测试学生", exact: true }).first();
+  await expect(taskDetailAssignee).toHaveAttribute("href", `/people/${studentId}`);
+  await expectStudentHoverCard(taskDetailAssignee, {
+    name: "测试学生",
+    hasPortrait: true,
+    statusText: "在读",
+    degreeText: "学硕",
+    enrollmentText: "2026-09",
+  });
+
+  // 5. 论文台账 & 论文详情
+  await page.goto(new URL("/publications", origin).href);
+  const paper01Row = page.getByRole("listitem").filter({
+    has: page.getByRole("link", { name: "Ledger paper 01", exact: true }),
+  });
+  const paperStudentLink = paper01Row.getByRole("link", { name: "测试学生", exact: true });
+  await expect(paperStudentLink).toHaveAttribute("href", `/people/${studentId}`);
+  await expect(paper01Row.getByRole("link", { name: "张导师" })).toHaveCount(0);
+  await expectStudentHoverCard(paperStudentLink, {
+    name: "测试学生",
+    hasPortrait: true,
+    statusText: "在读",
+    degreeText: "学硕",
+    enrollmentText: "2026-09",
+  });
+  await paper01Row.getByRole("link", { name: "Ledger paper 01", exact: true }).click();
+  await expectStudentHoverCard(page.getByRole("link", { name: "测试学生", exact: true }), {
+    name: "测试学生",
+    hasPortrait: true,
+    statusText: "在读",
+    degreeText: "学硕",
+    enrollmentText: "2026-09",
+  });
+
+  // 6. 著作台账 & 著作详情
+  await page.goto(new URL("/books", origin).href);
+  const book11Row = page.getByRole("listitem").filter({
+    has: page.getByRole("link", { name: "Ledger book 11", exact: true }),
+  });
+  const bookStudentLink = book11Row.getByRole("link", { name: "测试学生", exact: true });
+  await expect(bookStudentLink).toHaveAttribute("href", `/people/${studentId}`);
+  await expect(book11Row.getByRole("link", { name: "张导师" })).toHaveCount(0);
+  await expectStudentHoverCard(bookStudentLink, {
+    name: "测试学生",
+    hasPortrait: true,
+    statusText: "在读",
+    degreeText: "学硕",
+    enrollmentText: "2026-09",
+  });
+  await book11Row.getByRole("link", { name: "Ledger book 11", exact: true }).click();
+  await expectStudentHoverCard(page.getByRole("link", { name: "测试学生", exact: true }), {
+    name: "测试学生",
+    hasPortrait: true,
+    statusText: "在读",
+    degreeText: "学硕",
+    enrollmentText: "2026-09",
+  });
+
+  // 7. 项目台账 & 项目详情（含无肖像毕业学生与有肖像参与学生）
+  await page.goto(new URL("/projects", origin).href);
+  await page.getByRole("navigation", { name: "分页" }).getByRole("button", { name: "下一页" }).click();
+  const project10Row = page.getByRole("listitem").filter({
+    has: page.getByRole("link", { name: "Ledger project 10", exact: true }),
+  });
+  const gradLeaderLink = project10Row.getByRole("link", { name: "毕业学生", exact: true });
+  await expectStudentHoverCard(gradLeaderLink, {
+    name: "毕业学生",
+    hasPortrait: false,
+    placeholder: "毕业",
+    statusText: "已毕业 / 离组",
+    degreeText: "专硕",
+    enrollmentText: "2023-09",
+  });
+  await page.getByRole("navigation", { name: "分页" }).getByRole("button", { name: "上一页" }).click();
+  await page.getByRole("link", { name: "Ledger project 01", exact: true }).click();
+  await expect(page.getByRole("link", { name: "张导师" })).toHaveCount(0);
+  const projectMemberLink = page.getByRole("link", { name: "测试学生", exact: true });
+  await expectStudentHoverCard(projectMemberLink, {
+    name: "测试学生",
+    hasPortrait: true,
+    statusText: "在读",
+    degreeText: "学硕",
+    enrollmentText: "2026-09",
+  });
+  await projectMemberLink.click();
+  await expect(page).toHaveURL(new URL(`/people/${studentId}`, origin).href);
+});
 
 test("系统管理中的用户管理实时筛选完整结果，再按所选页容量分页", async ({ context, page }) => {
   const origin = process.env.LABTRACK_PUBLIC_URL!;

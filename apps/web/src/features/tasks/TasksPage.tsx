@@ -17,6 +17,7 @@ import type { components } from "@labtrack/api-client";
 import { api, errorMessage, originHeader, type PersonView } from "../../lib/api";
 import { useSession } from "../auth/session";
 import { navigate } from "../../lib/navigation";
+import { StudentProfileCard } from "../people/StudentDirectory";
 import { listPeople, listStudentCandidates } from "../people/queries";
 import {
   canManageTasks,
@@ -202,7 +203,11 @@ export function TasksPage() {
             }
             meta={
               <InlineList>
-                {manager && <span>{task.assignee.name}</span>}
+                {manager && (
+                  <span>
+                    <StudentProfileCard personId={task.assignee.id} name={task.assignee.name} />
+                  </span>
+                )}
                 <span>{priorityLabels[task.priority]}优先级</span>
                 {task.dueDate && (
                   <span>

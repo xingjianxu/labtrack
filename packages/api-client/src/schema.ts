@@ -2934,6 +2934,7 @@ export interface components {
             sha256: components["schemas"]["Sha256"];
             /** Format: uuid */
             uploaderId: string;
+            uploaderPersonId: components["schemas"]["PersonId"];
             uploaderName: string;
             /** Format: date-time */
             uploadedAt: string;
@@ -2943,9 +2944,13 @@ export interface components {
             id: string;
             question: string;
             answer: string | null;
+            /** Format: uuid */
+            createdByPersonId: string | null;
             createdByName: string | null;
             /** Format: date-time */
             createdAt: string | null;
+            /** Format: uuid */
+            updatedByPersonId: string | null;
             updatedByName: string | null;
             /** Format: date-time */
             updatedAt: string | null;
@@ -2969,6 +2974,8 @@ export interface components {
             score?: components["schemas"]["PresentationScore"];
             slides: components["schemas"]["PresentationSlide"][];
             qaItems: components["schemas"]["PresentationQa"][];
+            /** Format: uuid */
+            materialUpdatedByPersonId: string | null;
             materialUpdatedByName: string | null;
             /** Format: date-time */
             materialUpdatedAt: string | null;
@@ -3976,6 +3983,7 @@ export interface components {
                  *       "hasEffectiveMaterial": false,
                  *       "slides": [],
                  *       "qaItems": [],
+                 *       "materialUpdatedByPersonId": null,
                  *       "materialUpdatedByName": null,
                  *       "materialUpdatedAt": null,
                  *       "actions": [

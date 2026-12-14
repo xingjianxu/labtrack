@@ -31,10 +31,12 @@ import { ThesisRecord } from "./ThesisRecord";
 import { PersonEditorDialog } from "./PersonEditorDialog";
 import { StudentActivity } from "./StudentActivity";
 import { useDetailBreadcrumb } from "../../layout/breadcrumbs";
+import { useStudentDirectory } from "./StudentDirectory";
 import { getDirection, getPerson, type Direction } from "./queries";
 
 export function PersonDetailPage({ personId }: { personId: string }) {
   const { session, refreshSession } = useSession();
+  const { invalidate: invalidateStudentDirectory } = useStudentDirectory();
   const toast = useToast();
   const [person, setPerson] = React.useState<PersonView>();
   const [advisor, setAdvisor] = React.useState<PersonView>();
@@ -90,6 +92,7 @@ export function PersonDetailPage({ personId }: { personId: string }) {
         params: { path: { personId }, query: { version: person.version }, header: originHeader() },
       });
       if (response.response.status === 204) {
+        invalidateStudentDirectory();
         toast.success({ title: "人员档案已删除" });
         navigate(actor?.roles.includes("admin") ? "/people" : "/students");
       } else {
@@ -189,6 +192,7 @@ export function PersonDetailPage({ personId }: { personId: string }) {
       {membership && <MembershipDialog person={membership} onClose={() => setMembership(undefined)} onSaved={() => {
         setMembership(undefined);
         setRevision((value) => value + 1);
+        invalidateStudentDirectory();
         toast.success({ title: membership.inGroup ? "已办理离组" : "已恢复在组" });
         if (membership.id === actor?.personId) void refreshSession();
       }} />}
@@ -197,6 +201,7 @@ export function PersonDetailPage({ personId }: { personId: string }) {
           setPerson(updated);
           setEdit(false);
           setRevision((value) => value + 1);
+          invalidateStudentDirectory();
           toast.success({ title: "人员档案已更新" });
           if (updated.id === actor?.personId) void refreshSession();
         }} />

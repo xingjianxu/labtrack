@@ -17,6 +17,7 @@ import {
 import { errorMessage } from "../../lib/api";
 import { useSession } from "../auth/session";
 import { navigate } from "../../lib/navigation";
+import { StudentProfileCard } from "../people/StudentDirectory";
 import { PRESENTATION_KIND_LABELS } from "./presentation-kind";
 import { getMeetingStats, type MeetingStats } from "./queries";
 
@@ -141,7 +142,12 @@ export function MeetingStatsPage() {
                         <tr key={member.personId}>
                           <td>
                             <div className="lt-row">
-                              <Text strong>{member.name}</Text>
+                              <StudentProfileCard
+                                personId={member.personId}
+                                name={member.name}
+                                label={<Text strong>{member.name}</Text>}
+                                fallback={<Text strong>{member.name}</Text>}
+                              />
                               {member.isSelf && <Tag tone="info">本人</Tag>}
                             </div>
                           </td>

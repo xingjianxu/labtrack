@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Alert, Button, DatePicker, Form, Input, PropertyItem, PropertyList, Select } from "@bixlab/mtone";
 import type { components } from "@labtrack/api-client";
 import { api, errorMessage, originHeader } from "../../lib/api";
+import { StudentProfileCard } from "../people/StudentDirectory";
 import { listStudentCandidates } from "../people/queries";
 import { TaskDialog } from "./TaskDialog";
 import type { TaskDetail } from "./TaskFields";
@@ -23,7 +24,10 @@ export function TaskHandoff({ detail, manager, isExecutingStudent, onSave, onCon
   }
   return <>
     {pending && <PropertyList>
-      <PropertyItem label="待审改期">{pending.applicant.name} 申请改至 {pending.requestedDueDate}</PropertyItem>
+      <PropertyItem label="待审改期">
+        <StudentProfileCard personId={pending.applicant.id} name={pending.applicant.name} />
+        {` 申请改至 ${pending.requestedDueDate}`}
+      </PropertyItem>
       {pending.note && <PropertyItem label="申请意见">{pending.note}</PropertyItem>}
     </PropertyList>}
     <div className="lt-row">

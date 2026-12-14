@@ -109,6 +109,17 @@ test("登录成员可访问他人个人学术成果主页，通过 RadioGroup �
   await expect(secondPaper).toHaveText(
     "王同学, 张导师*. (2026). 中文通讯作者论文. 计算机应用研究, 39(6), 1622–1632. https://doi.org/10.19734/test.2026.06",
   );
+  const studentAuthorLink = secondPaper.getByRole("link", { name: "王同学", exact: true });
+  await expect(studentAuthorLink).toHaveAttribute("href", `/people/${studentId}`);
+  await studentAuthorLink.hover();
+  const studentAuthorCard = page.getByRole("group", { name: "王同学的资料", exact: true });
+  await expect(studentAuthorCard).toBeVisible();
+  await expect(studentAuthorCard.getByText("王同", { exact: true })).toBeVisible();
+  await expect(studentAuthorCard.getByText("Ming Wang", { exact: true })).toBeVisible();
+  await expect(studentAuthorCard.getByRole("term")).toHaveText(["在读状态", "指导教师", "研究方向", "学位", "入学"]);
+  await expect(studentAuthorCard.getByRole("definition")).toHaveText(["在读", "张导师", "智能计算", "博士", "2024-09"]);
+  await page.mouse.move(0, 0);
+  await expect(studentAuthorCard).toBeHidden();
   await expect(secondPaper.getByRole("link", { name: "中文通讯作者论文", exact: true })).toBeVisible();
   await expect(secondPaper.locator("strong")).toHaveText(["张导师"]);
   await expect(secondPaper.locator("sup")).toHaveText(["*"]);
@@ -166,6 +177,15 @@ test("登录成员可访问他人个人学术成果主页，通过 RadioGroup �
   await expect(bookList.locator("strong")).toHaveCount(0);
   await expect(bookList.getByRole("link", { name: "《Advisor Monograph》", exact: true })).toBeVisible();
   await expect(bookList.getByRole("link", { name: "《Advisor Textbook》", exact: true })).toBeVisible();
+  const departedBookAuthor = bookList.getByRole("link", { name: "已离组成员", exact: true });
+  await expect(departedBookAuthor).toHaveAttribute("href", `/people/${process.env.LABTRACK_DEPARTED_PERSON_ID}`);
+  await departedBookAuthor.hover();
+  const departedAuthorCard = page.getByRole("group", { name: "已离组成员的资料", exact: true });
+  await expect(departedAuthorCard).toBeVisible();
+  await expect(departedAuthorCard.getByText("已离", { exact: true })).toBeVisible();
+  await expect(departedAuthorCard.getByRole("definition")).toHaveText(["已毕业 / 离组", "—", "—", "学硕", "2026-09"]);
+  await page.mouse.move(0, 0);
+  await expect(departedAuthorCard).toBeHidden();
 
   // Navigate to own academic homepage from sidebar and verify default RadioGroup scopes reset.
   const nav = page.getByRole("navigation", { name: "主导航" });
@@ -252,6 +272,13 @@ test("离组用户也可访问本人与他人的个人学术成果主页", async
   await expect(page).toHaveURL(new URL("/evidence", origin).href);
   await expect(page.getByRole("heading", { name: "个人科研佐证", exact: true })).toBeVisible();
 
+  const peopleRequests: string[] = [];
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (url.pathname === "/api/people" || url.pathname === "/api/directions") {
+      peopleRequests.push(url.pathname);
+    }
+  });
   // Open another person's academic homepage while departed.
   await page.goto(new URL(`/people/${advisorId}/achievements`, origin).href);
   await expect(page.getByRole("heading", { name: "张导师的学术成果", exact: true })).toBeVisible();
@@ -280,4 +307,5 @@ test("离组用户也可访问本人与他人的个人学术成果主页", async
     "href",
     `/people/${departedId}/achievements`,
   );
+  expect(peopleRequests).toEqual([]);
 });

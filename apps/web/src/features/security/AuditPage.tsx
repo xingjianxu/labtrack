@@ -13,7 +13,8 @@ import {
   type DataTableColumn,
 } from "@bixlab/mtone";
 import type { components, operations } from "@labtrack/api-client";
-import { api, errorMessage } from "../../lib/api";
+import { api, errorMessage, type PersonView } from "../../lib/api";
+import { StudentProfileCard } from "../people/StudentDirectory";
 import { listPeople } from "../people/queries";
 
 type AuditQuery = operations["listAuditEvents"];
@@ -27,9 +28,7 @@ export function AuditPage() {
     applied: Filter;
     page: number;
   }>({ applied: {}, items: [], nextBeforeId: null, page: 1 });
-  const [people, setPeople] = React.useState<
-    Array<{ value: string; label: string }>
-  >([]);
+  const [people, setPeople] = React.useState<PersonView[]>([]);
   const [error, setError] = React.useState("");
   const [busy, setBusy] = React.useState(true);
   const { applied, items, nextBeforeId, page } = results;
@@ -70,23 +69,43 @@ export function AuditPage() {
   React.useEffect(() => {
     void search({});
     void listPeople().then((res) => {
-      if (res.data)
-        setPeople(
-          res.data.flatMap((p) =>
-            p.account
-              ? [
-                  {
-                    value: p.account.id,
-                    label: `${p.name} · ${p.private?.loginEmail ?? p.account.id}`,
-                  },
-                ]
-              : [],
-          ),
-        );
+      if (res.data) setPeople(res.data);
     });
   }, []);
-  const names = new Map(people.map((p) => [p.value, p.label]));
-  const display = (id: string | null) => (id ? (names.get(id) ?? id) : "—");
+  const accountOptions = people.flatMap((p) =>
+    p.account
+      ? [
+          {
+            value: p.account.id,
+            label: `${p.name} · ${p.private?.loginEmail ?? p.account.id}`,
+          },
+        ]
+      : [],
+  );
+  const byAccountId = new Map(
+    people.flatMap((p) => (p.account ? [[p.account.id, p] as const] : [])),
+  );
+  const byPersonId = new Map(people.map((p) => [p.id, p]));
+  const display = (id: string | null) => {
+    if (!id) return "—";
+    const accountPerson = byAccountId.get(id);
+    if (accountPerson) {
+      const suffix = accountPerson.private?.loginEmail ?? id;
+      return accountPerson.kind === "student" ? (
+        <>
+          <StudentProfileCard personId={accountPerson.id} name={accountPerson.name} />
+          {` · ${suffix}`}
+        </>
+      ) : (
+        `${accountPerson.name} · ${suffix}`
+      );
+    }
+    const directPerson = byPersonId.get(id);
+    if (directPerson?.kind === "student") {
+      return <StudentProfileCard personId={directPerson.id} name={directPerson.name} />;
+    }
+    return id;
+  };
   const actions: Record<string, string> = {
     login: "登录",
     logout: "退出登录",
@@ -193,7 +212,7 @@ export function AuditPage() {
                 clearable
                 searchable
                 value={filter[key] ?? null}
-                options={people}
+                options={accountOptions}
                 onValueChange={(v) =>
                   setFilter({ ...filter, [key]: v || undefined })
                 }

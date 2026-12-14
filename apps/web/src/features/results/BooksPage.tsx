@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { Fragment, useCallback, useEffect, useRef, useState } from "react";
 import {
   Alert,
   Button,
@@ -21,6 +21,7 @@ import type { components } from "@labtrack/api-client";
 import { api, errorMessage } from "../../lib/api";
 import { useSession } from "../auth/session";
 import { navigate } from "../../lib/navigation";
+import { StudentProfileCard } from "../people/StudentDirectory";
 import { canManageResults } from "./access";
 import { BookDialog, bookKindLabels, bookKindOptions } from "./BookDialog";
 import { ResultMaterials } from "./ResultMaterials";
@@ -78,7 +79,14 @@ function BookTable({ authorId }: { authorId: string }) {
             <tr key={book.id}>
               <td><Link href={`/books/${book.id}`}>{book.title}</Link></td>
               <td>{bookKindLabels[book.kind]}</td>
-              <td>{book.authors.map(({ name }) => name).join("、")}</td>
+              <td>
+                {book.authors.map(({ id, name }, index) => (
+                  <Fragment key={id}>
+                    {index > 0 && "、"}
+                    <StudentProfileCard personId={id} name={name} />
+                  </Fragment>
+                ))}
+              </td>
               <td>{book.publisher}</td>
               <td>{book.publicationMonth ?? "—"}</td>
             </tr>
@@ -171,7 +179,14 @@ export function BooksPage() {
             }
             meta={
               <InlineList>
-                <span>{book.authors.map(({ name }) => name).join("、")}</span>
+                <span>
+                  {book.authors.map(({ id, name }, index) => (
+                    <Fragment key={id}>
+                      {index > 0 && "、"}
+                      <StudentProfileCard personId={id} name={name} />
+                    </Fragment>
+                  ))}
+                </span>
                 <span>{book.publisher}</span>
                 {book.publicationMonth && (
                   <time dateTime={book.publicationMonth}>{book.publicationMonth}</time>
@@ -230,7 +245,13 @@ export function BookDetailPage({ bookId }: { bookId: string }) {
               <PropertyItem label="出版年月">{book.publicationMonth ?? "—"}</PropertyItem>
               {book.isbn && <PropertyItem label="ISBN">{book.isbn}</PropertyItem>}
               <PropertyItem label="署名作者">
-                <ol>{book.authors.map(({ id, name }) => <li key={id}>{name}</li>)}</ol>
+                <ol>
+                  {book.authors.map(({ id, name }) => (
+                    <li key={id}>
+                      <StudentProfileCard personId={id} name={name} />
+                    </li>
+                  ))}
+                </ol>
               </PropertyItem>
             </PropertyList>
           </Card>

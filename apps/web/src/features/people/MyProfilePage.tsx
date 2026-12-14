@@ -28,6 +28,7 @@ import { ThesisRecord } from "./ThesisRecord";
 import { StudentActivity } from "./StudentActivity";
 import { useSession } from "../auth/session";
 import { navigate } from "../../lib/navigation";
+import { StudentProfileCard } from "./StudentDirectory";
 import { getPerson } from "./queries";
 
 export function MyProfilePage() {
@@ -125,7 +126,13 @@ export function MyProfilePage() {
           <>
             <Card title="身份与档案">
               <PropertyList>
-                <PropertyItem label="姓名">{person?.name ?? session.effective.name}</PropertyItem>
+                <PropertyItem label="姓名">
+                  {person?.kind === "student" ? (
+                    <StudentProfileCard personId={person.id} name={person.name} />
+                  ) : (
+                    person?.name ?? session.effective.name
+                  )}
+                </PropertyItem>
                 {person?.nameEn && <PropertyItem label="英文姓名">{person.nameEn}</PropertyItem>}
                 <PropertyItem label="类别">{KIND_LABELS[session.effective.kind]}</PropertyItem>
                 <PropertyItem label="在组状态">

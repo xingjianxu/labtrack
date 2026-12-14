@@ -2,33 +2,58 @@ import { Avatar, HoverCard, Link, Text } from "@bixlab/mtone";
 import { Fragment, type ReactNode } from "react";
 import { DEGREE_LABELS, type PersonView } from "../../lib/api";
 
+export type PersonProfileCardVariant = "student" | "student-roster" | "user-management";
+
 type PersonProfileCardProps = {
   person: PersonView;
   advisorName?: string;
   directionName?: string;
-  variant: "student-roster" | "user-management";
+  variant: PersonProfileCardVariant;
+  showAvatar?: boolean;
+  label?: ReactNode;
 };
 
-export function PersonProfileCard({ person, advisorName, directionName, variant }: PersonProfileCardProps) {
+export function PersonProfileCard({
+  person,
+  advisorName,
+  directionName,
+  variant,
+  showAvatar = true,
+  label,
+}: PersonProfileCardProps) {
+  const isUserManagement = variant === "user-management";
   const isStudentRoster = variant === "student-roster";
-  const portrait = (
+  const portraitSrc = person.portraitFileId ? `/api/files/${person.portraitFileId}` : undefined;
+  const cardPortrait = showAvatar ? (
     <Avatar
       name={person.name}
-      alt={isStudentRoster ? "" : `${person.name}的头像`}
-      aria-hidden={isStudentRoster || undefined}
-      src={person.portraitFileId ? `/api/files/${person.portraitFileId}` : undefined}
-      size={isStudentRoster ? 28 : 32}
+      alt={`${person.name}的头像`}
+      src={portraitSrc}
+      size={32}
     />
-  );
+  ) : null;
+  const inlinePortrait = isStudentRoster ? (
+    <Avatar
+      name={person.name}
+      alt=""
+      aria-hidden="true"
+      src={portraitSrc}
+      size={28}
+    />
+  ) : null;
+
   const fields: [string, ReactNode][] = [
     ["指导教师", advisorName],
-    ["研究方向", person.directionId && directionName && (
-      <Link href={`/directions/${person.directionId}`}>{directionName}</Link>
-    )],
+    [
+      "研究方向",
+      person.directionId && directionName && (
+        <Link href={`/directions/${person.directionId}`}>{directionName}</Link>
+      ),
+    ],
     ["学位", person.degree && DEGREE_LABELS[person.degree]],
     ["入学", person.enrollmentMonth],
   ];
-  if (isStudentRoster) {
+  if (!isUserManagement) {
     fields.unshift(["在读状态", person.inGroup ? "在读" : "已毕业 / 离组"]);
   } else if (person.private) {
     fields.push(
@@ -43,18 +68,18 @@ export function PersonProfileCard({ person, advisorName, directionName, variant 
       align="start"
       width={304}
       openDelay={0}
-      trigger={<Link href={`/people/${person.id}`}>{person.name}</Link>}
+      trigger={<Link href={`/people/${person.id}`}>{label ?? person.name}</Link>}
       content={
         <div className="lt-stack lt-stack--sm" role="group" aria-label={`${person.name}的资料`}>
           <div className="lt-row">
-            {!isStudentRoster && portrait}
+            {cardPortrait}
             <Text strong>{person.name}</Text>
-            {isStudentRoster && person.nameEn && <Text muted>{person.nameEn}</Text>}
+            {!isUserManagement && person.nameEn && <Text muted>{person.nameEn}</Text>}
           </div>
           <dl className="lt-person-profile-fields">
-            {fields.map(([label, value]) => (
-              <Fragment key={label}>
-                <dt><Text muted>{label}</Text></dt>
+            {fields.map(([fieldLabel, value]) => (
+              <Fragment key={fieldLabel}>
+                <dt><Text muted>{fieldLabel}</Text></dt>
                 <dd>{value ?? "—"}</dd>
               </Fragment>
             ))}
@@ -66,7 +91,7 @@ export function PersonProfileCard({ person, advisorName, directionName, variant 
 
   return isStudentRoster ? (
     <span className="lt-student-name">
-      {portrait}
+      {inlinePortrait}
       {card}
     </span>
   ) : card;

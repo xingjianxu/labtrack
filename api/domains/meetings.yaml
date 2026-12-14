@@ -497,7 +497,7 @@ schemas:
   PresentationSlide:
     type: object
     additionalProperties: false
-    required: [id, filename, mediaType, byteLength, sha256, uploaderId, uploaderName, uploadedAt]
+    required: [id, filename, mediaType, byteLength, sha256, uploaderId, uploaderPersonId, uploaderName, uploadedAt]
     properties:
       id: {type: string, format: uuid}
       filename: {type: string}
@@ -505,18 +505,21 @@ schemas:
       byteLength: {type: integer, format: int64, minimum: 1}
       sha256: {$ref: './files.yaml#/schemas/Sha256'}
       uploaderId: {type: string, format: uuid}
+      uploaderPersonId: {$ref: '../openapi.yaml#/components/schemas/PersonId'}
       uploaderName: {type: string}
       uploadedAt: {type: string, format: date-time}
   PresentationQa:
     type: object
     additionalProperties: false
-    required: [id, question, answer, createdByName, createdAt, updatedByName, updatedAt]
+    required: [id, question, answer, createdByPersonId, createdByName, createdAt, updatedByPersonId, updatedByName, updatedAt]
     properties:
       id: {type: string, format: uuid}
       question: {type: string}
       answer: {type: [string, 'null']}
+      createdByPersonId: {type: [string, 'null'], format: uuid}
       createdByName: {type: [string, 'null']}
       createdAt: {type: [string, 'null'], format: date-time}
+      updatedByPersonId: {type: [string, 'null'], format: uuid}
       updatedByName: {type: [string, 'null']}
       updatedAt: {type: [string, 'null'], format: date-time}
   MeetingSummary:
@@ -646,6 +649,7 @@ schemas:
       - hasEffectiveMaterial
       - slides
       - qaItems
+      - materialUpdatedByPersonId
       - materialUpdatedByName
       - materialUpdatedAt
       - actions
@@ -671,6 +675,7 @@ schemas:
       qaItems:
         type: array
         items: {$ref: '#/schemas/PresentationQa'}
+      materialUpdatedByPersonId: {type: [string, 'null'], format: uuid}
       materialUpdatedByName: {type: [string, 'null']}
       materialUpdatedAt: {type: [string, 'null'], format: date-time}
       actions:
@@ -742,6 +747,7 @@ responses:
           hasEffectiveMaterial: false
           slides: []
           qaItems: []
+          materialUpdatedByPersonId: null
           materialUpdatedByName: null
           materialUpdatedAt: null
           actions: [edit_material, delete_presentation]

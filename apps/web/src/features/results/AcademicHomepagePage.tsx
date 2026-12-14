@@ -20,6 +20,7 @@ import { profile } from "../../lib/route-meta";
 import { useDetailBreadcrumb } from "../../layout/breadcrumbs";
 import { navigationRoutes, personalHome } from "../../layout/navigation-routes";
 import { useSession } from "../auth/session";
+import { StudentProfileCard } from "../people/StudentDirectory";
 import { formatApaCitationSegments } from "./apa-citation";
 import { getPersonAchievements, type PersonAchievements } from "./queries";
 
@@ -67,13 +68,20 @@ function PaperApaCitation({ paper, ownerId }: { paper: AcademicPaper; ownerId: s
             );
           case "author": {
             const isOwner = segment.personId === ownerId;
+            const authorLabel = isOwner ? <Text strong>{segment.text}</Text> : segment.text;
+            const fallback = isOwner ? (
+              authorLabel
+            ) : (
+              <Link href={`/people/${segment.personId}/achievements`}>{segment.text}</Link>
+            );
             return (
               <span key={key}>
-                {isOwner ? (
-                  <Text strong>{segment.text}</Text>
-                ) : (
-                  <Link href={`/people/${segment.personId}/achievements`}>{segment.text}</Link>
-                )}
+                <StudentProfileCard
+                  personId={segment.personId}
+                  name={segment.text}
+                  label={authorLabel}
+                  fallback={fallback}
+                />
                 {segment.corresponding && (
                   <sup
                     role="img"
@@ -153,7 +161,16 @@ export function AcademicHomepagePage({ personId }: { personId: string }) {
 
   return (
     <PageLayout
-      title={title.label}
+      title={
+        !isOwnHome && person ? (
+          <>
+            <StudentProfileCard personId={person.id} name={person.name} />
+            的学术成果
+          </>
+        ) : (
+          title.label
+        )
+      }
       bordered={false}
       description={person && (
         <Text muted className="lt-achievement-meta">
@@ -279,12 +296,18 @@ export function AcademicHomepagePage({ personId }: { personId: string }) {
                           )}
                           {book.authors.map((author, index) => {
                             const name = author.id === viewerId ? <Text strong>{author.name}</Text> : author.name;
+                            const fallback = author.id === person.id ? name : (
+                              <Link href={`/people/${author.id}/achievements`}>{name}</Link>
+                            );
                             return (
                               <span key={author.id}>
                                 {index === 0 ? ", " : "、"}
-                                {author.id === person.id ? name : (
-                                  <Link href={`/people/${author.id}/achievements`}>{name}</Link>
-                                )}
+                                <StudentProfileCard
+                                  personId={author.id}
+                                  name={author.name}
+                                  label={name}
+                                  fallback={fallback}
+                                />
                               </span>
                             );
                           })}

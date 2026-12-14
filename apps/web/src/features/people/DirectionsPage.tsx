@@ -18,10 +18,12 @@ import { api, errorMessage, originHeader } from "../../lib/api";
 import { useSession } from "../auth/session";
 import { navigate } from "../../lib/navigation";
 import { useDetailBreadcrumb } from "../../layout/breadcrumbs";
+import { StudentProfileCard, useStudentDirectory } from "./StudentDirectory";
 import { getDirection, listDirections, type Direction, type DirectionDetail } from "./queries";
 
 export function DirectionsPage({ directionId }: { directionId?: string }) {
   const { session } = useSession();
+  const { invalidate: invalidateStudentDirectory } = useStudentDirectory();
   const toast = useToast();
   const actor = session?.effective;
   const canManage = actor?.kind === "advisor" || Boolean(actor?.roles.includes("admin"));
@@ -96,6 +98,7 @@ export function DirectionsPage({ directionId }: { directionId?: string }) {
           setSearch("");
         }
         setReload((current) => current + 1);
+        invalidateStudentDirectory();
         toast.success({ title: detail ? "研究方向已更新" : "研究方向已创建" });
       } else {
         setSaveError(errorMessage(result.error, "无法保存研究方向"));
@@ -115,6 +118,7 @@ export function DirectionsPage({ directionId }: { directionId?: string }) {
         params: { path: { directionId: detail.id }, query: { version: detail.version }, header: originHeader() },
       });
       if (result.response.status === 204) {
+        invalidateStudentDirectory();
         toast.success({ title: "研究方向已删除" });
         navigate("/directions");
       } else {
@@ -153,7 +157,13 @@ export function DirectionsPage({ directionId }: { directionId?: string }) {
               <tbody>
                 {detail.students.map((student) => (
                   <tr key={student.id}>
-                    <td><Link href={`/people/${student.id}`}>{student.name}</Link></td>
+                    <td>
+                      <StudentProfileCard
+                        personId={student.id}
+                        name={student.name}
+                        fallback={<Link href={`/people/${student.id}`}>{student.name}</Link>}
+                      />
+                    </td>
                     <td><Tag tone={student.inGroup ? "success" : "neutral"}>{student.inGroup ? "在组" : "已离组"}</Tag></td>
                   </tr>
                 ))}
