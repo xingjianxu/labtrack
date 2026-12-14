@@ -37,7 +37,7 @@ test("发表刊物以 DataTable 搜索期刊和会议、筛选等级及排序已
   const journalPagination = journalPanel.getByRole("navigation", { name: "分页" });
   const journalRows = journalTable.getByRole("row").filter({ has: page.getByRole("link") });
 
-  await expect(journalRows).toHaveCount(10);
+  await expect(journalRows).toHaveCount(15);
   await expect(journalRows.filter({ hasText: "Catalog journal 01" }).getByRole("cell"))
     .toHaveText(["Catalog journal 01", "—", "0"]);
   await expect(journalPanel.getByRole("link", { name: "Catalog conference Alpha" })).toHaveCount(0);
@@ -49,7 +49,7 @@ test("发表刊物以 DataTable 搜索期刊和会议、筛选等级及排序已
   const acceptedSort = acceptedHeader.getByRole("button", { name: "已录用", exact: true });
   await acceptedSort.click();
   await expect(acceptedHeader).toHaveAttribute("aria-sort", "descending");
-  await expect(journalRows).toHaveCount(10);
+  await expect(journalRows).toHaveCount(15);
   await expect(journalRows.nth(0).getByRole("cell").last()).toHaveText("55");
   await expect(journalRows.nth(1).getByRole("cell").last()).toHaveText("9");
 
@@ -85,7 +85,7 @@ test("发表刊物以 DataTable 搜索期刊和会议、筛选等级及排序已
   await acceptedSort.click();
   await levelFilter.hover();
   await journalToolbar.getByRole("button", { name: "清除选择", exact: true }).click();
-  await expect(journalRows).toHaveCount(10);
+  await expect(journalRows).toHaveCount(15);
 
   await journalSearch.fill(" journal of browser ");
   await expect(journalRows).toHaveCount(1);
@@ -100,7 +100,7 @@ test("发表刊物以 DataTable 搜索期刊和会议、筛选等级及排序已
   await expect(journalPanel.getByText("没有符合搜索条件的期刊")).toBeVisible();
 
   await journalToolbar.getByRole("button", { name: "清除内容" }).click();
-  await expect(journalRows).toHaveCount(10);
+  await expect(journalRows).toHaveCount(15);
 
   await conferenceTab.click();
   await expect(conferenceTab).toHaveAttribute("aria-selected", "true");
@@ -115,11 +115,12 @@ test("发表刊物以 DataTable 搜索期刊和会议、筛选等级及排序已
 
   await expect(conferenceToolbar).toHaveAttribute("data-background", "white");
   await expect(conferenceToolbar).toHaveAttribute("data-control-style", "default");
-  await expect(conferenceRows).toHaveCount(10);
+  await expect(conferenceRows).toHaveCount(15);
   await expect(conferenceRows.first().getByRole("cell")).toHaveText(["Catalog conference 01", "—", "0"]);
   await expect(conferencePanel.getByRole("link", { name: "Journal of Browser Tests" })).toHaveCount(0);
   await conferencePagination.getByRole("button", { name: "下一页" }).click();
   await expect(conferencePagination.getByRole("button", { name: "第2页" })).toHaveAttribute("aria-current", "page");
+  await expect(conferenceRows).toHaveCount(3);
   await conferenceLevel.click();
   await expect(levelOptions).not.toHaveAttribute("aria-multiselectable", "true");
   await levelOptions.getByRole("option", { name: "CCF-A", exact: true }).click();
@@ -138,7 +139,7 @@ test("发表刊物以 DataTable 搜索期刊和会议、筛选等级及排序已
   await conferenceToolbar.getByRole("button", { name: "清除选择", exact: true }).click();
   await expect(conferenceRows.getByRole("cell")).toHaveText(["Catalog conference Alpha", "CCF-A", "2"]);
   await conferenceToolbar.getByRole("button", { name: "清除内容" }).click();
-  await expect(conferenceRows).toHaveCount(10);
+  await expect(conferenceRows).toHaveCount(15);
   await conferenceTable.getByRole("button", { name: "已录用", exact: true }).click();
   await expect(conferenceRows.first().getByRole("link")).toHaveText("Catalog conference Alpha");
   await conferencePanel.getByRole("link", { name: "Catalog conference Alpha", exact: true }).click();

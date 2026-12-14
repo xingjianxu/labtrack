@@ -180,7 +180,7 @@ with meetings["running"](binary, origin):
         INSERT INTO labtrack.journal_level (journal_id, level)
         VALUES ('{full_name_journal['id']}', 'CCF_B')
     """)
-    for index in range(1, 11):
+    for index in range(1, 16):
         admin.request("POST", "venues", {"kind": "journal", "name": f"Catalog journal {index:02}"}, status=201)
     conference_alpha = admin.request(
         "POST", "venues", {"kind": "conference", "name": "Catalog conference Alpha"}, status=201
@@ -196,7 +196,7 @@ with meetings["running"](binary, origin):
         "POST", "venues", {"kind": "conference", "name": "Catalog conference Beta"}, status=201
     )
     query(db, f"UPDATE labtrack.venue SET conference_level='ccf_b' WHERE id='{conference_beta['id']}'")
-    for index in range(1, 13):
+    for index in range(1, 17):
         conference = admin.request(
             "POST", "venues", {"kind": "conference", "name": f"Catalog conference {index:02}"}, status=201
         )

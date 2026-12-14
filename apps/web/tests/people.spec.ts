@@ -2,6 +2,36 @@ import { expect, test } from "@playwright/test";
 
 test.use({ launchOptions: { executablePath: process.env.LABTRACK_CHROMIUM } });
 
+test("学生名册默认显示 15 条，下一页显示余下学生", async ({ context, page, request }) => {
+  const origin = process.env.LABTRACK_PUBLIC_URL!;
+  const peopleUrl = new URL("/api/people", origin);
+  const headers = { Origin: new URL(origin).origin, Cookie: `labtrack_session=${process.env.LABTRACK_BROWSER_SESSION}` };
+  const created: Array<{ id: string; version: number }> = [];
+  try {
+    for (const name of ["分页学生甲", "分页学生乙", "分页学生丙"]) {
+      const response = await request.post(peopleUrl.href, { headers, data: { name, kind: "student" } });
+      expect(response.status()).toBe(201);
+      created.push(await response.json());
+    }
+
+    await context.addCookies([{ name: "labtrack_session", value: process.env.LABTRACK_STUDENT_SESSION!, url: origin }]);
+    await page.goto(new URL("/students", origin).href);
+    const rows = page.getByRole("table").getByRole("row").filter({ has: page.getByRole("cell") });
+    const pagination = page.getByRole("navigation", { name: "分页" });
+    const next = pagination.getByRole("button", { name: "下一页" });
+    await expect(pagination).toContainText("共 16 条");
+    await expect(rows).toHaveCount(15);
+    await next.click();
+    await expect(rows).toHaveCount(1);
+    await expect(next).toBeDisabled();
+  } finally {
+    const removals = await Promise.all(created.map(({ id, version }) =>
+      request.delete(`${peopleUrl.href}/${id}`, { headers, params: { version } }),
+    ));
+    expect(removals.map((response) => response.status())).toEqual(created.map(() => 204));
+  }
+});
+
 test("学生名册仅显示学生、固定展示 5 列并支持实时搜索过滤（无筛选按钮和显示列控制）", async ({ context, page }) => {
   const origin = process.env.LABTRACK_PUBLIC_URL!;
   await context.addCookies([{ name: "labtrack_session", value: process.env.LABTRACK_STUDENT_SESSION!, url: origin }]);
@@ -10,6 +40,7 @@ test("学生名册仅显示学生、固定展示 5 列并支持实时搜索过�
   const table = page.getByRole("table");
   const rows = table.getByRole("row").filter({ has: page.getByRole("cell") });
   const pagination = page.getByRole("navigation", { name: "分页" });
+  const pageSize = pagination.getByRole("combobox", { name: "每页条数" });
   const toolbar = page.getByRole("group", { name: "学生筛选" });
   const search = toolbar.getByRole("textbox", { name: "按姓名筛选" });
   const advisor = toolbar.getByRole("combobox", { name: "导师", exact: true });
@@ -21,7 +52,8 @@ test("学生名册仅显示学生、固定展示 5 列并支持实时搜索过�
   await expect(direction).toHaveValue("");
   await expect(direction).toHaveAttribute("placeholder", "研究方向");
   await expect(degree).toHaveText("学位");
-  await expect(rows).toHaveCount(10);
+  await expect(pageSize).toHaveText("15 条/页");
+  await expect(rows).toHaveCount(13);
   await expect(table.getByRole("columnheader")).toHaveText(["姓名", "导师", "研究方向", "学位", "入学年份"]);
   await expect(toolbar.getByRole("button", { name: "筛选" })).toHaveCount(0);
   await expect(toolbar.getByRole("button", { name: "显示列" })).toHaveCount(0);
@@ -80,7 +112,12 @@ test("学生名册仅显示学生、固定展示 5 列并支持实时搜索过�
   await expect(pagination).toContainText("共 13 条");
   await expect(toolbar.getByRole("button", { name: "重置" })).toHaveCount(0);
 
+  await pageSize.click();
+  await expect(page.getByRole("option")).toHaveText(["10 条/页", "15 条/页", "20 条/页", "50 条/页", "100 条/页"]);
+  await page.getByRole("option", { name: "10 条/页", exact: true }).click();
+  await expect(rows).toHaveCount(10);
   await pagination.getByRole("button", { name: "下一页" }).click();
+  await expect(rows).toHaveCount(3);
   await expect(pagination.getByRole("button", { name: "第2页" })).toHaveAttribute("aria-current", "page");
 
   await toolbar.getByRole("combobox", { name: "在读状态" }).click();
@@ -138,6 +175,8 @@ test("学生名册按入学年份排序并与工具栏其他条件组合筛选",
   await expect(yearHeading).toHaveAttribute("aria-sort", "descending");
   await expect(year).toHaveText("全部年份");
   await expect(pagination).toContainText("共 13 条");
+  await pagination.getByRole("combobox", { name: "每页条数" }).click();
+  await page.getByRole("option", { name: "10 条/页", exact: true }).click();
   await expect(names).toHaveText([
     "测试学生", "在读学生 02", "在读学生 04", "在读学生 01", "在读学生 03",
     "在读学生 05", "在读学生 06", "在读学生 08", "在读学生 10", "在读学生 07",
@@ -259,6 +298,7 @@ test("系统管理中的用户管理实时筛选完整结果，再按所选页�
   const table = page.getByRole("table");
   const rows = table.getByRole("row").filter({ has: page.getByRole("cell") });
   const pagination = page.getByRole("navigation", { name: "分页" });
+  const pageSize = pagination.getByRole("combobox", { name: "每页条数" });
   const toolbar = page.getByRole("group", { name: "用户筛选" });
   const search = toolbar.getByRole("textbox", { name: "按姓名筛选" });
   const kind = toolbar.getByRole("combobox", { name: "类别" });
@@ -266,11 +306,12 @@ test("系统管理中的用户管理实时筛选完整结果，再按所选页�
   await expect(toolbar.getByRole("combobox")).toHaveCount(1);
   await expect(kind).toBeVisible();
   await expect(pagination).toContainText("共 38 条");
-  await expect(rows).toHaveCount(10);
+  await expect(pageSize).toHaveText("15 条/页");
+  await expect(rows).toHaveCount(15);
   const nextPage = pagination.getByRole("button", { name: "下一页" });
   await nextPage.click();
-  await expect(pagination).toContainText("2 / 4");
-  await expect(rows).toHaveCount(10);
+  await expect(pagination).toContainText("2 / 3");
+  await expect(rows).toHaveCount(15);
 
   const isFilteredRequest = (url: URL) => url.pathname === "/api/people" && url.searchParams.get("name") === "Roster member";
   let release!: () => void;
@@ -286,43 +327,43 @@ test("系统管理中的用户管理实时筛选完整结果，再按所选页�
     release();
   }
   await expect(pagination).toContainText("共 22 条");
-  await expect(pagination).toContainText("1 / 3");
+  await expect(pagination).toContainText("1 / 2");
   await expect(toolbar.getByRole("button", { name: "筛选", exact: true })).toHaveCount(0);
 
   await nextPage.click();
-  await expect(pagination).toContainText("2 / 3");
+  await expect(pagination).toContainText("2 / 2");
   await search.fill("Roster member");
-  await expect(pagination).toContainText("2 / 3");
+  await expect(pagination).toContainText("2 / 2");
   await search.fill("  Roster member  ");
 
   await kind.click();
   await page.getByRole("option", { name: "专职人员", exact: true }).click();
   await expect(pagination).toContainText("共 21 条");
-  await expect(pagination).toContainText("1 / 3");
-  await expect(rows).toHaveCount(10);
+  await expect(pagination).toContainText("1 / 2");
+  await expect(rows).toHaveCount(15);
   await expect(table.getByRole("link", { name: "Roster member 01" })).toBeVisible();
 
   await nextPage.click();
-  await expect(pagination).toContainText("2 / 3");
-  await nextPage.click();
-  await expect(pagination).toContainText("3 / 3");
-  await expect(rows).toHaveCount(1);
+  await expect(pagination).toContainText("2 / 2");
+  await expect(rows).toHaveCount(6);
+  await expect(nextPage).toBeDisabled();
   await expect(table.getByRole("link", { name: "Roster member 21" })).toBeVisible();
 
   await kind.hover();
   await toolbar.getByRole("button", { name: "清除选择" }).click();
   await expect(pagination).toContainText("共 22 条");
-  await expect(pagination).toContainText("1 / 3");
+  await expect(pagination).toContainText("1 / 2");
   await expect(search).toHaveValue("  Roster member  ");
 
   const reset = toolbar.getByRole("button", { name: "重置" });
   await reset.click();
   await expect(pagination).toContainText("共 38 条");
-  await expect(pagination).toContainText("1 / 4");
-  await expect(rows).toHaveCount(10);
+  await expect(pagination).toContainText("1 / 3");
+  await expect(rows).toHaveCount(15);
   await expect(search).toHaveValue("");
 
-  await pagination.getByRole("combobox", { name: "每页条数" }).click();
+  await pageSize.click();
+  await expect(page.getByRole("option")).toHaveText(["10 条/页", "15 条/页", "20 条/页", "50 条/页", "100 条/页"]);
   await page.getByRole("option", { name: "20 条/页", exact: true }).click();
   await expect(rows).toHaveCount(20);
 
