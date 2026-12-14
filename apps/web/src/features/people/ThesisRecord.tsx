@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from "react";
+import { Fragment, useCallback, useEffect, useState, type ReactNode } from "react";
 import { Alert, Button, Card, DataList, Form, Input, PropertyItem, PropertyList, Spinner, Tag, Upload, useToast } from "@bixlab/mtone";
 import type { components } from "@labtrack/api-client";
 import { api, errorMessage, originHeader, replaceOwnedFile, uploadOwnedFile } from "../../lib/api";
+import { StudentProfileCard } from "./StudentDirectory";
 
 type RecordView = components["schemas"]["Record"];
 const outcomes = { pending: "待审", approved: "已批准", rejected: "已驳回", withdrawn: "已撤回", direct: "直接维护" };
@@ -107,20 +108,38 @@ export function ThesisRecord({ personId, revision = 0 }: { personId: string; rev
             items={record.history}
             getKey={(row) => row.id}
             getLabel={(row) => row.proposedTitle}
-            renderItem={(row) => (
-              <DataList.Item
-                title={row.proposedTitle}
-                description={
-                  [
-                    row.previousTitle && `原题目：${row.previousTitle}`,
-                    `${row.requestedBy.name} · ${new Date(row.createdAt).toLocaleString("zh-CN")}`,
-                    row.decidedBy && row.decidedAt && `${outcomes[row.outcome]}：${row.decidedBy.name} · ${new Date(row.decidedAt).toLocaleString("zh-CN")}`,
-                    row.note,
-                  ].filter(Boolean).join(" ｜ ")
-                }
-                trailing={<Tag>{outcomes[row.outcome]}</Tag>}
-              />
-            )}
+            renderItem={(row) => {
+              const parts: ReactNode[] = [];
+              if (row.previousTitle) parts.push(`原题目：${row.previousTitle}`);
+              parts.push(
+                <Fragment key="requested">
+                  <StudentProfileCard personId={row.requestedBy.id} name={row.requestedBy.name} />
+                  {` · ${new Date(row.createdAt).toLocaleString("zh-CN")}`}
+                </Fragment>,
+              );
+              if (row.decidedBy && row.decidedAt) {
+                parts.push(
+                  <Fragment key="decided">
+                    {`${outcomes[row.outcome]}：`}
+                    <StudentProfileCard personId={row.decidedBy.id} name={row.decidedBy.name} />
+                    {` · ${new Date(row.decidedAt).toLocaleString("zh-CN")}`}
+                  </Fragment>,
+                );
+              }
+              if (row.note) parts.push(row.note);
+              return (
+                <DataList.Item
+                  title={row.proposedTitle}
+                  description={parts.map((part, index) => (
+                    <Fragment key={index}>
+                      {index > 0 && " ｜ "}
+                      {part}
+                    </Fragment>
+                  ))}
+                  trailing={<Tag>{outcomes[row.outcome]}</Tag>}
+                />
+              );
+            }}
           />
         )}
       </>}

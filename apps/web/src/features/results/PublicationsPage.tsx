@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from "react";
+import { Fragment, useCallback, useEffect, useMemo, useState } from "react";
 import {
   Alert,
   Button,
@@ -25,6 +25,7 @@ import type { components, paths } from "@labtrack/api-client";
 import { api, errorCode, errorMessage, originHeader } from "../../lib/api";
 import { useSession } from "../auth/session";
 import { AdvisorStudentSelect } from "../people/AdvisorStudentSelect";
+import { StudentProfileCard } from "../people/StudentDirectory";
 import { navigate } from "../../lib/navigation";
 import { canManageResults } from "./access";
 import { PUBLICATION_LANGUAGE_LABELS, PublicationDialog, type Paper } from "./PublicationDialog";
@@ -95,7 +96,14 @@ function AuthorPaperList({ authorId }: { authorId: string }) {
               <td>
                 <Link href={`/publications/${p.id}`}>{p.title}</Link>
               </td>
-              <td>{p.authors.map((a) => a.name).join("、")}</td>
+              <td>
+                {p.authors.map((a, index) => (
+                  <Fragment key={a.personId}>
+                    {index > 0 && "、"}
+                    <StudentProfileCard personId={a.personId} name={a.name} />
+                  </Fragment>
+                ))}
+              </td>
               <td>{p.publicationMonth ?? "—"}</td>
               <td>{labels[p.status]}</td>
             </tr>
@@ -266,7 +274,8 @@ export function PublicationsPage() {
                   <span>
                     {paper.authors.map((author, index) => (
                       <span key={author.personId}>
-                        {index > 0 && "、"}{author.name}
+                        {index > 0 && "、"}
+                        <StudentProfileCard personId={author.personId} name={author.name} />
                         {author.corresponding && <sup role="img" aria-label="通讯作者" title="通讯作者">*</sup>}
                       </span>
                     ))}
@@ -377,7 +386,13 @@ export function PublicationDetailPage({ publicationId }: { publicationId: string
               <PropertyList>
                 <PropertyItem label="状态">{labels[paper.status]}</PropertyItem>
                 <PropertyItem label="作者">
-                  {paper.authors.map((a) => a.name + (a.corresponding ? "（通讯作者）" : "")).join("、")}
+                  {paper.authors.map((a, index) => (
+                    <Fragment key={a.personId}>
+                      {index > 0 && "、"}
+                      <StudentProfileCard personId={a.personId} name={a.name} />
+                      {a.corresponding && "（通讯作者）"}
+                    </Fragment>
+                  ))}
                 </PropertyItem>
                 <PropertyItem label="发表载体">{paper.venueDisplay?.name ?? "—"}</PropertyItem>
                 <PropertyItem label="发表年月">{paper.publicationMonth ?? "—"}</PropertyItem>

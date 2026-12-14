@@ -6,6 +6,7 @@ import {
 import { api, errorMessage, originHeader } from "../../lib/api";
 import { useSession } from "../auth/session";
 import { useRoute } from "../../lib/navigation";
+import { StudentProfileCard } from "../people/StudentDirectory";
 import { TaskHandoff } from "./TaskHandoff";
 import { TaskDialog } from "./TaskDialog";
 import { TaskMaterialsPanel } from "./TaskMaterialsPanel";
@@ -153,8 +154,12 @@ export function TaskDetailPage({ taskId }: { taskId: string }) {
           <>
             <PropertyList>
               <PropertyItem label="状态"><TaskState task={detail.task} /></PropertyItem>
-              <PropertyItem label="执行人">{detail.task.assignee.name}</PropertyItem>
-              <PropertyItem label="创建人">{detail.task.createdBy.name}</PropertyItem>
+              <PropertyItem label="执行人">
+                <StudentProfileCard personId={detail.task.assignee.id} name={detail.task.assignee.name} />
+              </PropertyItem>
+              <PropertyItem label="创建人">
+                <StudentProfileCard personId={detail.task.createdBy.id} name={detail.task.createdBy.name} />
+              </PropertyItem>
               <PropertyItem label="优先级">{priorityLabels[detail.task.priority]}</PropertyItem>
               <PropertyItem label="截止日期">{detail.task.dueDate ?? "—"}</PropertyItem>
               {detail.task.completedAt && (
@@ -178,10 +183,30 @@ export function TaskDetailPage({ taskId }: { taskId: string }) {
                 title: eventTitle(event),
                 content: (
                   <div className="lt-stack lt-stack--sm">
-                    <Text muted>{event.actor.name}{event.assignee.id !== detail.task.assignee.id && ` · 执行人 ${event.assignee.name}`}</Text>
+                    <Text muted>
+                      <StudentProfileCard personId={event.actor.id} name={event.actor.name} />
+                      {event.assignee.id !== detail.task.assignee.id && (
+                        <>
+                          {" · 执行人 "}
+                          <StudentProfileCard personId={event.assignee.id} name={event.assignee.name} />
+                        </>
+                      )}
+                    </Text>
                     {event.deadline && <Text>申请改至 {event.deadline.requestedDueDate} · 截止日期 {event.deadline.beforeDueDate ?? "未设置"} → {event.deadline.afterDueDate ?? "未设置"}</Text>}
-                    {event.reassignment && <Text>{event.reassignment.previousAssignee.name} → {event.reassignment.newAssignee.name}
-                      {event.reassignment.closedRequestId && " · 待审改期因转派结束"}</Text>}
+                    {event.reassignment && (
+                      <Text>
+                        <StudentProfileCard
+                          personId={event.reassignment.previousAssignee.id}
+                          name={event.reassignment.previousAssignee.name}
+                        />
+                        {" → "}
+                        <StudentProfileCard
+                          personId={event.reassignment.newAssignee.id}
+                          name={event.reassignment.newAssignee.name}
+                        />
+                        {event.reassignment.closedRequestId && " · 待审改期因转派结束"}
+                      </Text>
+                    )}
                     {event.note && <Text style={{ whiteSpace: "pre-wrap" }}>{event.note}</Text>}
                   </div>
                 ),

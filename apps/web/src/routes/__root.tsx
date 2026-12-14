@@ -5,6 +5,7 @@ import { AppShell } from "../layout/AppShell";
 import { useSession } from "../features/auth/session";
 import { LoginPage } from "../features/auth/LoginPage";
 import { MyProfilePage } from "../features/people/MyProfilePage";
+import { StudentDirectoryProvider } from "../features/people/StudentDirectory";
 import { StudentsPage } from "../features/people/StudentsPage";
 import { SwitchBanner } from "../features/security/AccountSecurity";
 import { routeRedirect } from "../lib/route-access";
@@ -66,7 +67,9 @@ function RootLayout() {
   ].join(":");
   return (
     <RouteBreadcrumbs key={accessKey} pathname={pathname} items={view.items}>
-      <AppShell flushContent={useFlush}><SwitchBanner />{view.page}</AppShell>
+      <StudentDirectoryProvider enabled={session.access === "full"}>
+        <AppShell flushContent={useFlush}><SwitchBanner />{view.page}</AppShell>
+      </StudentDirectoryProvider>
     </RouteBreadcrumbs>
   );
 }

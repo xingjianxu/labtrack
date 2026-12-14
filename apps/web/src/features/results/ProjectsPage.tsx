@@ -6,6 +6,7 @@ import {
 import { errorMessage } from "../../lib/api";
 import { useSession } from "../auth/session";
 import { AdvisorStudentSelect } from "../people/AdvisorStudentSelect";
+import { StudentProfileCard } from "../people/StudentDirectory";
 import { navigate } from "../../lib/navigation";
 import { canManageResults } from "./access";
 import { ProjectDialog } from "./ProjectDialog";
@@ -175,7 +176,9 @@ export function ProjectsPage() {
             }
             description={
               <InlineList>
-                <span>{project.leader.name}</span>
+                <span>
+                  <StudentProfileCard personId={project.leader.id} name={project.leader.name} />
+                </span>
                 {project.fundingNumber && <span>{project.fundingNumber}</span>}
                 {project.startMonth && <time dateTime={project.startMonth}>{project.startMonth}</time>}
               </InlineList>
@@ -233,7 +236,9 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
         <div className="lt-stack">
           <Card>
             <PropertyList>
-              <PropertyItem label="负责人">{project.leader.name}</PropertyItem>
+              <PropertyItem label="负责人">
+                <StudentProfileCard personId={project.leader.id} name={project.leader.name} />
+              </PropertyItem>
               <PropertyItem label="资助来源">{project.fundingSource ?? "—"}</PropertyItem>
               <PropertyItem label="资助编号">{project.fundingNumber ?? "—"}</PropertyItem>
               <PropertyItem label="开始年月">{project.startMonth ?? "—"}</PropertyItem>
@@ -242,7 +247,13 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
           </Card>
           <Card title="参与人">
             {project.members.length ? (
-              <ol>{project.members.map((member) => <li key={member.id}>{member.name}</li>)}</ol>
+              <ol>
+                {project.members.map((member) => (
+                  <li key={member.id}>
+                    <StudentProfileCard personId={member.id} name={member.name} />
+                  </li>
+                ))}
+              </ol>
             ) : <Empty title="暂无参与人" />}
           </Card>
           <Card title="关联论文">

@@ -4,6 +4,7 @@ import type { components, operations } from "@labtrack/api-client";
 import { api, errorMessage, originHeader } from "../../lib/api";
 import { useSession } from "../auth/session";
 import { navigate } from "../../lib/navigation";
+import { StudentProfileCard } from "../people/StudentDirectory";
 
 type Inbox = components["schemas"]["NotificationInbox"];
 type Notice = components["schemas"]["NotificationView"];
@@ -131,7 +132,7 @@ function ApprovalTodos() {
           renderItem={(item) => (
             <DataList.Item
               title={<Link href={`/tasks/${item.taskId}`}>{item.title}</Link>}
-              description={item.student.name}
+              description={<StudentProfileCard personId={item.student.id} name={item.student.name} />}
             />
           )}
         />
@@ -146,7 +147,7 @@ function ApprovalTodos() {
           renderItem={(item) => (
             <DataList.Item
               title={<Link href={`/people/${item.student.id}`}>{item.title}</Link>}
-              description={item.student.name}
+              description={<StudentProfileCard personId={item.student.id} name={item.student.name} />}
             />
           )}
         />
@@ -161,7 +162,12 @@ function ApprovalTodos() {
           renderItem={(item) => (
             <DataList.Item
               title={<Link href={`/tasks/${item.taskId}`}>{item.title}</Link>}
-              description={`${item.student.name} · ${item.currentDueDate ?? "未设置"} → ${item.requestedDueDate}`}
+              description={
+                <>
+                  <StudentProfileCard personId={item.student.id} name={item.student.name} />
+                  {` · ${item.currentDueDate ?? "未设置"} → ${item.requestedDueDate}`}
+                </>
+              }
             />
           )}
         />

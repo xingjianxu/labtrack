@@ -47,6 +47,7 @@ import {
 import { useSession } from "../auth/session";
 import { PERSON_KINDS, PersonEditorDialog } from "./PersonEditorDialog";
 import { PersonProfileCard } from "./PersonProfileCard";
+import { useStudentDirectory } from "./StudentDirectory";
 import { SetupPanel } from "./SetupPanel";
 import { listDirections, listPeople, type Direction, type PeopleQuery } from "./queries";
 
@@ -56,6 +57,7 @@ type UserFilters = Pick<PeopleQuery, "name" | "kind">;
 
 export function PeoplePage() {
   const { session, setSession, refreshSession } = useSession();
+  const { invalidate: invalidateStudentDirectory } = useStudentDirectory();
   const toast = useToast();
   const actor = session?.effective;
   const canManageGroup = actor?.kind === "advisor" || Boolean(actor?.roles.includes("admin"));
@@ -546,6 +548,7 @@ export function PeoplePage() {
         <PersonEditorDialog canManageGroup={canManageGroup} onClose={() => setCreateOpen(false)} onSaved={(person) => {
           setCreateOpen(false);
           if (person.kind === "advisor") setAdvisors((prior) => [...prior, person]);
+          invalidateStudentDirectory();
           toast.success({ title: "人员档案已创建" });
           resetFilters();
         }} />

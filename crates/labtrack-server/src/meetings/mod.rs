@@ -184,6 +184,7 @@ struct PresentationSlide {
     byte_length: i64,
     sha256: String,
     uploader_id: Uuid,
+    uploader_person_id: Uuid,
     uploader_name: String,
     uploaded_at: DateTime<Utc>,
 }
@@ -194,8 +195,10 @@ struct PresentationQa {
     id: Uuid,
     question: String,
     answer: Option<String>,
+    created_by_person_id: Option<Uuid>,
     created_by_name: Option<String>,
     created_at: Option<DateTime<Utc>>,
+    updated_by_person_id: Option<Uuid>,
     updated_by_name: Option<String>,
     updated_at: Option<DateTime<Utc>>,
 }
@@ -218,6 +221,7 @@ struct PresentationDetailRow {
     score_updated_by: Option<Uuid>,
     score_updated_by_name: Option<String>,
     score_updated_at: Option<DateTime<Utc>>,
+    material_updated_by_person_id: Option<Uuid>,
     material_updated_by_name: Option<String>,
     material_updated_at: Option<DateTime<Utc>>,
 }
@@ -241,6 +245,7 @@ pub struct PresentationDetail {
     score: Option<PresentationScore>,
     slides: Vec<PresentationSlide>,
     qa_items: Vec<PresentationQa>,
+    material_updated_by_person_id: Option<Uuid>,
     material_updated_by_name: Option<String>,
     material_updated_at: Option<DateTime<Utc>>,
     actions: Vec<&'static str>,
@@ -431,6 +436,7 @@ pub(crate) async fn load_presentation_detail(
                 pr.body_blocks, pr.has_effective_body,
                 pr.score, pr.score_version, pr.score_updated_by,
                 sp.name AS score_updated_by_name, pr.score_updated_at,
+                mp.id AS material_updated_by_person_id,
                 mp.name AS material_updated_by_name, pr.material_updated_at
          FROM labtrack.presentation pr
          JOIN labtrack.meeting m ON m.id = pr.meeting_id
@@ -448,7 +454,8 @@ pub(crate) async fn load_presentation_detail(
 
     let slides: Vec<PresentationSlide> = sqlx::query_as(
         "SELECT f.id, f.filename, f.media_type, f.byte_length, f.sha256,
-                f.uploader_id, up.name AS uploader_name, pf.attached_at AS uploaded_at
+                f.uploader_id, up.id AS uploader_person_id,
+                up.name AS uploader_name, pf.attached_at AS uploaded_at
          FROM labtrack.presentation_file pf
          JOIN labtrack.file f ON f.id = pf.file_id
          JOIN labtrack.account ua ON ua.id = f.uploader_id
@@ -462,8 +469,8 @@ pub(crate) async fn load_presentation_detail(
 
     let qa_items: Vec<PresentationQa> = sqlx::query_as(
         "SELECT q.id, q.question, q.answer,
-                cp.name AS created_by_name, q.created_at,
-                up.name AS updated_by_name, q.updated_at
+                cp.id AS created_by_person_id, cp.name AS created_by_name, q.created_at,
+                up.id AS updated_by_person_id, up.name AS updated_by_name, q.updated_at
          FROM labtrack.presentation_qa q
          LEFT JOIN labtrack.account ca ON ca.id = q.created_by
          LEFT JOIN labtrack.person cp ON cp.id = ca.person_id
@@ -514,6 +521,7 @@ pub(crate) async fn load_presentation_detail(
         score,
         slides,
         qa_items,
+        material_updated_by_person_id: row.material_updated_by_person_id,
         material_updated_by_name: row.material_updated_by_name,
         material_updated_at: row.material_updated_at,
         actions,

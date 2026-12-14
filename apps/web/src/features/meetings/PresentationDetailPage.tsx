@@ -31,6 +31,7 @@ import {
   uploadOwnedFile,
 } from "../../lib/api";
 import { useDetailBreadcrumb } from "../../layout/breadcrumbs";
+import { StudentProfileCard } from "../people/StudentDirectory";
 import { PRESENTATION_KIND_LABELS } from "./presentation-kind";
 import {
   getPresentation,
@@ -41,16 +42,70 @@ import {
 } from "./queries";
 
 function QaAttribution({ item }: { item: PresentationQa }) {
-  const created = [
-    item.createdByName,
-    item.createdAt && new Date(item.createdAt).toLocaleString("zh-CN"),
-  ].filter(Boolean).join(" · ");
-  const updated = [
-    item.updatedByName,
-    item.updatedAt && new Date(item.updatedAt).toLocaleString("zh-CN"),
-  ].filter(Boolean).join(" · ");
-  const history = [created && `记录：${created}`, updated && `更新：${updated}`].filter(Boolean).join(" · ");
-  return history ? <Text muted>{history}</Text> : null;
+  const createdParts: React.ReactNode[] = [];
+  if (item.createdByName) {
+    createdParts.push(
+      <StudentProfileCard
+        key="created-by"
+        personId={item.createdByPersonId}
+        name={item.createdByName}
+      />,
+    );
+  }
+  if (item.createdAt) {
+    createdParts.push(new Date(item.createdAt).toLocaleString("zh-CN"));
+  }
+  const updatedParts: React.ReactNode[] = [];
+  if (item.updatedByName) {
+    updatedParts.push(
+      <StudentProfileCard
+        key="updated-by"
+        personId={item.updatedByPersonId}
+        name={item.updatedByName}
+      />,
+    );
+  }
+  if (item.updatedAt) {
+    updatedParts.push(new Date(item.updatedAt).toLocaleString("zh-CN"));
+  }
+  const sections: React.ReactNode[] = [];
+  if (createdParts.length > 0) {
+    sections.push(
+      <React.Fragment key="created">
+        记录：
+        {createdParts.map((part, index) => (
+          <React.Fragment key={index}>
+            {index > 0 && " · "}
+            {part}
+          </React.Fragment>
+        ))}
+      </React.Fragment>,
+    );
+  }
+  if (updatedParts.length > 0) {
+    sections.push(
+      <React.Fragment key="updated">
+        更新：
+        {updatedParts.map((part, index) => (
+          <React.Fragment key={index}>
+            {index > 0 && " · "}
+            {part}
+          </React.Fragment>
+        ))}
+      </React.Fragment>,
+    );
+  }
+  if (sections.length === 0) return null;
+  return (
+    <Text muted>
+      {sections.map((section, index) => (
+        <React.Fragment key={index}>
+          {index > 0 && " · "}
+          {section}
+        </React.Fragment>
+      ))}
+    </Text>
+  );
 }
 
 export function PresentationDetailPage({ presentationId }: { presentationId: string }) {
@@ -318,7 +373,12 @@ export function PresentationDetailPage({ presentationId }: { presentationId: str
 
   return (
     <PageLayout
-      title={`${detail.presenterName} · ${PRESENTATION_KIND_LABELS[detail.kind]}`}
+      title={
+        <>
+          <StudentProfileCard personId={detail.presenterId} name={detail.presenterName} />
+          {` · ${PRESENTATION_KIND_LABELS[detail.kind]}`}
+        </>
+      }
       subtitle={
         <div className="lt-row">
           <Tag tone="info">{detail.meetingHeldDate}</Tag>
@@ -327,7 +387,12 @@ export function PresentationDetailPage({ presentationId }: { presentationId: str
           </Tag>
           {detail.materialUpdatedByName && detail.materialUpdatedAt && (
             <Text muted>
-              最近更新：{detail.materialUpdatedByName} ·{" "}
+              最近更新：
+              <StudentProfileCard
+                personId={detail.materialUpdatedByPersonId}
+                name={detail.materialUpdatedByName}
+              />
+              {" · "}
               {new Date(detail.materialUpdatedAt).toLocaleString("zh-CN")}
             </Text>
           )}
@@ -459,7 +524,12 @@ export function PresentationDetailPage({ presentationId }: { presentationId: str
                           <Link href={`/api/files/${slide.id}`}>{slide.filename}</Link>
                         </td>
                         <td>{formatBytes(slide.byteLength)}</td>
-                        <td>{slide.uploaderName}</td>
+                        <td>
+                          <StudentProfileCard
+                            personId={slide.uploaderPersonId}
+                            name={slide.uploaderName}
+                          />
+                        </td>
                         <td>{new Date(slide.uploadedAt).toLocaleString("zh-CN")}</td>
                         <td>
                           <div className="lt-row">

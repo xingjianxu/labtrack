@@ -2,11 +2,13 @@ import * as React from "react";
 import { Alert, Button, Card, Form, Input, Link, PageLayout, Table, Text } from "@bixlab/mtone";
 import type { operations } from "@labtrack/api-client";
 import { api, errorMessage, originHeader } from "../../lib/api";
+import { useStudentDirectory } from "./StudentDirectory";
 
 type Preview = operations["previewBatchAccounts"]["responses"][200]["content"]["application/json"];
 type Accounts = operations["commitBatchAccounts"]["responses"][201]["content"]["application/json"]["accounts"];
 
 export function BatchAccountsPage() {
+  const { invalidate: invalidateStudentDirectory } = useStudentDirectory();
   const [file, setFile] = React.useState<File>();
   const [report, setReport] = React.useState<Preview>();
   const [csv, setCsv] = React.useState("");
@@ -48,6 +50,7 @@ export function BatchAccountsPage() {
       }
       setAccounts(result.data.accounts);
       setReport(undefined); setCsv("");
+      invalidateStudentDirectory();
     } catch (err) {
       setError(errorMessage(err));
     } finally {

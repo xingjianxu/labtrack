@@ -20,6 +20,7 @@ import {
 import { useSession } from "../auth/session";
 import { DEGREES, PersonEditorDialog } from "./PersonEditorDialog";
 import { PersonProfileCard } from "./PersonProfileCard";
+import { useStudentDirectory } from "./StudentDirectory";
 import { listDirections, listPeople, type Direction, type PeopleQuery } from "./queries";
 
 type StudentSelectFilters = Omit<PeopleQuery, "kind" | "name">;
@@ -52,6 +53,7 @@ function isDefaultFilters(value: StudentSelectFilters, name?: string) {
 
 export function StudentsPage() {
   const { session } = useSession();
+  const { invalidate: invalidateStudentDirectory } = useStudentDirectory();
   const toast = useToast();
   const actor = session?.effective;
   const canManageGroup = actor?.kind === "advisor" || Boolean(actor?.roles.includes("admin"));
@@ -352,6 +354,7 @@ export function StudentsPage() {
           onSaved={() => {
             setCreateOpen(false);
             toast.success({ title: "学生档案已创建" });
+            invalidateStudentDirectory();
             reloadStudents();
           }}
         />

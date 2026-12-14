@@ -1,6 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Alert, Card, Link, Spinner, Text } from "@bixlab/mtone";
 import { getJob, type Job } from "../jobs/queries";
+import { StudentProfileCard } from "../people/StudentDirectory";
 import { errorMessage } from "../../lib/api";
 
 export function EvidenceJob({ jobId, subjectName }: { jobId: string; subjectName: (id: string) => string | undefined }) {
@@ -63,7 +64,17 @@ export function EvidenceJob({ jobId, subjectName }: { jobId: string; subjectName
   const name = job?.subjectId ? subjectName(job.subjectId) : undefined;
   return (
     <section ref={resultPanel} tabIndex={-1} aria-label="生成结果">
-      <Card title={name ? `生成结果 · ${name}` : "生成结果"}>
+      <Card
+        title={
+          job?.subjectId && name ? (
+            <>
+              生成结果 · <StudentProfileCard personId={job.subjectId} name={name} />
+            </>
+          ) : (
+            "生成结果"
+          )
+        }
+      >
         {error ? <Alert tone="error" title={error} /> : !job ? <Spinner label="加载佐证作业" /> : (
           <div className="lt-stack lt-stack--sm" role="status">
             {job.status === "queued" && <Text>已排队</Text>}

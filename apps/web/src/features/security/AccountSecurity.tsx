@@ -3,6 +3,7 @@ import { Alert, Button, Card, Form, Input, Text, Title } from "@bixlab/mtone";
 import { api, errorMessage, originHeader, type PersonView } from "../../lib/api";
 import { useSession } from "../auth/session";
 import { SetupPanel } from "../people/SetupPanel";
+import { StudentProfileCard } from "../people/StudentDirectory";
 import { getPerson } from "../people/queries";
 import { navigate } from "../../lib/navigation";
 import { useDetailBreadcrumb } from "../../layout/breadcrumbs";
@@ -26,9 +27,21 @@ export function SwitchBanner() {
   return (
     <div className="lt-row lt-switch-banner" role="status">
       <Text strong>
-        {invalidSwitch
-          ? "当前代办身份已失效"
-          : `${session!.real.name} 正在代办 ${session!.effective.name}`}
+        {invalidSwitch ? (
+          "当前代办身份已失效"
+        ) : (
+          <>
+            <StudentProfileCard
+              personId={session!.real.personId}
+              name={session!.real.name}
+            />
+            {" 正在代办 "}
+            <StudentProfileCard
+              personId={session!.effective.personId}
+              name={session!.effective.name}
+            />
+          </>
+        )}
       </Text>
       <Button onClick={() => void exit()}>退出切换</Button>
       {error && <Alert tone="error" title={error} />}
@@ -231,7 +244,9 @@ export function AccountPage({ personId }: { personId: string }) {
   } : undefined);
   return (
     <div className="lt-stack">
-      <Title level={2}>{person?.name} 账号管理</Title>
+      <Title level={2}>
+        {person ? <StudentProfileCard personId={person.id} name={person.name} /> : null} 账号管理
+      </Title>
       {error && <Alert tone="error" title={error} />}
       {notice && <Alert tone="success" title={notice} />}
       {person && acct && <SetupPanel accountId={acct.id} enabled={Boolean(acct.enabled && person.inGroup)} />}

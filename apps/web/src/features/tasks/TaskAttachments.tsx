@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Button, Card, Dialog, Empty, Link, Popconfirm, Table, Upload, useToast } from "@bixlab/mtone";
 import type { components } from "@labtrack/api-client";
 import { errorMessage, formatBytes, replaceOwnedFile, unlinkOwnedFile, uploadOwnedFile } from "../../lib/api";
+import { StudentProfileCard } from "../people/StudentDirectory";
 
 type Attachment = components["schemas"]["TaskAttachment"];
 type Purpose = components["schemas"]["TaskAttachmentPurpose"];
@@ -62,7 +63,7 @@ export function TaskAttachments({ taskId, purpose, attachments, canUpload, refre
                   <tr key={file.id}>
                     <td><Link href={`/api/files/${file.id}`}>{file.filename}</Link></td>
                     <td>{formatBytes(file.byteLength)}</td>
-                    <td>{uploadedBy.name}</td>
+                    <td><StudentProfileCard personId={uploadedBy.id} name={uploadedBy.name} /></td>
                     <td>{new Date(uploadedAt).toLocaleString("zh-CN")}</td>
                     {canUpload && <td>{manage && (
                       <div className="lt-row">

@@ -196,6 +196,7 @@ def exercise(binary, db, origin, server):
         status=200,
     )
     assert detail["hasEffectiveBody"] is True and detail["hasEffectiveMaterial"] is True
+    assert detail["materialUpdatedByPersonId"] == stu1_p["id"]
     assert detail["materialUpdatedByName"] == "汇报生甲"
 
     # Presentation & meeting with effective body cannot be deleted
@@ -217,12 +218,15 @@ def exercise(binary, db, origin, server):
     assert slide_meta["sha256"] == sha256(slide_bytes).hexdigest()
 
     qa_id = detail["qaItems"][0]["id"]
-    stu1.request(
+    qa_updated = stu1.request(
         "PATCH",
         f"presentations/{pid}/qa/{qa_id}",
         {"answer": "已完成三组消融对比。"},
         status=200,
     )
+    assert qa_updated["slides"][0]["uploaderPersonId"] == stu1_p["id"]
+    assert qa_updated["qaItems"][0]["createdByPersonId"] == stu1_p["id"]
+    assert qa_updated["qaItems"][0]["updatedByPersonId"] == stu1_p["id"]
     m_fresh = adv.request("GET", f"meetings/{m['id']}", status=200)
     m_with_min = adv.request(
         "PUT",

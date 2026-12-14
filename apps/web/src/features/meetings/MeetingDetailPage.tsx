@@ -31,6 +31,7 @@ import {
 } from "../../lib/api";
 import { navigate } from "../../lib/navigation";
 import { useDetailBreadcrumb } from "../../layout/breadcrumbs";
+import { StudentProfileCard } from "../people/StudentDirectory";
 import { listPeople, listStudentCandidates } from "../people/queries";
 import { PRESENTATION_KIND_LABELS, type PresentationKind } from "./presentation-kind";
 import { getMeeting, type MeetingDetail } from "./queries";
@@ -395,7 +396,12 @@ export function MeetingDetailPage({ meetingId }: { meetingId: string }) {
                     <tr key={pr.id}>
                       <td>{pr.position}</td>
                       <td>
-                        <Text strong>{pr.presenterName}</Text>
+                        <StudentProfileCard
+                          personId={pr.presenterId}
+                          name={pr.presenterName}
+                          label={<Text strong>{pr.presenterName}</Text>}
+                          fallback={<Text strong>{pr.presenterName}</Text>}
+                        />
                       </td>
                       <td>
                         <Tag tone={pr.kind === "work" ? "processing" : "info"}>
@@ -552,7 +558,12 @@ export function MeetingDetailPage({ meetingId }: { meetingId: string }) {
                 {meeting.attendees.map((attendee) => (
                   <tr key={attendee.personId}>
                     <td>
-                      <Text strong>{attendee.name}</Text>
+                      <StudentProfileCard
+                        personId={attendee.kind === "student" ? attendee.personId : undefined}
+                        name={attendee.name}
+                        label={<Text strong>{attendee.name}</Text>}
+                        fallback={<Text strong>{attendee.name}</Text>}
+                      />
                     </td>
                     <td>{KIND_LABELS[attendee.kind]}</td>
                     <td>
