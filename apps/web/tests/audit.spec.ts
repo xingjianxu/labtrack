@@ -18,14 +18,14 @@ test("管理员在日志页筛选、前后翻页并看到查询反馈", async ({
   const previous = pagination.getByRole("button", { name: "上一页" });
   const next = pagination.getByRole("button", { name: "下一页" });
   const pageButton = (number: number) => pagination.getByRole("button", { name: `第${number}页` });
-  const firstRowTime = rows.first().getByRole("cell").first();
+  const times = rows.locator("td:first-child");
   const auditResponse = () => page.waitForResponse(
     (response) => new URL(response.url()).pathname === "/api/admin/audit",
   );
 
   await expect(page.getByRole("heading", { name: "登录与操作日志", level: 1 })).toBeVisible();
   await expect(table.getByRole("columnheader")).toHaveText(["时间", "操作", "结果", "真实操作者", "有效操作者", "目标"]);
-  await expect(rows).toHaveCount(20);
+  await expect(rows).toHaveCount(15);
   await expect(previous).toBeDisabled();
   await expect(toolbar).toBeVisible();
   for (const name of ["记录类别", "结果"]) {
@@ -42,29 +42,46 @@ test("管理员在日志页筛选、前后翻页并看到查询反馈", async ({
   const targetId = "00000000-0000-4000-8000-000000000178";
   await target.fill(targetId);
   const [filtered] = await Promise.all([auditResponse(), query.click()]);
-  expect(Object.fromEntries(new URL(filtered.url()).searchParams)).toEqual({
-    kind: "login", result: "denied", targetId, limit: "20",
-  });
+  const filtersUsed = { kind: "login", result: "denied", targetId };
+  expect(Object.fromEntries(new URL(filtered.url()).searchParams)).toEqual(filtersUsed);
+  const firstBatch = await filtered.json();
+  const displayTimes = (items: Array<{ occurredAt: string }>) => page.evaluate(
+    (isoTimes) => isoTimes.map((value) => new Date(value).toLocaleString()),
+    items.map(({ occurredAt }) => occurredAt),
+  );
+  const initialTimes = await displayTimes(firstBatch.items);
+  expect(initialTimes).toHaveLength(50);
   await expect(rows.first().getByRole("cell").last()).toHaveText(targetId);
-  const firstTime = await firstRowTime.innerText();
+  await expect(times).toHaveText(initialTimes.slice(0, 15));
+
   await target.fill("");
-  const [second] = await Promise.all([auditResponse(), next.click()]);
-  const firstPage = await filtered.json();
-  expect(Object.fromEntries(new URL(second.url()).searchParams)).toEqual({
-    kind: "login", result: "denied", targetId, limit: "20", beforeId: firstPage.nextBeforeId,
-  });
+  await next.click();
   await expect(pageButton(2)).toHaveAttribute("aria-current", "page");
-  await expect(rows).toHaveCount(20);
-  await expect(firstRowTime).not.toHaveText(firstTime);
-  const secondTime = await firstRowTime.innerText();
+  await expect(times).toHaveText(initialTimes.slice(15, 30));
   await next.click();
   await expect(pageButton(3)).toHaveAttribute("aria-current", "page");
-  await expect(rows).toHaveCount(12);
+  await expect(times).toHaveText(initialTimes.slice(30, 45));
+
+  const cursorRequest = (url: URL) => url.pathname === "/api/admin/audit" && url.searchParams.has("beforeId");
+  await page.route(cursorRequest, (route) => route.abort("failed"), { times: 1 });
+  await next.click();
+  await expect(page.getByRole("alert")).toBeVisible();
+  await expect(pageButton(3)).toHaveAttribute("aria-current", "page");
+  await expect(times).toHaveText(initialTimes.slice(30, 45));
+
+  const [last] = await Promise.all([auditResponse(), next.click()]);
+  expect(Object.fromEntries(new URL(last.url()).searchParams)).toEqual({
+    ...filtersUsed, beforeId: firstBatch.nextBeforeId,
+  });
+  const lastBatch = await last.json();
+  const laterTimes = await displayTimes(lastBatch.items);
+  expect(laterTimes).toHaveLength(2);
+  await expect(pageButton(4)).toHaveAttribute("aria-current", "page");
+  await expect(times).toHaveText([...initialTimes.slice(45), ...laterTimes]);
   await expect(next).toBeDisabled();
   await previous.click();
-  await expect(pageButton(2)).toHaveAttribute("aria-current", "page");
-  await expect(firstRowTime).toHaveText(secondTime);
-  await expect(rows).toHaveCount(20);
+  await expect(pageButton(3)).toHaveAttribute("aria-current", "page");
+  await expect(times).toHaveText(initialTimes.slice(30, 45));
 
   const desktop = page.viewportSize()!;
   await page.setViewportSize({ width: 320, height: 480 });
@@ -72,16 +89,16 @@ test("管理员在日志页筛选、前后翻页并看到查询反馈", async ({
   await query.evaluate((button) => button.scrollIntoView({ block: "center" }));
   await query.click();
   await expect(page.getByText("请核对填写的字段", { exact: true })).toBeInViewport();
-  await expect(pagination).toContainText("2 / 3");
-  await expect(firstRowTime).toHaveText(secondTime);
+  await expect(pagination).toContainText("3 / 4");
+  await expect(times).toHaveText(initialTimes.slice(30, 45));
   await page.setViewportSize(desktop);
 
   await target.fill(targetId);
   await query.click();
   await expect(pageButton(1)).toHaveAttribute("aria-current", "page");
-  await expect(firstRowTime).toHaveText(firstTime);
+  await expect(times).toHaveText(initialTimes.slice(0, 15));
   await expect(previous).toBeDisabled();
-  await expect(pageButton(3)).toHaveCount(0);
+  await expect(pageButton(4)).toBeEnabled();
 
   await target.fill("00000000-0000-4000-8000-000000000179");
   await query.click();

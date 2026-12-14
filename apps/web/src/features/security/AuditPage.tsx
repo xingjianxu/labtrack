@@ -20,40 +20,35 @@ type AuditQuery = operations["listAuditEvents"];
 type Filter = Omit<NonNullable<AuditQuery["parameters"]["query"]>, "beforeId" | "limit">;
 type AuditPageResult = AuditQuery["responses"][200]["content"]["application/json"];
 type Event = components["schemas"]["Event"];
-const PAGE_SIZE = 20;
 
 export function AuditPage() {
   const [filter, setFilter] = React.useState<Filter>({});
-  const [results, setResults] = React.useState<{
+  const [results, setResults] = React.useState<AuditPageResult & {
     applied: Filter;
-    pages: AuditPageResult[];
     page: number;
-  }>({ applied: {}, pages: [], page: 1 });
+  }>({ applied: {}, items: [], nextBeforeId: null, page: 1 });
   const [people, setPeople] = React.useState<
     Array<{ value: string; label: string }>
   >([]);
   const [error, setError] = React.useState("");
   const [busy, setBusy] = React.useState(true);
-  const { applied, pages, page } = results;
-  const lastPage = pages.at(-1);
-  // Allow one more page while the server supplies a cursor.
-  const paginationTotal = lastPage
-    ? (pages.length - 1) * PAGE_SIZE + lastPage.items.length + Number(lastPage.nextBeforeId !== null)
-    : 0;
+  const { applied, items, nextBeforeId, page } = results;
 
-  async function search(query: Filter, beforeId?: string) {
+  async function search(query: Filter, next?: { beforeId: string; page: number }) {
     setBusy(true);
     setError("");
     try {
       const res = await api.GET("/api/admin/audit", {
-        params: { query: { ...query, beforeId, limit: PAGE_SIZE } },
+        params: { query: { ...query, beforeId: next?.beforeId } },
       });
       if (res.error) throw new Error(errorMessage(res.error));
-      setResults((previous) =>
-        beforeId
-          ? { applied: query, pages: [...previous.pages, res.data], page: previous.pages.length + 1 }
-          : { applied: query, pages: [res.data], page: 1 },
-      );
+      const { items: fetchedItems, nextBeforeId: cursor } = res.data;
+      setResults((previous) => ({
+        applied: query,
+        items: next ? [...previous.items, ...fetchedItems] : fetchedItems,
+        nextBeforeId: cursor,
+        page: next?.page ?? 1,
+      }));
     } catch (err) {
       setError(err instanceof Error ? err.message : "查询失败");
     } finally {
@@ -61,13 +56,14 @@ export function AuditPage() {
     }
   }
 
-  function changePage(nextPage: number) {
+  function changePage(nextPage: number, pageSize: number) {
     if (busy || nextPage === page) return;
-    if (nextPage <= pages.length) {
+    // Fetch before entering the last loaded page so it can display a full page and enable Next.
+    if (nextBeforeId && nextPage * pageSize >= items.length) {
+      void search(applied, { beforeId: nextBeforeId, page: nextPage });
+    } else {
       setError("");
-      setResults({ ...results, page: nextPage });
-    } else if (lastPage?.nextBeforeId) {
-      void search(applied, lastPage.nextBeforeId);
+      setResults((previous) => ({ ...previous, page: nextPage }));
     }
   }
 
@@ -247,17 +243,14 @@ export function AuditPage() {
     <PageLayout title="登录与操作日志" bordered={false}>
       <DataTable
         rowKey="id"
-        dataSource={pages[page - 1]?.items}
+        dataSource={items}
         columns={columns}
         scroll={{ x: "max-content" }}
         toolbar={toolbar}
-        manual
-        pagination={paginationTotal > 0 && {
+        pagination={items.length > 0 && {
           current: page,
-          pageSize: PAGE_SIZE,
-          total: paginationTotal,
           showTotal: () => null,
-          onPageChange: changePage,
+          onChange: changePage,
           disabled: busy,
         }}
         loading={busy}

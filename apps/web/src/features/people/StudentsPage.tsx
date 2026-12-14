@@ -258,9 +258,7 @@ export function StudentsPage() {
           empty={loading || error ? "" : <Empty title={isDefaultQuery ? "暂无在读学生" : "没有符合筛选条件的学生"} />}
           pagination={{
             current: page,
-            defaultPageSize: 10,
             showSizeChanger: true,
-            pageSizeOptions: [10, 20, 50, 100],
             disabled: loading,
           }}
           onTableChange={({ current = 1 }, _filters, _sorter, { action }) => {

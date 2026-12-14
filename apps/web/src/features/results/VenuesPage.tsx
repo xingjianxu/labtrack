@@ -167,7 +167,7 @@ function VenueTabTable({
       scroll={{ x: "max-content" }}
       loading={{ spinning: venues.loading, tip: `加载${kindLabel}`, delay: 150 }}
       empty={venues.loading ? "" : empty}
-      pagination={{ current: page, pageSize: 10, disabled: venues.loading }}
+      pagination={{ current: page, disabled: venues.loading }}
       onTableChange={({ current = 1 }, _filters, _sorter, { action }) => {
         if (action === "paginate" || action === "sort") setPage(current);
       }}
