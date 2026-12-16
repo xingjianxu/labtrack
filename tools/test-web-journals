@@ -1,0 +1,46 @@
+#!/usr/bin/env -S python3 -B
+"""Exercise the journal UI in a tools/test-run lease."""
+import os
+from pathlib import Path
+import runpy
+import subprocess
+
+
+meetings = runpy.run_path(str(Path(__file__).with_name("test-meetings")))
+_, origin = meetings["lease_config"]()
+binary = Path("bin/labtrack-server").resolve(strict=True)
+
+with meetings["running"](binary, origin) as sha:
+    print(f"Journal browser tests: {sha} at {origin}", flush=True)
+    admin, _ = meetings["bootstrap_admin"](binary, origin)
+    advisor = admin.request("POST", "people", {"name": "日志导师", "kind": "advisor"}, status=201)
+    student = admin.request(
+        "POST", "people", {"name": "日志学生", "kind": "student", "advisorId": advisor["id"]}, status=201,
+    )
+    peer = admin.request(
+        "POST", "people", {"name": "同组学生", "kind": "student", "advisorId": advisor["id"]}, status=201,
+    )
+    advisor_client, _ = meetings["setup_account"](
+        admin, origin, advisor["id"], advisor["version"], "journal-advisor@example.test",
+    )
+    student_client, _ = meetings["setup_account"](
+        admin, origin, student["id"], student["version"], "journal-student@example.test", complete_student=True,
+    )
+
+    admin_cookie, = admin.cookies
+    advisor_cookie, = advisor_client.cookies
+    student_cookie, = student_client.cookies
+    subprocess.run(
+        ["pnpm", "--filter", "@labtrack/web", "exec", "playwright", "test",
+         "tests/journals.spec.ts", "--workers=1", "--reporter=list",
+         "--output", str(Path(os.environ["LABTRACK_OUTPUT_DIR"]) / "journal-browser-results")],
+        env={
+            **os.environ,
+            "LABTRACK_JOURNAL_ADMIN_SESSION": admin_cookie.value,
+            "LABTRACK_JOURNAL_ADVISOR_SESSION": advisor_cookie.value,
+            "LABTRACK_JOURNAL_STUDENT_ID": student["id"],
+            "LABTRACK_JOURNAL_STUDENT_SESSION": student_cookie.value,
+            "LABTRACK_JOURNAL_PEER_ID": peer["id"],
+        },
+        check=True,
+    )
