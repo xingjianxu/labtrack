@@ -1,6 +1,7 @@
 use crate::{
     api::{ApiError, ApiResult, Params},
     identity::{App, Principal, protected},
+    journals,
     tasks::Access,
 };
 use axum::{
@@ -9,7 +10,7 @@ use axum::{
     http::HeaderMap,
     routing::{get, put},
 };
-use chrono::{DateTime, Utc};
+use chrono::{DateTime, NaiveDate, Utc};
 use serde::Serialize;
 use sqlx::{PgConnection, Postgres, Transaction};
 use uuid::Uuid;
@@ -78,6 +79,8 @@ struct Receipt {
     task_assignee_id: Option<Uuid>,
     thesis_student: Option<Uuid>,
     thesis_advisor: Option<Uuid>,
+    journal_student: Option<Uuid>,
+    journal_date: Option<NaiveDate>,
 }
 
 #[derive(Serialize)]
@@ -85,6 +88,8 @@ struct Receipt {
 struct Source {
     #[serde(skip_serializing_if = "Option::is_none")]
     person_id: Option<Uuid>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    date: Option<NaiveDate>,
     kind: String,
     id: Uuid,
 }
@@ -111,6 +116,9 @@ impl Receipt {
                     || (p.effective.kind == "advisor"
                         && self.thesis_advisor == Some(p.effective.person_id))
             }),
+            "journal" => self
+                .journal_student
+                .is_some_and(|student| journals::can_read(p, student)),
             _ => false,
         };
         Notification {
@@ -119,7 +127,8 @@ impl Receipt {
             created_at: self.created_at,
             read_at: self.read_at,
             source: visible.then_some(Source {
-                person_id: self.thesis_student,
+                person_id: self.thesis_student.or(self.journal_student),
+                date: self.journal_date,
                 kind: self.source_kind,
                 id: self.source_id,
             }),
@@ -147,10 +156,14 @@ async fn principal_in<'a>(
 async fn list(State(app): State<App>, headers: HeaderMap) -> ApiResult<Json<Inbox>> {
     let (mut tx, principal) = principal_in(&app, &headers).await?;
     let rows = sqlx::query_as::<_, Receipt>(
-        "SELECT n.*, t.assignee_id AS task_assignee_id, c.student_id AS thesis_student, s.advisor_id AS thesis_advisor FROM labtrack.notification n
+        "SELECT n.*, t.assignee_id AS task_assignee_id, c.student_id AS thesis_student,
+                s.advisor_id AS thesis_advisor, jp.id AS journal_student, j.journal_date
+         FROM labtrack.notification n
          LEFT JOIN labtrack.task t ON n.source_kind = 'task' AND t.id = n.source_id
          LEFT JOIN labtrack.thesis_change c ON n.source_kind IN ('thesis_request','thesis_record') AND c.id=n.source_id
          LEFT JOIN labtrack.person s ON s.id=c.student_id
+         LEFT JOIN labtrack.journal j ON n.source_kind='journal' AND j.id=n.source_id
+         LEFT JOIN labtrack.person jp ON jp.id=j.student_id AND jp.kind='student'
          WHERE n.recipient_account_id = $1 ORDER BY n.created_at DESC, n.id",
     )
     .bind(principal.effective.account_id)

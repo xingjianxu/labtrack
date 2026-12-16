@@ -7,12 +7,15 @@ export interface RuntimeStatus {
   healthy: boolean | null;
 }
 
+type ExitGuard = (exit: () => Promise<void>) => Promise<void>;
+
 interface SessionContextValue {
   session: SessionInfo | null;
   loading: boolean;
   invalidSwitch: boolean;
   sessionUnavailable: string | null;
   restore: () => Promise<void>;
+  registerExitGuard: (guard: ExitGuard) => () => void;
   runtime: RuntimeStatus;
   refreshSession: () => Promise<SessionInfo | null>;
   setSession: React.Dispatch<React.SetStateAction<SessionInfo | null>>;
@@ -109,7 +112,21 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     return () => api.eject(middleware);
   }, []);
 
-  const restore = React.useCallback(async () => {
+  const exitGuard = React.useRef<ExitGuard | null>(null);
+
+  const registerExitGuard = React.useCallback((guard: ExitGuard) => {
+    exitGuard.current = guard;
+    return () => {
+      if (exitGuard.current === guard) exitGuard.current = null;
+    };
+  }, []);
+
+  const withExitGuard = React.useCallback(async (exit: () => Promise<void>) => {
+    const guard = exitGuard.current;
+    await (guard ? guard(exit) : exit());
+  }, []);
+
+  const restore = React.useCallback(() => withExitGuard(async () => {
     const res = await api.DELETE("/api/session/impersonation", { params: { header: originHeader() } });
     if (res.data) {
       setSession(res.data);
@@ -117,7 +134,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     } else {
       throw new Error(res.error?.message ?? "退出切换失败");
     }
-  }, []);
+  }), [withExitGuard]);
 
   React.useEffect(() => {
     const refresh = () => { void refreshSession(); };
@@ -125,18 +142,21 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     return () => window.removeEventListener("focus", refresh);
   }, [refreshSession]);
 
-  const logout = React.useCallback(async () => {
+  const logout = React.useCallback(() => withExitGuard(async () => {
     const res = await api.DELETE("/api/session", { params: { header: originHeader() } });
     if (res.response.status !== 204 && res.response.status !== 401) {
       throw new Error(errorMessage(res.error, "退出登录失败，请重试"));
     }
     setSession(null);
     setInvalidSwitch(false);
-  }, []);
+  }), [withExitGuard]);
 
   const value = React.useMemo(
-    () => ({ session, loading, invalidSwitch, sessionUnavailable, restore, runtime, refreshSession, setSession, logout }),
-    [session, loading, invalidSwitch, sessionUnavailable, restore, runtime, refreshSession, logout],
+    () => ({
+      session, loading, invalidSwitch, sessionUnavailable, restore, registerExitGuard,
+      runtime, refreshSession, setSession, logout,
+    }),
+    [session, loading, invalidSwitch, sessionUnavailable, restore, registerExitGuard, runtime, refreshSession, logout],
   );
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;

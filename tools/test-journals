@@ -1,0 +1,524 @@
+#!/usr/bin/env -S python3 -B
+"""Exercise the journals HTTP API against a binary in one tools/test-run lease."""
+
+import argparse
+from concurrent.futures import ThreadPoolExecutor
+from copy import deepcopy
+from dataclasses import dataclass
+from datetime import datetime, time, timedelta
+from pathlib import Path
+import runpy
+from subprocess import run
+from threading import Barrier
+from urllib.parse import urlencode
+from uuid import UUID
+from zoneinfo import ZoneInfo
+
+from host_db import query
+
+fixtures = runpy.run_path(str(Path(__file__).with_name("test-meetings")))
+identity = fixtures["identity"]
+Client = identity["Client"]
+JOURNALS = "journals"
+SHANGHAI = ZoneInfo("Asia/Shanghai")
+
+
+@dataclass
+class Member:
+    client: Client
+    person: dict
+    account_id: str
+
+    @property
+    def id(self):
+        return str(UUID(self.person["id"]))
+
+
+@dataclass
+class Accounts:
+    admin: Client
+    student: Member
+    other: Member
+    advisor: Member
+    peer: Member
+    secretary: Member
+    unopened: dict
+
+
+def seed(binary, origin):
+    admin, _ = fixtures["bootstrap_admin"](binary, origin)
+
+    def member(name, kind, email):
+        person = identity["create"](admin, name, kind)
+        actor, account_id = fixtures["setup_account"](
+            admin, origin, person["id"], person["version"], email + "@example.test",
+            complete_student=kind == "student",
+        )
+        return Member(actor, person, account_id)
+
+    secretary = member("纯秘书", "staff", "secretary")
+    admin.request("PUT", f"admin/accounts/{secretary.account_id}/roles/secretary?version=1")
+    return Accounts(
+        admin, member("学生甲", "student", "student"), member("学生乙", "student", "other"),
+        member("导师甲", "advisor", "advisor"), member("导师乙", "advisor", "peer"),
+        secretary, identity["create"](admin, "未开户学生", "student"),
+    )
+
+
+def listing(actor, **filters):
+    suffix = "?" + urlencode(filters) if filters else ""
+    return actor.request("GET", JOURNALS + suffix)
+
+
+def detail_path(member, day):
+    return f"{JOURNALS}/{member.id}/{day}"
+
+
+def save(actor, path, revision, blocks, *, status=200):
+    return actor.request("PUT", path, {"revision": revision, "blocks": blocks}, status=status)
+
+
+def apply(actor, path, reason, *, status=200):
+    return actor.request("POST", path + "/requests", {"reason": reason}, status=status)
+
+
+def decide(actor, path, rid, approve, *, status=200):
+    return actor.request("POST", path + "/decision", {"requestId": rid, "approve": approve}, status=status)
+
+
+def finish(actor, path, revision, *, status=200):
+    return actor.request("POST", path + "/finish", {"revision": revision}, status=status)
+
+
+def comment(actor, path, text, *, reply_to=None, status=200):
+    body = {"text": text}
+    if reply_to is not None:
+        body["replyTo"] = reply_to
+    return actor.request("POST", path + "/comments", body, status=status)
+
+
+def timestamp(value):
+    result = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    assert result.utcoffset() is not None, value
+    return result
+
+
+def simultaneous(action, actors):
+    start = Barrier(len(actors), timeout=5)
+
+    def attempt(actor):
+        start.wait()
+        result = action(actor)
+        return actor.status, result
+
+    with ThreadPoolExecutor(max_workers=len(actors)) as pool:
+        results = dict(pool.map(attempt, actors))
+    assert set(results) == {200, 409}, results
+    return results[200]
+
+
+def check_access(origin, accounts, path, search):
+    accounts.admin.request("GET", JOURNALS, status=403)
+    accounts.secretary.client.request("GET", JOURNALS, status=403)
+    for actor in (accounts.admin, accounts.secretary.client):
+        actor.request("GET", path, status=403)
+        save(actor, path, 0, [], status=403)
+        comment(actor, path, "禁止访问", status=403)
+    Client(origin).request("GET", JOURNALS, status=401)
+    actor = accounts.other.client
+    unfiltered = listing(actor)
+    assert [s["id"] for s in unfiltered["students"]] == [accounts.other.id]
+    assert unfiltered["items"] == [] and unfiltered["total"] == 0
+    matches = listing(actor, q=search)
+    assert matches["items"] == [] and matches["total"] == 0
+    actor.request("GET", JOURNALS + "?" + urlencode({"studentId": accounts.student.id, "q": search}), status=404)
+    actor.request("GET", path, status=404)
+    save(actor, path, 0, [], status=404)
+    apply(actor, path, "越权补写", status=404)
+    finish(actor, path, 0, status=404)
+    comment(actor, path, "越权评论", status=404)
+
+
+def exercise_today(db, origin, accounts):
+    student = accounts.student.client
+    advisor = accounts.advisor.client
+    observed_before = datetime.now(SHANGHAI).date()
+    empty_list = listing(student)
+    observed_after = datetime.now(SHANGHAI).date()
+    today = datetime.fromisoformat(empty_list["today"]).date()
+    assert today in (observed_before, observed_after), empty_list
+    assert empty_list["items"] == [] and empty_list["total"] == 0
+    assert empty_list["students"] == [
+        {"id": accounts.student.id, "name": accounts.student.person["name"], "inGroup": True}
+    ]
+    team = listing(advisor)
+    assert {s["id"] for s in team["students"] if s["inGroup"]} == {
+        accounts.student.id, accounts.other.id, accounts.unopened["id"]
+    }
+    assert team["today"] == today.isoformat()
+    assert team["items"] == [] and team["total"] == 0
+
+    path = detail_path(accounts.student, today)
+    entry = student.request("GET", path)
+    tomorrow = today + timedelta(days=1)
+    assert entry["studentId"] == accounts.student.id and entry["date"] == entry["today"] == today.isoformat()
+    assert entry["state"] == "open" and entry["filled"] is False and entry["revision"] == 0
+    assert entry["updatedAt"] is None and entry["commentCount"] == 0
+    assert entry["requests"] == entry["versions"] == entry["comments"] == []
+    assert timestamp(entry["editableUntil"]) == datetime.combine(tomorrow, time.min, SHANGHAI)
+    assert listing(student)["items"] == [], "reading a synthesized day must not create an entry"
+
+    headings = [block for block in entry["blocks"] if block["type"] == "heading"]
+    titles = ["今日主要内容", "过程记录", "关键结果"]
+    assert [block["content"][0]["text"] for block in headings] == titles
+    assert all(block["props"]["level"] == 2 for block in headings)
+    template = entry["blocks"] + [
+        {"type": "paragraph", "content": "  \t"},
+        {"type": "image", "props": {"url": ""}},
+    ]
+    idless = [
+        {"type": "heading", "props": {"level": 2}, "content": [{"type": "text", "text": title}]}
+        for title in titles
+    ]
+    pasted = [{**block, "id": f"pasted-{index}"} for index, block in enumerate(idless)]
+    saved = entry
+    for blocks in (template, idless, pasted):
+        saved = save(student, path, saved["revision"], blocks)
+        assert saved["state"] == "open" and saved["filled"] is False and saved["versions"] == [], blocks
+    edited_heading = deepcopy(pasted)
+    edited_heading[0]["content"][0]["text"] = "自定义标题"
+    changed = save(student, path, saved["revision"], edited_heading)
+    assert changed["filled"] is True
+    ordinary_text = save(student, path, changed["revision"], [{"type": "paragraph", "content": titles[0]}])
+    assert ordinary_text["filled"] is True, "a default heading's text still counts in an ordinary paragraph"
+
+    managed_file = "/api/files/00000000-0000-4000-8000-000000000000"
+    media = [
+        {"type": "image", "props": {"url": "https://example.test/image.png"}},
+        {"type": "file", "props": {"url": "https://example.test" + managed_file}},
+    ]
+    external_link = {
+        "type": "link", "href": "https://example.test/instrument",
+        "content": [{"type": "text", "text": "仪器说明"}],
+    }
+    media.append({"type": "paragraph", "content": [external_link]})
+    attachments = save(student, path, ordinary_text["revision"], media)
+    assert attachments["filled"] and attachments["blocks"] == media
+    for kind, url in (("image", "/"), ("file", managed_file), ("file", origin + managed_file)):
+        save(student, path, attachments["revision"], [{"type": kind, "props": {"url": url}}], status=422)
+    for url in (managed_file, origin + managed_file):
+        inline = {"type": "paragraph", "content": [{**external_link, "href": url}]}
+        save(student, path, attachments["revision"], [inline], status=422)
+    assert student.request("GET", path) == attachments
+    needle = "quantumcalibration"
+    blocks = [{"type": "paragraph", "content": "常规仪器记录 " * 35}, *media, {
+        "type": "paragraph", "content": [
+            {"type": "text", "text": "quantum"},
+            {"type": "text", "text": "calibration", "styles": {"bold": True}},
+        ],
+    }]
+    saved = save(student, path, attachments["revision"], blocks)
+    assert saved["filled"] and saved["versions"] == [] and saved["blocks"] == blocks
+    assert timestamp(saved["updatedAt"])
+    assert advisor.request("GET", path)["blocks"] == blocks
+    search = listing(advisor, q=needle)
+    [item] = search["items"]
+    assert item["studentId"] == accounts.student.id and item["date"] == today.isoformat()
+    assert item["filled"] and needle in item["summary"], item
+    assert search["total"] == 1 and listing(student, q=needle)["total"] == 1
+    check_access(origin, accounts, path, needle)
+    save(advisor, path, saved["revision"], [], status=403)
+    save(student, path, -1, blocks, status=422)
+    save(student, path, saved["revision"], [5], status=422)
+    save(student, path, saved["revision"] - 1, [], status=409)
+    apply(student, path, "今日仍可修改", status=409)
+    student.request("GET", detail_path(accounts.student, tomorrow), status=422)
+    student.request("GET", JOURNALS + "?q=" + "x" * 201, status=422)
+    assert student.request("GET", path) == saved
+
+    yesterday = today - timedelta(days=1)
+    # Relative to the unchanged server clock, this moves today's real save
+    # past the Shanghai midnight deadline with its open-day revision intact.
+    journal_id = str(UUID(query(db, f"""UPDATE labtrack.journal
+        SET journal_date='{yesterday}', updated_at=updated_at-interval '1 day'
+        WHERE student_id='{accounts.student.id}' AND journal_date='{today}' RETURNING id""")))
+    historical = detail_path(accounts.student, yesterday)
+    save(student, historical, saved["revision"], [], status=409)
+    locked = advisor.request("GET", historical)
+    assert locked["state"] == "locked" and locked["editableUntil"] is None and locked["blocks"] == blocks
+    [first] = locked["versions"]
+    assert first["number"] == 1 and first["blocks"] == blocks and first["requestId"] is None
+    assert timestamp(first["createdAt"])
+    filters = {"from": yesterday, "to": yesterday, "q": needle}
+    assert listing(advisor, **filters)["items"][0]["date"] == yesterday.isoformat()
+    assert listing(advisor, **filters, offset=1, limit=1)["items"] == []
+    assert listing(advisor, **filters, offset=1, limit=1)["total"] == 1
+    assert listing(advisor, studentId=accounts.other.id, **filters)["total"] == 0
+    assert listing(advisor, **{"from": today, "to": today, "q": needle})["total"] == 0
+    print("verified Shanghai day, template, current edits, search, pagination, isolation and V1", flush=True)
+    return today, yesterday, journal_id, historical, locked
+
+
+def todos(actor):
+    return [item for item in actor.request("GET", "todos") if item["kind"] == "journal_request"]
+
+
+def check_recipients(accounts, pending, day):
+    for reviewer in (accounts.advisor.client, accounts.peer.client):
+        [todo] = todos(reviewer)
+        assert todo["id"] == pending["id"]
+        assert timestamp(todo["createdAt"]) == timestamp(pending["requestedAt"])
+        assert todo["personId"] == accounts.student.id and todo["date"] == day
+        assert todo["studentName"] == accounts.student.person["name"]
+    for actor in (accounts.student.client, accounts.other.client, accounts.admin, accounts.secretary.client):
+        assert todos(actor) == []
+
+
+def approval_flow(accounts, path, day, locked):
+    student, advisor, peer = (m.client for m in (accounts.student, accounts.advisor, accounts.peer))
+    apply(student, path, "   ", status=422)
+    apply(student, path, "x" * 1001, status=422)
+    pending = apply(student, path, "  补记仪器设置  ")
+    assert pending["state"] == "pending" and pending["editableUntil"] is None
+    [request] = pending["requests"]
+    assert request["status"] == "pending" and request["reason"] == "补记仪器设置"
+    assert all(request[key] is None for key in ("decidedBy", "decidedAt", "expiresAt", "endedAt", "endKind"))
+    rid = str(UUID(request["id"]))
+    check_recipients(accounts, request, day.isoformat())
+    [listed] = listing(peer, pending="true")["items"]
+    assert listed["state"] == "pending" and listed["date"] == day.isoformat()
+    assert listing(accounts.other.client, pending="true")["total"] == 0
+    apply(student, path, "重复申请", status=409)
+    decide(student, path, rid, True, status=403)
+    decide(accounts.other.client, path, rid, True, status=404)
+    decide(accounts.admin, path, rid, True, status=403)
+    save(student, path, pending["revision"], [], status=409)
+
+    # Both advisors try to adjudicate the same request over independent sessions.
+    approved = simultaneous(
+        lambda actor: decide(actor, path, rid, True, status=(200, 409)), (advisor, peer),
+    )
+    [request] = approved["requests"]
+    assert request["status"] == "approved" and request["decidedBy"] in {
+        accounts.advisor.person["name"], accounts.peer.person["name"]
+    }
+    assert timestamp(request["decidedAt"]) >= timestamp(request["requestedAt"])
+    assert timestamp(request["expiresAt"]) - timestamp(request["decidedAt"]) == timedelta(hours=24)
+    assert request["endedAt"] is None and request["endKind"] is None
+    assert approved["state"] == "editing" and approved["editableUntil"] == request["expiresAt"]
+    assert todos(advisor) == todos(peer) == [] and listing(peer, pending="true")["total"] == 0
+    decide(peer, path, rid, False, status=409)
+    save(student, path, locked["revision"], [], status=409)
+
+    # Impersonation supplies a second session with the same effective student.
+    admin = accounts.admin
+    admin.request("POST", "session/impersonation", {"targetAccountId": accounts.student.account_id})
+    try:
+        decide(admin, path, rid, True, status=403)
+        documents = {
+            actor: [{
+                "id": f"test-block-{index}", "type": "paragraph", "content": f"仪器设置修改 {index}",
+                "children": [{"id": f"child-{index}", "type": "paragraph", "content": "设置参数"}],
+            }]
+            for index, actor in enumerate((student, admin))
+        }
+        written = simultaneous(
+            lambda actor: save(actor, path, approved["revision"], documents[actor], status=(200, 409)),
+            (student, admin),
+        )
+    finally:
+        admin.request("DELETE", "session/impersonation")
+    assert written["blocks"] in documents.values() and written["versions"] == locked["versions"]
+    finish(student, path, approved["revision"], status=409)
+    assert student.request("GET", path) == written, "failed finalization must preserve the open edit and saved text"
+    closed = finish(student, path, written["revision"])
+    first, second = closed["versions"]
+    assert first == locked["versions"][0]
+    assert second["number"] == 2 and second["blocks"] == written["blocks"] and second["requestId"] == rid
+    assert closed["state"] == "locked" and closed["editableUntil"] is None
+    assert closed["requests"][0]["endKind"] == "early"
+    assert timestamp(closed["requests"][0]["endedAt"]) >= timestamp(request["decidedAt"])
+    finish(student, path, closed["revision"], status=409)
+
+    rejected = apply(student, path, "再次修改")["requests"][-1]
+    refused = decide(advisor, path, rejected["id"], False)
+    assert refused["state"] == "locked" and refused["requests"][-1]["status"] == "rejected"
+    assert refused["requests"][-1]["decidedBy"] == accounts.advisor.person["name"]
+    assert refused["requests"][-1]["expiresAt"] is None
+    reopened = apply(student, path, "拒绝后重新申请")["requests"][-1]
+    assert reopened["id"] != rejected["id"] and reopened["status"] == "pending"
+    unchanged = decide(peer, path, reopened["id"], True)
+    unchanged = save(student, path, unchanged["revision"], unchanged["blocks"])
+    [block] = unchanged["blocks"]
+    [child] = block["children"]
+    regenerated = save(student, path, unchanged["revision"], [{
+        **block, "id": "regenerated-block", "children": [{**child, "id": "regenerated-child"}],
+    }])
+    unchanged = finish(student, path, regenerated["revision"])
+    assert unchanged["versions"] == closed["versions"], "regenerating a block ID does not change its content"
+    assert [request["status"] for request in unchanged["requests"]] == ["approved", "rejected", "approved"]
+    print("verified all-advisor todos, decision and write races, 24-hour approval, early finish, rejection and unchanged version count", flush=True)
+
+
+def check_expiry(db, accounts, day):
+    path = detail_path(accounts.student, day)
+    student, advisor = accounts.student.client, accounts.advisor.client
+    empty = student.request("GET", path)
+    assert empty["state"] == "locked" and not empty["filled"] and empty["versions"] == []
+    blocks = [{"type": "paragraph", "content": "先前空白日期补写"}]
+    save(student, path, empty["revision"], blocks, status=409)
+    pending = apply(student, path, "补写未登记日期")
+    assert pending["state"] == "pending" and not pending["filled"]
+    rid = str(UUID(pending["requests"][0]["id"]))
+    approved = decide(advisor, path, rid, True)
+    written = save(student, path, approved["revision"], blocks)
+    assert written["filled"] and written["versions"] == []
+    # Move the request clock into the past while keeping its approval window
+    # exactly 24 hours. The HTTP service must reject the stale active revision.
+    query(db, f"""UPDATE labtrack.journal SET updated_at=statement_timestamp()-interval '2 hours'
+        WHERE student_id='{accounts.student.id}' AND journal_date='{day}'""")
+    assert query(db, f"""UPDATE labtrack.journal_request
+        SET requested_at=statement_timestamp()-interval '26 hours',
+            decided_at=statement_timestamp()-interval '25 hours',
+            expires_at=statement_timestamp()-interval '1 hour'
+        WHERE id='{rid}' AND status='approved' RETURNING id""") == rid
+    [elapsed] = listing(advisor, **{"from": day, "to": day})["items"]
+    assert elapsed["state"] == "locked" and elapsed["editableUntil"] is None
+    save(student, path, written["revision"], [], status=409)
+    finish(student, path, written["revision"], status=409)
+    locked = advisor.request("GET", path)
+    assert locked["state"] == "locked" and locked["editableUntil"] is None and locked["blocks"] == blocks
+    [request] = locked["requests"]
+    assert request["endKind"] == "expired" and timestamp(request["endedAt"]) >= timestamp(request["expiresAt"])
+    [first] = locked["versions"]
+    assert first["number"] == 1 and first["requestId"] == rid and first["blocks"] == blocks
+    assert advisor.request("GET", path) == locked, "expiry settlement must not add a duplicate version"
+    print("verified expiry rejects writes and finalization, and backfill starts at V1", flush=True)
+    return path
+
+
+def inbox(actor):
+    return {item["id"]: item for item in actor.request("GET", "notifications")["items"]}
+
+
+def check_receipt(actor, before, source, private_text):
+    after = inbox(actor)
+    [receipt] = [item for key, item in after.items() if key not in before]
+    assert receipt["source"] == source and private_text not in receipt["message"], receipt
+    assert receipt["readAt"] is None and timestamp(receipt["createdAt"])
+    return receipt["id"]
+
+
+def check_exchange(db, accounts, path, other_path, day, journal_id):
+    student, advisor, peer = (member.client for member in (accounts.student, accounts.advisor, accounts.peer))
+    source = {"kind": "journal", "id": journal_id, "personId": accounts.student.id, "date": day.isoformat()}
+    before = inbox(student)
+    advisor_before = inbox(advisor)
+    peer_before = inbox(peer)
+    other_before = inbox(accounts.other.client)
+    comment(advisor, path, " ", status=422)
+    comment(advisor, path, "x" * 4001, status=422)
+    note = "<b>复核专用词</b>"
+    entry = comment(advisor, path, " " + note + " ")
+    [message] = entry["comments"]
+    assert entry["state"] == "locked" and entry["commentCount"] == 1
+    assert message["authorId"] == accounts.advisor.id and message["authorName"] == accounts.advisor.person["name"]
+    assert message["text"] == note and message["replyTo"] is None and timestamp(message["createdAt"])
+    check_receipt(student, before, source, "复核专用词")
+
+    comment(student, path, "不允许学生主帖", status=422)
+    comment(student, other_path, "自己的另一天也不能引用", reply_to=message["id"], status=422)
+    reply = "实验重复三次确认"
+    entry = comment(student, path, reply, reply_to=message["id"])
+    parent, response = entry["comments"]
+    assert parent == message and response["replyTo"] == parent["id"] and response["text"] == reply
+    assert response["authorId"] == accounts.student.id and response["authorName"] == accounts.student.person["name"]
+    assert timestamp(response["createdAt"]) >= timestamp(parent["createdAt"])
+    assert entry["state"] == "locked" and entry["commentCount"] == 2
+    receipt_id = check_receipt(advisor, advisor_before, source, reply)
+    assert inbox(accounts.other.client) == other_before
+    assert inbox(peer) == peer_before and todos(peer) == []
+    assert peer.request("GET", path)["comments"] == entry["comments"]
+    assert listing(peer, q=reply)["total"] == 0
+    accounts.other.client.request("GET", path, status=404)
+
+    # An in-group account that loses advisor eligibility can still open its
+    # inbox. The record remains readable to the other, unchanged advisor.
+    query(db, f"UPDATE labtrack.person SET kind='staff' WHERE id='{accounts.advisor.id}'")
+    advisor.request("GET", JOURNALS, status=403)
+    advisor.request("GET", path, status=403)
+    assert inbox(advisor)[receipt_id]["source"] is None
+
+    person_path = f"people/{accounts.student.id}"
+    profile = accounts.admin.request("GET", person_path)
+    accounts.admin.request("POST", person_path + "/departure", {
+        "version": profile["version"], "kind": "graduated",
+    }, status=204)
+    student.request("GET", JOURNALS, status=403)
+    student.request("GET", path, status=403)
+    comment(student, path, reply, reply_to=message["id"], status=403)
+    assert peer.request("GET", path)["versions"] == entry["versions"]
+    selected = listing(peer, studentId=accounts.student.id)
+    assert [item["date"] for item in selected["items"]] == sorted(
+        (item["date"] for item in selected["items"]), reverse=True,
+    )
+    assert any(item["date"] == day.isoformat() and item["commentCount"] == 2 for item in selected["items"])
+    [departed] = [s for s in selected["students"] if s["id"] == accounts.student.id]
+    assert departed["inGroup"] is False
+    print("verified locked comments and directed receipts, source hiding, departure and advisor history", flush=True)
+
+
+def migrations(db):
+    rows = query(db, "SELECT version, encode(checksum, 'hex') FROM _sqlx_migrations WHERE success ORDER BY version")
+    return {int(version): checksum for version, checksum in (row.split("|") for row in rows.splitlines())}
+
+
+def prepare_upgrade(previous, db, origin):
+    with identity["running"](previous, origin) as sha:
+        prior_migrations = migrations(db)
+        assert max(prior_migrations) == 28, prior_migrations.keys()
+        accounts = seed(previous, origin)
+        student = accounts.student.client
+        student.request("GET", JOURNALS, status=404)
+        enrolled = accounts.advisor.client.request("POST", "tasks", {
+            "title": "升级前任务", "assigneeId": accounts.student.id,
+        }, status=201)["task"]
+        [receipt] = list(inbox(student).values())
+        assert receipt["source"]["id"] == enrolled["id"]
+        print("verified prior binary", sha, "at migration 28, with existing sessions, task and receipt", flush=True)
+        return accounts, enrolled, receipt, prior_migrations
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("binary", nargs="?", default="bin/labtrack-server", type=Path)
+    parser.add_argument("--previous", type=Path, help="migration 28 server for an in-place upgrade test")
+    args = parser.parse_args()
+    binary = args.binary.resolve(strict=True)
+    db, origin = identity["lease_config"]()
+    upgrade = prepare_upgrade(args.previous.resolve(strict=True), db, origin) if args.previous else None
+    with identity["running"](binary, origin) as sha:
+        print("journals API acceptance against", sha, "at", origin, flush=True)
+        assert Client(origin).request("GET", "version") == {"sha": sha}
+        before = migrations(db)
+        if upgrade is not None:
+            accounts, enrolled, receipt, previous_migrations = upgrade
+            assert {v: checksum for v, checksum in before.items() if v < 29} == previous_migrations
+            student = accounts.student.client
+            existing = student.request("GET", "tasks/" + enrolled["id"])["task"]
+            assert existing["id"] == enrolled["id"] and existing["title"] == enrolled["title"]
+            assert inbox(student)[receipt["id"]] == receipt, "existing notification changed during migration"
+        else:
+            accounts = seed(binary, origin)
+        today, yesterday, journal_id, path, locked = exercise_today(db, origin, accounts)
+        approval_flow(accounts, path, yesterday, locked)
+        other_path = check_expiry(db, accounts, today - timedelta(days=4))
+        check_exchange(db, accounts, path, other_path, yesterday, journal_id)
+        assert 29 in before, before.keys()
+    run([binary, "migrate"], check=True)
+    assert migrations(db) == before, "migration rerun must preserve already-applied migration checksums"
+    print("verified journal migration 29 and idempotent rerun (" + ("upgrade" if upgrade else "fresh") + " database)", flush=True)
+
+
+if __name__ == "__main__":
+    main()

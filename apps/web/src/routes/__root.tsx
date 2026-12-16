@@ -8,7 +8,7 @@ import { MyProfilePage } from "../features/people/MyProfilePage";
 import { StudentDirectoryProvider } from "../features/people/StudentDirectory";
 import { StudentsPage } from "../features/people/StudentsPage";
 import { SwitchBanner } from "../features/security/AccountSecurity";
-import { routeRedirect } from "../lib/route-access";
+import { canUseJournals, routeRedirect } from "../lib/route-access";
 import { backups, profile } from "../lib/route-meta";
 import { navigationRoutes } from "../layout/navigation-routes";
 import { businessPage, RouteBreadcrumbs } from "../layout/breadcrumbs";
@@ -50,6 +50,9 @@ function RootLayout() {
   let useFlush = flushContent;
   if (access === "backup" && !(admin && session.effective.inGroup)) {
     view = businessPage(<Alert tone="error" title="仅在组管理员可使用备份与恢复" />, backups.label);
+    useFlush = false;
+  } else if (access === "journals" && !canUseJournals(session)) {
+    view = businessPage(<Alert tone="error" title="仅在组学生和导师可使用实验日志" />, navigationRoutes.journals);
     useFlush = false;
   } else if ((access === "admin" && !admin) || (access === "own" && !own)) {
     view = session.access === "departed_read_only"

@@ -119,6 +119,7 @@ todos:
       在组导师和管理员可处理全组待审任务改期；返回现行截止日期。裁决或转派一旦成功，所有人的该项待办同时消失。
       在组导师和管理员按当前执行人已离组且任务未完成的事实，每个任务看到一项交接待办。无改期申请也单独列出；若同时待审改期，则两项并列。
       完成任务、转派给合格执行人或恢复原执行人在组后，交接待办消失。使用现有任务状态、转派与申请裁决接口办理。
+      全体在组导师可见待审的实验日志修改或补写申请。任一导师裁决成功后，该待办从所有人的列表消失。
       离组账号（含原导师、管理员、秘书）读取待办返回 403。
       未读数和已读状态独立在通知接口，标已读后待审事项仍可查。
     responses:
@@ -133,6 +134,7 @@ todos:
                   - {$ref: '#/schemas/ThesisTodo'}
                   - {$ref: './task-handoff.yaml#/schemas/DeadlineTodo'}
                   - {$ref: './member-exit.yaml#/schemas/DepartedAssigneeTodo'}
+                  - {$ref: './journals.yaml#/schemas/JournalTodo'}
             example:
               - kind: departed_assignee_task
                 taskId: 532b7e93-af36-48f3-b0be-397b2dbd514b
@@ -151,6 +153,12 @@ todos:
                 student: {id: 7e20680e-e8f4-4a08-a3ba-f3c4d318f721, name: 林宁}
                 currentDueDate: '2026-12-10'
                 requestedDueDate: '2026-12-18'
+                createdAt: '2026-12-02T10:00:00Z'
+              - kind: journal_request
+                id: 4559272e-de25-4a32-a3fa-39caaa943b10
+                personId: 7e20680e-e8f4-4a08-a3ba-f3c4d318f721
+                date: '2026-12-01'
+                studentName: 林宁
                 createdAt: '2026-12-02T10:00:00Z'
       '401': *unauthorized
       '403': *forbidden

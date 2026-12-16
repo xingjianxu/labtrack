@@ -1,0 +1,231 @@
+.journal-day {
+  --journal-day-pad: clamp(18px, 3vw, 30px);
+  --journal-day-line: #e2e8f0;
+  --journal-day-subtle: #64748b;
+  --journal-day-ink: #17263a;
+  container-type: inline-size;
+  color: var(--journal-day-ink);
+}
+
+.journal-day-overview {
+  padding: var(--journal-day-pad) var(--journal-day-pad) 0;
+}
+
+.journal-day-header,
+.journal-day-heading,
+.journal-day-date-tools,
+.journal-day-stats,
+.journal-day-stat-caption,
+.journal-day-list-tools {
+  display: flex;
+  align-items: center;
+}
+
+.journal-day-header,
+.journal-day-stat-caption,
+.journal-day-list-tools {
+  justify-content: space-between;
+}
+
+.journal-day-header {
+  flex-wrap: wrap;
+  row-gap: 16px;
+}
+
+.journal-day-heading {
+  gap: 10px;
+}
+
+.journal-day-heading h2 {
+  margin: 0;
+  font-size: clamp(25px, 4vw, 34px);
+  line-height: 1.15;
+  font-weight: 680;
+  letter-spacing: -0.025em;
+}
+
+.journal-day-date-label {
+  margin-top: 7px;
+  color: var(--journal-day-subtle);
+  font-size: 13px;
+}
+
+.journal-day-date-tools {
+  gap: 6px;
+  flex-wrap: wrap;
+}
+
+.journal-day-date-picker {
+  width: 125px;
+}
+
+.journal-day-stats {
+  max-width: 560px;
+  margin-top: 24px;
+  gap: 18px;
+  padding: 15px 17px;
+  border-radius: 10px;
+  background: #f3f7fc;
+  font-size: 13px;
+}
+
+.journal-day-stat-track {
+  flex: 1;
+  min-width: 0;
+}
+
+.journal-day-stat-caption {
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  margin-bottom: 8px;
+}
+
+.journal-day-stat-caption span,
+.journal-day-stat-unfilled,
+.journal-day-dim {
+  color: var(--journal-day-subtle);
+}
+
+.journal-day-stat-caption span strong {
+  color: #1d4ed8;
+}
+
+.journal-day-stat-unfilled {
+  display: flex;
+  align-items: baseline;
+  gap: 6px;
+  border-inline-start: 1px solid #dbe5f0;
+  padding-inline-start: 18px;
+  white-space: nowrap;
+}
+
+.journal-day-stat-unfilled strong {
+  color: var(--journal-day-ink);
+  font-size: 19px;
+  font-variant-numeric: tabular-nums;
+}
+
+.journal-day-list-tools {
+  gap: 10px;
+  flex-wrap: wrap;
+  padding: 24px var(--journal-day-pad) 12px;
+}
+
+.journal-day-list-tools h3 {
+  margin: 0;
+  font-size: 16px;
+  font-weight: 650;
+}
+
+.journal-day-grid {
+  display: grid;
+  grid-template-columns: minmax(108px, 1fr) minmax(0, 2.8fr) 68px 64px 46px 26px;
+  align-items: center;
+  column-gap: 16px;
+  padding-inline: var(--journal-day-pad);
+}
+
+.journal-day-list-heading {
+  min-height: 36px;
+  background: #f8fafc;
+  border-block: 1px solid var(--journal-day-line);
+  color: #475569;
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.journal-day-list {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.journal-day-row {
+  min-height: 68px;
+  padding-block: 9px;
+}
+
+.journal-day-row + .journal-day-row {
+  border-block-start: 1px solid #edf2f7;
+}
+
+.journal-day-row:hover,
+.journal-day-row:focus-within {
+  background: #f8fbff;
+}
+
+.journal-day-student {
+  min-width: 0;
+  font-weight: 640;
+  overflow-wrap: anywhere;
+}
+
+.journal-day-summary {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  color: #475569;
+  font-size: 13px;
+  line-height: 1.55;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+.journal-day-state {
+  justify-self: start;
+}
+
+.journal-day-saved,
+.journal-day-comments {
+  color: var(--journal-day-subtle);
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+}
+
+.journal-day-comments {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+}
+
+.journal-day-open {
+  color: #475569;
+}
+
+@container (max-width: 640px) {
+  .journal-day-list-heading {
+    display: none;
+  }
+
+  .journal-day-list {
+    border-block-start: 1px solid var(--journal-day-line);
+  }
+
+  .journal-day-row {
+    grid-template-columns: minmax(0, 1fr) auto 36px;
+    grid-template-areas:
+      "student state open"
+      "summary summary summary"
+      "saved comments comments";
+    gap: 5px 10px;
+    padding-block: 11px;
+  }
+
+  .journal-day-student { grid-area: student; }
+  .journal-day-state { grid-area: state; }
+  .journal-day-summary { grid-area: summary; }
+  .journal-day-open { grid-area: open; }
+  .journal-day-saved { grid-area: saved; }
+  .journal-day-comments { grid-area: comments; }
+}
+
+@container (max-width: 330px) {
+  .journal-day-stats {
+    gap: 10px;
+    padding-inline: 11px;
+  }
+
+  .journal-day-stat-unfilled {
+    padding-inline-start: 10px;
+  }
+}

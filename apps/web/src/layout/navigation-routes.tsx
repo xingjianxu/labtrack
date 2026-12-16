@@ -13,6 +13,7 @@ import {
   House,
   Library,
   ListTodo,
+  NotebookPen,
   ScrollText,
   Users,
 } from "lucide-react";
@@ -25,6 +26,7 @@ export function personalHomeRoute(personId: string) {
 
 export const navigationRoutes = {
   tasks: { label: "任务", href: "/tasks", icon: <Icon icon={ListTodo} /> },
+  journals: { label: "实验日志", href: "/journals", icon: <Icon icon={NotebookPen} /> },
   meetings: { label: "组会", href: "/meetings", icon: <Icon icon={CalendarDays} /> },
   meetingStats: { label: "汇报统计", href: "/meeting-stats", icon: <Icon icon={ChartColumn} /> },
   wiki: { label: "团队 Wiki", href: "/wiki", icon: <Icon icon={BookOpen} /> },

@@ -2,7 +2,12 @@ import type { SessionInfo } from "./api";
 
 export type RouteAccess =
   | "home" | "login" | "setup" | "change-password" | "complete-profile"
-  | "admin" | "backup" | "own" | "departed";
+  | "admin" | "backup" | "own" | "departed" | "journals";
+
+export function canUseJournals(session: SessionInfo | null | undefined) {
+  return session?.access === "full" && session.effective.inGroup
+    && (session.effective.kind === "student" || session.effective.kind === "advisor");
+}
 
 export function routeRedirect(route: RouteAccess | undefined, access: SessionInfo["access"] | undefined) {
   if (access === "change_password") {

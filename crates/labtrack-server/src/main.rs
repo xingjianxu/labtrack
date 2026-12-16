@@ -4,6 +4,7 @@ mod audit;
 pub mod files;
 mod identity;
 mod jobs;
+mod journals;
 mod meetings;
 mod notifications;
 mod people;
@@ -69,6 +70,7 @@ fn router(
         .merge(meetings::routes(identity.clone()))
         .merge(wiki::routes(identity.clone()))
         .merge(tasks::routes(identity.clone()))
+        .merge(journals::routes(identity.clone()))
         .merge(thesis::routes(identity.clone()))
         .merge(results::routes(identity.clone()))
         .merge(notifications::routes(identity.clone()))

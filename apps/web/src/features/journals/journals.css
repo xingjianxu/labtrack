@@ -1,0 +1,289 @@
+.journal-page {
+  --journal-border: var(--mt-border, #e2e8f0);
+  --journal-subtle: var(--mt-text-secondary, #536276);
+}
+
+.journal-paper {
+  min-width: 0;
+  border: 1px solid var(--journal-border);
+  border-radius: 10px;
+  background: var(--mt-surface, #fff);
+}
+
+.journal-layout {
+  display: grid;
+  grid-template-columns: minmax(15.5rem, 17rem) minmax(0, 1fr);
+  align-items: start;
+  gap: 1rem;
+}
+
+.journal-layout-navigation {
+  min-width: 0;
+}
+
+.journal-navigator {
+  display: grid;
+  gap: 0.75rem;
+}
+
+.journal-calendar {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0.75rem;
+}
+
+.journal-calendar .mt-calendar {
+  min-width: 0;
+}
+
+.journal-calendar-header {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.25rem;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.journal-calendar-header .lt-row {
+  gap: 0;
+}
+
+.journal-calendar-dot {
+  display: inline-block;
+  width: 0.25rem;
+  height: 0.25rem;
+  background: currentColor;
+  border-radius: 50%;
+  vertical-align: middle;
+  margin-inline-start: 0.15rem;
+}
+
+.journal-recents {
+  padding: 0.75rem;
+}
+
+.journal-recents h3,
+.journal-comments h3 {
+  margin: 0 0 0.65rem;
+  font-size: 0.9375rem;
+  font-weight: 650;
+}
+
+.journal-recent {
+  justify-content: stretch;
+  width: 100%;
+  min-width: 0;
+  min-height: 3.25rem;
+  padding: 0.45rem 0.5rem;
+  text-align: start;
+}
+
+.journal-recent > span {
+  display: grid;
+  text-align: start;
+  min-width: 0;
+  width: 100%;
+}
+
+.journal-recent[aria-current="date"] {
+  background: #edf4ff;
+}
+
+.journal-recent-title {
+  display: flex;
+  align-items: center;
+  gap: 0.35rem;
+  font-size: 0.8125rem;
+}
+
+.journal-recent-summary {
+  display: block;
+  overflow: hidden;
+  color: var(--journal-subtle);
+  text-overflow: ellipsis;
+  font-size: 0.75rem;
+  line-height: 1.5;
+}
+
+.journal-sheet-header,
+.journal-sheet-date {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.55rem;
+}
+
+.journal-sheet-header {
+  justify-content: space-between;
+  padding: 1.25rem clamp(0.8rem, 3vw, 1.5rem);
+  border-bottom: 1px solid var(--journal-border);
+}
+
+.journal-sheet-date h2 {
+  margin: 0;
+  font-size: clamp(1.05rem, 2.5vw, 1.45rem);
+  line-height: 1.3;
+  font-weight: 650;
+}
+
+.journal-sheet-loading {
+  padding: 1.25rem;
+}
+
+.journal-save-status,
+.journal-lock,
+.journal-muted,
+.journal-comments time,
+.journal-workflow time {
+  color: var(--journal-subtle);
+  font-size: 0.8125rem;
+}
+
+.journal-lock {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.25rem;
+}
+
+.journal-workflow {
+  margin: 0.75rem clamp(0.75rem, 3vw, 1.5rem);
+  padding: 0.7rem 0.85rem;
+  border-radius: 8px;
+  font-size: 0.875rem;
+}
+
+.journal-workflow--pending {
+  border: 1px solid #f0dca9;
+  background: #fffbf0;
+}
+
+.journal-workflow--editing {
+  border: 1px solid #d6e5ff;
+  background: #f2f7ff;
+}
+
+.journal-workflow p,
+.journal-request-history p {
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+
+.journal-sheet-feedback {
+  margin: 0.75rem clamp(0.75rem, 3vw, 1.5rem);
+}
+
+.journal-comments {
+  padding: 1.1rem clamp(0.8rem, 3vw, 1.5rem) 1.4rem;
+  border-top: 1px solid var(--journal-border);
+}
+
+.journal-comments h3 {
+  display: flex;
+  align-items: center;
+  gap: 0.45rem;
+}
+
+.journal-comment-list,
+.journal-lookup-results {
+  margin: 0;
+  padding: 0;
+  list-style-type: none;
+}
+
+.journal-comment-list li,
+.journal-lookup-results li {
+  padding: 0.6rem 0;
+}
+
+.journal-comment-list li + li,
+.journal-lookup-results li + li {
+  border-top: 1px solid var(--journal-border, #e2e8f0);
+}
+
+.journal-comment-list p,
+.journal-comment-list blockquote {
+  margin: 0.35rem 0;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.journal-comment-list blockquote {
+  display: flex;
+  align-items: start;
+  gap: 0.35rem;
+  padding: 0.35rem 0.55rem;
+  border-inline-start: 2px solid var(--journal-border);
+  background: #f7f9fc;
+  color: var(--journal-subtle);
+  font-size: 0.8125rem;
+}
+
+.journal-comment-list blockquote svg {
+  flex: none;
+}
+
+.journal-compose {
+  display: grid;
+  gap: 0.5rem;
+  margin-top: 0.75rem;
+}
+
+.journal-compose-send {
+  justify-self: end;
+}
+
+.journal-dialog {
+  --journal-subtle: var(--mt-text-secondary, #536276);
+  width: min(42rem, calc(100vw - 2rem));
+}
+
+.journal-search-fields {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(8rem, 1fr));
+  gap: 0.45rem;
+}
+
+.journal-result-summary {
+  margin: 0.25rem 0.5rem 0;
+  color: var(--journal-subtle);
+  overflow-wrap: anywhere;
+}
+
+.journal-result-summary mark {
+  color: inherit;
+  background: #fff1ba;
+}
+
+.journal-version-date,
+.journal-request-history {
+  color: var(--journal-subtle);
+  font-size: 0.8125rem;
+}
+
+.journal-request-history {
+  padding: 0.65rem;
+  background: #f7f9fc;
+  border-radius: 6px;
+}
+
+.journal-page-actions .journal-mobile-navigation {
+  display: none;
+}
+
+@media (max-width: 980px) {
+  .journal-page-actions .journal-mobile-navigation {
+    display: inline-flex;
+  }
+
+  .journal-layout {
+    grid-template-columns: minmax(0, 1fr);
+  }
+
+  .journal-layout-navigation {
+    display: none;
+  }
+
+  .journal-layout--expanded .journal-layout-navigation {
+    display: block;
+  }
+}

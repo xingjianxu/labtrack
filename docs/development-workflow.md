@@ -73,6 +73,8 @@ tools/test-run tools/test-runtime
 
 `tools/test-runtime` 在租约内执行两次迁移和两次启动，核对同源静态字节、版本、数据库健康和持久文件。
 
+实验日志在完成上述构建并加载测试配置后，使用 `tools/test-run tools/test-journals` 验证接口、编辑期限和历史版本，使用 `tools/test-run tools/test-web-journals` 验证学生与导师的浏览器操作。浏览器可执行文件沿用 `LABTRACK_CHROMIUM` 配置。验证从迁移 28 升级时，运行 `tools/test-run tools/test-journals --previous /path/to/previous/labtrack-server`。脚本在同一租约内先用旧版建立会话、任务和通知，再用新版迁移并复核原记录。
+
 ```bash
 tools/deploy "$target_sha" --require "$merge_sha" --build-only
 tools/deploy "$target_sha" --require "$merge_sha"

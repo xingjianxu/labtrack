@@ -818,6 +818,7 @@ export interface paths {
          *     在组导师和管理员可处理全组待审任务改期；返回现行截止日期。裁决或转派一旦成功，所有人的该项待办同时消失。
          *     在组导师和管理员按当前执行人已离组且任务未完成的事实，每个任务看到一项交接待办。无改期申请也单独列出；若同时待审改期，则两项并列。
          *     完成任务、转派给合格执行人或恢复原执行人在组后，交接待办消失。使用现有任务状态、转派与申请裁决接口办理。
+         *     全体在组导师可见待审的实验日志修改或补写申请。任一导师裁决成功后，该待办从所有人的列表消失。
          *     离组账号（含原导师、管理员、秘书）读取待办返回 403。
          *     未读数和已读状态独立在通知接口，标已读后待审事项仍可查。
          */
@@ -1989,6 +1990,156 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/journals": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 查询可见的实验日志和学生
+         * @description 仅在组学生和导师可用。学生只可查询本人，导师可查询全组及已离组学生的历史。
+         *     students 列出权限内的学生，含没有日志的学生，不受日志筛选与分页影响。
+         *     items 按日期倒序，仅含已有记录的日期，包括没有正文的补写申请。total 为分页前符合条件的记录数。
+         *     日期范围包含起止日，q 只匹配授权正文，命中时 summary 包含匹配摘要。
+         */
+        get: operations["listJournals"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/journals/{studentId}/{date}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                studentId: components["schemas"]["PersonId"];
+                /** @description 实验日志所属的北京时间日期，不得晚于今天。 */
+                date: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * 读取某学生某日的实验日志
+         * @description 按当前身份校验日志的正文、申请、版本和留言。尚无记录时返回初始修订号和模板正文。
+         *     当天开放至北京时间次日零时。历史日期可在获批的 24 小时窗口内修改。
+         */
+        get: operations["getJournal"];
+        /**
+         * 学生保存本人实验日志正文
+         * @description 校验当前编辑窗口和修订号。保存后有权导师即可查阅。
+         *     空白占位和文字与层级均匹配模板的二级标题不计为填写。
+         *     媒体地址填写后须为 HTTP 或 HTTPS 绝对链接。媒体和正文超链接均不得指向本站受管文件（`/api/files`）。不符合链接要求时返回 422。
+         */
+        put: operations["saveJournal"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/journals/{studentId}/{date}/requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                studentId: components["schemas"]["PersonId"];
+                /** @description 实验日志所属的北京时间日期，不得晚于今天。 */
+                date: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 学生申请修改或补写本人历史实验日志
+         * @description 历史日期即使没有正文也可申请。理由去除首尾空白后校验，已拒绝的申请可以重新提交。
+         */
+        post: operations["requestJournalEdit"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/journals/{studentId}/{date}/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                studentId: components["schemas"]["PersonId"];
+                /** @description 实验日志所属的北京时间日期，不得晚于今天。 */
+                date: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 导师裁决历史日志的修改或补写申请
+         * @description 任何在组导师均可裁决待审申请。批准后从裁决时间起开放 24 小时，申请只能裁决一次。
+         */
+        post: operations["decideJournalRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/journals/{studentId}/{date}/finish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                studentId: components["schemas"]["PersonId"];
+                /** @description 实验日志所属的北京时间日期，不得晚于今天。 */
+                date: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 学生提前结束本人获批的修改窗口
+         * @description 校验当前编辑窗口和最后保存的修订号后锁定日志。正文有变更才生成新版本。
+         */
+        post: operations["finishJournalEdit"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/journals/{studentId}/{date}/comments": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                studentId: components["schemas"]["PersonId"];
+                /** @description 实验日志所属的北京时间日期，不得晚于今天。 */
+                date: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 导师留言或学生回复本人实验日志的导师留言
+         * @description 导师可添加纯文本留言，学生须提供同一日志内的导师留言 ID。日志锁定不影响交流。
+         */
+        post: operations["addJournalComment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/notifications": {
         parameters: {
             query?: never;
@@ -2002,6 +2153,7 @@ export interface paths {
          *     来源须按当前权限重新授权。失去来源访问权后仅保留不含私密内容的通知提示，来源为 null。
          *     通过历史链接打开来源时，来源接口仍按当前权限鉴权。
          *     题目申请来源按该申请及其历史权限授权。失去指导关系而无其他历史权限的原导师，其旧通知来源为 null。
+         *     实验日志通知仅包含操作提示，来源按当前实验日志访问权限授权。
          */
         get: operations["listMyNotifications"];
         put?: never;
@@ -2837,6 +2989,18 @@ export interface components {
             /** @enum {string} */
             status: "not_started" | "in_progress" | "pending_review" | "returned";
         };
+        JournalTodo: {
+            /** @constant */
+            kind: "journal_request";
+            /** Format: uuid */
+            id: string;
+            personId: components["schemas"]["PersonId"];
+            /** Format: date */
+            date: string;
+            studentName: string;
+            /** Format: date-time */
+            createdAt: string;
+        };
         ContributorCandidate: {
             id: components["schemas"]["PersonId"];
             name: string;
@@ -3435,6 +3599,108 @@ export interface components {
             savedAt: string;
             blocks: components["schemas"]["TaskLogDocument"];
         };
+        JournalStudent: {
+            id: components["schemas"]["PersonId"];
+            name: string;
+            inGroup: boolean;
+        };
+        JournalSummary: {
+            studentId: components["schemas"]["PersonId"];
+            /** Format: date */
+            date: string;
+            filled: boolean;
+            summary: string;
+            /** Format: date-time */
+            updatedAt: string | null;
+            commentCount: number;
+            /**
+             * @description 当天开放、历史锁定、申请待审或获批修改中。
+             * @enum {string}
+             */
+            state: "open" | "locked" | "pending" | "editing";
+            /**
+             * Format: date-time
+             * @description 当天开放或获批修改时的截止时间，其他状态为 null。
+             */
+            editableUntil: string | null;
+        };
+        JournalList: {
+            /** Format: date */
+            today: string;
+            students: components["schemas"]["JournalStudent"][];
+            items: components["schemas"]["JournalSummary"][];
+            total: number;
+        };
+        /** @description 尚未创建的日志修订号为 0。 */
+        JournalRevision: number;
+        JournalRequest: {
+            /** Format: uuid */
+            id: string;
+            reason: string;
+            /** Format: date-time */
+            requestedAt: string;
+            /** @enum {string} */
+            status: "pending" | "approved" | "rejected";
+            /** @description 裁决导师姓名。 */
+            decidedBy: string | null;
+            /** Format: date-time */
+            decidedAt: string | null;
+            /** Format: date-time */
+            expiresAt: string | null;
+            /** Format: date-time */
+            endedAt: string | null;
+            /** @enum {string|null} */
+            endKind: "early" | "expired" | null;
+        };
+        JournalVersion: {
+            number: number;
+            /** Format: date-time */
+            createdAt: string;
+            blocks: components["schemas"]["BlockDocument"];
+            /** Format: uuid */
+            requestId: string | null;
+        };
+        JournalComment: {
+            /** Format: uuid */
+            id: string;
+            authorId: components["schemas"]["PersonId"];
+            authorName: string;
+            /** Format: date-time */
+            createdAt: string;
+            text: string;
+            /** Format: uuid */
+            replyTo: string | null;
+        };
+        JournalDetail: {
+            studentId: components["schemas"]["PersonId"];
+            /** Format: date */
+            date: string;
+            filled: boolean;
+            summary: string;
+            /** Format: date-time */
+            updatedAt: string | null;
+            commentCount: number;
+            /**
+             * @description 当天开放、历史锁定、申请待审或获批修改中。
+             * @enum {string}
+             */
+            state: "open" | "locked" | "pending" | "editing";
+            /**
+             * Format: date-time
+             * @description 当天开放或获批修改时的截止时间，其他状态为 null。
+             */
+            editableUntil: string | null;
+            /** Format: date */
+            today: string;
+            revision: components["schemas"]["JournalRevision"];
+            blocks: components["schemas"]["BlockDocument"];
+            /** @description 从早到晚排列的修改与补写申请。 */
+            requests: components["schemas"]["JournalRequest"][];
+            /** @description 从早到晚排列的不可变正文快照，首次填写锁定后从 V1 开始，后续按正文实际变更增加版本。 */
+            versions: components["schemas"]["JournalVersion"][];
+            /** @description 从早到晚排列的留言和回复。 */
+            comments: components["schemas"]["JournalComment"][];
+        };
         NotificationSource: {
             /** @constant */
             kind: "task";
@@ -3449,6 +3715,17 @@ export interface components {
              */
             id: string;
             personId: components["schemas"]["PersonId"];
+        } | {
+            /** @constant */
+            kind: "journal";
+            /**
+             * Format: uuid
+             * @description 实验日志 ID。
+             */
+            id: string;
+            personId: components["schemas"]["PersonId"];
+            /** Format: date */
+            date: string;
         };
         NotificationView: {
             /** Format: uuid */
@@ -4260,6 +4537,24 @@ export interface components {
                  *       "message": "任务处于进行中时才能修改学生材料"
                  *     }
                  */
+                "application/json": components["schemas"]["ApiError"];
+            };
+        };
+        /** @description 变更完成后的完整实验日志详情。 */
+        JournalDetail: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["JournalDetail"];
+            };
+        };
+        /** @description 日志修订号已变化，或编辑窗口、申请状态不允许本次操作。 */
+        JournalConflict: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
                 "application/json": components["schemas"]["ApiError"];
             };
         };
@@ -6417,10 +6712,18 @@ export interface operations {
                      *         "currentDueDate": "2026-12-10",
                      *         "requestedDueDate": "2026-12-18",
                      *         "createdAt": "2026-12-02T10:00:00Z"
+                     *       },
+                     *       {
+                     *         "kind": "journal_request",
+                     *         "id": "4559272e-de25-4a32-a3fa-39caaa943b10",
+                     *         "personId": "7e20680e-e8f4-4a08-a3ba-f3c4d318f721",
+                     *         "date": "2026-12-01",
+                     *         "studentName": "林宁",
+                     *         "createdAt": "2026-12-02T10:00:00Z"
                      *       }
                      *     ]
                      */
-                    "application/json": (components["schemas"]["ThesisTodo"] | components["schemas"]["DeadlineTodo"] | components["schemas"]["DepartedAssigneeTodo"])[];
+                    "application/json": (components["schemas"]["ThesisTodo"] | components["schemas"]["DeadlineTodo"] | components["schemas"]["DepartedAssigneeTodo"] | components["schemas"]["JournalTodo"])[];
                 };
             };
             401: components["responses"]["Unauthorized"];
@@ -9254,6 +9557,349 @@ export interface operations {
             422: components["responses"]["InvalidFields"];
         };
     };
+    listJournals: {
+        parameters: {
+            query?: {
+                studentId?: components["schemas"]["PersonId"];
+                from?: string;
+                to?: string;
+                q?: string;
+                /** @description 为 true 时仅返回有待审修改申请的日期。 */
+                pending?: boolean;
+                offset?: number;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 北京时间今天、可见学生及匹配记录。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "today": "2026-12-16",
+                     *       "students": [
+                     *         {
+                     *           "id": "7e20680e-e8f4-4a08-a3ba-f3c4d318f721",
+                     *           "name": "林宁",
+                     *           "inGroup": true
+                     *         }
+                     *       ],
+                     *       "items": [
+                     *         {
+                     *           "studentId": "7e20680e-e8f4-4a08-a3ba-f3c4d318f721",
+                     *           "date": "2026-12-16",
+                     *           "filled": true,
+                     *           "summary": "已完成第一轮复现实验。",
+                     *           "updatedAt": "2026-12-16T10:00:00+08:00",
+                     *           "commentCount": 0,
+                     *           "state": "open",
+                     *           "editableUntil": "2026-12-17T00:00:00+08:00"
+                     *         }
+                     *       ],
+                     *       "total": 1
+                     *     }
+                     */
+                    "application/json": components["schemas"]["JournalList"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    getJournal: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                studentId: components["schemas"]["PersonId"];
+                /** @description 实验日志所属的北京时间日期，不得晚于今天。 */
+                date: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 可见日志的详情，含存在时的历史和留言。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "studentId": "7e20680e-e8f4-4a08-a3ba-f3c4d318f721",
+                     *       "date": "2026-12-16",
+                     *       "filled": false,
+                     *       "summary": "",
+                     *       "updatedAt": null,
+                     *       "commentCount": 0,
+                     *       "state": "open",
+                     *       "editableUntil": "2026-12-17T00:00:00+08:00",
+                     *       "today": "2026-12-16",
+                     *       "revision": 0,
+                     *       "blocks": [
+                     *         {
+                     *           "type": "heading",
+                     *           "props": {
+                     *             "level": 2
+                     *           },
+                     *           "content": [
+                     *             {
+                     *               "type": "text",
+                     *               "text": "今日主要内容"
+                     *             }
+                     *           ]
+                     *         },
+                     *         {
+                     *           "type": "heading",
+                     *           "props": {
+                     *             "level": 2
+                     *           },
+                     *           "content": [
+                     *             {
+                     *               "type": "text",
+                     *               "text": "过程记录"
+                     *             }
+                     *           ]
+                     *         },
+                     *         {
+                     *           "type": "heading",
+                     *           "props": {
+                     *             "level": 2
+                     *           },
+                     *           "content": [
+                     *             {
+                     *               "type": "text",
+                     *               "text": "关键结果"
+                     *             }
+                     *           ]
+                     *         }
+                     *       ],
+                     *       "requests": [],
+                     *       "versions": [],
+                     *       "comments": []
+                     *     }
+                     */
+                    "application/json": components["schemas"]["JournalDetail"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    saveJournal: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path: {
+                studentId: components["schemas"]["PersonId"];
+                /** @description 实验日志所属的北京时间日期，不得晚于今天。 */
+                date: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "revision": 0,
+                 *       "blocks": [
+                 *         {
+                 *           "type": "paragraph",
+                 *           "content": [
+                 *             {
+                 *               "type": "text",
+                 *               "text": "已完成第一轮复现实验。"
+                 *             }
+                 *           ]
+                 *         }
+                 *       ]
+                 *     }
+                 */
+                "application/json": {
+                    revision: components["schemas"]["JournalRevision"];
+                    blocks: components["schemas"]["BlockDocument"];
+                };
+            };
+        };
+        responses: {
+            200: components["responses"]["JournalDetail"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["JournalConflict"];
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    requestJournalEdit: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path: {
+                studentId: components["schemas"]["PersonId"];
+                /** @description 实验日志所属的北京时间日期，不得晚于今天。 */
+                date: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "reason": "补充当天的仪器校准结果。"
+                 *     }
+                 */
+                "application/json": {
+                    reason: string;
+                };
+            };
+        };
+        responses: {
+            200: components["responses"]["JournalDetail"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["JournalConflict"];
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    decideJournalRequest: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path: {
+                studentId: components["schemas"]["PersonId"];
+                /** @description 实验日志所属的北京时间日期，不得晚于今天。 */
+                date: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "requestId": "a9cf8870-4378-49d4-981f-fa3726152991",
+                 *       "approve": true
+                 *     }
+                 */
+                "application/json": {
+                    /** Format: uuid */
+                    requestId: string;
+                    approve: boolean;
+                };
+            };
+        };
+        responses: {
+            200: components["responses"]["JournalDetail"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["JournalConflict"];
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    finishJournalEdit: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path: {
+                studentId: components["schemas"]["PersonId"];
+                /** @description 实验日志所属的北京时间日期，不得晚于今天。 */
+                date: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "revision": 3
+                 *     }
+                 */
+                "application/json": {
+                    revision: components["schemas"]["JournalRevision"];
+                };
+            };
+        };
+        responses: {
+            200: components["responses"]["JournalDetail"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["JournalConflict"];
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    addJournalComment: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path: {
+                studentId: components["schemas"]["PersonId"];
+                /** @description 实验日志所属的北京时间日期，不得晚于今天。 */
+                date: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    text: string;
+                    /** Format: uuid */
+                    replyTo?: string;
+                };
+            };
+        };
+        responses: {
+            200: components["responses"]["JournalDetail"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["JournalConflict"];
+            422: components["responses"]["InvalidFields"];
+        };
+    };
     listMyNotifications: {
         parameters: {
             query?: never;
@@ -9271,8 +9917,20 @@ export interface operations {
                 content: {
                     /**
                      * @example {
-                     *       "unreadCount": 1,
+                     *       "unreadCount": 2,
                      *       "items": [
+                     *         {
+                     *           "id": "f1834892-ea41-4177-b2a4-fef701af7237",
+                     *           "message": "实验日志收到新留言",
+                     *           "createdAt": "2026-12-16T11:00:00Z",
+                     *           "readAt": null,
+                     *           "source": {
+                     *             "kind": "journal",
+                     *             "id": "0e039cf6-9666-4cc1-8fe8-86f773fa9e1f",
+                     *             "personId": "7e20680e-e8f4-4a08-a3ba-f3c4d318f721",
+                     *             "date": "2026-12-16"
+                     *           }
+                     *         },
                      *         {
                      *           "id": "27698073-ca98-43d6-8c2b-1b70b396a136",
                      *           "message": "任务待验收",
