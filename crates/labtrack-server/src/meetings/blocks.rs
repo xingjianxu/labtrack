@@ -31,6 +31,14 @@ pub(crate) fn inspect_task_document(blocks: &Value) -> ApiResult<Inspection> {
     inspect_blocks(blocks, true)
 }
 
+pub(crate) fn block_text(block: &Value) -> ApiResult<String> {
+    let mut info = Inspection::default();
+    if let Some(content) = block.get("content") {
+        inspect_content(content, 0, &mut info)?;
+    }
+    Ok(info.text)
+}
+
 fn inspect_blocks(blocks: &Value, validate_props: bool) -> ApiResult<Inspection> {
     let items = blocks.as_array().ok_or_else(ApiError::invalid)?;
     let mut info = Inspection::default();
