@@ -39,8 +39,7 @@ export function JournalDay({ date, today, refresh, onOpen, onDate }: {
   const [year, month, day] = date.split("-").map(Number);
   const weekday = weekdayFormat.format(new Date(date + "T00:00:00Z"));
   const entries = new Map(data?.items.map((entry) => [entry.studentId, entry]));
-  const students = data?.students.filter((student) =>
-    student.inGroup || (date < today && entries.has(student.id))) ?? [];
+  const students = data?.students.filter((student) => student.inGroup) ?? [];
   const filled = students.filter((student) => entries.get(student.id)?.filled).length;
   const unfilled = students.length - filled;
   const visibleStudents = filter === "全部" ? students : students.filter((student) =>

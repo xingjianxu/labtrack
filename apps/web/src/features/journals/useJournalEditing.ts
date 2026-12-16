@@ -2,7 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useBlocker } from "@tanstack/react-router";
 import type { BlockEditorBlock } from "@bixlab/mtone-blockeditor";
 import { api, errorCode, errorMessage } from "../../lib/api";
-import { journalResource, journalWriteParams, type JournalDetail, type JournalTarget } from "./queries";
+import { useSession } from "../auth/session";
+import { activeJournalRequest, journalResource, journalWriteParams, type JournalDetail, type JournalTarget } from "./queries";
 
 type Draft = { blocks: BlockEditorBlock[]; revision: number };
 type SaveFailure = { message: string; retry: boolean; conflict: boolean };
@@ -12,6 +13,7 @@ type WriteAction = (detail: JournalDetail) => Promise<WriteResult>;
 const saveDelay = 3000;
 
 export function useJournalEditing(initial: JournalDetail, onChanged: () => void) {
+  const { registerExitGuard } = useSession();
   const [detail, setDetail] = useState(initial);
   const latest = useRef(initial);
   const draft = useRef<Draft | null>(null);
@@ -37,7 +39,7 @@ export function useJournalEditing(initial: JournalDetail, onChanged: () => void)
     setDirty(value);
   }, []);
 
-  const refresh = useCallback(async (discardDraft = false) => {
+  const refresh = useCallback(async () => {
     read.current?.abort();
     const controller = new AbortController();
     read.current = controller;
@@ -50,11 +52,7 @@ export function useJournalEditing(initial: JournalDetail, onChanged: () => void)
         setReadError(errorMessage(result.error, "无法刷新日志详情"));
         return false;
       }
-      if (discardDraft) {
-        updateDraft(null);
-        setFailure(undefined);
-      }
-      if (discardDraft || (!draft.current && latest.current.revision !== result.data.revision)) {
+      if (!draft.current && latest.current.revision !== result.data.revision) {
         setEditorGeneration((value) => value + 1);
       }
       setReadError("");
@@ -64,7 +62,7 @@ export function useJournalEditing(initial: JournalDetail, onChanged: () => void)
       if (!controller.signal.aborted) setReadError("无法刷新日志详情");
       return false;
     }
-  }, [apply, date, studentId, updateDraft]);
+  }, [apply, date, studentId]);
 
   useEffect(() => () => read.current?.abort(), []);
 
@@ -122,8 +120,24 @@ export function useJournalEditing(initial: JournalDetail, onChanged: () => void)
 
   const shouldBlockNavigation = useCallback(async () => {
     if (writing.current) return true;
-    return !(await flush());
+    const saved = await flush();
+    return !saved || writing.current;
   }, [flush]);
+
+  useEffect(() => registerExitGuard(async (exit) => {
+    if (writing.current) throw new Error("请等待当前日志操作完成后再退出。");
+    writing.current = true;
+    setActionBusy(true);
+    try {
+      if (!(await flush())) {
+        throw new Error("实验日志保存失败。请重试或放弃未保存内容后再退出。");
+      }
+      await exit();
+    } finally {
+      writing.current = false;
+      setActionBusy(false);
+    }
+  }), [flush, registerExitGuard]);
 
   useBlocker({
     shouldBlockFn: shouldBlockNavigation,
@@ -142,7 +156,7 @@ export function useJournalEditing(initial: JournalDetail, onChanged: () => void)
     function keyboard(event: KeyboardEvent) {
       if (event.key.toLowerCase() !== "s" || !(event.ctrlKey || event.metaKey)) return;
       event.preventDefault();
-      if (!writing.current) void save();
+      if (!writing.current) void flush();
     }
     function reload() {
       if (!writing.current && !saving.current) void refresh();
@@ -153,7 +167,7 @@ export function useJournalEditing(initial: JournalDetail, onChanged: () => void)
       window.removeEventListener("keydown", keyboard);
       window.removeEventListener("focus", reload);
     };
-  }, [refresh, save]);
+  }, [flush, refresh]);
 
   useEffect(() => {
     if (!detail.editableUntil || saveBusy || actionBusy) return;
@@ -168,19 +182,25 @@ export function useJournalEditing(initial: JournalDetail, onChanged: () => void)
 
   function changeBlocks(blocks: BlockEditorBlock[]) {
     if (writing.current) return;
-    updateDraft({ blocks, revision: draft.current?.revision ?? latest.current.revision });
+    updateDraft({ blocks, revision: draft.current?.revision ?? detail.revision });
     setFailure((value) => value?.conflict ? value : undefined);
   }
 
-  async function perform(fallback: string, action: WriteAction, saveFirst = false) {
+  async function perform(fallback: string, action: WriteAction, finishRequestId?: string) {
     if (writing.current) return fallback;
     writing.current = true;
     setActionBusy(true);
     try {
-      if (saveFirst && !(await flush())) {
+      if (finishRequestId && activeJournalRequest(latest.current)?.id !== finishRequestId) {
+        return "修改窗口已变化，请关闭后重新确认。";
+      }
+      if (finishRequestId && !(await flush())) {
         return "正文保存失败，无法提前结束修改。";
       }
       await saving.current;
+      if (finishRequestId && activeJournalRequest(latest.current)?.id !== finishRequestId) {
+        return "修改窗口已变化，请关闭后重新确认。";
+      }
       read.current?.abort();
       const result = await action(latest.current);
       if (result.data) {
@@ -205,16 +225,12 @@ export function useJournalEditing(initial: JournalDetail, onChanged: () => void)
     }
   }
 
-  async function discard() {
-    if (saving.current || writing.current) return false;
-    writing.current = true;
-    setActionBusy(true);
-    try {
-      return await refresh(true);
-    } finally {
-      writing.current = false;
-      setActionBusy(false);
-    }
+  function discard() {
+    if (saving.current || writing.current) return;
+    updateDraft(null);
+    setFailure(undefined);
+    setEditorGeneration((value) => value + 1);
+    void refresh();
   }
 
   return {

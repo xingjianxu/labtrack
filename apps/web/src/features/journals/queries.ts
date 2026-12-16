@@ -13,6 +13,11 @@ export type JournalTarget = { studentId: string; date: string };
 
 export const journalResource = "/api/journals/{studentId}/{date}";
 
+export function activeJournalRequest(detail: JournalDetail) {
+  if (detail.state !== "editing") return;
+  return detail.requests.find((request) => request.status === "approved" && request.endedAt === null);
+}
+
 export function journalHref(studentId: string, date: string) {
   return `/journals?${new URLSearchParams({ studentId, date })}`;
 }

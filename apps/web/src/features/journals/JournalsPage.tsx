@@ -18,6 +18,7 @@ export function JournalsPage({ studentId: requestedStudent, date: requestedDate 
   const advisor = session?.effective.kind === "advisor";
   const actorId = session?.effective.personId ?? "";
   const [refresh, setRefresh] = useState(0);
+  const [detailReload, setDetailReload] = useState(0);
   const [initialToday, setInitialToday] = useState<string>();
   const [lookup, setLookup] = useState<"search" | "pending">();
   const [showNavigation, setShowNavigation] = useState(false);
@@ -27,7 +28,7 @@ export function JournalsPage({ studentId: requestedStudent, date: requestedDate 
   const today = data?.today;
   const date = requestedDate ?? (byDate ? today : initialToday ?? today);
   const studentId = advisor ? requestedStudent : requestedStudent ?? actorId;
-  const studentName = data?.students.find((student) => student.id === studentId)?.name;
+  const student = data?.students.find((student) => student.id === studentId);
   const firstStudent = data?.students.find((student) => student.inGroup) ?? data?.students[0];
 
   useEffect(() => {
@@ -53,7 +54,11 @@ export function JournalsPage({ studentId: requestedStudent, date: requestedDate 
 
   function openJournal(id: string, value: string) {
     setLookup(undefined);
-    if (id !== studentId || value !== date || byDate) navigate(journalHref(id, value));
+    if (id === studentId && value === date && !byDate) {
+      setDetailReload((version) => version + 1);
+    } else {
+      navigate(journalHref(id, value));
+    }
   }
 
   return (
@@ -71,7 +76,7 @@ export function JournalsPage({ studentId: requestedStudent, date: requestedDate 
           <Button size="sm" variant="outline" icon={<ClipboardCheck size={16} aria-hidden="true" />}
             disabled={!data} onClick={() => setLookup("pending")}>修改审批</Button>
         </>}
-        {!byDate && date && <Button
+        {!byDate && student && date && <Button
           className="journal-mobile-navigation" size="sm" variant="outline"
           aria-expanded={showNavigation} aria-controls="journal-navigation"
           icon={<CalendarDays size={16} aria-hidden="true" />} onClick={() => setShowNavigation(!showNavigation)}
@@ -92,16 +97,16 @@ export function JournalsPage({ studentId: requestedStudent, date: requestedDate 
         {today && date && date <= today && (byDate ? (
           <JournalDay key={date} date={date} today={today} refresh={refresh} onOpen={openJournal} onDate={selectDate} />
         ) : studentId && (
-          <div className={`journal-layout${showNavigation ? " journal-layout--expanded" : ""}`}>
-            <div id="journal-navigation" className="journal-layout-navigation">
+          <div className={student ? `journal-layout${showNavigation ? " journal-layout--expanded" : ""}` : undefined}>
+            {student && <div id="journal-navigation" className="journal-layout-navigation">
               <JournalNavigator
                 date={date} today={today} studentId={studentId} onOpen={openJournal}
                 students={advisor ? data.students : undefined} refresh={refresh}
               />
-            </div>
+            </div>}
             <JournalDocument
               key={studentId + ":" + date} target={{ studentId, date }}
-              studentName={studentName} actorId={actorId} advisor={advisor}
+              studentName={student?.name} actorId={actorId} advisor={advisor} reload={detailReload}
               onDate={(value) => openJournal(studentId, value)} onChanged={changed}
             />
           </div>
@@ -109,7 +114,7 @@ export function JournalsPage({ studentId: requestedStudent, date: requestedDate 
       </div>
       {lookup && data && (
         <JournalLookup key={lookup} kind={lookup} today={data.today} students={data.students}
-          studentId={studentId} advisor={advisor} refresh={refresh}
+          studentId={advisor ? student?.id : actorId} advisor={advisor} refresh={refresh}
           onClose={() => setLookup(undefined)} onOpen={openJournal} />
       )}
     </PageLayout>

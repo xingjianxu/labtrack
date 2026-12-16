@@ -1,4 +1,4 @@
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { Alert, Button, ButtonGroup, Dialog, Input, Spinner, Tag } from "@bixlab/mtone";
 import type { BlockEditorInput } from "@bixlab/mtone-blockeditor";
 import { ChevronLeft, ChevronRight, Clock3, History, LockKeyhole, MessageSquareText } from "lucide-react";
@@ -8,7 +8,7 @@ import { JournalComments } from "./JournalComments";
 import { JournalEntry } from "./JournalEntry";
 import { JournalHistory } from "./JournalHistory";
 import {
-  formatJournalDate, journalDateTime, journalTime, journalWriteParams, shiftJournalDate,
+  activeJournalRequest, formatJournalDate, journalDateTime, journalTime, journalWriteParams, shiftJournalDate,
   useJournalDetail, type JournalDetail, type JournalRequest, type JournalTarget,
 } from "./queries";
 import { useJournalEditing } from "./useJournalEditing";
@@ -18,6 +18,7 @@ type DocumentProps = {
   studentName?: string;
   advisor: boolean;
   actorId: string;
+  reload: number;
   onDate: (date: string) => void;
   onChanged: () => void;
 };
@@ -72,17 +73,26 @@ function EditWindowRemaining({ deadline }: { deadline: string }) {
 }
 
 function LoadedJournalDocument({
-  target, studentName, initial, advisor, actorId, onDate, onChanged,
+  target, studentName, initial, advisor, actorId, reload, onDate, onChanged,
 }: DocumentProps & { initial: JournalDetail }) {
   const { studentId, date } = target;
   const commentsId = useId();
   const [panel, setPanel] = useState<"request" | "finish" | "history" | "discard" | "server">();
   const [reason, setReason] = useState("");
+  const [finishRequestId, setFinishRequestId] = useState<string>();
   const [actionError, setActionError] = useState<string>();
   const editing = useJournalEditing(initial, onChanged);
-  const { detail, dirty, failure, actionBusy, saveBusy, readError } = editing;
+  const { detail, dirty, failure, actionBusy, saveBusy, readError, refresh } = editing;
+  const lastReload = useRef(reload);
+  useEffect(() => {
+    if (reload === lastReload.current || actionBusy || saveBusy) return;
+    lastReload.current = reload;
+    void refresh();
+  }, [actionBusy, refresh, reload, saveBusy]);
   const own = !advisor && actorId === studentId;
   const writable = own && Boolean(detail.editableUntil);
+  const activeRequest = activeJournalRequest(detail);
+  const finishOutdated = activeRequest?.id !== finishRequestId;
   const pending = detail.requests.find((request) => request.status === "pending");
   const lastVersion = detail.versions.at(-1);
   const saved = detail.updatedAt ? journalTime.format(new Date(detail.updatedAt)) : null;
@@ -118,12 +128,13 @@ function LoadedJournalDocument({
   }
 
   async function finish() {
+    if (!finishRequestId || finishOutdated) return;
     const error = await editing.perform("无法结束修改", (current) => api.POST(
       "/api/journals/{studentId}/{date}/finish", {
         params: journalWriteParams(target),
         body: { revision: current.revision },
       },
-    ), true);
+    ), finishRequestId);
     setActionError(error);
     if (!error) setPanel(undefined);
   }
@@ -180,7 +191,10 @@ function LoadedJournalDocument({
             <EditWindowRemaining key={detail.editableUntil} deadline={detail.editableUntil} />
             <time dateTime={detail.editableUntil}>截止 {journalDateTime.format(new Date(detail.editableUntil))}</time>
           </span>
-          {own && <Button size="sm" variant="outline" onClick={() => open("finish")}>结束修改</Button>}
+          {own && activeRequest && <Button size="sm" variant="outline" onClick={() => {
+            setFinishRequestId(activeRequest.id);
+            open("finish");
+          }}>结束修改</Button>}
         </div>
       )}
       {actionError && !panel && <Alert className="journal-sheet-feedback" tone="error" title={actionError} />}
@@ -197,14 +211,14 @@ function LoadedJournalDocument({
                 open("server");
               }}
             >查看服务器内容</Button>}
-            {!failure.retry && <Button size="sm" variant="ghost" disabled={actionBusy || saveBusy}
-              onClick={() => open("discard")}>放弃未保存内容</Button>}
+            <Button size="sm" variant="ghost" disabled={actionBusy || saveBusy}
+              onClick={() => open("discard")}>放弃未保存内容</Button>
           </div>} />
       )}
       {dirty && !writable && <p className="journal-sheet-feedback journal-muted">未保存正文可复制。日志已锁定。</p>}
       <div inert={actionBusy} aria-busy={actionBusy}>
         <JournalEntry
-          blocks={(!writable && dirty ? dirty.blocks : detail.blocks) as BlockEditorInput[]}
+          blocks={(dirty?.blocks ?? detail.blocks) as BlockEditorInput[]}
           filled={Boolean(dirty) || detail.filled} editable={writable}
           documentKey={documentKey} onChange={editing.changeBlocks}
         />
@@ -248,10 +262,12 @@ function LoadedJournalDocument({
           onOpenChange={(value) => { if (!value && !actionBusy) setPanel(undefined); }}
           footer={<>
             <Button variant="outline" disabled={actionBusy} onClick={() => setPanel(undefined)}>继续编辑</Button>
-            <Button tone="accent" loading={actionBusy} onClick={() => void finish()}>确认结束修改</Button>
+            <Button tone="accent" disabled={finishOutdated} loading={actionBusy}
+              onClick={() => void finish()}>确认结束修改</Button>
           </>}
         >
-          {actionError && <Alert tone="error" title={actionError} description={failure?.message} />}
+          {finishOutdated ? <Alert tone="warning" title="修改窗口已变化，请关闭后重新确认。" />
+            : actionError && <Alert tone="error" title={actionError} description={failure?.message} />}
         </Dialog>
       )}
       {panel === "discard" && (
@@ -260,12 +276,11 @@ function LoadedJournalDocument({
           footer={<>
             <Button variant="outline" disabled={actionBusy} onClick={() => setPanel(undefined)}>取消</Button>
             <Button tone="danger" loading={actionBusy} onClick={() => {
-              void editing.discard().then((ok) => { if (ok) setPanel(undefined); });
+              editing.discard();
+              setPanel(undefined);
             }}>确认放弃</Button>
           </>}
-        >
-          {readError && <Alert tone="error" title={readError} />}
-        </Dialog>
+        />
       )}
     </article>
   );
