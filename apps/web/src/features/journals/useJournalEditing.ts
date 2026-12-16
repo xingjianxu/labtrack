@@ -11,12 +11,14 @@ type WriteResult = { data?: JournalDetail; error?: unknown; response: Response }
 type WriteAction = (detail: JournalDetail) => Promise<WriteResult>;
 
 const saveDelay = 3000;
+const discardPendingMessage = "请先确认放弃未保存内容，或取消后再退出。";
 
 export function useJournalEditing(initial: JournalDetail, onChanged: () => void, discardOpen: boolean) {
   const { registerExitGuard } = useSession();
   const [detail, setDetail] = useState(initial);
   const latest = useRef(initial);
   const draft = useRef<Draft | null>(null);
+  const discardPending = useRef(discardOpen);
   const [dirty, setDirty] = useState<Draft | null>(null);
   const [failure, setFailure] = useState<SaveFailure>();
   const [readError, setReadError] = useState("");
@@ -67,6 +69,7 @@ export function useJournalEditing(initial: JournalDetail, onChanged: () => void,
   useEffect(() => () => read.current?.abort(), []);
 
   const save = useCallback((): Promise<boolean> => {
+    if (discardPending.current) return Promise.resolve(false);
     if (saving.current) return saving.current;
     const submitted = draft.current;
     if (!submitted) return Promise.resolve(true);
@@ -119,17 +122,20 @@ export function useJournalEditing(initial: JournalDetail, onChanged: () => void,
   }, [save]);
 
   const shouldBlockNavigation = useCallback(async () => {
-    if (writing.current) return true;
+    if (discardPending.current || writing.current) return true;
     const saved = await flush();
-    return !saved || writing.current;
+    return !saved || discardPending.current || writing.current;
   }, [flush]);
 
   useEffect(() => registerExitGuard(async (exit) => {
+    if (discardPending.current) throw new Error(discardPendingMessage);
     if (writing.current) throw new Error("请等待当前日志操作完成后再退出。");
     writing.current = true;
     setActionBusy(true);
     try {
-      if (!(await flush())) {
+      const saved = await flush();
+      if (discardPending.current) throw new Error(discardPendingMessage);
+      if (!saved) {
         throw new Error("实验日志保存失败。请重试或放弃未保存内容后再退出。");
       }
       await exit();
@@ -145,6 +151,7 @@ export function useJournalEditing(initial: JournalDetail, onChanged: () => void,
   });
 
   useLayoutEffect(() => {
+    discardPending.current = discardOpen;
     if (discardOpen || !dirty || saveBusy || actionBusy || (failure && !failure.retry)) return;
     const timer = window.setTimeout(() => {
       if (!writing.current) void save();
@@ -156,7 +163,7 @@ export function useJournalEditing(initial: JournalDetail, onChanged: () => void,
     function keyboard(event: KeyboardEvent) {
       if (event.key.toLowerCase() !== "s" || !(event.ctrlKey || event.metaKey)) return;
       event.preventDefault();
-      if (!discardOpen && !writing.current) void flush();
+      if (!discardPending.current && !writing.current) void flush();
     }
     function reload() {
       if (!writing.current && !saving.current) void refresh();
@@ -167,7 +174,7 @@ export function useJournalEditing(initial: JournalDetail, onChanged: () => void,
       window.removeEventListener("keydown", keyboard);
       window.removeEventListener("focus", reload);
     };
-  }, [discardOpen, flush, refresh]);
+  }, [flush, refresh]);
 
   useEffect(() => {
     if (!detail.editableUntil || saveBusy || actionBusy) return;

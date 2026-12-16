@@ -76,8 +76,8 @@ async function pauseClock(page: Page) {
   await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1_000));
 }
 
-async function enterJournals(page: Page) {
-  await page.goto(new URL("/", origin).href);
+async function enterJournals(page: Page, entry = "/") {
+  await page.goto(new URL(entry, origin).href);
   await page.getByRole("navigation", { name: "主导航" }).getByText("实验日志", { exact: true }).click();
   await expect(page).toHaveURL((url) => url.pathname === "/journals");
   const response = await page.request.get(new URL("/api/journals", origin).href);
@@ -633,4 +633,73 @@ test("退出代办先保存，当次保存失败时保留代办身份和输入",
   const { real, effective } = await restored.json();
   expect(real.personId).toBe(switcherId);
   expect(effective.personId).toBe(switcherId);
+});
+
+test("确认放弃期间，自动保存、Ctrl+S 和站内后退均不提交草稿", async ({ student }) => {
+  await student.clock.install();
+  const date = await enterJournals(student, "/students");
+  const entry = journalApi(date);
+  const initial = await readJournal(student.request.get(entry));
+  const heading = "过程记录";
+  const suffix = "，确认放弃的传感器读数";
+  let fail = true;
+  let writes = 0;
+  await student.route(entry, async (route) => {
+    if (route.request().method() === "PUT") {
+      writes++;
+      if (fail) {
+        await route.fulfill({ status: 503, json: { code: "UNAVAILABLE", message: "隔离测试：临时无法保存" } });
+        return;
+      }
+    }
+    await route.continue();
+  });
+
+  await pauseClock(student);
+  try {
+    await appendToText(student, heading, suffix);
+    const failed = waitForWrite(student, entry);
+    await student.clock.runFor(3_100);
+    expect((await failed).status()).toBe(503);
+    await student.getByRole("button", { name: "放弃未保存内容", exact: true }).click();
+    const dialog = student.getByRole("dialog", { name: "放弃未保存内容？", exact: true });
+    await expect(dialog).toBeVisible();
+
+    fail = false;
+    await student.clock.runFor(3_500);
+    expect(writes).toBe(1);
+    await student.keyboard.press("Control+s");
+    await student.clock.runFor(250);
+    expect(writes).toBe(1);
+
+    const poppedPath = await student.evaluate(() => new Promise<string>((resolve) => {
+      window.addEventListener("popstate", () => resolve(window.location.pathname), { once: true });
+      window.history.back();
+    }));
+    expect(poppedPath).toBe("/students");
+    await student.clock.runFor(500);
+    const afterBack = await readJournal(student.request.get(entry));
+    expect({
+      writes,
+      revision: afterBack.revision,
+      persistedDraft: JSON.stringify(afterBack.blocks).includes(suffix),
+    }).toEqual({ writes: 1, revision: initial.revision, persistedDraft: false });
+    await expect(student).toHaveURL((url) => url.pathname === "/journals");
+    await expect(dialog).toBeVisible();
+
+    await dialog.getByRole("button", { name: "确认放弃", exact: true }).click();
+    await expect(dialog).toHaveCount(0);
+    await expect(editor(student).getByText(heading, { exact: true })).toBeVisible();
+    await expect(editor(student).getByText(heading + suffix, { exact: true })).toHaveCount(0);
+    await student.clock.runFor(3_500);
+    expect(writes).toBe(1);
+  } finally {
+    await student.clock.resume();
+  }
+
+  await student.reload();
+  await expect(editor(student).getByText(heading, { exact: true })).toBeVisible();
+  const saved = await readJournal(student.request.get(entry));
+  expect(saved.revision).toBe(initial.revision);
+  expect(saved.blocks).toEqual(initial.blocks);
 });
