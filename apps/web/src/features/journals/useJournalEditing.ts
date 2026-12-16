@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { useBlocker } from "@tanstack/react-router";
 import type { BlockEditorBlock } from "@bixlab/mtone-blockeditor";
 import { api, errorCode, errorMessage } from "../../lib/api";
@@ -12,7 +12,7 @@ type WriteAction = (detail: JournalDetail) => Promise<WriteResult>;
 
 const saveDelay = 3000;
 
-export function useJournalEditing(initial: JournalDetail, onChanged: () => void) {
+export function useJournalEditing(initial: JournalDetail, onChanged: () => void, discardOpen: boolean) {
   const { registerExitGuard } = useSession();
   const [detail, setDetail] = useState(initial);
   const latest = useRef(initial);
@@ -144,19 +144,19 @@ export function useJournalEditing(initial: JournalDetail, onChanged: () => void)
     enableBeforeUnload: () => Boolean(draft.current) || writing.current,
   });
 
-  useEffect(() => {
-    if (!dirty || saveBusy || actionBusy || (failure && !failure.retry)) return;
+  useLayoutEffect(() => {
+    if (discardOpen || !dirty || saveBusy || actionBusy || (failure && !failure.retry)) return;
     const timer = window.setTimeout(() => {
       if (!writing.current) void save();
     }, saveDelay);
     return () => window.clearTimeout(timer);
-  }, [actionBusy, dirty, failure, save, saveBusy]);
+  }, [actionBusy, dirty, discardOpen, failure, save, saveBusy]);
 
   useEffect(() => {
     function keyboard(event: KeyboardEvent) {
       if (event.key.toLowerCase() !== "s" || !(event.ctrlKey || event.metaKey)) return;
       event.preventDefault();
-      if (!writing.current) void flush();
+      if (!discardOpen && !writing.current) void flush();
     }
     function reload() {
       if (!writing.current && !saving.current) void refresh();
@@ -167,7 +167,7 @@ export function useJournalEditing(initial: JournalDetail, onChanged: () => void)
       window.removeEventListener("keydown", keyboard);
       window.removeEventListener("focus", reload);
     };
-  }, [flush, refresh]);
+  }, [discardOpen, flush, refresh]);
 
   useEffect(() => {
     if (!detail.editableUntil || saveBusy || actionBusy) return;
@@ -226,11 +226,12 @@ export function useJournalEditing(initial: JournalDetail, onChanged: () => void)
   }
 
   function discard() {
-    if (saving.current || writing.current) return;
+    if (!draft.current || saving.current || writing.current) return false;
     updateDraft(null);
     setFailure(undefined);
     setEditorGeneration((value) => value + 1);
     void refresh();
+    return true;
   }
 
   return {

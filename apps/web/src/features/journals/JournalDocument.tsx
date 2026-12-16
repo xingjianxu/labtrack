@@ -81,7 +81,7 @@ function LoadedJournalDocument({
   const [reason, setReason] = useState("");
   const [finishRequestId, setFinishRequestId] = useState<string>();
   const [actionError, setActionError] = useState<string>();
-  const editing = useJournalEditing(initial, onChanged);
+  const editing = useJournalEditing(initial, onChanged, panel === "discard");
   const { detail, dirty, failure, actionBusy, saveBusy, readError, refresh } = editing;
   const lastReload = useRef(reload);
   useEffect(() => {
@@ -271,14 +271,16 @@ function LoadedJournalDocument({
         </Dialog>
       )}
       {panel === "discard" && (
-        <Dialog open title="放弃未保存内容？" description="当前页面将改为显示服务器上的正文。"
+        <Dialog open title={dirty ? "放弃未保存内容？" : "正文已保存"}
+          description={dirty ? "当前页面将改为显示服务器上的正文。" : undefined}
           onOpenChange={(value) => { if (!value && !actionBusy) setPanel(undefined); }}
           footer={<>
-            <Button variant="outline" disabled={actionBusy} onClick={() => setPanel(undefined)}>取消</Button>
-            <Button tone="danger" loading={actionBusy} onClick={() => {
-              editing.discard();
-              setPanel(undefined);
-            }}>确认放弃</Button>
+            <Button variant="outline" disabled={actionBusy} onClick={() => setPanel(undefined)}>
+              {dirty ? "取消" : "关闭"}
+            </Button>
+            {dirty && <Button tone="danger" disabled={saveBusy || actionBusy} onClick={() => {
+              if (editing.discard()) setPanel(undefined);
+            }}>确认放弃</Button>}
           </>}
         />
       )}

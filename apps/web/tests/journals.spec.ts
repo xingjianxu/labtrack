@@ -532,7 +532,8 @@ test("纯管理员无日志入口，学生直链不能读取其他学生", async
   const today = await enterJournals(student);
   const foreign = new URL(`/journals?studentId=${peerId}&date=${today}`, origin);
   await student.goto(foreign.href);
-  await expect(student.locator(".journal-sheet-loading").getByText("记录不存在", { exact: true })).toBeVisible();
+  await expect(student.getByText("记录不存在", { exact: true })).toBeVisible();
+  await expect(student.getByRole("complementary", { name: "日期和最近日志" })).toHaveCount(0);
   await expect(student.getByText("同组学生", { exact: true })).toHaveCount(0);
   const response = await student.request.get(new URL(`/api/journals/${peerId}/${today}`, origin).href);
   expect(response.status()).toBe(404);
