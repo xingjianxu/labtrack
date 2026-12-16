@@ -2032,7 +2032,9 @@ export interface paths {
         get: operations["getJournal"];
         /**
          * 学生保存本人实验日志正文
-         * @description 校验当前编辑窗口和修订号。保存后有权导师即可查阅。仅默认标题与空白占位不计为填写。
+         * @description 校验当前编辑窗口和修订号。保存后有权导师即可查阅。
+         *     空白占位和文字与层级均匹配模板的二级标题不计为填写。
+         *     媒体地址填写后须为 HTTP 或 HTTPS 绝对链接。媒体和正文超链接均不得指向本站受管文件（`/api/files`）。不符合链接要求时返回 422。
          */
         put: operations["saveJournal"];
         post?: never;

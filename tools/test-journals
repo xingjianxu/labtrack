@@ -197,10 +197,18 @@ def exercise_today(db, origin, accounts):
         {"type": "image", "props": {"url": "https://example.test/image.png"}},
         {"type": "file", "props": {"url": "https://example.test" + managed_file}},
     ]
+    external_link = {
+        "type": "link", "href": "https://example.test/instrument",
+        "content": [{"type": "text", "text": "仪器说明"}],
+    }
+    media.append({"type": "paragraph", "content": [external_link]})
     attachments = save(student, path, ordinary_text["revision"], media)
     assert attachments["filled"] and attachments["blocks"] == media
     for kind, url in (("image", "/"), ("file", managed_file), ("file", origin + managed_file)):
         save(student, path, attachments["revision"], [{"type": kind, "props": {"url": url}}], status=422)
+    for url in (managed_file, origin + managed_file):
+        inline = {"type": "paragraph", "content": [{**external_link, "href": url}]}
+        save(student, path, attachments["revision"], [inline], status=422)
     assert student.request("GET", path) == attachments
     needle = "quantumcalibration"
     blocks = [{"type": "paragraph", "content": "常规仪器记录 " * 35}, *media, {
