@@ -266,22 +266,33 @@ impl Day {
         let entry = self.entry.as_ref().ok_or_else(state_conflict)?;
         // The previous snapshot is also the baseline of every subsequent editing window.
         // The first version requires effective content, including when the day started blank.
-        sqlx::query(
-            "WITH latest AS (
-                 SELECT number, blocks FROM labtrack.journal_version WHERE journal_id=$1
-                 ORDER BY number DESC LIMIT 1
-             )
-             INSERT INTO labtrack.journal_version (journal_id,number,created_at,blocks,request_id)
-             SELECT $1, COALESCE((SELECT number+1 FROM latest), 1), $2, $3, $4
-             WHERE COALESCE((SELECT blocks<>$3 FROM latest), $5)",
+        let latest: Option<(i64, Value)> = sqlx::query_as(
+            "SELECT number,blocks FROM labtrack.journal_version WHERE journal_id=$1
+             ORDER BY number DESC LIMIT 1",
         )
         .bind(entry.id)
-        .bind(ended_at)
-        .bind(&entry.blocks)
-        .bind(request.id)
-        .bind(entry.filled)
-        .execute(&mut *self.tx)
+        .fetch_optional(&mut *self.tx)
         .await?;
+        let next_version = match latest {
+            Some((number, blocks)) if !document::same_blocks(&blocks, &entry.blocks) => {
+                Some(number + 1)
+            }
+            None if entry.filled => Some(1),
+            _ => None,
+        };
+        if let Some(number) = next_version {
+            sqlx::query(
+                "INSERT INTO labtrack.journal_version (journal_id,number,created_at,blocks,request_id)
+                 VALUES ($1,$2,$3,$4,$5)",
+            )
+            .bind(entry.id)
+            .bind(number)
+            .bind(ended_at)
+            .bind(&entry.blocks)
+            .bind(request.id)
+            .execute(&mut *self.tx)
+            .await?;
+        }
         sqlx::query("UPDATE labtrack.journal_request SET ended_at=$2,end_kind=$3 WHERE id=$1")
             .bind(request.id)
             .bind(ended_at)

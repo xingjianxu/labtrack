@@ -31,7 +31,7 @@ pub(super) async fn save(
         return Err(state_conflict());
     }
     day.check_revision(body.revision)?;
-    let text = document::body_text(&body.blocks)?;
+    let text = document::body_text(&body.blocks, app.settings.base_url())?;
     if day.save(body.blocks, text).await? {
         day.audit("journal.save", day.id()?).await?;
     }

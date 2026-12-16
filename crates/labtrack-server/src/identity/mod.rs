@@ -37,6 +37,10 @@ pub struct Settings {
 }
 
 impl Settings {
+    pub(crate) fn base_url(&self) -> &Url {
+        &self.base
+    }
+
     pub fn new(base: &str) -> Result<Self> {
         fn ttl(key: &str, default: i32) -> Result<i32> {
             let value = match env::var(key) {
