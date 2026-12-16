@@ -1,0 +1,102 @@
+.journal-entry,
+.journal-entry-empty {
+  max-inline-size: 49rem;
+  min-inline-size: 0;
+  margin-inline: auto;
+}
+
+.journal-entry {
+  --journal-entry-inset: clamp(0.75rem, 4vw, 2rem);
+  --mt-accent-blue: #2563eb;
+}
+
+.journal-entry-hint {
+  padding: 0.65rem var(--journal-entry-inset) 0.65rem calc(var(--journal-entry-inset) + 1.75rem);
+  border-bottom: 1px solid #e8edf3;
+  color: #526277;
+  font-size: 0.8125rem;
+}
+
+.journal-entry-hint kbd {
+  display: inline-block;
+  min-inline-size: 1.25rem;
+  padding: 0 0.15rem;
+  border: 1px solid #dce5ee;
+  border-radius: 4px;
+  color: #26354a;
+  background: #f6f8fc;
+  text-align: center;
+  font: inherit;
+  font-weight: 600;
+}
+
+.journal-entry-editor.mt-block-editor .bn-editor {
+  padding-block: 1.25rem 1.5rem;
+  padding-inline: var(--journal-entry-inset);
+  color: #182435;
+  font-size: 0.9375rem;
+  line-height: 1.7;
+}
+
+.journal-entry-editor.mt-block-editor:not([data-read-only]) .bn-editor {
+  padding-inline-start: calc(var(--journal-entry-inset) + 1.75rem);
+}
+
+.journal-entry-editor.mt-block-editor[data-read-only] .bn-editor {
+  min-block-size: 0;
+}
+
+.journal-entry-editor [data-content-type="heading"] {
+  --level: 1.55em;
+  padding-block-start: 0.95rem;
+}
+
+.journal-entry-editor [data-content-type="heading"][data-level="2"] {
+  --level: 1.2em;
+}
+
+.journal-entry-editor [data-content-type="heading"][data-level="3"] {
+  --level: 1.08em;
+}
+
+.journal-entry-editor .bn-block-outer {
+  line-height: 1.7;
+}
+
+.journal-entry-editor:not([data-read-only]) [data-id="journal-paragraph-summary"] {
+  --journal-placeholder: "写下今天开展的工作";
+}
+
+.journal-entry-editor:not([data-read-only]) [data-id="journal-paragraph-process"] {
+  --journal-placeholder: "记录步骤、参数和观察";
+}
+
+.journal-entry-editor:not([data-read-only]) [data-id="journal-paragraph-results"] {
+  --journal-placeholder: "记录关键数据或结论";
+}
+
+.journal-entry-editor:not([data-read-only])
+  .bn-block[data-id^="journal-paragraph-"] > [data-content-type="paragraph"]:has(> p > br.ProseMirror-trailingBreak:only-child) {
+  position: relative;
+}
+
+.journal-entry-editor:not([data-read-only])
+  .bn-block[data-id^="journal-paragraph-"] > [data-content-type="paragraph"]:has(> p > br.ProseMirror-trailingBreak:only-child)::after {
+  position: absolute;
+  inset-inline: 0;
+  overflow: hidden;
+  color: #67778b;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  pointer-events: none;
+  content: var(--journal-placeholder);
+}
+
+.journal-entry-editor .bn-editor :is(img, video) {
+  max-inline-size: 100%;
+}
+
+.journal-entry-empty {
+  padding: 1.5rem;
+  color: #526277;
+}

@@ -4,6 +4,7 @@ import type { components, operations } from "@labtrack/api-client";
 import { api, errorMessage, originHeader } from "../../lib/api";
 import { useSession } from "../auth/session";
 import { navigate } from "../../lib/navigation";
+import { journalDateTime, journalHref } from "../journals/queries";
 import { StudentProfileCard } from "../people/StudentDirectory";
 
 type Inbox = components["schemas"]["NotificationInbox"];
@@ -75,13 +76,17 @@ export function NotificationsPage() {
           renderItem={(notice) => (
             <DataList.Item
               title={<Text strong={!notice.readAt}>{notice.message}</Text>}
-              description={new Date(notice.createdAt).toLocaleString("zh-CN")}
+              description={notice.source?.kind === "journal"
+                ? journalDateTime.format(new Date(notice.createdAt))
+                : new Date(notice.createdAt).toLocaleString("zh-CN")}
             />
           )}
           renderActions={(notice) => {
-            const taskId = notice.source?.kind === "task" ? notice.source.id : undefined;
-            const studentId = notice.source && notice.source.kind !== "task" ? notice.source.personId : undefined;
-            if (!taskId && !studentId && notice.readAt) return null;
+            const source = notice.source;
+            const taskId = source?.kind === "task" ? source.id : undefined;
+            const studentId = source?.kind === "thesis_request" || source?.kind === "thesis_record" ? source.personId : undefined;
+            const journal = source?.kind === "journal" ? source : undefined;
+            if (!taskId && !studentId && !journal && notice.readAt) return null;
             return (
               <div className="lt-row">
                 {taskId && (
@@ -90,6 +95,11 @@ export function NotificationsPage() {
                   </Button>
                 )}
                 {studentId && <Button variant="ghost" size="sm" onClick={() => navigate(`/people/${studentId}`)}>查看学位论文</Button>}
+                {journal && (
+                  <Button variant="ghost" size="sm" onClick={() => navigate(journalHref(journal.personId, journal.date))}>
+                    查看实验日志
+                  </Button>
+                )}
                 {!notice.readAt && (
                   <Button variant="outline" size="sm" loading={busy === notice.id} disabled={Boolean(busy)}
                     onClick={() => void markRead(notice)}>
@@ -122,7 +132,28 @@ function ApprovalTodos() {
   const handoffs = items.filter((item) => item.kind === "departed_assignee_task");
   const theses = items.filter((item) => item.kind === "thesis_request");
   const deadlines = items.filter((item) => item.kind === "task_deadline_request");
+  const journals = items.filter((item) => item.kind === "journal_request");
   return <>
+    {journals.length > 0 && (
+      <Card title="待审日志修改">
+        <DataList
+          items={journals}
+          getKey={(item) => item.id}
+          getLabel={(item) => `${item.studentName} ${item.date}`}
+          renderItem={(item) => (
+            <DataList.Item
+              title={<Link href={journalHref(item.personId, item.date)}>{item.date} 实验日志</Link>}
+              description={
+                <>
+                  <StudentProfileCard personId={item.personId} name={item.studentName} />
+                  {` · ${journalDateTime.format(new Date(item.createdAt))}`}
+                </>
+              }
+            />
+          )}
+        />
+      </Card>
+    )}
     {handoffs.length > 0 && (
       <Card title="离组成员的未结任务">
         <DataList

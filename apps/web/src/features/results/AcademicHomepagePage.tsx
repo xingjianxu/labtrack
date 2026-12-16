@@ -17,6 +17,7 @@ import {
 import { DEGREE_LABELS, errorMessage, KIND_LABELS } from "../../lib/api";
 import { navigate } from "../../lib/navigation";
 import { profile } from "../../lib/route-meta";
+import { canUseJournals } from "../../lib/route-access";
 import { useDetailBreadcrumb } from "../../layout/breadcrumbs";
 import { navigationRoutes, personalHome } from "../../layout/navigation-routes";
 import { useSession } from "../auth/session";
@@ -196,6 +197,12 @@ export function AcademicHomepagePage({ personId }: { personId: string }) {
               查看档案
             </Button>
           )}
+          {person?.kind === "student" && canUseJournals(session)
+            && (isOwnHome || session?.effective.kind === "advisor") && (
+              <Button variant="outline" onClick={() => {
+                navigate(navigationRoutes.journals.href + "?" + new URLSearchParams({ studentId: person.id }));
+              }}>{navigationRoutes.journals.label}</Button>
+            )}
           {isOwnHome && (
             <Button variant="outline" onClick={() => navigate(navigationRoutes.evidence.href)}>
               {navigationRoutes.evidence.label}
