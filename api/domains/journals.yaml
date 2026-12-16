@@ -1,0 +1,316 @@
+journals:
+  get:
+    operationId: listJournals
+    summary: 查询可见的实验日志和学生
+    description: |
+      仅在组学生和导师可用。学生只可查询本人，导师可查询全组及已离组学生的历史。
+      students 列出权限内的学生，含没有日志的学生，不受日志筛选与分页影响。
+      items 按日期倒序，仅含已有记录的日期，包括没有正文的补写申请。total 为分页前符合条件的记录数。
+      日期范围包含起止日，q 只匹配授权正文，命中时 summary 包含匹配摘要。
+    parameters:
+      - {name: studentId, in: query, schema: {$ref: '../openapi.yaml#/components/schemas/PersonId'}}
+      - {name: from, in: query, schema: &date {type: string, format: date}}
+      - {name: to, in: query, schema: *date}
+      - {name: q, in: query, schema: {type: string, maxLength: 200}}
+      - name: pending
+        in: query
+        description: 为 true 时仅返回有待审修改申请的日期。
+        schema: {type: boolean}
+      - {name: offset, in: query, schema: {type: integer, minimum: 0, default: 0}}
+      - {name: limit, in: query, schema: {type: integer, minimum: 1, maximum: 500, default: 100}}
+    responses:
+      '200':
+        description: 北京时间今天、可见学生及匹配记录。
+        content:
+          application/json:
+            schema: {$ref: '#/schemas/JournalList'}
+            example:
+              today: '2026-12-16'
+              students: [{id: 7e20680e-e8f4-4a08-a3ba-f3c4d318f721, name: 林宁, inGroup: true}]
+              items:
+                - studentId: 7e20680e-e8f4-4a08-a3ba-f3c4d318f721
+                  date: '2026-12-16'
+                  filled: true
+                  summary: 已完成第一轮复现实验。
+                  updatedAt: '2026-12-16T10:00:00+08:00'
+                  commentCount: 0
+                  state: open
+                  editableUntil: '2026-12-17T00:00:00+08:00'
+              total: 1
+      '401': &unauthorized {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
+      '403': &forbidden {$ref: '../openapi.yaml#/components/responses/Forbidden'}
+      '404': &missing {$ref: '../openapi.yaml#/components/responses/NotFound'}
+      '422': &invalid {$ref: '../openapi.yaml#/components/responses/InvalidFields'}
+journal:
+  parameters: &journalPath
+    - {name: studentId, in: path, required: true, schema: {$ref: '../openapi.yaml#/components/schemas/PersonId'}}
+    - name: date
+      in: path
+      required: true
+      description: 实验日志所属的北京时间日期，不得晚于今天。
+      schema: *date
+  get:
+    operationId: getJournal
+    summary: 读取某学生某日的实验日志
+    description: |
+      按当前身份校验日志的正文、申请、版本和留言。尚无记录时返回初始修订号和模板正文。
+      当天开放至北京时间次日零时。历史日期可在获批的 24 小时窗口内修改。
+    responses:
+      '200':
+        description: 可见日志的详情，含存在时的历史和留言。
+        content:
+          application/json:
+            schema: {$ref: '#/schemas/JournalDetail'}
+            example:
+              studentId: 7e20680e-e8f4-4a08-a3ba-f3c4d318f721
+              date: '2026-12-16'
+              filled: false
+              summary: ''
+              updatedAt: null
+              commentCount: 0
+              state: open
+              editableUntil: '2026-12-17T00:00:00+08:00'
+              today: '2026-12-16'
+              revision: 0
+              blocks:
+                - {type: heading, props: {level: 2}, content: [{type: text, text: 今日主要内容}]}
+                - {type: heading, props: {level: 2}, content: [{type: text, text: 过程记录}]}
+                - {type: heading, props: {level: 2}, content: [{type: text, text: 关键结果}]}
+              requests: []
+              versions: []
+              comments: []
+      '401': *unauthorized
+      '403': *forbidden
+      '404': *missing
+      '422': *invalid
+  put:
+    operationId: saveJournal
+    summary: 学生保存本人实验日志正文
+    description: 校验当前编辑窗口和修订号。保存后有权导师即可查阅。仅默认标题与空白占位不计为填写。
+    parameters: &writeParameters
+      - {$ref: '../openapi.yaml#/components/parameters/Origin'}
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [revision, blocks]
+            properties:
+              revision: {$ref: '#/schemas/JournalRevision'}
+              blocks: &blocks {$ref: './meetings.yaml#/schemas/BlockDocument'}
+          example:
+            revision: 0
+            blocks: [{type: paragraph, content: [{type: text, text: 已完成第一轮复现实验。}]}]
+    responses: &changeResponses
+      '200': {$ref: '#/responses/JournalDetail'}
+      '401': *unauthorized
+      '403': *forbidden
+      '404': *missing
+      '409': {$ref: '#/responses/JournalConflict'}
+      '422': *invalid
+requests:
+  parameters: *journalPath
+  post:
+    operationId: requestJournalEdit
+    summary: 学生申请修改或补写本人历史实验日志
+    description: 历史日期即使没有正文也可申请。理由去除首尾空白后校验，已拒绝的申请可以重新提交。
+    parameters: *writeParameters
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [reason]
+            properties:
+              reason: &reason {type: string, minLength: 1, maxLength: 1000}
+          example: {reason: 补充当天的仪器校准结果。}
+    responses: *changeResponses
+decision:
+  parameters: *journalPath
+  post:
+    operationId: decideJournalRequest
+    summary: 导师裁决历史日志的修改或补写申请
+    description: 任何在组导师均可裁决待审申请。批准后从裁决时间起开放 24 小时，申请只能裁决一次。
+    parameters: *writeParameters
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [requestId, approve]
+            properties:
+              requestId: &uuid {type: string, format: uuid}
+              approve: {type: boolean}
+          example: {requestId: a9cf8870-4378-49d4-981f-fa3726152991, approve: true}
+    responses: *changeResponses
+finish:
+  parameters: *journalPath
+  post:
+    operationId: finishJournalEdit
+    summary: 学生提前结束本人获批的修改窗口
+    description: 校验当前编辑窗口和最后保存的修订号后锁定日志。正文有变更才生成新版本。
+    parameters: *writeParameters
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [revision]
+            properties:
+              revision: {$ref: '#/schemas/JournalRevision'}
+          example: {revision: 3}
+    responses: *changeResponses
+comments:
+  parameters: *journalPath
+  post:
+    operationId: addJournalComment
+    summary: 导师留言或学生回复本人实验日志的导师留言
+    description: 导师可添加纯文本留言，学生须提供同一日志内的导师留言 ID。日志锁定不影响交流。
+    parameters: *writeParameters
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [text]
+            properties:
+              text: &commentText {type: string, minLength: 1, maxLength: 4000}
+              replyTo: *uuid
+          examples:
+            advisor:
+              value: {text: 请核对对照组的条件。}
+            student:
+              value: {text: 已核对，条件一致。, replyTo: 27698073-ca98-43d6-8c2b-1b70b396a136}
+    responses: *changeResponses
+responses:
+  JournalDetail:
+    description: 变更完成后的完整实验日志详情。
+    content:
+      application/json:
+        schema: {$ref: '#/schemas/JournalDetail'}
+  JournalConflict:
+    description: 日志修订号已变化，或编辑窗口、申请状态不允许本次操作。
+    content:
+      application/json:
+        schema: {$ref: '../openapi.yaml#/components/schemas/ApiError'}
+        examples:
+          stale: {value: {code: STALE_VERSION, message: 记录已更新，请刷新}}
+          state: {value: {code: JOURNAL_STATE_CONFLICT, message: 当前日志状态不允许此操作}}
+schemas:
+  JournalRevision:
+    type: integer
+    minimum: 0
+    description: 尚未创建的日志修订号为 0。
+  JournalStudent:
+    type: object
+    additionalProperties: false
+    required: [id, name, inGroup]
+    properties:
+      id: {$ref: '../openapi.yaml#/components/schemas/PersonId'}
+      name: {type: string}
+      inGroup: {type: boolean}
+  JournalList:
+    type: object
+    additionalProperties: false
+    required: [today, students, items, total]
+    properties:
+      today: *date
+      students: {type: array, items: {$ref: '#/schemas/JournalStudent'}}
+      items: {type: array, items: {$ref: '#/schemas/JournalSummary'}}
+      total: {type: integer, minimum: 0}
+  JournalSummary:
+    type: object
+    additionalProperties: false
+    required: [studentId, date, filled, summary, updatedAt, commentCount, state, editableUntil]
+    properties: &summaryFields
+      studentId: {$ref: '../openapi.yaml#/components/schemas/PersonId'}
+      date: *date
+      filled: {type: boolean}
+      summary: {type: string}
+      updatedAt: &nullableTime {type: [string, 'null'], format: date-time}
+      commentCount: {type: integer, minimum: 0}
+      state:
+        type: string
+        enum: [open, locked, pending, editing]
+        description: 当天开放、历史锁定、申请待审或获批修改中。
+      editableUntil:
+        <<: *nullableTime
+        description: 当天开放或获批修改时的截止时间，其他状态为 null。
+  JournalDetail:
+    type: object
+    additionalProperties: false
+    required: [studentId, date, filled, summary, updatedAt, commentCount, state, editableUntil, today, revision, blocks, requests, versions, comments]
+    properties:
+      <<: *summaryFields
+      today: *date
+      revision: {$ref: '#/schemas/JournalRevision'}
+      blocks: *blocks
+      requests:
+        type: array
+        description: 从早到晚排列的修改与补写申请。
+        items: {$ref: '#/schemas/JournalRequest'}
+      versions:
+        type: array
+        description: 从早到晚排列的不可变正文快照，首次填写锁定后从 V1 开始，后续按正文实际变更增加版本。
+        items: {$ref: '#/schemas/JournalVersion'}
+      comments:
+        type: array
+        description: 从早到晚排列的留言和回复。
+        items: {$ref: '#/schemas/JournalComment'}
+  JournalRequest:
+    type: object
+    additionalProperties: false
+    required: [id, reason, requestedAt, status, decidedBy, decidedAt, expiresAt, endedAt, endKind]
+    properties:
+      id: *uuid
+      reason: *reason
+      requestedAt: &time {type: string, format: date-time}
+      status: {type: string, enum: [pending, approved, rejected]}
+      decidedBy: {type: [string, 'null'], description: 裁决导师姓名。}
+      decidedAt: *nullableTime
+      expiresAt: *nullableTime
+      endedAt: *nullableTime
+      endKind:
+        type: [string, 'null']
+        enum: [early, expired, null]
+  JournalVersion:
+    type: object
+    additionalProperties: false
+    required: [number, createdAt, blocks, requestId]
+    properties:
+      number: {type: integer, minimum: 1}
+      createdAt: *time
+      blocks: *blocks
+      requestId: &nullableUuid {type: [string, 'null'], format: uuid}
+  JournalComment:
+    type: object
+    additionalProperties: false
+    required: [id, authorId, authorName, createdAt, text, replyTo]
+    properties:
+      id: *uuid
+      authorId: {$ref: '../openapi.yaml#/components/schemas/PersonId'}
+      authorName: {type: string}
+      createdAt: *time
+      text: *commentText
+      replyTo: *nullableUuid
+  JournalTodo:
+    type: object
+    additionalProperties: false
+    required: [kind, id, personId, date, studentName, createdAt]
+    properties:
+      kind: {type: string, const: journal_request}
+      id: *uuid
+      personId: {$ref: '../openapi.yaml#/components/schemas/PersonId'}
+      date: *date
+      studentName: {type: string}
+      createdAt: *time

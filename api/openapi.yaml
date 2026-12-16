@@ -169,6 +169,18 @@ paths:
     $ref: './domains/task-materials.yaml#/versions'
   /api/tasks/{taskId}/logs/{logId}/versions/{version}:
     $ref: './domains/task-materials.yaml#/version'
+  /api/journals:
+    $ref: './domains/journals.yaml#/journals'
+  /api/journals/{studentId}/{date}:
+    $ref: './domains/journals.yaml#/journal'
+  /api/journals/{studentId}/{date}/requests:
+    $ref: './domains/journals.yaml#/requests'
+  /api/journals/{studentId}/{date}/decision:
+    $ref: './domains/journals.yaml#/decision'
+  /api/journals/{studentId}/{date}/finish:
+    $ref: './domains/journals.yaml#/finish'
+  /api/journals/{studentId}/{date}/comments:
+    $ref: './domains/journals.yaml#/comments'
   /api/notifications:
     $ref: './domains/notifications.yaml#/notifications'
   /api/notifications/{notificationId}/read:
