@@ -4,6 +4,7 @@ import os
 from pathlib import Path
 import runpy
 import subprocess
+import sys
 
 
 meetings = runpy.run_path(str(Path(__file__).with_name("test-meetings")))
@@ -14,33 +15,54 @@ with meetings["running"](binary, origin) as sha:
     print(f"Journal browser tests: {sha} at {origin}", flush=True)
     admin, _ = meetings["bootstrap_admin"](binary, origin)
     advisor = admin.request("POST", "people", {"name": "日志导师", "kind": "advisor"}, status=201)
-    student = admin.request(
-        "POST", "people", {"name": "日志学生", "kind": "student", "advisorId": advisor["id"]}, status=201,
-    )
-    peer = admin.request(
-        "POST", "people", {"name": "同组学生", "kind": "student", "advisorId": advisor["id"]}, status=201,
-    )
+
+    def add_student(name, email=None):
+        person = admin.request(
+            "POST", "people", {"name": name, "kind": "student", "advisorId": advisor["id"]}, status=201,
+        )
+        if email is None:
+            return person["id"], None
+        client, _ = meetings["setup_account"](
+            admin, origin, person["id"], person["version"], email, complete_student=True,
+        )
+        return person["id"], client
+
+    student_id, student_client = add_student("日志学生", "journal-student@example.test")
+    peer_id, _ = add_student("同组学生")
+    mobile_id, mobile_client = add_student("移动端学生", "journal-mobile@example.test")
+    session_student_id, session_student_client = add_student("会话学生", "journal-session@example.test")
     advisor_client, _ = meetings["setup_account"](
         admin, origin, advisor["id"], advisor["version"], "journal-advisor@example.test",
     )
-    student_client, _ = meetings["setup_account"](
-        admin, origin, student["id"], student["version"], "journal-student@example.test", complete_student=True,
+    switcher = admin.request("POST", "people", {"name": "代办管理员", "kind": "staff"}, status=201)
+    switcher_client, switcher_account_id = meetings["setup_account"](
+        admin, origin, switcher["id"], switcher["version"], "journal-switcher@example.test",
     )
+    admin.request("PUT", f"admin/accounts/{switcher_account_id}/roles/admin?version=1")
 
     admin_cookie, = admin.cookies
     advisor_cookie, = advisor_client.cookies
     student_cookie, = student_client.cookies
+    mobile_cookie, = mobile_client.cookies
+    session_student_cookie, = session_student_client.cookies
+    switcher_cookie, = switcher_client.cookies
     subprocess.run(
         ["pnpm", "--filter", "@labtrack/web", "exec", "playwright", "test",
          "tests/journals.spec.ts", "--workers=1", "--reporter=list",
-         "--output", str(Path(os.environ["LABTRACK_OUTPUT_DIR"]) / "journal-browser-results")],
+         "--output", str(Path(os.environ["LABTRACK_OUTPUT_DIR"]) / "journal-browser-results"), *sys.argv[1:]],
         env={
             **os.environ,
             "LABTRACK_JOURNAL_ADMIN_SESSION": admin_cookie.value,
             "LABTRACK_JOURNAL_ADVISOR_SESSION": advisor_cookie.value,
-            "LABTRACK_JOURNAL_STUDENT_ID": student["id"],
+            "LABTRACK_JOURNAL_MOBILE_ID": mobile_id,
+            "LABTRACK_JOURNAL_MOBILE_SESSION": mobile_cookie.value,
+            "LABTRACK_JOURNAL_SESSION_STUDENT_ID": session_student_id,
+            "LABTRACK_JOURNAL_SESSION_STUDENT_SESSION": session_student_cookie.value,
+            "LABTRACK_JOURNAL_STUDENT_ID": student_id,
             "LABTRACK_JOURNAL_STUDENT_SESSION": student_cookie.value,
-            "LABTRACK_JOURNAL_PEER_ID": peer["id"],
+            "LABTRACK_JOURNAL_PEER_ID": peer_id,
+            "LABTRACK_JOURNAL_SWITCHER_ID": switcher["id"],
+            "LABTRACK_JOURNAL_SWITCHER_SESSION": switcher_cookie.value,
         },
         check=True,
     )
