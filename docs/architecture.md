@@ -8,8 +8,8 @@
 | 建议落点 | 职责 |
 |---|---|
 | `api/openapi.yaml`、`api/domains/`、`packages/api-client/` | 以分域文件组织请求、响应、错误和示例，统一入口生成 TS 客户端。提交契约和生成结果，验证可重生成、无漂移。 |
-| `crates/labtrack-server/src/` | 一个进程；鉴权中间件、领域服务、SQLx 查询按 identity、people、meetings、tasks、results、wiki、admin 分域。files、jobs、audit、notifications 提供共享能力。 |
-| `apps/web/src/features/` | 按用户任务组织 React 页面与表单，复用的读取请求放在所属业务域的 `queries.ts`。mtone 提供导航、表格、对话框和状态反馈。汇报正文、会议纪要、进度日志、Wiki 正文使用 mtone-blockeditor；题目、评分、审批意见为结构化字段。 |
+| `crates/labtrack-server/src/` | 一个进程；鉴权中间件、领域服务、SQLx 查询按 identity、people、meetings、tasks、journals、results、wiki、admin 分域。files、jobs、audit、notifications 提供共享能力。 |
+| `apps/web/src/features/` | 按用户任务组织 React 页面与表单，复用的读取请求放在所属业务域的 `queries.ts`。mtone 提供导航、表格、对话框和状态反馈。汇报正文、会议纪要、进度日志、实验日志、Wiki 正文使用 mtone-blockeditor；题目、评分、审批意见为结构化字段。 |
 | `migrations/`、`tests/`、`tools/` | SQLx 前向迁移、业务与契约测试、隔离测试数据库及部署工具。涉及同一迁移序号、全局入口或锁文件时由协调者串行集成。 |
 
 **前端依赖与组件边界。** 从 npm 安装发布包并提交本项目的 pnpm 锁文件。已核对的一组发布版本是 `@bixlab/mtone@5.4.0` 和 `@bixlab/mtone-blockeditor@2.0.2`，两者均声明 React 和 React DOM 的 peer 范围为 `^19.2.0`。在 Web 入口挂载 `MtoneProvider`，依次导入 `@bixlab/mtone/reset.css` 和 `@bixlab/mtone/styles.css`。全局重置统一由 mtone 提供。文档 reset 和组件共用 mtone 的 `--mt-ui-font` 默认字体栈。使用编辑器的页面另从 `@bixlab/mtone-blockeditor` 导入 `BlockEditor` 及其样式文件 `styles.css`。**通用 UI 组件统一复用 `@bixlab/mtone` 与 `@bixlab/mtone-blockeditor`，尽量不要在本仓库自行封装或手写通用类型组件**；如确有通用组件或通用交互能力缺口，应先向 `https://github.com/xingjianxu/mtone/issues` 提 GitHub Issue，由组件库侧补齐并发布后再在本仓库消费，本仓库只实现业务编排与页面组装。
@@ -26,6 +26,7 @@ Web 入口 `App.tsx` 挂载 TanStack Router。`apps/web/src/routes/` 下的文�
 | `/people`、`/directions`、`/people/{id}/thesis-requests`、`/people/{id}/activity` | 按授权返回公开与私密档案字段；离组与恢复在组、指导关系转交、题目审批／撤回／直接维护、独立定稿文件按专门操作校验。 |
 | `/meetings`、`/meetings/{id}/presentations`、`/presentations/{id}/score`、`/presentations/{id}/advisor-notes`、`/meeting-stats` | 议程、参会联动、提交与移除材料、纪要、共享评分；私密备注单独读写。普通成员的组内统计只有次数和日期；个人评分视图由服务端裁剪。 |
 | `/tasks` 下的状态、转派、日志、版本、材料与改期操作 | 对当前状态、当前执行人和材料作者分别校验；转派和审批专门命令，禁止通用更新绕开副作用。 |
+| `/journals` 与 `/journals/{studentId}/{date}` | 列表、搜索和详情按有效人员类别及学生归属限制。保存、申请、裁决、结束授权和留言均在服务端核对操作资格。日期使用 Asia/Shanghai。 |
 | `/venues`、`/publications`、`/books`、`/projects`、`/people/{id}/achievements`、`/evidence/previews` | 署名和资助关联，草稿编辑／删除，论文台账组合筛选，个人公开学术成果聚合，预览候选及缺件；确认预览后创建导出作业。 |
 | `/wiki/pages` 下的草稿、发布、版本、归档／恢复、软删除与附件，`/notifications`、`/todos` | 草稿和公开版本分别查询；私密资源逐次鉴权。通知按本人列出并支持未读计数与全部已读，待办从未结事实产生。 |
 | `/jobs/{id}`、`/files/{id}`、`/admin/backups`、`/admin/audit` | 所有者／资源归属授权，后台作业进度与重试；恢复须显式选择目标并经单独确认。 |
@@ -41,6 +42,7 @@ Web 入口 `App.tsx` 挂载 TanStack Router。`apps/web/src/routes/` 下的文�
 | 任务与审批 | `task` → 不可随转派丢弃的事件（记录事件发生时的执行人以供导师视角动态归属）、带作者的日志／版本、带用途与上传者的文件、改期申请。对同一任务锁行／条件更新；状态、完成时间、事件、通知收件人与待审改期终结同事务。部分唯一索引保证每任务仅一待审改期、每学生仅一待审题目变更。申请裁决含 `WHERE status=pending` 和资格复核。批准或直接维护题目均写生效值与变更历史，改导师同时移交待办，离组不结案。 |
 | 科研成果 | 单独的论文、著作、项目；有序作者表唯一 (成果, 人员) 及位次。论文引用期刊或会议届次二选一；草稿允许缺项、可由维护者协助编辑或由作者彻底删除，提交为已录用或已发表时完整校验。资助项目—论文多对多，负责人和成员去重。论文仅有草稿、已录用、已发表三种状态。升级时将旧撤下记录转为草稿并递增版本，保留署名、刊物、文件、项目及历史审计。 |
 | Wiki | 页面父子树和同级顺序，阻止环；草稿版本与当前发表版本分别指向不可变快照，含归档与软删除标记。保存、发布、恢复、归档／取消归档与软删除分别原子更新指针和审计。发布可引用现有草稿，或校验当前编辑内容并在同一事务创建快照、更新草稿和发布指针。文件引用关联版本；查询、搜索与文件鉴权读取相同的可见版本。 |
+| 实验日志 | 每名学生每天至多一条当前记录。保存使用并发修订号，锁定时才按内容变化生成历史版本。锁内复核编辑期限与待审状态，同一申请只能裁决一次。审批与留言的通知在业务事务内写入，待办取自待审申请。 |
 | 活动、通知、审计 | 写入业务事实时写事件及收件记录或持久待派事件；唯一 (事件, 收件账号) 支持重试。待办关联未结业务对象，标已读不改变业务状态。日志记录真实／有效操作者、目标、前后状态、时间及关联事件；不存令牌、密码、私密备注或完整家庭住址。 |
 | 文件与作业 | `file` 保存不可变存储键、长度、摘要、类型和上传者，通过有外键的归属关系连接各域实体；`job` 记录发起者、目标、输入快照、排队／运行／成功／失败、租约、尝试次数及结果期限。见下节。 |
 
