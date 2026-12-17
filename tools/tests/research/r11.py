@@ -1,7 +1,7 @@
 """Exercise personal weekly reports through the leased server and browser."""
 
 from concurrent.futures import ThreadPoolExecutor
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta
 import json
 import os
 from random import Random
@@ -10,6 +10,7 @@ import runpy
 from threading import Barrier
 from urllib.parse import urlencode
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 from host_db import query
 
@@ -28,6 +29,14 @@ DIFFICULTIES = "R11 个人困难：样品数量不足"
 PLAN_GOAL = "R11 次周计划：增加一组温度采样"
 PLAN_RESULT = "R11 原周计划结果：已记录全部初始读数"
 NEXT_GOAL = "R11 提交时的结构化计划：更换探头再验证"
+LOG_VERSION_ONE = "R11 上周取样日志第一版：暂未确认曲线可用"
+LOG_VERSION_TWO = "R11 本周取样日志第二版：复核确认曲线可用"
+BROWSER_REVOKED_TASK = "R11 转派前仅原作者可读的任务标题"
+BROWSER_REVOKED_LOG = "R11 转派后不能从周报看到的任务日志摘要"
+BROWSER_REVOKED_CONCLUSION = "R11 已草写的个人实验结论"
+BROWSER_REVOKED_PLAN = "R11 等待重选关联任务的下周计划"
+BROWSER_TOPIC = "R11 浏览器无任务来源的个人课题"
+BROWSER_ADVISOR_MATERIAL_TASK = "R11 浏览器可读导师附件的任务"
 NO_NEXT_PLAN = "R11 下周外出采样，暂未安排新增计划"
 TASK_A_TITLE = "R11 甲课题任务：验证第一条曲线"
 TASK_B_TITLE = "R11 乙课题任务：验证第二条曲线"
@@ -75,11 +84,11 @@ def create_task(advisor, student, title, **fields):
     return started["task"]
 
 
-def change_membership(advisor, topic, student, action, **fields):
+def add_collaborator(advisor, topic, student):
     path = f"topics/{topic['id']}/members"
-    body = {"action": action, "studentId": student.id}
+    body = {"action": "add", "studentId": student.id}
     preview = advisor.request("POST", path + "/preview", body)
-    return advisor.request("POST", path, {**body, "scopeVersion": preview["scopeVersion"], **fields})
+    return advisor.request("POST", path, {**body, "scopeVersion": preview["scopeVersion"], "handoffs": []})
 
 
 def add_log(actor, task, text, file_paths=()):
@@ -165,7 +174,8 @@ def prepare_previous(_db, _origin, accounts):
     task = create_task(advisor, member, "R11 升级前已交办的任务", dueDate=str(week + timedelta(days=6)))
     student_file = upload(student, task, "student_material", "r11-prior-student")
     advisor_file = upload(advisor, task, "advisor_reference", "r11-prior-advisor")
-    log = add_log(student, task, "R11 升级前原始任务日志与参考材料", [student_file[0]])
+    old_log = "R11 升级前原始任务日志与参考材料"
+    add_log(student, task, old_log, [student_file[0]])
     journal = write_journal(accounts, member, today, "R11 升级前私人实验日志", [task])
     plan = create_plan(student, week, task, "R11 升级前原始周目标")
     paths = [task_path(task), task_path(task) + "/materials", journal, journal + "/tasks"]
@@ -182,7 +192,7 @@ def prepare_previous(_db, _origin, accounts):
         assert first["state"] == "draft" and first["version"] == 1
         assert first["journals"] and task_records(first, task)
         assert plan["id"] in {item["id"] for item in first["items"]}
-        assert any(row["id"] == log["id"] and row["kind"] == "task_log" for row in task_records(first, task))
+        assert any(row["summary"] == old_log for row in task_records(first, task))
         student.request("GET", report_path(member, week - timedelta(days=7)), **MISSING)
 
     return verify
@@ -269,9 +279,11 @@ def check_first_submission(db, origin, accounts, old, middle):
     old_due = old + timedelta(days=3)
     task_a = create_task(advisor, member, TASK_A_TITLE, topicId=topic_a["id"], dueDate=str(old_due))
     task_b = create_task(advisor, member, TASK_B_TITLE, topicId=topic_b["id"], dueDate=str(old_due))
-    change_membership(advisor, topic_a, accounts.other, "add")
+    add_collaborator(advisor, topic_a, accounts.other)
     student_file = upload(student, task_b, "student_material", "r11-private-student")
     advisor_file = upload(advisor, task_b, "advisor_reference", "r11-private-advisor")
+    advisor_attachment, = [event for event in student.request("GET", task_path(task_b))["timeline"]
+                           if event["kind"] == "attachment_added" and event["actor"]["id"] == accounts.advisor.id]
     log_b = add_log(student, task_b, LOG_B_TEXT, [student_file[0]])
     fact_time = f"{old + timedelta(days=1)} 12:00:00+08"
     backdate_task(db, task_a, fact_time)
@@ -306,6 +318,14 @@ def check_first_submission(db, origin, accounts, old, middle):
                     status=409, code="REPORT_DRAFT")
 
     next_plan = {"goal": NEXT_GOAL, "dueDate": str(middle + timedelta(days=4)), "taskId": task_a["id"]}
+    for invalid in (
+        {"goal": "R11 草稿应验证新任务标题", "newTask": {"title": "  "}},
+        {"goal": "R11 草稿应验证计划日期", "dueDate": "2026-02-30"},
+        {"goal": "R11 草稿应验证新任务截止日期", "newTask": {"title": "复核实验", "dueDate": "2026-02-30"}},
+    ):
+        student.request("PUT", endpoint, {"version": first["version"], "nextPlans": [invalid]},
+                        status=422, code="INVALID_FIELDS")
+    assert student.request("GET", endpoint) == first
     draft = student.request("PUT", endpoint, {
         "version": first["version"], "summary": SUMMARY, "difficulties": DIFFICULTIES, "nextPlans": [next_plan],
     })
@@ -330,6 +350,14 @@ def check_first_submission(db, origin, accounts, old, middle):
     assert refreshed["tasks"] != winner["tasks"] and LOG_A_TEXT in json.dumps(refreshed["tasks"], ensure_ascii=False)
     inputs = [{"conclusion": RESULT_A, "taskId": task_a["id"], "sourceId": log_a["id"]},
               {"conclusion": RESULT_B, "taskId": task_b["id"], "sourceId": log_b["id"]}]
+    mentor_evidence, = [event for event in refreshed["tasks"] if event["id"] == advisor_attachment["id"]]
+    assert not mentor_evidence["canCite"], "advisor attachments are readable but cannot serve as the student's progress"
+    student.request("PUT", endpoint, {
+        "version": refreshed["version"], "progress": [
+            {"conclusion": "R11 尝试把导师上传记录当作本人进展", "sourceId": advisor_attachment["id"]},
+        ],
+    }, **MISSING)
+    assert student.request("GET", endpoint) == refreshed
     ready = student.request("PUT", endpoint, {"version": refreshed["version"], "progress": inputs})
     assert ready["progress"] == [] and len(ready["progressDraft"]) == 2
     assert ready["summary"] == SUMMARY and ready["nextPlans"] == [next_plan]
@@ -412,7 +440,7 @@ def check_first_submission(db, origin, accounts, old, middle):
     assert retried["tasks"] == saved["tasks"] and retried["progress"] == saved["progress"]
     assert student.request("GET", endpoint) == restored and plan_list(student, middle) == tomorrow
     return {
-        "topic": topic_a, "task_a": task_a, "task_b": task_b, "journal_path": journal_path,
+        "topic": topic_a, "other_topic": topic_b, "task_a": task_a, "task_b": task_b, "journal_path": journal_path,
         "log_b": log_b, "files": (student_file, advisor_file), "guidance": guidance,
         "saved": saved, "revised": restored, "inputs": inputs, "progress": progress,
     }
@@ -425,13 +453,30 @@ def check_old_reference(accounts, old, middle, evidence):
     old_progress = evidence["progress"][evidence["task_a"]["id"]]
     other_progress = evidence["progress"][evidence["task_b"]["id"]]
     draft = student.request("GET", path)
+    mentioned_in_a = {old_progress["id"], other_progress["id"]}
+    first_published_in_b = {
+        "conclusion": "R11 次周首次整理出上周实验日志中留存的结论",
+        "sourceId": evidence["saved"]["journals"][0]["id"],
+    }
     saved = student.request("POST", path + "/submit", {
         "version": draft["version"], "summary": "R11 次周引用以前的成果，核对延续计划",
-        "progress": [{"id": old_progress["id"]}, evidence["inputs"][1]], "nextPlanReason": NO_NEXT_PLAN,
+        "progress": [{"id": old_progress["id"]}, evidence["inputs"][1], first_published_in_b],
+        "nextPlanReason": NO_NEXT_PLAN,
     })
-    assert saved["state"] == "submitted" and len(saved["progress"]) == 2
-    assert {item["id"] for item in saved["progress"]} == {old_progress["id"], other_progress["id"]}
+    assert saved["state"] == "submitted" and len(saved["progress"]) == 3
+    new, = [item for item in saved["progress"] if item["id"] not in mentioned_in_a]
+    assert new["sourceId"] == first_published_in_b["sourceId"] and new["sourceKind"] == "journal"
+    assert new["conclusion"] == first_published_in_b["conclusion"]
     assert all(item["weekStart"] == str(old) and item["valid"] for item in saved["progress"])
+    carried = [{"id": old_progress["id"]}, {"id": other_progress["id"]}]
+    withdrawn = student.request("POST", path + "/revisions", {"version": saved["version"], "progress": carried})
+    assert {item["id"] for item in withdrawn["progress"]} == mentioned_in_a
+    restored = student.request("POST", path + "/revisions", {
+        "version": withdrawn["version"], "progress": [*carried, first_published_in_b],
+    })
+    assert len(restored["progress"]) == 3 and new in restored["progress"]
+    assert all(item["weekStart"] == str(old) and item["valid"] for item in restored["progress"])
+    assert restored["tasks"] == saved["tasks"] and restored["weekStart"] == str(middle)
     assert {item["goal"] for item in saved["items"]} == {"R11 已有次周周计划", NEXT_GOAL}
     assert student.request("GET", report_path(member, old))["progress"] == evidence["revised"]["progress"]
 
@@ -581,7 +626,83 @@ def finish_transfer(db, accounts, middle, current, transfer):
     assert_absent(collaborator.request("GET", task_path(task) + "/materials"), journal_body)
 
 
-def check_long_conclusion(accounts, current):
+def prepare_revised_log(db, accounts, middle, current, topic):
+    member = accounts.student
+    student, advisor = member.client, accounts.advisor.client
+    old_topic = create_topic(advisor, member, "R11 取样日志第一版时的原课题")
+    task = create_task(advisor, member, "R11 跨周更新同一份任务日志", topicId=old_topic["id"])
+    log = add_log(student, task, LOG_VERSION_ONE)
+    backdate_task(db, task, f"{middle + timedelta(days=2)} 12:00:00+08")
+    past_path = report_path(member, middle)
+    earlier = student.request("GET", past_path)
+    assert earlier["state"] == "draft"
+    previous, = [row for row in task_records(earlier, task) if row["summary"] == LOG_VERSION_ONE]
+    assert previous["topicId"] == old_topic["id"]
+    assert not task_records(student.request("GET", report_path(member, current)), task)
+    task_pathname = task_path(task)
+    latest = advisor.request("GET", task_pathname)["task"]
+    advisor.request("POST", task_pathname + "/topic", {"version": latest["version"], "topicId": topic["id"]})
+    log_path = task_pathname + f"/logs/{log['id']}"
+    result = student.request("PATCH", log_path, {"version": log["version"], "blocks": document(LOG_VERSION_TWO)})
+    assert result["version"] == log["version"] + 1
+
+    earlier_again = student.request("GET", past_path)
+    assert earlier_again["state"] == "draft"
+    assert any(row["summary"] == LOG_VERSION_ONE and row["topicId"] == old_topic["id"]
+               for row in task_records(earlier_again, task))
+    assert_absent(earlier_again, LOG_VERSION_TWO)
+    current_report = student.request("GET", report_path(member, current))
+    fact, = [row for row in task_records(current_report, task) if row["summary"] == LOG_VERSION_TWO]
+    assert fact["topicId"] == topic["id"]
+    local_time = datetime.fromisoformat(fact["occurredAt"]).astimezone(ZoneInfo("Asia/Shanghai"))
+    assert week_of(local_time.date()) == current
+    return past_path, log_path, log["version"]
+
+
+def check_deleted_log_snapshot(accounts, fixture):
+    past_path, log_path, version = fixture
+    student, advisor = accounts.student.client, accounts.advisor.client
+    saved = student.request("GET", past_path)
+    assert saved["state"] == "submitted" and LOG_VERSION_ONE in json.dumps(saved["tasks"], ensure_ascii=False)
+    first_saved = saved["history"][0]["version"]
+    first_path = f"{past_path}?version={first_saved}"
+    assert LOG_VERSION_ONE in json.dumps(student.request("GET", first_path)["tasks"], ensure_ascii=False)
+    advisor.request("DELETE", f"{log_path}/versions/{version}", status=204)
+    assert version not in {item["version"] for item in student.request("GET", log_path + "/versions")}
+    for actor in (student, advisor):
+        assert_absent(actor.request("GET", past_path), LOG_VERSION_ONE, LOG_VERSION_TWO)
+        assert_absent(actor.request("GET", first_path), LOG_VERSION_ONE, LOG_VERSION_TWO)
+
+
+def check_historical_task_facts(db, accounts, middle, current, topic):
+    member, successor = accounts.student, accounts.other
+    advisor, student = accounts.advisor.client, member.client
+    former = middle - timedelta(days=1)
+    overdue = create_task(advisor, member, "R11 补报周内由本人负责的超期任务", topicId=topic["id"], dueDate=str(former))
+    pending = create_task(advisor, member, "R11 补报周内等待验收的任务", topicId=topic["id"])
+    student.request("POST", task_path(pending) + "/status", {"version": pending["version"], "status": "pending_review"})
+    for task in (overdue, pending):
+        backdate_task(db, task, f"{former} 12:00:00+08")
+        latest = advisor.request("GET", task_path(task))["task"]
+        advisor.request("POST", task_path(task) + "/reassign", {
+            "version": latest["version"], "assigneeId": successor.id,
+        })
+        assert student.request("GET", task_path(task))["task"]["assignee"]["id"] == successor.id
+    historical = student.request("GET", report_path(member, middle))
+    assert historical["state"] == "draft"
+    assert any(record["kind"] == "overdue" for record in task_records(historical, overdue))
+    assert any(record["kind"] == "awaiting_review" for record in task_records(historical, pending))
+
+    current_task = create_task(advisor, member, "R11 本周仍有进展的已超期任务", dueDate=str(current - timedelta(days=1)))
+    work = "R11 本周已经尝试修复，任务仍超出原期限"
+    add_log(student, current_task, work)
+    current_report = student.request("GET", report_path(member, current))
+    records = task_records(current_report, current_task)
+    assert any(record["summary"] == work for record in records)
+    assert any(record["kind"] == "overdue" for record in records)
+
+
+def check_long_conclusion(accounts, current, evidence):
     member = accounts.student
     student = member.client
     path = report_path(member, current)
@@ -589,41 +710,99 @@ def check_long_conclusion(accounts, current):
     rand = Random(280)
     # Varied CJK codepoints stress the byte length of the unique index and the 4,000-character request limit.
     long_text = "".join(chr(rand.randrange(0x4E00, 0x9FFF)) for _ in range(3998))
+    same_text = "R11 两类实验分别核对，均满足各自的误差上限"
+    topics = (evidence["topic"]["id"], evidence["other_topic"]["id"])
     saved = student.request("POST", path + "/submit", {
         "version": draft["version"], "summary": "R11 本周完成了独立实验结果复核",
-        "progress": [{"conclusion": long_text}], "nextPlanReason": NO_NEXT_PLAN,
+        "progress": [{"conclusion": long_text}, *[{"conclusion": same_text, "topicId": topic} for topic in topics]],
+        "nextPlanReason": NO_NEXT_PLAN,
     })
-    assert saved["state"] == "submitted"
-    long_progress, = saved["progress"]
-    assert long_progress["conclusion"] == long_text and long_progress["valid"]
-    assert long_progress["weekStart"] == str(current)
-    assert student.request("GET", path)["progress"] == [long_progress]
-    assert accounts.advisor.client.request("GET", path)["progress"] == [long_progress]
+    assert saved["state"] == "submitted" and len(saved["progress"]) == 3
+    long_progress, = [item for item in saved["progress"] if item["conclusion"] == long_text]
+    assert long_progress["valid"] and long_progress["weekStart"] == str(current)
+    same_text_entries = [item for item in saved["progress"] if item["conclusion"] == same_text]
+    assert {item["topicId"] for item in same_text_entries} == set(topics)
+    assert len({item["id"] for item in same_text_entries}) == 2
+    assert all(item["sourceKind"] == "report" and item["taskId"] is None and item["valid"]
+               for item in same_text_entries)
+    assert student.request("GET", path)["progress"] == saved["progress"]
+    advisor = accounts.advisor.client
+    assert advisor.request("GET", path)["progress"] == saved["progress"]
+    third = create_topic(advisor, member, "R11 修订后结论的新归属课题")
+    kept, = [item for item in same_text_entries if item["topicId"] == topics[0]]
+    revised = student.request("POST", path + "/revisions", {
+        "version": saved["version"], "progress": [{"id": long_progress["id"]}, {"id": kept["id"]},
+                                                {"conclusion": same_text, "topicId": third["id"]}],
+    })
+    assert revised["version"] > saved["version"] and len(revised["progress"]) == 3
+    current_same_text = [item for item in revised["progress"] if item["conclusion"] == same_text]
+    assert {item["topicId"] for item in current_same_text} == {topics[0], third["id"]}
+    assert kept in current_same_text and all(item["valid"] and item["weekStart"] == str(current) for item in current_same_text)
+    first = student.request("GET", f"{path}?version={saved['version']}")
+    assert {item["topicId"] for item in first["progress"] if item["conclusion"] == same_text} == set(topics)
+
+
+def prepare_browser(db, accounts, weeks, evidence):
+    old, middle, current = weeks
+    member = accounts.other
+    student, advisor = member.client, accounts.advisor.client
+    earlier_membership(db, member, old - timedelta(days=7))
+    topic = create_topic(advisor, member, BROWSER_TOPIC)
+    visible = create_task(advisor, member, BROWSER_ADVISOR_MATERIAL_TASK)
+    upload(advisor, visible, "advisor_reference", "r11-browser-advisor-material")
+    hidden = create_task(advisor, member, BROWSER_REVOKED_TASK)
+    log = add_log(student, hidden, BROWSER_REVOKED_LOG)
+    path = report_path(member, current)
+    before = student.request("GET", path)
+    report = student.request("PUT", path, {
+        "version": before["version"], "summary": "R11 转派前浏览器作者已保存的个人总结",
+        "progress": [{"conclusion": BROWSER_REVOKED_CONCLUSION, "taskId": hidden["id"], "sourceId": log["id"]}],
+        "nextPlans": [{"goal": BROWSER_REVOKED_PLAN, "taskId": hidden["id"]}],
+    })
+    assert report["progressDraft"][0]["sourceId"] == log["id"]
+    assert report["nextPlans"][0]["taskId"] == hidden["id"]
+    latest = advisor.request("GET", task_path(hidden))["task"]
+    advisor.request("POST", task_path(hidden) + "/reassign", {
+        "version": latest["version"], "assigneeId": accounts.student.id,
+    })
+    reopened = student.request("GET", path)
+    assert reopened["summary"] == report["summary"] and reopened["version"] == report["version"]
+    assert reopened["progressDraft"] == [{"unavailable": True, "conclusion": BROWSER_REVOKED_CONCLUSION}]
+    assert reopened["nextPlans"] == [{"unavailable": True, "goal": BROWSER_REVOKED_PLAN}]
+    assert_absent(reopened, hidden["id"], log["id"], BROWSER_REVOKED_TASK, BROWSER_REVOKED_LOG)
+    assert any(record["kind"] == "attachment_added" and not record["canCite"]
+               for record in task_records(reopened, visible))
+    attempts = (({}, "部分进展来源已不可用"),
+                ({"progress": [], "noProgressReason": "R11 已移除进展引用"}, "部分下周计划关联任务已不可用"))
+    for extra, reason in attempts:
+        rejected = student.request("POST", path + "/submit", {"version": reopened["version"], **extra},
+                                   status=422, code="INVALID_FIELDS")
+        assert reason in rejected["message"]
+        assert_absent(rejected, hidden["id"], log["id"], BROWSER_REVOKED_TASK, BROWSER_REVOKED_LOG)
+        assert student.request("GET", path) == reopened
+    assert not plan_list(student, current + timedelta(days=7))
+    return {
+        "weeks": [str(old), str(middle), str(current)], "authorId": member.id,
+        "restrictedStudentId": accounts.student.id, "restrictedSummary": SUMMARY,
+        "restrictedTaskTitle": TASK_A_TITLE, "sharedTaskId": evidence["task_a"]["id"],
+        "restrictedVersion": evidence["saved"]["version"], "browserTopicId": topic["id"],
+        "browserTopic": BROWSER_TOPIC, "revokedTitle": BROWSER_REVOKED_TASK, "revokedLog": BROWSER_REVOKED_LOG,
+        "advisorAttachmentOption": BROWSER_ADVISOR_MATERIAL_TASK + " · 添加附件",
+    }
 
 
 def test_r11(db, origin, accounts):
     old, middle, current = initialize_weeks(db, accounts)
     evidence = check_first_submission(db, origin, accounts, old, middle)
-    preview_without_r10 = (os.environ.get("LABTRACK_R11_PREVIEW") == "1"
-                           and query(db, "SELECT to_regclass('labtrack.task_topic_request') IS NULL") == "t")
-    if preview_without_r10:
-        print("R11 preview: skipping R10 transfer because migration 0037 is absent", flush=True)
-        check_old_reference(accounts, old, middle, evidence)
-    else:
-        transfer = prepare_transfer(db, accounts, middle, evidence["topic"])
-        check_old_reference(accounts, old, middle, evidence)
-        finish_transfer(db, accounts, middle, current, transfer)
+    changed_log = prepare_revised_log(db, accounts, middle, current, evidence["other_topic"])
+    check_historical_task_facts(db, accounts, middle, current, evidence["topic"])
+    transfer = prepare_transfer(db, accounts, middle, evidence["topic"])
+    check_old_reference(accounts, old, middle, evidence)
+    finish_transfer(db, accounts, middle, current, transfer)
+    check_deleted_log_snapshot(accounts, changed_log)
     check_private_access(accounts, old, current, evidence)
-    check_long_conclusion(accounts, current)
+    check_long_conclusion(accounts, current, evidence)
     print("R11 HTTP: three weeks without meetings, concurrent edits and submits, historical attribution, private sources,"
           " and 3998-character progress", flush=True)
 
-    # The browser uses a separate student's untouched reports for all three weeks.
-    other = accounts.other
-    earlier_membership(db, other, old - timedelta(days=7))
-    return {
-        "weeks": [str(old), str(middle), str(current)], "authorId": other.id,
-        "restrictedStudentId": accounts.student.id, "restrictedSummary": SUMMARY,
-        "restrictedTaskTitle": TASK_A_TITLE, "sharedTaskId": evidence["task_a"]["id"],
-        "restrictedVersion": evidence["saved"]["version"],
-    }
+    return prepare_browser(db, accounts, (old, middle, current), evidence)
