@@ -1619,6 +1619,40 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/presentations/{presentationId}/decisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                presentationId: components["parameters"]["PresentationId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * 查看工作汇报的私人决定
+         * @description 仅在组导师及汇报学生本人可读。按记录时间正序列出。每次按当前身份检查任务的读取权限；
+         *     已失权的决定整条省略，包含当时的任务信息与跳转。决定和来源均不进入公开纪要、正文或问答。
+         */
+        get: operations["listMeetingDecisions"];
+        put?: never;
+        /**
+         * 导师在工作汇报中记录决定、办理已有任务或交办
+         * @description 仅在组导师按有效身份操作。须为已举行、仍有有效正文或课件的工作汇报，
+         *     汇报学生须仍符合任务执行资格。选择关联该生当前执行的任务或新建任务，二者只能选一。
+         *     assign 新建独立任务或在该生参与的已开展课题内建单。link 只关联已有任务，不改变课题归属或读权。
+         *     confirm 和 confirm_and_accept 沿用任务确认；accept 和 return 沿用验收与退回；adjust_due_date 沿用导师编辑截止日期。
+         *     follow_up 记录私人谈话或复查安排；所有决定可留私人说明和复查日期，也可引用同一学生有权查看的既有指导。
+         *     私人说明和指导来源不写入公共纪要、汇报正文或共享任务讨论。
+         *     任务写入、决定证据和收件记录在同一事务内提交。同一有效导师在同一汇报使用同一 requestId 和相同内容重试，
+         *     返回原决定及按当前权限读取的现状；不会重新办理任务、写事件或发通知。
+         */
+        post: operations["recordMeetingDecision"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/presentations/{presentationId}/research-recap": {
         parameters: {
             query?: never;
@@ -1636,6 +1670,7 @@ export interface paths {
          *     以北京时间日期包含两端查询，具体来源按实际发生日期查询，按周记录的事项按重叠自然周查询。
          *     from 和 to 可临时调整，previousWorkId 仍指向真实的上一场有效工作汇报。
          *     未完成且未被不采纳的活跃和暂缓任务，即使期间无变化也会列出。进展采用导师纠正后的有效性和归属，
+         *     上一次有效工作汇报的决定与当前执行结果并列。决定取自 previousWorkId 指向的汇报，不受临时日期筛选影响。
          *     已失去当前权限的来源和跳转不返回。回顾不包含导师内部备注。
          */
         get: operations["getMeetingResearchRecap"];
@@ -4615,7 +4650,78 @@ export interface components {
             actions: ("edit_material" | "edit_score" | "view_advisor_notes" | "delete_presentation")[];
         };
         /** @enum {string} */
+        MeetingDecisionAction: "assign" | "link" | "confirm" | "confirm_and_accept" | "accept" | "return" | "adjust_due_date" | "follow_up";
+        MeetingDecisionSnapshot: {
+            title: components["schemas"]["TaskTitle"];
+            description: string;
+            expectedOutcome: string;
+            assignee: components["schemas"]["PersonRef"];
+            dueDate: components["schemas"]["TaskDueDate"];
+        };
+        /** @enum {string} */
         TaskConfirmation: "pending" | "confirmed" | "declined";
+        /** @enum {string} */
+        TaskDispositionState: "active" | "paused" | "stopped" | "merged" | "planned";
+        MeetingDecisionCurrent: {
+            title: components["schemas"]["TaskTitle"];
+            description: string;
+            expectedOutcome: string;
+            assignee: components["schemas"]["PersonRef"];
+            dueDate: components["schemas"]["TaskDueDate"];
+            status: components["schemas"]["TaskStatus"];
+            confirmation: components["schemas"]["TaskConfirmation"];
+            disposition: components["schemas"]["TaskDispositionState"];
+        };
+        MeetingDecision: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            taskId: string;
+            /** Format: date-time */
+            recordedAt: string;
+            decision: components["schemas"]["MeetingDecisionAction"];
+            note: string | null;
+            /** Format: date */
+            reviewOn: string | null;
+            /** Format: uuid */
+            guidanceId: string | null;
+            then: components["schemas"]["MeetingDecisionSnapshot"];
+            current: components["schemas"]["MeetingDecisionCurrent"];
+        };
+        /** @enum {string} */
+        TaskPriority: "low" | "medium" | "high";
+        /**
+         * Format: uuid
+         * @description 当前可见课题。独立任务或当前无课题读取权限时返回 null。
+         */
+        TaskTopicId: string | null;
+        MeetingNewTask: {
+            title: components["schemas"]["TaskTitle"];
+            description?: string;
+            expectedOutcome?: string;
+            priority?: components["schemas"]["TaskPriority"];
+            dueDate?: components["schemas"]["TaskDueDate"];
+            topicId?: components["schemas"]["TaskTopicId"];
+        };
+        /**
+         * @description assign 必须提供 newTask；其他操作必须提供 taskId。任务修改须携带 version。
+         *     adjust_due_date 必须提供 dueDate，null 表示清除截止日期。follow_up 至少提供说明、复查日期或指导来源。
+         */
+        MeetingDecisionInput: {
+            /** Format: uuid */
+            requestId: string;
+            /** Format: uuid */
+            taskId?: string;
+            newTask?: components["schemas"]["MeetingNewTask"];
+            decision: components["schemas"]["MeetingDecisionAction"];
+            version?: components["schemas"]["Revision"];
+            dueDate?: components["schemas"]["TaskDueDate"];
+            note?: string;
+            /** Format: date */
+            reviewOn?: string;
+            /** Format: uuid */
+            guidanceId?: string;
+        };
         RecapTask: {
             /** Format: uuid */
             id: string;
@@ -4674,6 +4780,7 @@ export interface components {
             from: string;
             /** Format: date */
             to: string;
+            previousDecisions: components["schemas"]["MeetingDecision"][];
             openTasks: components["schemas"]["RecapTask"][];
             progress: components["schemas"]["RecapProgress"][];
             plans: components["schemas"]["RecapPlan"][];
@@ -4958,10 +5065,6 @@ export interface components {
             /** @description 随期刊返回。未登记等级时为空数组。 */
             journalLevels?: components["schemas"]["JournalLevel"][];
         };
-        /** @enum {string} */
-        TaskPriority: "low" | "medium" | "high";
-        /** @enum {string} */
-        TaskDispositionState: "active" | "paused" | "stopped" | "merged" | "planned";
         TaskDispositionView: {
             state: components["schemas"]["TaskDispositionState"];
             /**
@@ -4983,11 +5086,6 @@ export interface components {
             itemId?: string;
             weekStart?: components["schemas"]["WeekStart"];
         };
-        /**
-         * Format: uuid
-         * @description 当前可见课题。独立任务或当前无课题读取权限时返回 null。
-         */
-        TaskTopicId: string | null;
         /** @enum {string} */
         TaskDispositionAction: "pause" | "resume" | "stop" | "merge" | "to_plan";
         TaskPermissions: {
@@ -11093,6 +11191,253 @@ export interface operations {
             422: components["responses"]["InvalidFields"];
         };
     };
+    listMeetingDecisions: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                presentationId: components["parameters"]["PresentationId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 当前身份可读的组会决定。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example [
+                     *       {
+                     *         "id": "42e07ad0-2751-4d22-9cb0-bdc993c36c00",
+                     *         "taskId": "2b91d29a-6917-470c-a975-834672e3cc29",
+                     *         "recordedAt": "2026-12-17T08:00:00Z",
+                     *         "decision": "assign",
+                     *         "note": null,
+                     *         "reviewOn": null,
+                     *         "guidanceId": null,
+                     *         "then": {
+                     *           "title": "核对校准参数",
+                     *           "description": "补做一组采用原仪器设置的实验。",
+                     *           "expectedOutcome": "比较两组实验结果。",
+                     *           "assignee": {
+                     *             "id": "7e20680e-e8f4-4a08-a3ba-f3c4d318f721",
+                     *             "name": "林宁"
+                     *           },
+                     *           "dueDate": "2026-12-23"
+                     *         },
+                     *         "current": {
+                     *           "title": "核对校准参数",
+                     *           "description": "补做一组采用原仪器设置的实验。",
+                     *           "expectedOutcome": "比较两组实验结果。",
+                     *           "assignee": {
+                     *             "id": "8e7421eb-9103-4a75-aaa1-316e740931df",
+                     *             "name": "顾晨"
+                     *           },
+                     *           "dueDate": "2026-12-27",
+                     *           "status": "in_progress",
+                     *           "confirmation": "confirmed",
+                     *           "disposition": "active"
+                     *         }
+                     *       }
+                     *     ]
+                     */
+                    "application/json": components["schemas"]["MeetingDecision"][];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description 当前有效身份无权查阅或写入此汇报的私人决定。 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "FORBIDDEN",
+                     *       "message": "无权执行此操作"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description 工作汇报、可读的任务或关联指导不存在。 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "NOT_FOUND",
+                     *       "message": "记录不存在"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    recordMeetingDecision: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path: {
+                presentationId: components["parameters"]["PresentationId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["MeetingDecisionInput"];
+            };
+        };
+        responses: {
+            /** @description 同一命令已成功处理，返回原决定及当前任务信息。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "id": "42e07ad0-2751-4d22-9cb0-bdc993c36c00",
+                     *       "taskId": "2b91d29a-6917-470c-a975-834672e3cc29",
+                     *       "recordedAt": "2026-12-17T08:00:00Z",
+                     *       "decision": "assign",
+                     *       "note": null,
+                     *       "reviewOn": null,
+                     *       "guidanceId": null,
+                     *       "then": {
+                     *         "title": "核对校准参数",
+                     *         "description": "补做一组采用原仪器设置的实验。",
+                     *         "expectedOutcome": "比较两组实验结果。",
+                     *         "assignee": {
+                     *           "id": "7e20680e-e8f4-4a08-a3ba-f3c4d318f721",
+                     *           "name": "林宁"
+                     *         },
+                     *         "dueDate": "2026-12-23"
+                     *       },
+                     *       "current": {
+                     *         "title": "核对校准参数",
+                     *         "description": "补做一组采用原仪器设置的实验。",
+                     *         "expectedOutcome": "比较两组实验结果。",
+                     *         "assignee": {
+                     *           "id": "7e20680e-e8f4-4a08-a3ba-f3c4d318f721",
+                     *           "name": "林宁"
+                     *         },
+                     *         "dueDate": "2026-12-23",
+                     *         "status": "not_started",
+                     *         "confirmation": "confirmed",
+                     *         "disposition": "active"
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["MeetingDecision"];
+                };
+            };
+            /** @description 已记录决定及当时任务证据。 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "id": "42e07ad0-2751-4d22-9cb0-bdc993c36c00",
+                     *       "taskId": "2b91d29a-6917-470c-a975-834672e3cc29",
+                     *       "recordedAt": "2026-12-17T08:00:00Z",
+                     *       "decision": "assign",
+                     *       "note": null,
+                     *       "reviewOn": null,
+                     *       "guidanceId": null,
+                     *       "then": {
+                     *         "title": "核对校准参数",
+                     *         "description": "补做一组采用原仪器设置的实验。",
+                     *         "expectedOutcome": "比较两组实验结果。",
+                     *         "assignee": {
+                     *           "id": "7e20680e-e8f4-4a08-a3ba-f3c4d318f721",
+                     *           "name": "林宁"
+                     *         },
+                     *         "dueDate": "2026-12-23"
+                     *       },
+                     *       "current": {
+                     *         "title": "核对校准参数",
+                     *         "description": "补做一组采用原仪器设置的实验。",
+                     *         "expectedOutcome": "比较两组实验结果。",
+                     *         "assignee": {
+                     *           "id": "7e20680e-e8f4-4a08-a3ba-f3c4d318f721",
+                     *           "name": "林宁"
+                     *         },
+                     *         "dueDate": "2026-12-23",
+                     *         "status": "not_started",
+                     *         "confirmation": "confirmed",
+                     *         "disposition": "active"
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["MeetingDecision"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description 当前有效身份无权查阅或写入此汇报的私人决定。 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "FORBIDDEN",
+                     *       "message": "无权执行此操作"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description 工作汇报、可读的任务或关联指导不存在。 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "NOT_FOUND",
+                     *       "message": "记录不存在"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description 任务版本、执行人、状态、汇报有效性或请求标识冲突，未写入。 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description 字段无效，未提供或同时提供两种任务来源，或者执行学生或目标课题不符合资格。 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     getMeetingResearchRecap: {
         parameters: {
             query?: {
@@ -11120,6 +11465,40 @@ export interface operations {
                      *       "previousWorkId": "6863b41e-0556-46e3-ad5b-ac6fd67865b3",
                      *       "from": "2026-12-01",
                      *       "to": "2026-12-17",
+                     *       "previousDecisions": [
+                     *         {
+                     *           "id": "42e07ad0-2751-4d22-9cb0-bdc993c36c00",
+                     *           "taskId": "2b91d29a-6917-470c-a975-834672e3cc29",
+                     *           "recordedAt": "2026-12-01T08:00:00Z",
+                     *           "decision": "link",
+                     *           "note": null,
+                     *           "reviewOn": null,
+                     *           "guidanceId": null,
+                     *           "then": {
+                     *             "title": "核对校准参数",
+                     *             "description": "补做一组采用原仪器设置的实验。",
+                     *             "expectedOutcome": "比较两组实验结果。",
+                     *             "assignee": {
+                     *               "id": "7e20680e-e8f4-4a08-a3ba-f3c4d318f721",
+                     *               "name": "林宁"
+                     *             },
+                     *             "dueDate": "2026-12-18"
+                     *           },
+                     *           "current": {
+                     *             "title": "核对校准参数",
+                     *             "description": "补做一组采用原仪器设置的实验。",
+                     *             "expectedOutcome": "比较两组实验结果。",
+                     *             "assignee": {
+                     *               "id": "7e20680e-e8f4-4a08-a3ba-f3c4d318f721",
+                     *               "name": "林宁"
+                     *             },
+                     *             "dueDate": "2026-12-23",
+                     *             "status": "in_progress",
+                     *             "confirmation": "confirmed",
+                     *             "disposition": "active"
+                     *           }
+                     *         }
+                     *       ],
                      *       "openTasks": [
                      *         {
                      *           "id": "2b91d29a-6917-470c-a975-834672e3cc29",
@@ -11165,7 +11544,21 @@ export interface operations {
                 };
             };
             401: components["responses"]["Unauthorized"];
-            403: components["responses"]["Forbidden"];
+            /** @description 当前有效身份不是在组导师或汇报学生本人。 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "FORBIDDEN",
+                     *       "message": "无权执行此操作"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
             404: components["responses"]["NotFound"];
             422: components["responses"]["InvalidFields"];
         };

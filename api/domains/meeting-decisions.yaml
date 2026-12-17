@@ -1,0 +1,214 @@
+decisions:
+  parameters:
+    - {$ref: './meetings.yaml#/parameters/PresentationId'}
+  get:
+    operationId: listMeetingDecisions
+    summary: 查看工作汇报的私人决定
+    description: |
+      仅在组导师及汇报学生本人可读。按记录时间正序列出。每次按当前身份检查任务的读取权限；
+      已失权的决定整条省略，包含当时的任务信息与跳转。决定和来源均不进入公开纪要、正文或问答。
+    responses:
+      '200':
+        description: 当前身份可读的组会决定。
+        content:
+          application/json:
+            schema: {type: array, items: {$ref: '#/schemas/MeetingDecision'}}
+            example:
+              - id: &decisionId 42e07ad0-2751-4d22-9cb0-bdc993c36c00
+                taskId: &taskId 2b91d29a-6917-470c-a975-834672e3cc29
+                recordedAt: &recordedAt '2026-12-17T08:00:00Z'
+                decision: assign
+                note: null
+                reviewOn: null
+                guidanceId: null
+                then: &then
+                  title: 核对校准参数
+                  description: 补做一组采用原仪器设置的实验。
+                  expectedOutcome: 比较两组实验结果。
+                  assignee: {id: 7e20680e-e8f4-4a08-a3ba-f3c4d318f721, name: 林宁}
+                  dueDate: '2026-12-23'
+                current:
+                  title: 核对校准参数
+                  description: 补做一组采用原仪器设置的实验。
+                  expectedOutcome: 比较两组实验结果。
+                  assignee: {id: 8e7421eb-9103-4a75-aaa1-316e740931df, name: 顾晨}
+                  dueDate: '2026-12-27'
+                  status: in_progress
+                  confirmation: confirmed
+                  disposition: active
+      '401': &unauthorized {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
+      '403': &forbidden
+        description: 当前有效身份无权查阅或写入此汇报的私人决定。
+        content:
+          application/json:
+            schema: &error {$ref: '../openapi.yaml#/components/schemas/ApiError'}
+            example: {code: FORBIDDEN, message: 无权执行此操作}
+      '404': &missing
+        description: 工作汇报、可读的任务或关联指导不存在。
+        content:
+          application/json:
+            schema: *error
+            example: {code: NOT_FOUND, message: 记录不存在}
+  post:
+    operationId: recordMeetingDecision
+    summary: 导师在工作汇报中记录决定、办理已有任务或交办
+    description: |
+      仅在组导师按有效身份操作。须为已举行、仍有有效正文或课件的工作汇报，
+      汇报学生须仍符合任务执行资格。选择关联该生当前执行的任务或新建任务，二者只能选一。
+      assign 新建独立任务或在该生参与的已开展课题内建单。link 只关联已有任务，不改变课题归属或读权。
+      confirm 和 confirm_and_accept 沿用任务确认；accept 和 return 沿用验收与退回；adjust_due_date 沿用导师编辑截止日期。
+      follow_up 记录私人谈话或复查安排；所有决定可留私人说明和复查日期，也可引用同一学生有权查看的既有指导。
+      私人说明和指导来源不写入公共纪要、汇报正文或共享任务讨论。
+      任务写入、决定证据和收件记录在同一事务内提交。同一有效导师在同一汇报使用同一 requestId 和相同内容重试，
+      返回原决定及按当前权限读取的现状；不会重新办理任务、写事件或发通知。
+    parameters:
+      - {$ref: '../openapi.yaml#/components/parameters/Origin'}
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema: {$ref: '#/schemas/MeetingDecisionInput'}
+          examples:
+            assignment:
+              value:
+                requestId: a2f8a673-3dac-4caf-b771-dcc8172aca16
+                decision: assign
+                newTask:
+                  title: 核对校准参数
+                  description: 补做一组采用原仪器设置的实验。
+                  expectedOutcome: 比较两组实验结果。
+                  dueDate: '2026-12-23'
+            confirmation:
+              value: {requestId: b1d57661-d7f9-4305-9cf9-e1230edd786a, taskId: *taskId, version: 4, decision: confirm}
+            adjustDeadline:
+              value: {requestId: f9479593-ce61-49b4-bcc5-851babb6f63d, taskId: *taskId, version: 5, decision: adjust_due_date, dueDate: '2026-12-27'}
+            followUp:
+              value:
+                requestId: 6e47c099-17d5-4a05-a6a1-186fb3a8920d
+                taskId: *taskId
+                decision: follow_up
+                note: 讨论可能的误差来源，下次核对参数表。
+                reviewOn: '2026-12-29'
+                guidanceId: 74b91a21-6e3a-44b5-92cb-6e4012749a44
+    responses:
+      '200':
+        description: 同一命令已成功处理，返回原决定及当前任务信息。
+        content:
+          application/json:
+            schema: &view {$ref: '#/schemas/MeetingDecision'}
+            example: &created
+              id: *decisionId
+              taskId: *taskId
+              recordedAt: *recordedAt
+              decision: assign
+              note: null
+              reviewOn: null
+              guidanceId: null
+              then: *then
+              current:
+                title: 核对校准参数
+                description: 补做一组采用原仪器设置的实验。
+                expectedOutcome: 比较两组实验结果。
+                assignee: {id: 7e20680e-e8f4-4a08-a3ba-f3c4d318f721, name: 林宁}
+                dueDate: '2026-12-23'
+                status: not_started
+                confirmation: confirmed
+                disposition: active
+      '201':
+        description: 已记录决定及当时任务证据。
+        content:
+          application/json:
+            schema: *view
+            example: *created
+      '401': *unauthorized
+      '403': *forbidden
+      '404': *missing
+      '409':
+        description: 任务版本、执行人、状态、汇报有效性或请求标识冲突，未写入。
+        content:
+          application/json:
+            schema: *error
+            examples:
+              stale: {value: {code: STALE_VERSION, message: 记录已更新，请刷新}}
+              changedRequest: {value: {code: MEETING_DECISION_REQUEST_REUSED, message: 此请求标识已用于其他决定}}
+              inactivePresentation: {value: {code: MEETING_WORK_REQUIRED, message: 只能在已举行且有有效材料的工作汇报中记录决定}}
+              changedAssignee: {value: {code: MEETING_TASK_ASSIGNEE_MISMATCH, message: 请选择由汇报学生当前执行的任务}}
+      '422':
+        description: 字段无效，未提供或同时提供两种任务来源，或者执行学生或目标课题不符合资格。
+        content:
+          application/json:
+            schema: *error
+            examples:
+              fields: {value: {code: INVALID_FIELDS, message: 请核对填写的字段}}
+              assignee: {value: {code: ASSIGNEE_INELIGIBLE, message: 请选择已开户且账号启用的在组学生}}
+              topic: {value: {code: TASK_TOPIC_INELIGIBLE, message: 请选择已开展的课题}}
+
+schemas:
+  MeetingDecisionAction:
+    type: string
+    enum: [assign, link, confirm, confirm_and_accept, accept, return, adjust_due_date, follow_up]
+  MeetingDecisionInput:
+    type: object
+    additionalProperties: false
+    required: [requestId, decision]
+    description: |
+      assign 必须提供 newTask；其他操作必须提供 taskId。任务修改须携带 version。
+      adjust_due_date 必须提供 dueDate，null 表示清除截止日期。follow_up 至少提供说明、复查日期或指导来源。
+    properties:
+      requestId: &uuid {type: string, format: uuid}
+      taskId: *uuid
+      newTask: {$ref: '#/schemas/MeetingNewTask'}
+      decision: {$ref: '#/schemas/MeetingDecisionAction'}
+      version: {$ref: '../openapi.yaml#/components/schemas/Revision'}
+      dueDate: &dueDate {$ref: './tasks.yaml#/schemas/TaskDueDate'}
+      note: {type: string, maxLength: 4000}
+      reviewOn: {type: string, format: date}
+      guidanceId: *uuid
+  MeetingNewTask:
+    type: object
+    additionalProperties: false
+    required: [title]
+    properties:
+      title: &title {$ref: './tasks.yaml#/schemas/TaskTitle'}
+      description: &taskText {type: string}
+      expectedOutcome: *taskText
+      priority: {$ref: './tasks.yaml#/schemas/TaskPriority'}
+      dueDate: *dueDate
+      topicId: {$ref: './task-topics.yaml#/schemas/TaskTopicId'}
+  MeetingDecision:
+    type: object
+    additionalProperties: false
+    required: [id, taskId, recordedAt, decision, note, reviewOn, guidanceId, then, current]
+    properties:
+      id: *uuid
+      taskId: *uuid
+      recordedAt: {type: string, format: date-time}
+      decision: {$ref: '#/schemas/MeetingDecisionAction'}
+      note: {type: [string, 'null']}
+      reviewOn: {type: [string, 'null'], format: date}
+      guidanceId: {type: [string, 'null'], format: uuid}
+      then: {$ref: '#/schemas/MeetingDecisionSnapshot'}
+      current: {$ref: '#/schemas/MeetingDecisionCurrent'}
+  MeetingDecisionSnapshot:
+    type: object
+    additionalProperties: false
+    required: [title, description, expectedOutcome, assignee, dueDate]
+    properties:
+      title: *title
+      description: *taskText
+      expectedOutcome: *taskText
+      assignee: &person {$ref: './people.yaml#/schemas/PersonRef'}
+      dueDate: *dueDate
+  MeetingDecisionCurrent:
+    type: object
+    additionalProperties: false
+    required: [title, description, expectedOutcome, assignee, dueDate, status, confirmation, disposition]
+    properties:
+      title: *title
+      description: *taskText
+      expectedOutcome: *taskText
+      assignee: *person
+      dueDate: *dueDate
+      status: {$ref: './tasks.yaml#/schemas/TaskStatus'}
+      confirmation: {$ref: './tasks.yaml#/schemas/TaskConfirmation'}
+      disposition: {$ref: './task-disposition.yaml#/schemas/TaskDispositionState'}
