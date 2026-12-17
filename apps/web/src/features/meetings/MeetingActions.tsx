@@ -15,7 +15,11 @@ import type { PresentationDetail } from "./queries";
 type Decision = components["schemas"]["MeetingDecision"];
 type Action = components["schemas"]["MeetingDecisionAction"];
 type Command = Omit<components["schemas"]["MeetingDecisionInput"], "requestId">;
-type Guidance = Pick<components["schemas"]["Guidance"], "id" | "question">;
+type Guidance = Pick<components["schemas"]["Guidance"], "id" | "question" | "createdAt">;
+
+const guidanceTime = new Intl.DateTimeFormat("zh-CN", {
+  timeZone: "Asia/Shanghai", dateStyle: "medium", timeStyle: "short",
+});
 
 const labels: Record<Action, string> = {
   assign: "交办任务",
@@ -27,6 +31,22 @@ const labels: Record<Action, string> = {
   adjust_due_date: "调整截止日期",
   follow_up: "继续跟进",
 };
+
+function decisionOptions(items: Array<{ id: string; label: string; context: string }>) {
+  const labelCounts = new Map<string, number>();
+  const prefixCounts = new Map<string, number>();
+  for (const { id, label } of items) {
+    const prefix = id.slice(0, 8);
+    labelCounts.set(label, (labelCounts.get(label) ?? 0) + 1);
+    prefixCounts.set(prefix, (prefixCounts.get(prefix) ?? 0) + 1);
+  }
+  return items.map(({ id, label, context }) => {
+    if (labelCounts.get(label) === 1) return { value: id, label };
+    const prefix = id.slice(0, 8);
+    const identifier = prefixCounts.get(prefix) === 1 ? prefix : id;
+    return { value: id, label: `${label}（${context} · ${identifier}）` };
+  });
+}
 
 function taskActions(task?: Task): Action[] {
   const actions: Action[] = ["link", "follow_up"];
@@ -75,7 +95,7 @@ export function MeetingDecisionList({ decisions }: { decisions: Decision[] }) {
       </div>
       <div className="lt-row">
         <Text muted>原执行人</Text>
-        <StudentProfileCard personId={then.assignee.id} name={then.assignee.name} />
+        <StudentProfileCard personId={then.assignee.id} name={then.assignee.name} label={then.assignee.name} />
         <Text muted>当前执行人</Text>
         <StudentProfileCard personId={current.assignee.id} name={current.assignee.name} />
       </div>
@@ -221,6 +241,12 @@ function DecisionDialog({ detail, mode, close, saved }: {
 
   const task = tasks?.find(({ id }) => id === taskId);
   const actions = taskActions(task);
+  const taskOptions = decisionOptions((tasks ?? []).map(({ id, title, dueDate }) => ({
+    id, label: title, context: `截止 ${dueDate ?? "未设置"}`,
+  })));
+  const guidanceOptions = decisionOptions((guidance ?? []).map(({ id, question, createdAt }) => ({
+    id, label: question, context: guidanceTime.format(new Date(createdAt)),
+  })));
 
   useEffect(() => {
     const controller = new AbortController();
@@ -297,13 +323,14 @@ function DecisionDialog({ detail, mode, close, saved }: {
         <Form.Item label="已有任务" required>
           <Select label="已有任务" searchable value={taskId || null} disabled={saving || !tasks?.length}
             placeholder={tasks?.length === 0 ? "暂无该生当前执行的任务" : "选择任务"}
-            options={(tasks ?? []).map((item) => ({ value: item.id, label: item.title }))}
+            options={taskOptions}
             onValueChange={(id) => {
               setTaskId(id ?? "");
               setDueDate(tasks?.find((item) => item.id === id)?.dueDate ?? "");
               setAction("link");
             }} />
         </Form.Item>
+        {task && <Link href={`/tasks/${task.id}`} target="_blank" rel="noreferrer">查看任务详情</Link>}
         <Form.Item label="决定" required>
           <Select label="决定" value={action} disabled={saving || !task}
             options={actions.map((value) => ({ value, label: labels[value] }))}
@@ -320,7 +347,7 @@ function DecisionDialog({ detail, mode, close, saved }: {
       {guidanceError && <Alert tone="error" title={guidanceError} />}
       {Boolean(guidance?.length) && <Form.Item label="私人指导来源">
         <Select label="私人指导来源" searchable disabled={saving} value={guidanceId || "none"}
-          options={[{ value: "none", label: "不关联" }, ...(guidance ?? []).map((item) => ({ value: item.id, label: item.question }))]}
+          options={[{ value: "none", label: "不关联" }, ...guidanceOptions]}
           onValueChange={(id) => setGuidanceId(id === "none" ? "" : id ?? "")} />
       </Form.Item>}
     </>}

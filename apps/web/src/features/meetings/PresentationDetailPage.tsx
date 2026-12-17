@@ -435,7 +435,7 @@ export function PresentationDetailPage({ presentationId }: { presentationId: str
         {actionError && <Alert tone="error" title={actionError} />}
 
         {canViewWorkRecap(session, detail) && <WorkRecap
-          key={`${session?.real.accountId}:${session?.effective.accountId}:${detail.id}`}
+          key={`work-recap:${session?.real.accountId}:${session?.effective.accountId}:${detail.id}`}
           detail={detail}
           author={session?.effective.kind === "student" && session.effective.accountId === session.real.accountId}
           blocked={bodyDraft !== null || savingBody}
@@ -452,7 +452,7 @@ export function PresentationDetailPage({ presentationId }: { presentationId: str
         />}
 
         {canViewWorkRecap(session, detail) && <MeetingActions
-          key={`${session?.real.accountId}:${session?.effective.accountId}:${detail.id}`}
+          key={`meeting-actions:${session?.real.accountId}:${session?.effective.accountId}:${detail.id}`}
           detail={detail}
           advisor={session?.effective.kind === "advisor"}
           onSaved={() => setDecisionRevision((revision) => revision + 1)}
