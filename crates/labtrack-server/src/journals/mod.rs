@@ -1,5 +1,6 @@
 mod day;
 mod document;
+mod links;
 mod writes;
 
 use crate::{
@@ -27,6 +28,11 @@ pub fn routes(app: App) -> Router {
                 "/journals/{studentId}/{date}",
                 get(detail).put(writes::save),
             )
+            .route(
+                "/journals/{studentId}/{date}/tasks",
+                get(links::get).put(links::put),
+            )
+            .route("/tasks/{taskId}/journal-links", get(links::reverse))
             .route(
                 "/journals/{studentId}/{date}/requests",
                 post(writes::request),

@@ -1,5 +1,5 @@
 use super::{
-    Clock, JournalPath, JournalState, Role, Summary, Tx, actor, authorize, date, document,
+    Clock, JournalPath, JournalState, Role, Summary, Tx, actor, authorize, date, document, links,
     state_conflict,
 };
 use crate::{
@@ -64,6 +64,7 @@ struct Version {
     created_at: DateTime<Utc>,
     blocks: Value,
     request_id: Option<Uuid>,
+    task_ids: Vec<Uuid>,
 }
 
 #[derive(Serialize, sqlx::FromRow)]
@@ -103,6 +104,28 @@ async fn lock_entry(
     .bind(date)
     .fetch_optional(db)
     .await?)
+}
+
+async fn snapshot(
+    db: &mut PgConnection,
+    entry: &Entry,
+    number: i64,
+    created_at: DateTime<Utc>,
+    request_id: Option<Uuid>,
+) -> ApiResult<()> {
+    sqlx::query(
+        "INSERT INTO labtrack.journal_version (journal_id,number,created_at,blocks,request_id,task_ids)
+         VALUES ($1,$2,$3,$4,$5,ARRAY(SELECT task_id FROM labtrack.journal_task_link
+                                   WHERE journal_id=$1 ORDER BY task_id))",
+    )
+    .bind(entry.id)
+    .bind(number)
+    .bind(created_at)
+    .bind(&entry.blocks)
+    .bind(request_id)
+    .execute(db)
+    .await?;
+    Ok(())
 }
 
 impl Day {
@@ -183,15 +206,37 @@ impl Day {
         self.window().0
     }
 
+    pub fn check_editable(&self) -> ApiResult<()> {
+        match self.state() {
+            JournalState::Open | JournalState::Editing => Ok(()),
+            _ => Err(state_conflict()),
+        }
+    }
+
+    pub async fn recheck_editable(&mut self) -> ApiResult<()> {
+        self.clock = Clock::read(&mut self.tx, Some(self.date)).await?;
+        self.check_editable()
+    }
+
+    pub fn revision(&self) -> i64 {
+        self.entry.as_ref().map_or(0, |entry| entry.revision)
+    }
+
     pub fn check_revision(&self, supplied: i64) -> ApiResult<()> {
         if supplied < 0 {
             return Err(ApiError::invalid());
         }
-        let current = self.entry.as_ref().map_or(0, |entry| entry.revision);
-        if supplied != current {
+        if supplied != self.revision() {
             return Err(ApiError::stale());
         }
         Ok(())
+    }
+
+    pub async fn task_ids(&mut self) -> ApiResult<Vec<Uuid>> {
+        match &self.entry {
+            Some(entry) => links::current(&mut self.tx, entry.id).await,
+            None => Ok(Vec::new()),
+        }
     }
 
     pub async fn advance_revision(&mut self) -> ApiResult<()> {
@@ -235,15 +280,7 @@ impl Day {
         };
         if !entry.initial_finalized && self.date < self.clock.today {
             if entry.filled {
-                sqlx::query(
-                    "INSERT INTO labtrack.journal_version (journal_id,number,created_at,blocks)
-                     VALUES ($1,1,$2,$3)",
-                )
-                .bind(entry.id)
-                .bind(self.clock.day_end)
-                .bind(&entry.blocks)
-                .execute(&mut *self.tx)
-                .await?;
+                snapshot(&mut self.tx, entry, 1, self.clock.day_end, None).await?;
             }
             sqlx::query("UPDATE labtrack.journal SET initial_finalized=true WHERE id=$1")
                 .bind(entry.id)
@@ -281,17 +318,7 @@ impl Day {
             _ => None,
         };
         if let Some(number) = next_version {
-            sqlx::query(
-                "INSERT INTO labtrack.journal_version (journal_id,number,created_at,blocks,request_id)
-                 VALUES ($1,$2,$3,$4,$5)",
-            )
-            .bind(entry.id)
-            .bind(number)
-            .bind(ended_at)
-            .bind(&entry.blocks)
-            .bind(request.id)
-            .execute(&mut *self.tx)
-            .await?;
+            snapshot(&mut self.tx, entry, number, ended_at, Some(request.id)).await?;
         }
         sqlx::query("UPDATE labtrack.journal_request SET ended_at=$2,end_kind=$3 WHERE id=$1")
             .bind(request.id)
@@ -353,13 +380,25 @@ impl Day {
             .bind(entry.id)
             .fetch_all(&mut *self.tx)
             .await?;
-            let versions = sqlx::query_as(
-                "SELECT number,created_at,blocks,request_id FROM labtrack.journal_version
+            let mut versions: Vec<Version> = sqlx::query_as(
+                "SELECT number,created_at,blocks,request_id,task_ids FROM labtrack.journal_version
                  WHERE journal_id=$1 ORDER BY number",
             )
             .bind(entry.id)
             .fetch_all(&mut *self.tx)
             .await?;
+            let mut readable: Vec<Uuid> = versions
+                .iter()
+                .flat_map(|version| version.task_ids.iter().copied())
+                .collect();
+            readable.sort_unstable();
+            readable.dedup();
+            links::retain_readable(&mut self.tx, &self.principal, &mut readable).await?;
+            for version in &mut versions {
+                version
+                    .task_ids
+                    .retain(|id| readable.binary_search(id).is_ok());
+            }
             let comments = sqlx::query_as(
                 "SELECT c.id,c.author_id,p.name AS author_name,c.created_at,c.text,c.reply_to
                  FROM labtrack.journal_comment c JOIN labtrack.person p ON p.id=c.author_id

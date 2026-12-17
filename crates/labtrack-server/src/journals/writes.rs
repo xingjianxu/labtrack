@@ -27,9 +27,7 @@ pub(super) async fn save(
     Body(body): Body<Save>,
 ) -> ApiResult<Json<Detail>> {
     let mut day = Day::load(&app.pool, &headers, path, true, Some(Role::Student)).await?;
-    if !matches!(day.state(), JournalState::Open | JournalState::Editing) {
-        return Err(state_conflict());
-    }
+    day.check_editable()?;
     day.check_revision(body.revision)?;
     let text = document::body_text(&body.blocks, app.settings.base_url())?;
     if day.save(body.blocks, text).await? {

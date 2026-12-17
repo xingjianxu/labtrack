@@ -12,6 +12,7 @@ export type JournalRequest = JournalDetail["requests"][number];
 export type JournalTarget = { studentId: string; date: string };
 
 export const journalResource = "/api/journals/{studentId}/{date}";
+export const journalTasksResource = "/api/journals/{studentId}/{date}/tasks";
 
 export function activeJournalRequest(detail: JournalDetail) {
   if (detail.state !== "editing") return;
@@ -65,7 +66,7 @@ type QueryResult<T> = { data?: T; error?: string };
 
 function useJournalRead<T>(
   load: (signal: AbortSignal) => Promise<{ data?: T; error?: unknown }>,
-  refresh: number,
+  refresh: number | string,
   fallback: string,
 ): QueryResult<T> {
   const [result, setResult] = useState<QueryResult<T> & { source: typeof load }>();
@@ -104,6 +105,19 @@ export function useJournalDetail({ studentId, date }: JournalTarget, retry: numb
     params: { path: { studentId, date } }, signal,
   }), [studentId, date]);
   return useJournalRead(load, retry, "无法读取日志详情");
+}
+
+export function useJournalTaskLinks({ studentId, date }: JournalTarget, refresh: string) {
+  const load = useCallback(async (signal: AbortSignal) => {
+    const [links, tasks] = await Promise.all([
+      api.GET(journalTasksResource, { params: { path: { studentId, date } }, signal }),
+      api.GET("/api/tasks", { signal }),
+    ]);
+    if (!links.data) return { error: links.error };
+    if (!tasks.data) return { error: tasks.error };
+    return { data: { taskIds: links.data.taskIds, tasks: tasks.data } };
+  }, [studentId, date]);
+  return useJournalRead(load, refresh, "无法读取关联任务");
 }
 
 export function useJournalDay(date: string, refresh: number) {
