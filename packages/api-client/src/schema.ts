@@ -2777,6 +2777,7 @@ export interface paths {
          *     学生只能查阅本人。导师可查阅该周在组学生及指定学生的历史。纯管理员、秘书和其他学生无权查阅。
          *     启用周或入组周与在组期间相交即可填写。从启用后且全周在组的首周起计应报，整周到期后才标记缺报。
          *     上线前、未来周和在组期间之外的日期不生成草稿。既有提交保留供导师回顾。
+         *     缺报汇总打开所选周的待催报名单。只列当前仍在组、该周应报且未提交，并且目前分派给有效导师或暂无符合条件指定导师的学生。
          */
         get: operations["listWeeklyReports"];
         put?: never;
@@ -4335,7 +4336,7 @@ export interface components {
         BoardWeekPlan: {
             /** Format: date */
             weekStart: string;
-            /** @description 此周计划事项数，关联同一任务的事项合计为一项。 */
+            /** @description 此周计划事项总数，含已完成、已取消、暂缓或已延续的原事项。关联同一任务的事项合计为一项。 */
             plannedCount: number;
             /** @description 已从前周延续的事项数，关联同一任务时合计为一项。 */
             repeatedCount: number;
@@ -9345,7 +9346,7 @@ export interface operations {
                  */
                 todo?: components["schemas"]["BoardTodoFilter"];
                 /**
-                 * @description 只列有匹配提醒或安排事实的学生。all 匹配任何一项未结提醒或超期。
+                 * @description 只列有匹配提醒或安排事实的学生。all 匹配任何一项未结提醒或超期。no_arrangement 匹配既无开放计划也无开放任务的学生。
                  * @example overdue
                  */
                 attention?: components["schemas"]["BoardAttentionFilter"];
@@ -14965,6 +14966,11 @@ export interface operations {
             query?: {
                 weekStart?: components["schemas"]["WeekStart"];
                 studentId?: components["schemas"]["PersonId"];
+                /**
+                 * @description 为 true 时仅有效在组导师可查询自己的待催报名单。
+                 * @example true
+                 */
+                assignedMissing?: boolean;
             };
             header?: never;
             path?: never;

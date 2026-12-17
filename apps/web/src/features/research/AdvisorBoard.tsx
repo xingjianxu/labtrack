@@ -1,4 +1,4 @@
-import { useEffect, useState, type MouseEvent } from "react";
+import { useEffect, useRef, useState, type MouseEvent } from "react";
 import {
   Alert, Button, Checkbox, DataTable, DatePicker, Empty, Form, Icon, Input, Link, PageLayout,
   Select, Spinner, Tag, Text, Toolbar, type DataTableColumn,
@@ -19,7 +19,12 @@ import {
   type BoardQuery, type BoardTask, type BoardTodo, type FollowUpInput, type InboxAlert, type StudentRow,
 } from "./queries";
 
-export type BoardSearch = BoardQuery & { studentId?: string; position?: string; alertId?: string };
+export type BoardSearch = BoardQuery & {
+  studentId?: string;
+  position?: string;
+  positionIndex?: number;
+  alertId?: string;
+};
 
 const pageSizes = [10, 20, 50, 100];
 const wide: DataTableColumn<StudentRow>["responsive"] = ["lg", "xl", "xxl"];
@@ -139,20 +144,23 @@ const actionLabels: Record<AlertAction, string> = {
   resolve: "解决",
 };
 
-function FollowUpDialog({ value, action, close, changed }: {
+function FollowUpDialog({ value, action, close, changed, conflict }: {
   value: InboxAlert; action: AlertAction; close: () => void; changed: () => void;
+  conflict: (version: number) => void;
 }) {
+  const [version] = useState(value.version);
   const [reviewOn, setReviewOn] = useState("");
   const [note, setNote] = useState("");
 
   async function save() {
     const response = await followUpAlert(value.id, {
-      version: value.version, action, ...(reviewOn && { reviewOn }), ...(note.trim() && { note }),
+      version, action, ...(reviewOn && { reviewOn }), ...(note.trim() && { note }),
     });
-    if (!response.data) {
-      if (response.response.status === 409) changed();
-      throw new Error(errorMessage(response.error, "无法保存提醒跟进"));
+    if (response.response.status === 409) {
+      conflict(version);
+      return;
     }
+    if (!response.data) throw new Error(errorMessage(response.error, "无法保存提醒跟进"));
     changed();
   }
 
@@ -173,6 +181,16 @@ function AlertItem({ value, changed }: { value: InboxAlert; changed: () => void 
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [action, setAction] = useState<AlertAction>();
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const [conflictedVersion, setConflictedVersion] = useState<number>();
+
+  function handleConflict(version: number) {
+    setAction(undefined);
+    setConflictedVersion(version);
+    setHistoryOpen(true);
+    setError("提醒已更新，请查看最新跟进记录后重新操作");
+    changed();
+  }
 
   async function markRead() {
     setBusy(true);
@@ -201,9 +219,11 @@ function AlertItem({ value, changed }: { value: InboxAlert; changed: () => void 
       {!value.readAt && <Button size="sm" variant="outline" loading={busy} disabled={busy}
         onClick={() => void markRead()}>标为已读</Button>}
       {(["snooze", "review", "resolve"] as const).map((choice) => <Button key={choice}
-        size="sm" variant="ghost" onClick={() => setAction(choice)}>{actionLabels[choice]}</Button>)}
+        size="sm" variant="ghost" disabled={conflictedVersion === value.version}
+        onClick={() => { setError(""); setAction(choice); }}>{actionLabels[choice]}</Button>)}
     </div>}
-    {value.history.length > 0 && <details>
+    {value.history.length > 0 && <details open={historyOpen}
+      onToggle={(event) => setHistoryOpen(event.currentTarget.open)}>
       <summary>跟进记录</summary>
       <ul className="lt-stack lt-stack--sm">
         {value.history.map((entry) => <li key={entry.version} className="lt-stack lt-stack--sm">
@@ -216,7 +236,8 @@ function AlertItem({ value, changed }: { value: InboxAlert; changed: () => void 
         </li>)}
       </ul>
     </details>}
-    {action && <FollowUpDialog value={value} action={action} close={() => setAction(undefined)} changed={changed} />}
+    {action && <FollowUpDialog value={value} action={action} close={() => setAction(undefined)}
+      changed={changed} conflict={handleConflict} />}
   </article>;
 }
 
@@ -362,10 +383,10 @@ export function AdvisorBoard({ search, changeSearch }: {
   const [searchText, setSearchText] = useState(search.name ?? "");
   const { snapshot, ensureLoaded } = useStudentDirectory();
   const [revision, setRevision] = useState(0);
-  const [openNextPage, setOpenNextPage] = useState<number>();
+  const moveFocus = useRef(false);
   const changed = () => setRevision((value) => value + 1);
   const { data, error } = useResearchBoard(search, revision);
-  const { advisorId, directionId, year, mine, studentId, position, todo, attention, alertId } = search;
+  const { advisorId, directionId, year, mine, studentId, position, positionIndex, todo, attention, alertId } = search;
   const offset = search.offset ?? 0;
   const limit = search.limit ?? 20;
   const page = Math.floor(offset / limit) + 1;
@@ -382,44 +403,76 @@ export function AdvisorBoard({ search, changeSearch }: {
   useEffect(() => {
     if (name === search.name) return;
     const timer = window.setTimeout(() => {
-      changeSearch({ ...search, name, offset: undefined, studentId: undefined, position: undefined }, true);
+      changeSearch({
+        ...search, name, offset: undefined, studentId: undefined, position: undefined, positionIndex: undefined,
+      }, true);
     }, 150);
     return () => window.clearTimeout(timer);
   }, [name, search, changeSearch]);
 
   useEffect(() => {
-    const target = position ?? studentId;
-    if (data && target) document.getElementById(rowId(target))?.scrollIntoView({ block: "nearest" });
-  }, [data, position, studentId]);
+    if (!data) return;
+    const expandedIndex = data.rows.findIndex((row) => row.studentId === studentId);
+    const positionOnPage = data.rows.findIndex((row) => row.studentId === position);
+    const currentIndex = expandedIndex < 0 ? positionOnPage : expandedIndex;
+    const targetIndex = positionOnPage < 0 ? expandedIndex : positionOnPage;
 
-  useEffect(() => {
-    if (data && offset > 0 && offset >= data.total) {
-      const lastOffset = Math.max(0, Math.ceil(data.total / limit) - 1) * limit;
-      changeSearch({ ...search, offset: lastOffset || undefined, studentId: undefined, position: undefined }, true);
+    if (targetIndex >= 0 && (!studentId || expandedIndex >= 0)) {
+      const target = document.getElementById(rowId(data.rows[targetIndex].studentId));
+      target?.scrollIntoView({ block: "nearest" });
+      if (moveFocus.current && target) {
+        target.focus({ preventScroll: true });
+        moveFocus.current = false;
+      }
+      if (positionIndex !== offset + currentIndex || (position && positionOnPage < 0)) {
+        changeSearch({
+          ...search, position: positionOnPage >= 0 ? position : undefined, positionIndex: offset + currentIndex,
+        }, true);
+      }
+      return;
     }
-  }, [data, offset, limit, search, changeSearch]);
 
-  useEffect(() => {
-    if (!data || openNextPage !== offset) return;
-    setOpenNextPage(undefined);
-    const next = data.rows[0]?.studentId;
-    if (next) changeSearch({ ...search, studentId: next, position: next }, true);
-  }, [data, offset, openNextPage, search, changeSearch]);
+    if (!studentId && !position && positionIndex === undefined) {
+      if (offset > 0 && offset >= data.total) {
+        const lastOffset = Math.max(0, Math.ceil(data.total / limit) - 1) * limit;
+        changeSearch({ ...search, offset: lastOffset || undefined }, true);
+      }
+      return;
+    }
+
+    if (data.total === 0) {
+      moveFocus.current = false;
+      changeSearch({
+        ...search, offset: undefined, studentId: undefined, position: undefined, positionIndex: undefined,
+      }, true);
+      return;
+    }
+
+    const nextIndex = Math.min(positionIndex ?? offset, data.total - 1);
+    const next = data.rows[nextIndex - offset]?.studentId;
+    const nextOffset = next ? offset : Math.floor(nextIndex / limit) * limit;
+    moveFocus.current = true;
+    changeSearch({
+      ...search, offset: nextOffset || undefined, studentId: next, position: next, positionIndex: nextIndex,
+    }, true);
+  }, [data, studentId, position, positionIndex, offset, limit, search, changeSearch]);
 
   function filter(patch: BoardQuery) {
-    setOpenNextPage(undefined);
-    changeSearch({ ...search, name, ...patch, offset: undefined, studentId: undefined, position: undefined, alertId: undefined });
+    moveFocus.current = false;
+    changeSearch({
+      ...search, name, ...patch, offset: undefined, studentId: undefined, position: undefined,
+      positionIndex: undefined, alertId: undefined,
+    });
   }
 
   function nextStudent(index: number) {
-    if (!data) return;
+    if (!data || offset + index + 1 >= data.total) return;
     const next = data.rows[index + 1]?.studentId;
-    if (next) {
-      changeSearch({ ...search, studentId: next, position: next });
-    } else if (offset + limit < data.total) {
-      setOpenNextPage(offset + limit);
-      changeSearch({ ...search, offset: offset + limit, studentId: undefined, position: undefined });
-    }
+    moveFocus.current = true;
+    changeSearch({
+      ...search, offset: next ? search.offset : offset + limit, studentId: next, position: next,
+      positionIndex: offset + index + 1,
+    });
   }
 
   function saveReturnPosition(event: MouseEvent<HTMLDivElement>) {
@@ -428,7 +481,9 @@ export function AdvisorBoard({ search, changeSearch }: {
     const student = event.target.closest<HTMLElement>("[data-board-student]")?.dataset.boardStudent;
     if (student && position !== student) {
       const url = new URL(window.location.href);
+      const index = data?.rows.findIndex((row) => row.studentId === (studentId ?? student)) ?? -1;
       url.searchParams.set("position", student);
+      if (index >= 0) url.searchParams.set("positionIndex", String(offset + index));
       navigate(url.pathname + url.search + url.hash, { replace: true });
     }
   }
@@ -454,7 +509,7 @@ export function AdvisorBoard({ search, changeSearch }: {
           columns={columns}
           loading={{ spinning: !data && !error, tip: "加载科研工作台", delay: 150 }}
           empty={data ? <Empty title={filtered ? "没有符合筛选条件的学生" : "暂无在读学生"} /> : ""}
-          onRow={(row) => ({ id: rowId(row.studentId), "data-board-student": row.studentId })}
+          onRow={(row) => ({ id: rowId(row.studentId), tabIndex: -1, "data-board-student": row.studentId })}
           pagination={data && data.total > 0 ? {
             total: data.total,
             current: page,
@@ -467,7 +522,11 @@ export function AdvisorBoard({ search, changeSearch }: {
                 filter({ limit: nextLimit });
                 return;
               }
-              changeSearch({ ...search, offset: (nextPage - 1) * limit || undefined, studentId: undefined, position: undefined });
+              moveFocus.current = false;
+              changeSearch({
+                ...search, offset: (nextPage - 1) * limit || undefined, studentId: undefined,
+                position: undefined, positionIndex: undefined,
+              });
             },
           } : false}
           expandable={{
@@ -476,7 +535,13 @@ export function AdvisorBoard({ search, changeSearch }: {
               <StudentDetails row={row} revision={revision} changed={changed}
                 next={data && offset + index + 1 < data.total ? () => nextStudent(index) : undefined} />
             ) : null,
-            onExpand: (expanded, row) => changeSearch({ ...search, studentId: expanded ? row.studentId : undefined, position: undefined }),
+            onExpand: (expanded, row) => {
+              const index = data?.rows.findIndex((item) => item.studentId === row.studentId) ?? -1;
+              changeSearch({
+                ...search, studentId: expanded ? row.studentId : undefined, position: undefined,
+                positionIndex: expanded && index >= 0 ? offset + index : undefined,
+              });
+            },
             expandIcon: ({ expanded, record, onExpand }) => (
               <Button
                 type="button" variant="ghost" size="sm"
@@ -515,7 +580,11 @@ export function AdvisorBoard({ search, changeSearch }: {
                 </>
               )}
               end={filtered && (
-                <Button type="button" variant="ghost" onClick={() => { setSearchText(""); changeSearch({ limit: search.limit }); }}>
+                <Button type="button" variant="ghost" onClick={() => {
+                  moveFocus.current = false;
+                  setSearchText("");
+                  changeSearch({ limit: search.limit });
+                }}>
                   重置
                 </Button>
               )}

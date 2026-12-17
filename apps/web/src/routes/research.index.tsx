@@ -33,6 +33,7 @@ export const Route = createFileRoute("/research/")({
       alertId: uuid(search.alertId),
       studentId: uuid(search.studentId),
       position: uuid(search.position),
+      positionIndex: integer(search.positionIndex, 0, Number.MAX_SAFE_INTEGER),
     };
   },
   component: ResearchRoute,

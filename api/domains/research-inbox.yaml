@@ -160,7 +160,7 @@ schemas:
     required: [weekStart, plannedCount, repeatedCount]
     properties:
       weekStart: {type: string, format: date}
-      plannedCount: {type: integer, minimum: 0, description: 此周计划事项数，关联同一任务的事项合计为一项。}
+      plannedCount: {type: integer, minimum: 0, description: 此周计划事项总数，含已完成、已取消、暂缓或已延续的原事项。关联同一任务的事项合计为一项。}
       repeatedCount: {type: integer, minimum: 0, description: 已从前周延续的事项数，关联同一任务时合计为一项。}
   AlertFollowUpAction:
     type: string

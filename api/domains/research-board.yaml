@@ -41,7 +41,7 @@ board:
       - in: query
         name: attention
         schema: {$ref: './research-inbox.yaml#/schemas/BoardAttentionFilter'}
-        description: 只列有匹配提醒或安排事实的学生。all 匹配任何一项未结提醒或超期。
+        description: 只列有匹配提醒或安排事实的学生。all 匹配任何一项未结提醒或超期。no_arrangement 匹配既无开放计划也无开放任务的学生。
         example: overdue
     responses:
       '200':

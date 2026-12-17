@@ -176,9 +176,13 @@ pub(super) async fn list(
                 ORDER BY r.student_id, r.week_start DESC
             ), plans AS (
                 SELECT w.student_id, count(DISTINCT COALESCE(w.task_id, w.id)) AS planned,
-                       count(DISTINCT COALESCE(w.task_id, w.id)) FILTER (WHERE w.carry_count > 0) AS repeated
+                       count(DISTINCT COALESCE(w.task_id, w.id)) FILTER (WHERE w.carry_count > 0) AS repeated,
+                       bool_or(w.result IS DISTINCT FROM 'completed' AND w.result IS DISTINCT FROM 'cancelled'
+                               AND NOT w.deferred AND NOT EXISTS (
+                                   SELECT FROM labtrack.weekly_item next WHERE next.previous_id = w.id
+                               )) AS has_open
                 FROM labtrack.weekly_item w JOIN students s ON s.id = w.student_id CROSS JOIN calendar c
-                WHERE w.week_start = c.week AND w.result IS DISTINCT FROM 'cancelled' AND NOT w.deferred
+                WHERE w.week_start = c.week
                 GROUP BY w.student_id
             ), visible_alerts AS (
                 SELECT a.* FROM labtrack.research_inbox_alert a
@@ -251,7 +255,7 @@ pub(super) async fn list(
                   AND ($12::text IS NULL
                        OR ($12 = 'all' AND (t.has_attention OR a.amount > 0))
                        OR ($12 = 'repeated_plan' AND p.repeated > 0)
-                       OR ($12 = 'no_arrangement' AND COALESCE(p.planned, 0) = 0 AND NOT COALESCE(tc.has_active, false))
+                       OR ($12 = 'no_arrangement' AND NOT COALESCE(p.has_open, false) AND NOT COALESCE(tc.has_active, false))
                        OR ($12 = ANY(a.reasons))
                        OR ($12 IN ('overdue', 'missing_report') AND $12 = ANY(t.kinds)))
             ), page AS (

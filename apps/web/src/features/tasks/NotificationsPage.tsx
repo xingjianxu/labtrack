@@ -7,6 +7,7 @@ import { navigate, useRoute } from "../../lib/navigation";
 import { journalDateTime, journalHref } from "../journals/queries";
 import { StudentProfileCard } from "../people/StudentDirectory";
 import { reportHref } from "../reports/queries";
+import { reportListHref } from "../reports/ReportsPage";
 
 type Inbox = components["schemas"]["NotificationInbox"];
 type Notice = components["schemas"]["NotificationView"];
@@ -33,7 +34,7 @@ function sourceHref(source: Source) {
     case "guidance": return `/guidance?id=${source.id}`;
     case "weekly_report":
     case "weekly_report_reminder": return reportHref(source.personId, source.date);
-    case "weekly_report_missing": return `/reports?weekStart=${source.date}`;
+    case "weekly_report_missing": return reportListHref(source.date, "missing");
     case "research_alert": return `/research?alertId=${source.id}`;
   }
 }
@@ -44,6 +45,7 @@ export function NotificationsPage() {
   const [inbox, setInbox] = useState<Inbox>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState<string>();
+  const [sourceAttempt, setSourceAttempt] = useState(0);
   const { search } = useRoute();
   const sourceNotice = new URLSearchParams(search).get("source");
   const accountId = session?.effective.accountId;
@@ -77,7 +79,7 @@ export function NotificationsPage() {
       if (!controller.signal.aborted) setError("无法打开通知来源");
     });
     return () => controller.abort();
-  }, [sourceNotice, accountId]);
+  }, [sourceNotice, accountId, sourceAttempt]);
 
   async function markRead(notice?: Notice) {
     if (busy) return;
@@ -135,7 +137,8 @@ export function NotificationsPage() {
               <div className="lt-row">
                 {source && <Button variant="ghost" size="sm" onClick={() => {
                   setError("");
-                  navigate(`/notifications?source=${notice.id}`);
+                  if (sourceNotice === notice.id) setSourceAttempt((attempt) => attempt + 1);
+                  else navigate(`/notifications?source=${notice.id}`);
                 }}>{sourceLabels[source.kind]}</Button>}
                 {!notice.readAt && (
                   <Button variant="outline" size="sm" loading={busy === notice.id} disabled={Boolean(busy)}
