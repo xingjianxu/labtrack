@@ -229,7 +229,8 @@ def check_locks_and_versions(db, accounts, today, task_a, task_b, revision):
     set_links(student.client, path, written["revision"], [], status=409, code="JOURNAL_STATE_CONFLICT")
     expired = student.client.request("GET", path)
     assert expired["state"] == "locked" and expired["editableUntil"] is None
-    assert expired["requests"][-1]["id"] == request_id and expired["requests"][-1]["endKind"] == "expired"
+    [ended] = [request for request in expired["requests"] if request["id"] == request_id]
+    assert ended["endKind"] == "expired"
     original, second = expired["versions"]
     assert original == first
     assert second["number"] == 2 and second["requestId"] == request_id

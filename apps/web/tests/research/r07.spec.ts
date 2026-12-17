@@ -175,3 +175,54 @@ test("补写到期仅能查看关联，重访旧链接时执行当前身份的�
   await expect(admin.getByText(data.comment, { exact: true })).toHaveCount(0);
   expect((await admin.request.get(`${entry}/tasks`)).status()).toBe(403);
 });
+
+test("刷新后提交旧的关联选择时保留另一会话的改动", async ({ researchPage }) => {
+  test.setTimeout(45_000);
+  const data = researchData<JournalFixture>();
+  const day = researchUrl(journalPath(data.studentId, data.today));
+  const entry = journalApi(data.studentId, data.today);
+  const links = `${entry}/tasks`;
+  const first = await researchPage("student");
+  const initial = await first.request.get(entry);
+  expect(initial.status()).toBe(200);
+  const seeded = await first.request.put(links, {
+    headers: { Origin: new URL(entry).origin },
+    data: { revision: (await initial.json()).revision, taskIds: [data.taskA.id] },
+  });
+  expect(seeded.status()).toBe(200);
+  await first.goto(day);
+  const staleDialog = await openTaskPicker(first);
+  await selectTask(first, staleDialog, data.taskB);
+
+  const second = await researchPage("admin");
+  await second.goto(researchUrl(`/people/${data.studentId}/account`));
+  await second.getByRole("button", { name: "切换至此身份", exact: true }).click();
+  await expect(second.getByRole("button", { name: "退出切换", exact: true })).toBeVisible();
+  await second.goto(day);
+  const currentDialog = await openTaskPicker(second);
+  await currentDialog.getByRole("button", { name: `移除 ${data.taskA.title}`, exact: true }).click();
+  await selectTask(second, currentDialog, data.taskB);
+  const written = waitForPut(second, links);
+  await currentDialog.getByRole("button", { name: "保存关联", exact: true }).click();
+  const response = await written;
+  expect(response.status()).toBe(200);
+  const { revision } = await response.json() as { revision: number };
+
+  const refreshed = first.waitForResponse((received) => received.url() === entry && received.request().method() === "GET");
+  // Refresh through the page's focus handler while leaving its dialog and draft open.
+  await first.evaluate(() => window.dispatchEvent(new Event("focus")));
+  expect(await (await refreshed).json()).toMatchObject({ revision });
+  await expect(first.locator(`a[href="/tasks/${data.taskA.id}"]`)).toHaveCount(0);
+  await expect(first.locator(`a[href="/tasks/${data.taskB.id}"]`)).toHaveCount(1);
+  for (const { title } of [data.taskA, data.taskB]) {
+    await expect(staleDialog.getByRole("button", { name: `移除 ${title}`, exact: true })).toBeVisible();
+  }
+
+  await staleDialog.getByRole("button", { name: "保存关联", exact: true }).click();
+  await expect.soft(staleDialog.getByRole("alert")).toContainText("日志已在其他会话更新");
+  await expectSavedLinks(first, links, [data.taskB]);
+  await staleDialog.getByRole("button", { name: "取消", exact: true }).click();
+  const reopened = await openTaskPicker(first);
+  await expect(reopened.getByRole("button", { name: `移除 ${data.taskA.title}`, exact: true })).toHaveCount(0);
+  await expect(reopened.getByRole("button", { name: `移除 ${data.taskB.title}`, exact: true })).toBeVisible();
+});
