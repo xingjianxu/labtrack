@@ -39,7 +39,8 @@ test("学生和导师从原入口操作任务与日志，旧指导链接进入�
     await expectNoRetiredEntry(page);
 
     await page.goto(journal);
-    await expect(page.getByText(data.journalText, { exact: true })).toBeVisible();
+    await expect(page.getByRole("textbox", { name: "实验日志正文", exact: true })
+      .getByText(data.journalText, { exact: true })).toBeVisible();
     await expect(page.getByRole("button", { name: "查看留言", exact: true })).toBeVisible();
     await expectNoRetiredEntry(page);
   }

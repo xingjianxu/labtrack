@@ -1,10 +1,12 @@
 """Verify retirement of private guidance and task discussion on a leased instance."""
 
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, timedelta
 import json
 import os
 from pathlib import Path
 import runpy
+from time import monotonic, sleep
 from uuid import UUID, uuid4
 
 from host_db import query
@@ -28,6 +30,8 @@ GUIDANCE_DECISION = "R09 下线前的指导处理决定"
 GUIDANCE_RESULT = "R09 下线前的指导处理结论"
 DISCUSSION_TEXT = "R09 下线前的已发布普通讨论"
 FILE_NAME = "r09-preserved-task.pdf"
+AUTH_LOCK = 21484866324747336
+WRITER_READY = 3120045
 
 # The runner loads the suite before starting either version of the server.
 file_policies = json.loads(os.environ.get("LABTRACK_FILE_POLICIES", "{}"))
@@ -131,6 +135,82 @@ def assert_retired_storage(db):
     """) == "0"
 
 
+def late_legacy_write(db, member_id, week, guidance_id):
+    """Hold an old writer open until the real startup migration requests a conflicting lock."""
+    report_id, notice_id = uuid4(), uuid4()
+
+    def write():
+        return query(db, f"""
+            BEGIN;
+            SELECT pg_advisory_xact_lock_shared({AUTH_LOCK});
+            LOCK TABLE labtrack.guidance IN ACCESS SHARE MODE;
+            INSERT INTO labtrack.weekly_report (id, student_id, week_start, version, submitted)
+            VALUES ('{report_id}', '{member_id}', DATE '{week}' - 7, 2, true);
+            INSERT INTO labtrack.weekly_report_revision (report_id, version, is_revision, request, snapshot)
+            SELECT '{report_id}', 2, false, revision.request, revision.snapshot
+            FROM labtrack.weekly_report_revision revision JOIN labtrack.weekly_report report
+              ON report.id = revision.report_id
+            WHERE report.student_id = '{member_id}' AND report.week_start = '{week}'
+            ORDER BY revision.version DESC LIMIT 1;
+            INSERT INTO labtrack.notification (id, event_id, recipient_account_id, source_kind, source_id, message, created_at)
+            SELECT '{notice_id}', '{notice_id}', recipient_account_id, source_kind, source_id, message, created_at
+            FROM labtrack.notification
+            WHERE source_kind = 'guidance' AND source_id = '{guidance_id}'
+            ORDER BY id LIMIT 1;
+            SELECT pg_advisory_xact_lock({WRITER_READY});
+            DO $wait$
+            DECLARE
+                on_auth_lock boolean;
+                deadline timestamptz := clock_timestamp() + interval '20 seconds';
+            BEGIN
+                LOOP
+                    SELECT pending.locktype = 'advisory' AND pending.mode = 'ExclusiveLock'
+                           AND pending.classid = {AUTH_LOCK >> 32} AND pending.objid = {AUTH_LOCK & 0xFFFFFFFF}
+                           AND pending.objsubid = 1
+                    INTO on_auth_lock
+                    FROM pg_locks pending
+                    WHERE NOT pending.granted AND pending.pid <> pg_backend_pid()
+                      AND pg_backend_pid() = ANY(pg_blocking_pids(pending.pid))
+                    LIMIT 1;
+                    EXIT WHEN FOUND OR clock_timestamp() >= deadline;
+                    PERFORM pg_sleep(0.05);
+                END LOOP;
+                PERFORM set_config('labtrack.r09_migration_wait', COALESCE(on_auth_lock::text, 'timeout'), true);
+            END;
+            $wait$;
+            SELECT current_setting('labtrack.r09_migration_wait');
+            COMMIT;
+        """).splitlines()[-1]
+
+    pool = ThreadPoolExecutor(max_workers=1)
+    writer = pool.submit(write)
+    pool.shutdown(wait=False)
+    deadline = monotonic() + 10
+    while query(db, f"""
+        SELECT EXISTS (
+            SELECT FROM pg_locks
+            WHERE locktype = 'advisory' AND granted AND objsubid = 1 AND classid = 0 AND objid = {WRITER_READY}
+              AND database = (SELECT oid FROM pg_database WHERE datname = current_database())
+        )
+    """) != "t":
+        if writer.done():
+            raise AssertionError(f"legacy writer left before the migration could start: {writer.result()}")
+        assert monotonic() < deadline, "legacy writer did not reach the migration barrier"
+        sleep(0.05)
+
+    def verify():
+        assert writer.result(timeout=5) == "true", "migration ran its cleanup before blocking the old writer"
+        copied = json.loads(query(db, f"""
+            SELECT snapshot FROM labtrack.weekly_report_revision WHERE report_id = '{report_id}' AND version = 2
+        """))
+        assert copied["content"]["summary"] == REVISED_SUMMARY
+        assert "requests" not in copied["aggregate"]
+        assert query(db, f"SELECT count(*) FROM labtrack.notification WHERE id = '{notice_id}'") == "0"
+        print("Migration waited for the legacy writer and scrubbed its committed snapshot and notice", flush=True)
+
+    return verify
+
+
 def prepare_previous(db, _origin, accounts):
     member = accounts.other
     student, advisor = member.client, accounts.advisor.client
@@ -228,8 +308,10 @@ def prepare_previous(db, _origin, accounts):
     retained_paths = [task_path, task_path + "/materials", task_path + "/journal-links",
                       journal_path, journal_path + "/tasks", f"presentations/{presentation}"]
     retained = {path: student.request("GET", path) for path in retained_paths}
+    verify_late_write = late_legacy_write(db, member_id, week, guidance_id)
 
     def verify():
+        verify_late_write()
         assert_retired_storage(db)
         assert stored_revisions() == snapshots
         for path, saved in retained.items():
