@@ -135,7 +135,7 @@ function LoadedJournalDocument({
         params: journalWriteParams(target),
         body: { revision: current.revision },
       },
-    ), finishRequestId);
+    ), { finishRequestId });
     setActionError(error);
     if (!error) setPanel(undefined);
   }
@@ -218,9 +218,9 @@ function LoadedJournalDocument({
       )}
       {dirty && !writable && <p className="journal-sheet-feedback journal-muted">未保存正文可复制。日志已锁定。</p>}
       <JournalTaskLinks target={target} revision={detail.revision} reload={reload} writable={writable} busy={actionBusy}
-        save={(taskIds) => editing.perform("无法保存关联任务", ({ revision }) => api.PUT(journalTasksResource, {
+        save={(taskIds, basedOnRevision) => editing.perform("无法保存关联任务", ({ revision }) => api.PUT(journalTasksResource, {
           params: journalWriteParams(target), body: { revision, taskIds },
-        }))} />
+        }), { basedOnRevision })} />
       <div inert={actionBusy} aria-busy={actionBusy}>
         <JournalEntry
           blocks={(dirty?.blocks ?? detail.blocks) as BlockEditorInput[]}

@@ -11,13 +11,13 @@ type JournalTaskLinksProps = {
   reload: number;
   writable: boolean;
   busy: boolean;
-  save: (taskIds: string[]) => Promise<string | undefined>;
+  save: (taskIds: string[], basedOnRevision: number) => Promise<string | undefined>;
 };
 
 export function JournalTaskLinks({ target, revision, reload, writable, busy, save }: JournalTaskLinksProps) {
   const [retry, setRetry] = useState(0);
-  const { data, error } = useJournalTaskLinks(target, `${revision}:${reload}:${retry}`);
-  const [selection, setSelection] = useState<string[]>();
+  const { data, error, current } = useJournalTaskLinks(target, `${revision}:${reload}:${retry}`);
+  const [selection, setSelection] = useState<{ taskIds: string[]; revision: number }>();
   const [saveError, setSaveError] = useState<string>();
   const [saved, setSaved] = useState<{ before: typeof data; taskIds: string[] }>();
   const taskIds = saved && saved.before === data ? saved.taskIds : data?.taskIds ?? [];
@@ -31,9 +31,9 @@ export function JournalTaskLinks({ target, revision, reload, writable, busy, sav
     return () => window.removeEventListener("focus", refresh);
   }, []);
 
-  async function submit(taskIds: string[]) {
+  async function submit({ taskIds, revision }: NonNullable<typeof selection>) {
     setSaveError(undefined);
-    const failure = await save(taskIds);
+    const failure = await save(taskIds, revision);
     if (failure) {
       setSaveError(failure);
     } else {
@@ -55,10 +55,13 @@ export function JournalTaskLinks({ target, revision, reload, writable, busy, sav
       {!error && links.map((task) => (
         <TaskLink key={task.id} to="/tasks/$taskId" params={{ taskId: task.id }}>{task.title}</TaskLink>
       ))}
-      {writable && <Button size="sm" variant="outline" disabled={!data || Boolean(error) || busy}
+      {writable && <Button size="sm" variant="outline" disabled={!current || !data || Boolean(error) || busy}
         onClick={() => {
           setSaveError(undefined);
-          setSelection(candidates.filter((task) => taskIds.includes(task.id)).map((task) => task.id));
+          setSelection({
+            revision,
+            taskIds: candidates.filter((task) => taskIds.includes(task.id)).map((task) => task.id),
+          });
         }}>关联任务</Button>}
       {selection && (
         <Dialog open title="关联任务" onOpenChange={(open) => { if (!open && !busy) setSelection(undefined); }}
@@ -71,7 +74,7 @@ export function JournalTaskLinks({ target, revision, reload, writable, busy, sav
           {(saveError || error) && <Alert tone="error" title={saveError || error} />}
           <Select mode="multiple" label="选择任务" placeholder="选择任务" clearable disabled={!writable || busy}
             options={candidates.map((task) => ({ value: task.id, label: task.title }))}
-            value={selection} onValueChange={setSelection} />
+            value={selection.taskIds} onValueChange={(taskIds) => setSelection({ ...selection, taskIds })} />
         </Dialog>
       )}
     </section>

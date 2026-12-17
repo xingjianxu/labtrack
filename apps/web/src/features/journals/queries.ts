@@ -68,8 +68,8 @@ function useJournalRead<T>(
   load: (signal: AbortSignal) => Promise<{ data?: T; error?: unknown }>,
   refresh: number | string,
   fallback: string,
-): QueryResult<T> {
-  const [result, setResult] = useState<QueryResult<T> & { source: typeof load }>();
+): QueryResult<T> & { current?: boolean } {
+  const [result, setResult] = useState<QueryResult<T> & { source: typeof load; refresh?: typeof refresh }>();
   useEffect(() => {
     const controller = new AbortController();
     setResult((previous) => previous?.source === load
@@ -79,6 +79,7 @@ function useJournalRead<T>(
       if (controller.signal.aborted) return;
       setResult((previous) => ({
         source: load,
+        refresh,
         data: next.data ?? (previous?.source === load ? previous.data : undefined),
         error: next.error,
       }));
@@ -89,7 +90,7 @@ function useJournalRead<T>(
     }).catch(() => apply({ error: fallback }));
     return () => controller.abort();
   }, [load, refresh, fallback]);
-  return result?.source === load ? result : {};
+  return result?.source === load ? { ...result, current: result.refresh === refresh } : {};
 }
 
 export function useJournalList(query: JournalListQuery, refresh: number) {

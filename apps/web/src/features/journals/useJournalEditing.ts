@@ -9,6 +9,7 @@ type Draft = { blocks: BlockEditorBlock[]; revision: number };
 type SaveFailure = { message: string; retry: boolean; conflict: boolean };
 type WriteResult = { data?: JournalDetail | Pick<JournalDetail, "revision">; error?: unknown; response: Response };
 type WriteAction = (detail: JournalDetail) => Promise<WriteResult>;
+type WriteOptions = { finishRequestId?: string; basedOnRevision?: number };
 
 const saveDelay = 3000;
 const discardPendingMessage = "请先确认放弃未保存内容，或取消后再退出。";
@@ -17,6 +18,7 @@ export function useJournalEditing(initial: JournalDetail, onChanged: () => void,
   const { registerExitGuard } = useSession();
   const [detail, setDetail] = useState(initial);
   const latest = useRef(initial);
+  const serverRevision = useRef(initial.revision);
   const draft = useRef<Draft | null>(null);
   const discardPending = useRef(discardOpen);
   const [dirty, setDirty] = useState<Draft | null>(null);
@@ -55,8 +57,9 @@ export function useJournalEditing(initial: JournalDetail, onChanged: () => void,
         setReadError(errorMessage(result.error, "无法刷新日志详情"));
         return false;
       }
-      if (!draft.current && latest.current.revision !== result.data.revision) {
-        setEditorGeneration((value) => value + 1);
+      if (latest.current.revision !== result.data.revision) {
+        serverRevision.current = result.data.revision;
+        if (!draft.current) setEditorGeneration((value) => value + 1);
       }
       setReadError("");
       apply(result.data);
@@ -199,7 +202,7 @@ export function useJournalEditing(initial: JournalDetail, onChanged: () => void,
     setFailure((value) => value?.conflict ? value : undefined);
   }
 
-  async function perform(fallback: string, action: WriteAction, finishRequestId?: string) {
+  async function perform(fallback: string, action: WriteAction, { finishRequestId, basedOnRevision }: WriteOptions = {}) {
     if (writing.current) return fallback;
     writing.current = true;
     setActionBusy(true);
@@ -213,6 +216,9 @@ export function useJournalEditing(initial: JournalDetail, onChanged: () => void,
       await saving.current;
       if (finishRequestId && activeJournalRequest(latest.current)?.id !== finishRequestId) {
         return "修改窗口已变化，请关闭后重新确认。";
+      }
+      if (basedOnRevision !== undefined && basedOnRevision < serverRevision.current) {
+        return "日志已在其他会话更新，请重新打开关联任务再试。";
       }
       read.current?.abort();
       const current = latest.current;
