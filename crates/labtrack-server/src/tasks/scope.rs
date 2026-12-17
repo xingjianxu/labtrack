@@ -396,7 +396,11 @@ async fn decide(
                 event_id: Uuid::new_v4(),
                 source_kind: "task_topic_request",
                 source_id: id,
-                message: "任务转入协作课题的申请已处理",
+                message: match input.decision {
+                    Decision::Approve => "任务转入协作课题的申请已批准",
+                    Decision::Reject => "任务转入协作课题的申请已拒绝",
+                    Decision::Cancel => "任务转入协作课题的申请已由导师取消",
+                },
                 occurred_at: decided_at,
                 broadcast_advisors: false,
                 directed_people: &[request.requested_by],

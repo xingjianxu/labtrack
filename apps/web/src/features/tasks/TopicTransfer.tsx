@@ -9,6 +9,7 @@ type Scope = components["schemas"]["ScopePreview"];
 type Request = components["schemas"]["TaskTopicRequest"];
 type Decision = components["schemas"]["TaskTopicRequestDecision"]["decision"];
 type TransferTask = Pick<Task, "id" | "title" | "topicId">;
+type DecisionRequest = Pick<Request, "id" | "topicTitle" | "tasks"> & { scope?: Scope; error?: string };
 
 const resultLabels = { approve: "任务已转入协作课题", reject: "已拒绝申请", cancel: "已取消申请" };
 
@@ -28,7 +29,7 @@ export function TopicTransfer({ tasks, advisor, initialTopicId, close, onChanged
   const toast = useToast();
   const topics = useTaskTopics(true);
   const [topicId, setTopicId] = useState(initialTopicId ?? null);
-  const [created, setCreated] = useState<{ id: string; topicTitle: string; scope?: Scope; error?: string }>();
+  const [created, setCreated] = useState<DecisionRequest>();
   const [error, setError] = useState("");
   const [saving, setSaving] = useState(false);
   const targets = (topics?.topics ?? []).filter((topic) => topic.state === "active" && topic.hasCollaborators
@@ -52,7 +53,7 @@ export function TopicTransfer({ tasks, advisor, initialTopicId, close, onChanged
         return;
       }
       const id = result.data.id;
-      const current = { id, topicTitle: target.title };
+      const current = { id, topicTitle: target.title, tasks };
       onChanged();
       try {
         const response = await previewRequest(id);
@@ -100,7 +101,7 @@ export function TopicTransferRequests({ advisor, personId, taskId, revision, onC
   onChanged: () => void;
 }) {
   const [requests, setRequests] = useState<Request[]>([]);
-  const [selected, setSelected] = useState<{ id: string; topicTitle: string; scope?: Scope; error?: string }>();
+  const [selected, setSelected] = useState<DecisionRequest>();
   const [error, setError] = useState("");
   const [loading, setLoading] = useState("");
 
@@ -117,7 +118,7 @@ export function TopicTransferRequests({ advisor, personId, taskId, revision, onC
   }, [personId, revision]);
 
   async function open(request: Request) {
-    const current = { id: request.id, topicTitle: request.topicTitle };
+    const current = { id: request.id, topicTitle: request.topicTitle, tasks: request.tasks };
     if (!advisor) {
       setSelected(current);
       return;
@@ -156,7 +157,7 @@ export function TopicTransferRequests({ advisor, personId, taskId, revision, onC
 }
 
 function TransferDecision({ request, advisor, close, onChanged }: {
-  request: { id: string; topicTitle: string; scope?: Scope; error?: string };
+  request: DecisionRequest;
   advisor: boolean;
   close: () => void;
   onChanged: () => void;
@@ -210,6 +211,9 @@ function TransferDecision({ request, advisor, close, onChanged }: {
     <div className="lt-stack">
       <Text strong>{scope?.topicTitle ?? request.topicTitle}</Text>
       {error && <Alert tone="error" title={error} />}
+      {!scope && <ul aria-label="申请包含的任务">
+        {request.tasks.map((task) => <li key={task.id}>{task.title}</li>)}
+      </ul>}
       {scope && <>
         <Text strong>确认后可访问的成员</Text>
         <InlineList aria-label="接收成员">
