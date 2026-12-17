@@ -106,7 +106,7 @@ def prepare_previous(_db, _origin, accounts):
     topic_id = personal_topic(advisor, accounts.student, old_title)["id"]
     path, file_url, original = task_with_attachment(accounts, old_title)
     materials = advisor.request("GET", path + "/materials")
-    notices = advisor.request("GET", "notifications")
+    notices = student.request("GET", "notifications")
 
     def verify():
         upgraded = advisor.request("GET", path)
@@ -116,11 +116,40 @@ def prepare_previous(_db, _origin, accounts):
         assert_independent(advisor, upgraded)
         assert upgraded["timeline"] == [{**event, "topicId": None} for event in original["timeline"]]
         assert advisor.request("GET", path + "/materials") == materials
-        assert advisor.request("GET", "notifications") == notices
+        assert student.request("GET", "notifications") == notices
         assert list_tasks(advisor, topicId=topic_id) == []
         assert_download(student, file_url)
         raw_request(accounts.other.client, "GET", file_url, 404, code="NOT_FOUND")
-        print("R05 HTTP: 原任务和附件升级后保留，同名课题未自动归类", flush=True)
+
+        bound = change_topic(advisor, path, upgraded["task"]["version"], topic_id)
+        assert_preserved(original, bound)
+        assert bound["task"]["topicId"] == topic_id
+        assert bound["task"]["version"] == original["task"]["version"] + 1
+        assert bound["timeline"][:-1] == upgraded["timeline"]
+        assert bound["timeline"][-1]["kind"] == "topic_changed" and bound["timeline"][-1]["topicId"] == topic_id
+        [open_period] = bound["topicPeriods"]
+        assert open_period["startedBy"]["id"] == accounts.advisor.id and open_period["endedAt"] is None
+        assert student.request("GET", path)["task"]["topicId"] == topic_id
+        accounts.other.client.request("GET", path, status=404, code="NOT_FOUND")
+        raw_request(accounts.other.client, "GET", file_url, 404, code="NOT_FOUND")
+        assert_download(student, file_url)
+
+        detached = change_topic(advisor, path, bound["task"]["version"], None)
+        assert_preserved(original, detached)
+        assert detached["task"]["topicId"] is None
+        assert detached["task"]["version"] == original["task"]["version"] + 2
+        assert detached["timeline"][:-1] == bound["timeline"]
+        unlink = detached["timeline"][-1]
+        assert unlink["kind"] == "topic_changed" and unlink["topicId"] is None
+        [closed_period] = detached["topicPeriods"]
+        assert datetime.fromisoformat(closed_period["endedAt"]) == datetime.fromisoformat(unlink["occurredAt"])
+        assert closed_period == {**open_period, "endedAt": closed_period["endedAt"], "endedBy": unlink["actor"]}
+        assert closed_period["endedBy"]["id"] == accounts.advisor.id
+        assert advisor.request("GET", path + "/materials") == {**materials, "taskVersion": detached["task"]["version"]}
+        assert_download(student, file_url)
+        assert list_tasks(advisor, topicId=topic_id) == []
+        assert original["task"]["id"] in {task["id"] for task in list_tasks(student, independent="true")}
+        print("R05 HTTP: 同名旧任务升级后保持独立，随后关联和解除仍保留期限、时间线、附件及权限", flush=True)
 
     return verify
 
@@ -182,19 +211,23 @@ def check_link_and_handoff(accounts):
     change_topic(advisor, path, current, str(uuid4()), status=404, code="NOT_FOUND")
     for actor in (student, accounts.admin):
         change_topic(actor, path, current, None, status=403, code="FORBIDDEN")
-    notices = advisor.request("GET", "notifications")
+    notices = student.request("GET", "notifications")
     assert change_topic(advisor, path, current, topic_id) == bound
-    assert advisor.request("GET", path) == bound and advisor.request("GET", "notifications") == notices
+    assert advisor.request("GET", path) == bound and student.request("GET", "notifications") == notices
 
     progress = record_progress(student, path, "关联期间的实验结果")
     before_move = advisor.request("GET", path)
     assert before_move["timeline"][-1]["topicId"] == topic_id
     assert before_move["timeline"][-1]["material"]["logId"] == progress["id"]
-    rebound = change_topic(advisor, path, before_move["task"]["version"], second["id"])
+    snapshot = before_move["task"]["version"]
+    rebound = change_topic(accounts.peer.client, path, snapshot, second["id"])
+    change_topic(advisor, path, snapshot, None, status=409, code="STALE_VERSION")
+    assert advisor.request("GET", path) == rebound
     assert_preserved(original, rebound)
     prior, current_period = rebound["topicPeriods"]
     assert prior["startedAt"] == start["startedAt"] and prior["endedAt"] == current_period["startedAt"]
-    assert prior["endedBy"]["id"] == accounts.advisor.id and current_period["topicId"] == second["id"]
+    assert prior["endedBy"]["id"] == current_period["startedBy"]["id"] == accounts.peer.id
+    assert current_period["topicId"] == second["id"]
     assert datetime.fromisoformat(current_period["startedAt"]) == datetime.fromisoformat(
         rebound["timeline"][-1]["occurredAt"]
     )
@@ -295,5 +328,14 @@ def check_creation_and_departure(accounts):
 def test_r05(_db, _origin, accounts):
     transferred = check_link_and_handoff(accounts)
     check_creation_and_departure(accounts)
+    advisor = accounts.advisor.client
+    previous = personal_topic(advisor, accounts.other, "R05 并发编辑原课题")
+    replacement = personal_topic(advisor, accounts.other, "R05 并发编辑新课题")
+    task = advisor.request("POST", "tasks", {
+        "assigneeId": accounts.other.id, "title": "R05 双导师调整归属", "topicId": previous["id"],
+    }, status=201)["task"]
     return {"transferred": transferred, "studentName": BROWSER_STUDENT,
-            "studentId": accounts.browser_student.id, "successorName": accounts.other.person["name"]}
+            "studentId": accounts.browser_student.id, "successorName": accounts.other.person["name"],
+            "concurrentEdit": {"task": f"/tasks/{task['id']}", "version": task["version"],
+                               "previous": {"id": previous["id"], "title": previous["title"]},
+                               "replacement": {"id": replacement["id"], "title": replacement["title"]}}}

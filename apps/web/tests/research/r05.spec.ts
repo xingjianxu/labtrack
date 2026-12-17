@@ -6,6 +6,12 @@ type Fixture = {
   studentId: string;
   successorName: string;
   transferred: { task: string; topic: string; title: string; topicTitle: string; file: string; fileName: string };
+  concurrentEdit: {
+    task: string;
+    version: number;
+    previous: { id: string; title: string };
+    replacement: { id: string; title: string };
+  };
 };
 
 function responseFor(page: Page, path: string, method = "GET") {
@@ -169,6 +175,56 @@ test("从开题前独立任务开始，取消归类后关联、解除并转派",
   expect(await saveTask(advisor, profile, "R05 浏览器从档案独立交办")).toMatchObject({
     assignee: { id: studentId }, topicId: null,
   });
+});
+
+test("两位导师同时调整课题时，陈旧弹窗清除选择并刷新归属", async ({ researchPage }) => {
+  const { concurrentEdit: { task, version, previous, replacement } } = researchData<Fixture>();
+  const advisor = await researchPage("advisor");
+  const peer = await researchPage("peer");
+  const adjustment = "调整课题归属";
+  const detailPath = `/api${task}`;
+  const topicPath = `${detailPath}/topic`;
+  const firstDialog = advisor.getByRole("dialog", { name: adjustment, exact: true });
+  const secondDialog = peer.getByRole("dialog", { name: adjustment, exact: true });
+  const firstAction = advisor.getByRole("button", { name: adjustment, exact: true });
+
+  await Promise.all([advisor.goto(researchUrl(task)), peer.goto(researchUrl(task))]);
+  const firstHistory = advisor.getByRole("region", { name: "课题归属历史", exact: true });
+  await expect(firstHistory.getByRole("link", { name: previous.title, exact: true }))
+    .toHaveAttribute("href", `/topics/${previous.id}`);
+  await firstAction.click();
+  await selectOption(advisor, firstDialog, "课题", "独立任务");
+  await peer.getByRole("button", { name: adjustment, exact: true }).click();
+  await selectOption(peer, secondDialog, "课题", replacement.title);
+  const firstSave = responseFor(peer, topicPath, "POST");
+  await secondDialog.getByRole("button", { name: "保存", exact: true }).click();
+  const accepted = await firstSave;
+  expect(accepted.status()).toBe(200);
+  expect(accepted.request().postDataJSON()).toEqual({ version, topicId: replacement.id });
+  const current = await accepted.json();
+  expect(current.task).toMatchObject({ version: version + 1, topicId: replacement.id });
+
+  const staleSave = responseFor(advisor, topicPath, "POST");
+  const refresh = responseFor(advisor, detailPath);
+  await firstDialog.getByRole("button", { name: "保存", exact: true }).click();
+  const rejected = await staleSave;
+  expect(rejected.status()).toBe(409);
+  expect((await rejected.json()).code).toBe("STALE_VERSION");
+  expect(rejected.request().postDataJSON()).toEqual({ version, topicId: null });
+  const refreshed = await refresh;
+  expect(refreshed.status()).toBe(200);
+  expect(await refreshed.json()).toEqual(current);
+  await expect(firstDialog).toBeHidden();
+  await expect(firstHistory.getByRole("link", { name: replacement.title, exact: true }))
+    .toHaveAttribute("href", `/topics/${replacement.id}`);
+
+  await firstAction.click();
+  const reviewed = responseFor(advisor, topicPath, "POST");
+  await firstDialog.getByRole("button", { name: "保存", exact: true }).click();
+  const unchanged = await reviewed;
+  expect(unchanged.status()).toBe(200);
+  expect(unchanged.request().postDataJSON()).toEqual({ version: version + 1, topicId: replacement.id });
+  expect(await unchanged.json()).toEqual(current);
 });
 
 test("重访任务、课题与文件旧链接时按当前身份裁剪", async ({ researchPage }) => {
