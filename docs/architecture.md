@@ -28,6 +28,7 @@ Web 入口 `App.tsx` 挂载 TanStack Router。`apps/web/src/routes/` 下的文�
 | `/tasks` 下的状态、转派、日志、版本、材料与改期操作 | 对当前状态、当前执行人和材料作者分别校验；转派和审批专门命令，禁止通用更新绕开副作用。 |
 | `/journals` 与 `/journals/{studentId}/{date}` | 列表、搜索和详情按有效人员类别及学生归属限制。保存、申请、裁决、结束授权和留言均在服务端核对操作资格。日期使用 Asia/Shanghai。 |
 | `/research/board` 与 `/research/board/{studentId}` | 在组导师按有效身份读取工作台。列表先筛选在读名册，按学生归并任务事实，再分页。人数和事项统计覆盖全量筛选集，来源入口独立鉴权。 |
+| `/topics`、`/topics/{topicId}` 与 `/topics/{topicId}/decision` | 列表和详情按课题负责人及有效导师身份授权。详情返回状态期间和当前可执行的操作。题目接口返回获权可读的主课题链接，并由当前指导导师选择承接对象。 |
 | `/venues`、`/publications`、`/books`、`/projects`、`/people/{id}/achievements`、`/evidence/previews` | 署名和资助关联，草稿编辑／删除，论文台账组合筛选，个人公开学术成果聚合，预览候选及缺件；确认预览后创建导出作业。 |
 | `/wiki/pages` 下的草稿、发布、版本、归档／恢复、软删除与附件，`/notifications`、`/todos` | 草稿和公开版本分别查询；私密资源逐次鉴权。通知按本人列出并支持未读计数与全部已读，待办从未结事实产生。 |
 | `/jobs/{id}`、`/files/{id}`、`/admin/backups`、`/admin/audit` | 所有者／资源归属授权，后台作业进度与重试；恢复须显式选择目标并经单独确认。 |
@@ -48,6 +49,8 @@ Web 入口 `App.tsx` 挂载 TanStack Router。`apps/web/src/routes/` 下的文�
 | 文件与作业 | `file` 保存不可变存储键、长度、摘要、类型和上传者，通过有外键的归属关系连接各域实体；`job` 记录发起者、目标、输入快照、排队／运行／成功／失败、租约、尝试次数及结果期限。见下节。 |
 
 科研工作台以同一查询快照读取当前学生、任务和材料。列表排序采用入学年份倒序、导师姓名、学位、学生姓名和人员 ID，中文姓名使用 PostgreSQL 的 `zh-x-icu` 排序规则。有效实验日志使用保存时记录的 `journal.filled`，有效汇报复用组会的正文或课件判定。浏览器以 URL 保存筛选、分页、展开学生及离开页面前的位置，权限变化时由根路由卸载工作台。
+
+研究课题用 `research_topic` 保存独立标识、负责人和资料，`research_topic_period` 记录各状态期间，一课题只保有一个当前期间。`research_topic_main` 用复合外键绑定课题及其负责人，保证每名学生只有一条当前主课题关联并保留此前关联。迁移 0030 按学生现有生效题目初始化记录。题目生效与主课题建立、改名或承接在同一事务提交，当前主课题名称以 `thesis_record.current_title` 读取。课题写入复核有效身份和版本，审计记录真实与有效操作人。
 
 专著与教材共用 `book`，`book.kind` 固定取值 `monograph`（专著）与 `textbook`（教材），按去除首尾空白并忽略大小写的题名、出版社与出版年月判重，空月份参与判重。`book.publication_month` 可为空，有值时以 `YYYY-MM` 存储。`book.isbn` 可为空，登记和编辑保留录入格式并去除首尾空白，供详情与成果聚合读取。`book_author` 按 `person_id` 聚合本人成果，按 `position` 读取署名次序。`book_material` 以 `(book_id, purpose)` 保存当前附件引用，复合外键校验文件归属、记录 ID 和用途。佐证按署名与出版年月筛选著作，通过当前引用取文件，材料顺序为封面、封底、版权页、目录、正文第一页。
 

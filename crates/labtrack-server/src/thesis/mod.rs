@@ -6,6 +6,7 @@ use crate::{
     audit,
     identity::{App, Principal, protected},
     notifications::{Delivery, dispatch},
+    topics,
 };
 use axum::{
     Json, Router,
@@ -66,10 +67,12 @@ impl Student {
         self.id == p.effective.person_id
     }
     fn manages(&self, p: &Principal) -> bool {
-        p.is_admin()
-            || (p.access() == "full"
-                && p.effective.kind == "advisor"
-                && self.advisor_id == Some(p.effective.person_id))
+        p.is_admin() || self.advised_by(p)
+    }
+    fn advised_by(&self, p: &Principal) -> bool {
+        p.access() == "full"
+            && p.effective.kind == "advisor"
+            && self.advisor_id == Some(p.effective.person_id)
     }
     fn reads(&self, p: &Principal) -> bool {
         (self.owns(p) && p.access() != "complete_profile") || p.advisor_or_admin().is_ok()
@@ -91,6 +94,9 @@ async fn record(db: &mut PgConnection, p: &Principal, student: Student) -> ApiRe
     let mut actions = vec![];
     let mut view = json!({"student":{"id":student.id,"name":student.name},"currentTitle":student.current_title,
         "version":student.version,"finalFile":final_file});
+    if topics::can_read(p, student.id) {
+        view["mainTopicId"] = json!(topics::thesis::current(db, student.id).await?);
+    }
     if p.access() == "full" && (student.owns(p) || student.manages(p)) {
         let history: Vec<Value> = sqlx::query_scalar(
         "SELECT jsonb_build_object('id',c.id,'previousTitle',previous_title,
@@ -116,6 +122,9 @@ async fn record(db: &mut PgConnection, p: &Principal, student: Student) -> ApiRe
                 actions.push("decide")
             }
         }
+        if student.advised_by(p) {
+            actions.push("select_main_topic");
+        }
         actions.push("write_final");
         view["history"] = json!(history);
     }
@@ -140,23 +149,27 @@ struct Proposal {
     title: String,
 }
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Direct {
     title: String,
     version: i64,
     note: Option<String>,
+    #[serde(default, deserialize_with = "crate::api::present")]
+    main_topic_id: Option<Uuid>,
 }
-#[derive(Deserialize)]
+#[derive(Clone, Copy, Deserialize)]
 #[serde(rename_all = "lowercase")]
 enum Decision {
     Approved,
     Rejected,
 }
 #[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Verdict {
     outcome: Decision,
     note: Option<String>,
+    #[serde(default, deserialize_with = "crate::api::present")]
+    main_topic_id: Option<Uuid>,
 }
 
 fn title(raw: &str, student: &Student) -> ApiResult<String> {
@@ -203,16 +216,22 @@ async fn finish(
     Ok(view)
 }
 
-async fn set_title(db: &mut PgConnection, student: Uuid, title: &str) -> ApiResult<()> {
+async fn set_title(
+    db: &mut PgConnection,
+    p: &Principal,
+    student: Uuid,
+    title: &str,
+    main_topic_id: Option<Uuid>,
+) -> ApiResult<()> {
     sqlx::query(
         "INSERT INTO labtrack.thesis_record(student_id,current_title,version) VALUES($1,$2,2)
         ON CONFLICT(student_id) DO UPDATE SET current_title=EXCLUDED.current_title,version=thesis_record.version+1",
     )
     .bind(student)
     .bind(title)
-    .execute(db)
+    .execute(&mut *db)
     .await?;
-    Ok(())
+    topics::thesis::sync(db, p, student, title, main_topic_id).await
 }
 
 struct Event<'a> {
@@ -334,6 +353,9 @@ async fn direct(
     if !s.manages(&p) {
         return Err(ApiError::forbidden());
     }
+    if input.main_topic_id.is_some() && !s.advised_by(&p) {
+        return Err(ApiError::forbidden());
+    }
     if input.version < 1 {
         return Err(ApiError::invalid());
     }
@@ -352,7 +374,7 @@ async fn direct(
     .bind(note(input.note)?)
     .fetch_one(&mut *tx)
     .await?;
-    set_title(&mut tx, id, &proposed).await?;
+    set_title(&mut tx, &p, id, &proposed, input.main_topic_id).await?;
     log_event(
         &mut tx,
         &p,
@@ -375,15 +397,19 @@ async fn resolve(
     decision: Option<Verdict>,
 ) -> ApiResult<Json<Value>> {
     let (mut tx, p, s) = writing(&app, &headers, id).await?;
-    let (outcome, comment) = match decision {
-        Some(input) if s.manages(&p) => (
-            match input.outcome {
+    let (outcome, comment, main_topic_id) = match decision {
+        Some(input) if s.manages(&p) => {
+            let outcome = match input.outcome {
                 Decision::Approved => "approved",
-                Decision::Rejected => "rejected",
-            },
-            note(input.note)?,
-        ),
-        None if s.owns(&p) => ("withdrawn", None),
+                Decision::Rejected if input.main_topic_id.is_none() => "rejected",
+                Decision::Rejected => return Err(ApiError::invalid()),
+            };
+            if input.main_topic_id.is_some() && !s.advised_by(&p) {
+                return Err(ApiError::forbidden());
+            }
+            (outcome, note(input.note)?, input.main_topic_id)
+        }
+        None if s.owns(&p) => ("withdrawn", None, None),
         _ => return Err(ApiError::forbidden()),
     };
     let title: Option<String> = sqlx::query_scalar(
@@ -413,7 +439,7 @@ async fn resolve(
         });
     };
     if outcome == "approved" {
-        set_title(&mut tx, id, &proposed).await?;
+        set_title(&mut tx, &p, id, &proposed, main_topic_id).await?;
     }
     log_event(
         &mut tx,

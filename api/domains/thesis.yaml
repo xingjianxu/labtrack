@@ -218,7 +218,7 @@ schemas:
       actions:
         type: array
         uniqueItems: true
-        items: {type: string, enum: [request, withdraw, decide, set_title, write_final]}
+        items: {type: string, enum: [request, withdraw, decide, set_title, write_final, select_main_topic]}
 responses:
   Record:
     description: 最新题目、可见历史和当前定稿。

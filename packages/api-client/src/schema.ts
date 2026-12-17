@@ -3078,7 +3078,7 @@ export interface components {
             finalFile: components["schemas"]["FileMetadata"] | null;
             /** @description 仅具备申请历史权限时提供。 */
             history?: components["schemas"]["Change"][];
-            actions: ("request" | "withdraw" | "decide" | "set_title" | "write_final")[];
+            actions: ("request" | "withdraw" | "decide" | "set_title" | "write_final" | "select_main_topic")[];
         };
         ThesisTodo: {
             /** @constant */
