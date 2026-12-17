@@ -61,7 +61,7 @@ test("导师在同名学生中展开科研记录，打开档案和任务后保�
   await selectFilter(page, "导师", data.advisorName);
   await selectFilter(page, "研究方向", data.direction);
   await selectFilter(page, "入学年份", String(data.year));
-  await page.getByLabel("我指导的学生", { exact: true }).click();
+  await page.getByRole("checkbox", { name: "我指导的学生", exact: true }).click();
 
   const pagination = page.getByRole("navigation", { name: "分页" });
   const unopened = personRow(board(page), page, data.unopenedId);
@@ -71,9 +71,18 @@ test("导师在同名学生中展开科研记录，打开档案和任务后保�
   await expect(unopened).toContainText("尚未设置");
   await expect(unopened).toContainText("尚无工作汇报");
   const unopenedLink = unopened.getByRole("link", { name: data.name, exact: true });
-  await unopenedLink.focus();
-  await expect(page.getByText("本科", { exact: true })).toBeVisible();
-  await unopened.getByRole("button", { name: `展开 ${data.name}` }).click();
+  await unopenedLink.hover();
+  const profile = page.getByRole("group", { name: `${data.name}的资料`, exact: true });
+  await expect(profile.getByText("本科", { exact: true })).toBeVisible();
+  await name.hover();
+  await expect(profile).toBeHidden();
+  const expand = unopened.getByRole("button", { name: `展开 ${data.name}` });
+  await expand.focus();
+  await page.keyboard.press("Tab");
+  await expect(unopenedLink).toBeFocused();
+  await expect(profile).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expand.click();
   const emptyDetailId = await unopened.getByRole("button", { name: `收起 ${data.name}` }).getAttribute("aria-controls");
   expect(emptyDetailId).toBeTruthy();
   await expect(page.locator(`[id="${emptyDetailId}"]`).getByText("暂无未结任务", { exact: true })).toBeVisible();
