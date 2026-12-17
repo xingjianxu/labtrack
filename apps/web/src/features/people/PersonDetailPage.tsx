@@ -25,6 +25,7 @@ import { useSession } from "../auth/session";
 import { navigate } from "../../lib/navigation";
 import { AuthoredBooks } from "../results/BooksPage";
 import { AuthorPublications } from "../results/PublicationsPage";
+import { CreateTaskDialog } from "../tasks/CreateTaskDialog";
 import { MembershipDialog } from "./MembershipDialog";
 import { InvitationPanel } from "./InvitationPanel";
 import { ThesisRecord } from "./ThesisRecord";
@@ -45,6 +46,7 @@ export function PersonDetailPage({ personId }: { personId: string }) {
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState<string>();
   const [edit, setEdit] = React.useState(false);
+  const [creatingTask, setCreatingTask] = React.useState(false);
   const [membership, setMembership] = React.useState<PersonView>();
   const [revision, setRevision] = React.useState(0);
   const actor = session?.effective;
@@ -114,6 +116,9 @@ export function PersonDetailPage({ personId }: { personId: string }) {
             <Button variant="outline" onClick={() => navigate(`/people/${person.id}/achievements`)}>
               学术成果主页
             </Button>
+          )}
+          {person?.kind === "student" && person.inGroup && canManageGroup && session?.access === "full" && (
+            <Button variant="outline" onClick={() => setCreatingTask(true)}>交办任务</Button>
           )}
           {person?.actions.includes("edit_person") && (
             <Button variant="solid" tone="accent" onClick={() => { setError(undefined); setEdit(true); }}>编辑档案</Button>
@@ -201,6 +206,8 @@ export function PersonDetailPage({ personId }: { personId: string }) {
         toast.success({ title: membership.inGroup ? "已办理离组" : "已恢复在组" });
         if (membership.id === actor?.personId) void refreshSession();
       }} />}
+      {creatingTask && showActions && person && <CreateTaskDialog assigneeId={person.id} preferMainTopic
+        onClose={() => setCreatingTask(false)} onSaved={({ task }) => navigate(`/tasks/${task.id}`)} />}
       {edit && person && (
         <PersonEditorDialog person={person} canManageGroup={canManageGroup} onClose={() => setEdit(false)} onSaved={(updated) => {
           setPerson(updated);

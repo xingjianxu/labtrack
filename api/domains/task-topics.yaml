@@ -1,0 +1,119 @@
+topic:
+  parameters:
+    - {$ref: './tasks.yaml#/parameters/TaskId'}
+  post:
+    operationId: setTaskTopic
+    summary: 关联、更换或解除任务的个人课题归属
+    description: |
+      在组导师按有效身份操作。目标须为当前合格执行人已开展的个人课题。topicId 为 null 时解除归属，包括转派离组执行人的任务前的解除操作。
+      检查任务版本。相同归属不新增期间、事件或通知。实际变更保留任务状态、日期和材料，按事件发生时间记录归属，已有事件保留原归属。
+      该命令仅用于个人课题归属。
+    parameters:
+      - {$ref: '../openapi.yaml#/components/parameters/Origin'}
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [version, topicId]
+            properties:
+              version: {$ref: '../openapi.yaml#/components/schemas/Revision'}
+              topicId: {$ref: '#/schemas/TaskTopicId'}
+          examples:
+            bind: {value: {version: 3, topicId: cd880242-29c4-4009-a835-e0854ceef612}}
+            detach: {value: {version: 4, topicId: null}}
+    responses:
+      '200':
+        description: 当前任务、课题归属期间、时间线和历次学生提交。
+        content:
+          application/json:
+            schema: {$ref: './tasks.yaml#/schemas/TaskDetail'}
+            example:
+              task:
+                id: 532b7e93-af36-48f3-b0be-397b2dbd514b
+                title: 整理实验记录
+                description: ''
+                expectedOutcome: ''
+                priority: medium
+                dueDate: '2026-12-08'
+                originalDueDate: '2026-12-08'
+                status: not_started
+                confirmation: confirmed
+                completedAt: null
+                dueToday: false
+                overdue: false
+                createdBy: &advisor {id: dbeaeddb-80eb-4221-b305-3b7ca898e042, name: 周文}
+                assignee: &assignee {id: 7e20680e-e8f4-4a08-a3ba-f3c4d318f721, name: 林宁}
+                updatedAt: '2026-12-02T10:00:00Z'
+                version: 2
+                permissions: {edit: true, editDueDate: true, editTopic: true, confirm: false, confirmAndAccept: false, transitions: [in_progress, pending_review, returned, completed]}
+                topicId: &topicId cd880242-29c4-4009-a835-e0854ceef612
+              timeline:
+                - id: a645f68f-3bb3-42d4-8026-60f34c252484
+                  kind: created
+                  actor: *advisor
+                  assignee: *assignee
+                  occurredAt: '2026-12-01T10:00:00Z'
+                  beforeStatus: null
+                  afterStatus: not_started
+                  changedFields: []
+                  note: null
+                  topicId: null
+                - id: a645f68f-3bb3-42d4-8026-60f34c252485
+                  kind: topic_changed
+                  actor: *advisor
+                  assignee: *assignee
+                  occurredAt: '2026-12-02T10:00:00Z'
+                  beforeStatus: not_started
+                  afterStatus: not_started
+                  changedFields: []
+                  note: null
+                  topicId: *topicId
+              submissions: []
+              topicPeriods:
+                - topicId: *topicId
+                  topicTitle: 多语言文本检索
+                  startedAt: '2026-12-02T10:00:00Z'
+                  endedAt: null
+                  startedBy: *advisor
+                  endedBy: null
+      '401': {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
+      '403':
+        description: 当前身份无权更改归属，或目标课题属于其他学生。
+        content:
+          application/json:
+            schema: {$ref: '../openapi.yaml#/components/schemas/ApiError'}
+            example: {code: FORBIDDEN, message: 无权执行此操作}
+      '404': {$ref: '../openapi.yaml#/components/responses/NotFound'}
+      '409': {$ref: '../openapi.yaml#/components/responses/VersionConflict'}
+      '422':
+        description: 字段有误，目标课题尚未开展或当前执行人不具备执行资格。
+        content:
+          application/json:
+            schema: {$ref: '../openapi.yaml#/components/schemas/ApiError'}
+            examples:
+              invalid: {value: {code: INVALID_FIELDS, message: 请核对填写的字段}}
+              topic: {value: {code: TASK_TOPIC_INELIGIBLE, message: 请选择已开展的个人课题}}
+              assignee: {value: {code: ASSIGNEE_INELIGIBLE, message: 请选择已开户且账号启用的在组学生}}
+
+schemas:
+  TaskTopicId:
+    type: [string, 'null']
+    format: uuid
+    description: 当前可见课题。独立任务或当前无课题读取权限时返回 null。
+  TaskTopicPeriod:
+    type: object
+    additionalProperties: false
+    required: [topicId, topicTitle, startedAt, endedAt, startedBy, endedBy]
+    properties:
+      topicId: {type: string, format: uuid}
+      topicTitle: {type: string, description: 该课题的现行名称。}
+      startedAt: {type: string, format: date-time, description: 归属生效时间。}
+      endedAt: {type: [string, 'null'], format: date-time, description: 此时间起归属已解除或已更换。当前期间为空。}
+      startedBy: {$ref: './people.yaml#/schemas/PersonRef'}
+      endedBy:
+        oneOf:
+          - {$ref: './people.yaml#/schemas/PersonRef'}
+          - {type: 'null'}

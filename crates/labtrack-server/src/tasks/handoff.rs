@@ -22,7 +22,7 @@ pub(super) async fn pending(db: &mut PgConnection, task: Uuid) -> ApiResult<Opti
     .await?)
 }
 
-fn check_version(row: &TaskRow, version: i64) -> ApiResult<()> {
+pub(super) fn check_version(row: &TaskRow, version: i64) -> ApiResult<()> {
     if version < 1 {
         Err(ApiError::invalid())
     } else if version != row.version {
@@ -251,6 +251,12 @@ async fn reassign(
             StatusCode::UNPROCESSABLE_ENTITY,
             "ASSIGNEE_INELIGIBLE",
             "请选择另一位执行人",
+        ));
+    }
+    if row.topic_id.is_some() {
+        return Err(ApiError::conflict(
+            "TASK_TOPIC_DETACH_REQUIRED",
+            "请先解除任务的个人课题归属再转派",
         ));
     }
     let new_name = require_assignee(&mut tx, input.assignee_id).await?;

@@ -165,6 +165,8 @@ paths:
     $ref: './domains/tasks.yaml#/confirmations'
   /api/tasks/{taskId}:
     $ref: './domains/tasks.yaml#/task'
+  /api/tasks/{taskId}/topic:
+    $ref: './domains/task-topics.yaml#/topic'
   /api/tasks/{taskId}/status:
     $ref: './domains/tasks.yaml#/status'
   /api/tasks/{taskId}/deadline-requests:

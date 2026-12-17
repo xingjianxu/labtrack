@@ -1,0 +1,49 @@
+import { useEffect, useState } from "react";
+import { Alert, Button, Card, DataList, Empty, Link, Toolbar } from "@bixlab/mtone";
+import { api, errorMessage } from "../../lib/api";
+import { navigate } from "../../lib/navigation";
+import { useSession } from "../auth/session";
+import { CreateTaskDialog } from "../tasks/CreateTaskDialog";
+import { TaskState, type Task } from "../tasks/TaskFields";
+import type { Topic } from "./queries";
+
+export function TopicTasks({ topic }: { topic: Topic }) {
+  const { session } = useSession();
+  const advisor = session?.effective.kind === "advisor";
+  const canCreate = topic.state === "active" && (advisor || session?.effective.personId === topic.ownerId);
+  const [tasks, setTasks] = useState<Task[]>();
+  const [error, setError] = useState("");
+  const [page, setPage] = useState(1);
+  const [creating, setCreating] = useState(false);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
+    void api.GET("/api/tasks", { params: { query: { topicId: topic.id } }, signal }).then(({ data, error }) => {
+      if (signal.aborted) return;
+      setTasks(data);
+      setError(data ? "" : errorMessage(error, "无法读取课题任务"));
+    }).catch(() => {
+      if (!signal.aborted) setError("无法读取课题任务");
+    });
+    return () => controller.abort();
+  }, [topic.id, session?.effective.personId]);
+
+  return <Card title="任务">
+    <DataList aria-label="课题任务" items={tasks ?? []} getKey={(task) => task.id} getLabel={(task) => task.title}
+      loading={!tasks && !error}
+      empty={error ? <Alert tone="error" title={error} /> : <Empty title="暂无任务" />}
+      pagination={tasks && { page, pageSize: 10, onPageChange: setPage }}
+      toolbar={canCreate && <Toolbar end={
+        <Button tone="accent" onClick={() => setCreating(true)}>{advisor ? "交办任务" : "新建任务"}</Button>
+      } />}
+      renderItem={(task) => <DataList.Item
+        title={<Link href={`/tasks/${task.id}`}>{task.title}</Link>}
+        meta={task.dueDate && <time dateTime={task.dueDate}>{task.dueDate}</time>}
+        trailing={<TaskState task={task} />}
+      />}
+    />
+    {creating && <CreateTaskDialog assigneeId={topic.ownerId} topicId={topic.id}
+      onClose={() => setCreating(false)} onSaved={({ task }) => navigate(`/tasks/${task.id}`)} />}
+  </Card>;
+}
