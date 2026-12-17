@@ -78,12 +78,26 @@ struct Message {
     created_at: DateTime<Utc>,
 }
 
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct HistoryEntry {
+    version: i64,
+    actor: Author,
+    occurred_at: DateTime<Utc>,
+    state: GuidanceState,
+    review_on: Option<NaiveDate>,
+    decision: Option<String>,
+    result: Option<String>,
+}
+
 #[derive(Serialize, sqlx::FromRow)]
 #[serde(rename_all = "camelCase")]
 struct Guidance {
     id: Uuid,
     student_id: Uuid,
     student_name: String,
+    #[serde(skip)]
+    created_by: Uuid,
     task_id: Option<Uuid>,
     journal_date: Option<NaiveDate>,
     question: String,
@@ -92,10 +106,13 @@ struct Guidance {
     state: GuidanceState,
     review_on: Option<NaiveDate>,
     decision: Option<String>,
+    result: Option<String>,
+    can_share_excerpt: bool,
     version: i64,
     created_at: DateTime<Utc>,
     updated_at: DateTime<Utc>,
     replies: SqlJson<Vec<Message>>,
+    history: SqlJson<Vec<HistoryEntry>>,
 }
 
 #[derive(Default, Deserialize)]
@@ -131,7 +148,7 @@ async fn read_guidance(
         return Err(ApiError::missing());
     }
     let mut threads = sqlx::query_as::<_, Guidance>(
-        "SELECT g.*, p.name AS student_name,
+        "SELECT g.*, p.name AS student_name, false AS can_share_excerpt,
           COALESCE((
             SELECT jsonb_agg(jsonb_build_object(
               'id', r.id, 'body', r.body, 'createdAt', r.created_at,
@@ -139,7 +156,16 @@ async fn read_guidance(
             ) ORDER BY r.created_at, r.id)
             FROM labtrack.guidance_reply r JOIN labtrack.person a ON a.id = r.author_id
             WHERE r.guidance_id = g.id
-          ), '[]') AS replies
+          ), '[]') AS replies,
+          COALESCE((
+            SELECT jsonb_agg(jsonb_build_object(
+              'version', h.version, 'occurredAt', h.occurred_at, 'state', h.state,
+              'reviewOn', h.review_on, 'decision', h.decision, 'result', h.result,
+              'actor', jsonb_build_object('id', a.id, 'name', a.name, 'kind', a.kind)
+            ) ORDER BY h.version)
+            FROM labtrack.guidance_history h JOIN labtrack.person a ON a.id = h.actor_id
+            WHERE h.guidance_id = g.id
+          ), '[]') AS history
          FROM labtrack.guidance g JOIN labtrack.person p ON p.id = g.student_id
          WHERE ($1 OR g.student_id = $2)
            AND ($3::uuid IS NULL OR g.id = $3)
@@ -167,17 +193,41 @@ async fn read_guidance(
     task_ids.sort_unstable();
     task_ids.dedup();
     let mut readable = Vec::with_capacity(task_ids.len());
+    let mut shareable = Vec::new();
+    let person_id = principal.effective.person_id;
     for task_id in task_ids {
         if filters.task_id == Some(task_id)
             || tasks::can_access_task(db, principal, task_id).await?
         {
             readable.push(task_id);
+            if principal.own_student().is_ok() && student_executes(db, person_id, task_id).await? {
+                shareable.push(task_id);
+            }
         }
     }
     for item in &mut threads {
         item.task_id = item.task_id.filter(|id| readable.binary_search(id).is_ok());
+        item.can_share_excerpt = item.created_by == person_id
+            && item
+                .task_id
+                .is_some_and(|id| shareable.binary_search(&id).is_ok());
     }
     Ok(threads)
+}
+
+async fn student_executes(
+    db: &mut PgConnection,
+    student_id: Uuid,
+    task_id: Uuid,
+) -> ApiResult<bool> {
+    Ok(
+        sqlx::query_scalar("SELECT assignee_id = $2 FROM labtrack.task WHERE id = $1")
+            .bind(task_id)
+            .bind(student_id)
+            .fetch_optional(db)
+            .await?
+            .unwrap_or_default(),
+    )
 }
 
 async fn by_id(db: &mut PgConnection, principal: &Principal, id: Uuid) -> ApiResult<Guidance> {
@@ -293,8 +343,8 @@ async fn create(
         validate_date(review_on)?;
     }
     if let Some(task_id) = input.task_id {
-        let task = tasks::lock_task(&mut tx, task_id, Access::for_principal(&principal)?).await?;
-        if task.assignee_id != student_id {
+        tasks::lock_task(&mut tx, task_id, Access::for_principal(&principal)?).await?;
+        if !student_executes(&mut tx, student_id, task_id).await? {
             return Err(ApiError::missing());
         }
     }
@@ -317,6 +367,7 @@ async fn create(
     .bind(input.decision.as_deref().map(|value| text(value, false)).transpose()?)
     .fetch_one(&mut *tx)
     .await?;
+    record_history(&mut tx, &principal, id).await?;
     audit::record(
         &mut tx,
         Some(principal.actors()),
@@ -337,6 +388,20 @@ async fn create(
     let thread = by_id(&mut tx, &principal, id).await?;
     tx.commit().await?;
     Ok((StatusCode::CREATED, Json(thread)))
+}
+
+async fn record_history(db: &mut PgConnection, principal: &Principal, id: Uuid) -> ApiResult<()> {
+    sqlx::query(
+        "INSERT INTO labtrack.guidance_history
+            (guidance_id, version, actor_id, occurred_at, state, review_on, decision, result)
+         SELECT id, version, $2, updated_at, state, review_on, decision, result
+         FROM labtrack.guidance WHERE id = $1",
+    )
+    .bind(id)
+    .bind(principal.effective.person_id)
+    .execute(db)
+    .await?;
+    Ok(())
 }
 
 async fn notify(
@@ -476,7 +541,7 @@ enum UpdateGuidance {
     },
     Resolved {
         version: i64,
-        decision: String,
+        result: String,
     },
 }
 
@@ -487,7 +552,7 @@ async fn update(
     Body(input): Body<UpdateGuidance>,
 ) -> ApiResult<Json<Guidance>> {
     let (mut tx, principal) = actor(&app, &headers).await?;
-    let (version, state, review_on, decision) = match &input {
+    let (version, state, review_on, decision, result) = match &input {
         UpdateGuidance::Following {
             version,
             review_on,
@@ -499,13 +564,15 @@ async fn update(
                 GuidanceState::Following,
                 Some(*review_on),
                 decision.as_deref(),
+                None,
             )
         }
-        UpdateGuidance::Resolved { version, decision } => (
+        UpdateGuidance::Resolved { version, result } => (
             *version,
             GuidanceState::Resolved,
             None,
-            Some(decision.as_str()),
+            None,
+            Some(result.as_str()),
         ),
     };
     let student_id = lock_thread(&mut tx, &principal, id, version).await?;
@@ -514,15 +581,18 @@ async fn update(
     }
     let at = sqlx::query_scalar(
         "UPDATE labtrack.guidance SET state = $2, review_on = COALESCE($3, review_on),
-           decision = COALESCE($4, decision), updated_at = clock_timestamp(), version = version + 1
+           decision = COALESCE($4, decision), result = $5,
+           updated_at = clock_timestamp(), version = version + 1
          WHERE id = $1 RETURNING updated_at",
     )
     .bind(id)
     .bind(state)
     .bind(review_on)
     .bind(decision.map(|value| text(value, false)).transpose()?)
+    .bind(result.map(|value| text(value, false)).transpose()?)
     .fetch_one(&mut *tx)
     .await?;
+    record_history(&mut tx, &principal, id).await?;
     audit::record(
         &mut tx,
         Some(principal.actors()),
@@ -561,10 +631,7 @@ async fn list_discussion(
     if !tasks::can_access_task(&mut tx, &principal, task_id).await? {
         return Err(ApiError::missing());
     }
-    let assignee = sqlx::query_scalar("SELECT assignee_id FROM labtrack.task WHERE id = $1")
-        .bind(task_id)
-        .fetch_one(&mut *tx)
-        .await?;
+    let can_post = may_post(&mut tx, &principal, task_id).await?;
     let items = sqlx::query_as(
         "SELECT d.id, d.body, d.created_at,
              jsonb_build_object('id', p.id, 'name', p.name, 'kind', p.kind) AS author
@@ -575,15 +642,17 @@ async fn list_discussion(
     .fetch_all(&mut *tx)
     .await?;
     tx.commit().await?;
-    Ok(Json(Discussion {
-        can_post: may_post(&principal, assignee),
-        items,
-    }))
+    Ok(Json(Discussion { can_post, items }))
 }
 
-fn may_post(principal: &Principal, assignee: Uuid) -> bool {
-    is_advisor(principal)
-        || (principal.effective.person_id == assignee && principal.own_student().is_ok())
+async fn may_post(db: &mut PgConnection, principal: &Principal, task_id: Uuid) -> ApiResult<bool> {
+    if is_advisor(principal) {
+        return Ok(true);
+    }
+    if principal.own_student().is_err() {
+        return Ok(false);
+    }
+    student_executes(db, principal.effective.person_id, task_id).await
 }
 
 async fn lock_discussion_task(
@@ -592,7 +661,7 @@ async fn lock_discussion_task(
     task_id: Uuid,
 ) -> ApiResult<i64> {
     let task = tasks::lock_task(db, task_id, Access::for_principal(principal)?).await?;
-    if !may_post(principal, task.assignee_id) {
+    if !may_post(db, principal, task_id).await? {
         return Err(ApiError::forbidden());
     }
     Ok(task.version)

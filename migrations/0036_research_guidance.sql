@@ -10,15 +10,30 @@ CREATE TABLE labtrack.guidance (
     state text NOT NULL DEFAULT 'open' CHECK (state IN ('open', 'following', 'resolved')),
     review_on date,
     decision text CHECK (length(decision) BETWEEN 1 AND 4000),
+    result text CHECK (length(result) BETWEEN 1 AND 4000),
     version bigint NOT NULL DEFAULT 1 CHECK (version > 0),
     created_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     updated_at timestamptz NOT NULL DEFAULT clock_timestamp(),
     CHECK (state <> 'following' OR review_on IS NOT NULL),
-    CHECK (state <> 'resolved' OR decision IS NOT NULL)
+    CHECK ((state = 'resolved') = (result IS NOT NULL))
 );
 
 CREATE INDEX guidance_student_updated ON labtrack.guidance (student_id, updated_at DESC, id);
 CREATE INDEX guidance_task ON labtrack.guidance (task_id) WHERE task_id IS NOT NULL;
+
+CREATE TABLE labtrack.guidance_history (
+    guidance_id uuid NOT NULL REFERENCES labtrack.guidance(id),
+    version bigint NOT NULL CHECK (version > 0),
+    actor_id uuid NOT NULL REFERENCES labtrack.person(id),
+    occurred_at timestamptz NOT NULL,
+    state text NOT NULL CHECK (state IN ('open', 'following', 'resolved')),
+    review_on date,
+    decision text CHECK (length(decision) BETWEEN 1 AND 4000),
+    result text CHECK (length(result) BETWEEN 1 AND 4000),
+    PRIMARY KEY (guidance_id, version),
+    CHECK (state <> 'following' OR review_on IS NOT NULL),
+    CHECK ((state = 'resolved') = (result IS NOT NULL))
+);
 
 CREATE TABLE labtrack.guidance_reply (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),

@@ -1,11 +1,11 @@
 import { useEffect, useRef, useState } from "react";
-import { Alert, Button, Card, DatePicker, Dialog, Empty, Form, Input, Link, PageLayout, Select, Spinner, Tag } from "@bixlab/mtone";
+import { Alert, Button, Card, Collapse, DatePicker, Dialog, Empty, Form, Input, Link, PageLayout, Select, Spinner, Tag } from "@bixlab/mtone";
 import type { components } from "@labtrack/api-client";
 import { api, errorMessage, originHeader } from "../../lib/api";
 import { navigate } from "../../lib/navigation";
 import { useSession } from "../auth/session";
 import { journalHref } from "../journals/queries";
-import { listStudentCandidates } from "../people/queries";
+import { getPerson, listStudentCandidates } from "../people/queries";
 import { StudentProfileCard } from "../people/StudentDirectory";
 import { AuthorName, ExcerptDialog } from "./TaskDiscussion";
 
@@ -40,6 +40,7 @@ function GuidancePageContent({ id, taskId, journalDate, studentId, compose, advi
   const [error, setError] = useState("");
   const [filter, setFilter] = useState(id || taskId || journalDate ? "all" : "pending");
   const [reload, setReload] = useState(0);
+  const [refreshing, setRefreshing] = useState(false);
   const [creating, setCreating] = useState(false);
   const composeOnFirstRead = useRef(Boolean(compose && !id));
 
@@ -62,7 +63,9 @@ function GuidancePageContent({ id, taskId, journalDate, studentId, compose, advi
       } else {
         fail(errorMessage(error, "无法读取私密指导"));
       }
-    }).catch(() => fail("无法读取私密指导"));
+    }).catch(() => fail("无法读取私密指导")).finally(() => {
+      if (!controller.signal.aborted) setRefreshing(false);
+    });
     return () => controller.abort();
   }, [id, studentId, taskId, journalDate, reload]);
 
@@ -81,10 +84,13 @@ function GuidancePageContent({ id, taskId, journalDate, studentId, compose, advi
       {error ? <Alert tone="error" title={error} action={
         <Button size="sm" onClick={() => setReload((value) => value + 1)}>重试</Button>
       } /> : !shown ? <Spinner label="加载私密指导" /> : shown.length
-        ? shown.map((thread) => <GuidanceThread key={thread.id} id={thread.id} thread={thread}
+        ? shown.map((thread) => <GuidanceThread key={thread.id} id={thread.id} thread={thread} refreshing={refreshing}
           advisor={advisor} update={(updated) => {
             setThreads((items) => items?.map((item) => item.id === updated.id ? updated : item));
-          }} refresh={() => setReload((value) => value + 1)} />)
+          }} refresh={() => {
+            setRefreshing(true);
+            setReload((value) => value + 1);
+          }} />)
         : <Empty title={filter === "pending" ? "暂无待处理指导" : "暂无私密指导"} />}
     </div>
     {creating && !error && <CreateDialog advisor={advisor} actorId={actorId}
@@ -97,13 +103,14 @@ type ThreadProps = {
   id: string;
   thread: Guidance;
   advisor: boolean;
+  refreshing: boolean;
   update: (updated: Guidance) => void;
   refresh: () => void;
 };
 
-export function GuidanceThread({ id, thread, advisor, update, refresh }: ThreadProps) {
+export function GuidanceThread({ id, thread, advisor, refreshing, update, refresh }: ThreadProps) {
   const [reply, setReply] = useState("");
-  const [action, setAction] = useState<"following" | "resolved">();
+  const [action, setAction] = useState<{ state: "following" | "resolved"; version: number }>();
   const [decision, setDecision] = useState("");
   const [reviewOn, setReviewOn] = useState("");
   const [sharing, setSharing] = useState(false);
@@ -112,7 +119,7 @@ export function GuidanceThread({ id, thread, advisor, update, refresh }: ThreadP
   const active = thread.state !== "resolved";
 
   async function change(body?: Update) {
-    if (busy) return;
+    if (busy || refreshing) return;
     setError("");
     setBusy(true);
     try {
@@ -121,8 +128,12 @@ export function GuidanceThread({ id, thread, advisor, update, refresh }: ThreadP
         ? await api.PATCH("/api/guidance/{id}", { params, body })
         : await api.POST("/api/guidance/{id}/replies", { params, body: { body: reply.trim(), version: thread.version } });
       if (!result.data) {
-        setError(errorMessage(result.error));
-        if (result.response.status === 409 || result.response.status === 404) refresh();
+        const stale = result.response.status === 409;
+        setError(stale ? "记录已更新，请核对当前安排后重新操作。" : errorMessage(result.error));
+        if (stale || result.response.status === 404) {
+          setAction(undefined);
+          refresh();
+        }
         return;
       }
       update(result.data);
@@ -138,8 +149,8 @@ export function GuidanceThread({ id, thread, advisor, update, refresh }: ThreadP
   function openAction(state: "following" | "resolved") {
     setError("");
     setReviewOn(thread.reviewOn ?? "");
-    setDecision(thread.decision ?? "");
-    setAction(state);
+    setDecision(state === "following" ? thread.decision ?? "" : "");
+    setAction({ state, version: thread.version });
   }
 
   return <Card title={<Link href={`/guidance?id=${id}`}>{thread.question}</Link>}
@@ -155,7 +166,24 @@ export function GuidanceThread({ id, thread, advisor, update, refresh }: ThreadP
       {thread.attempts && <div><strong>已尝试的方法</strong><p style={{ whiteSpace: "pre-wrap" }}>{thread.attempts}</p></div>}
       {thread.need && <div><strong>期望的帮助</strong><p style={{ whiteSpace: "pre-wrap" }}>{thread.need}</p></div>}
       {thread.reviewOn && <div><strong>复查日期</strong> <time dateTime={thread.reviewOn}>{thread.reviewOn}</time></div>}
-      {thread.decision && <div><strong>{active ? "处理决定" : "处理结果"}</strong><p style={{ whiteSpace: "pre-wrap" }}>{thread.decision}</p></div>}
+      {thread.decision && <div><strong>处理决定</strong><p style={{ whiteSpace: "pre-wrap" }}>{thread.decision}</p></div>}
+      {thread.result && <div><strong>处理结果</strong><p style={{ whiteSpace: "pre-wrap" }}>{thread.result}</p></div>}
+      <Collapse variant="borderless" items={[{
+        value: "history",
+        label: "处理记录",
+        content: <div className="lt-stack">{thread.history.map((entry) => <article key={entry.version}>
+          <div className="lt-row">
+            <AuthorName author={entry.actor} />
+            <time dateTime={entry.occurredAt}>{new Date(entry.occurredAt).toLocaleString("zh-CN")}</time>
+            <Tag size="sm">{stateLabels[entry.state]}</Tag>
+          </div>
+          {entry.reviewOn && <div><strong>复查日期</strong> <time dateTime={entry.reviewOn}>{entry.reviewOn}</time></div>}
+          {entry.decision && entry.state !== "resolved" && <div>
+            <strong>处理决定</strong><p style={{ whiteSpace: "pre-wrap" }}>{entry.decision}</p>
+          </div>}
+          {entry.result && <div><strong>处理结果</strong><p style={{ whiteSpace: "pre-wrap" }}>{entry.result}</p></div>}
+        </article>)}</div>,
+      }]} />
       {thread.replies.map((message) => <article key={message.id}>
         <div className="lt-row">
           <AuthorName author={message.author} />
@@ -169,39 +197,39 @@ export function GuidanceThread({ id, thread, advisor, update, refresh }: ThreadP
         if (reply.trim()) void change();
       }}>
         <Input.TextArea aria-label="回复" placeholder="回复" maxLength={4000}
-          value={reply} disabled={busy} onChange={(event) => setReply(event.target.value)} />
+          value={reply} disabled={busy || refreshing} onChange={(event) => setReply(event.target.value)} />
         <div className="lt-row">
-          <Button type="submit" tone="accent" loading={busy && !action} disabled={!reply.trim()}>发送回复</Button>
-          {advisor && <Button type="button" variant="outline" disabled={busy}
+          <Button type="submit" tone="accent" loading={busy && !action} disabled={refreshing || !reply.trim()}>发送回复</Button>
+          {advisor && <Button type="button" variant="outline" disabled={busy || refreshing}
             onClick={() => openAction("following")}>安排复查</Button>}
-          <Button type="button" variant="outline" disabled={busy}
+          <Button type="button" variant="outline" disabled={busy || refreshing}
             onClick={() => openAction("resolved")}>标记已解决</Button>
         </div>
       </form>}
-      {!advisor && thread.taskId && <div><Button variant="outline" onClick={() => setSharing(true)}>分享摘录</Button></div>}
+      {thread.canShareExcerpt && <div><Button variant="outline" onClick={() => setSharing(true)}>分享摘录</Button></div>}
     </div>
-    {action && <Dialog open title={action === "following" ? "安排复查" : "标记已解决"}
+    {action && <Dialog open title={action.state === "following" ? "安排复查" : "标记已解决"}
       onOpenChange={(open) => { if (!open && !busy) setAction(undefined); }}
       footer={<>
         <Button variant="outline" disabled={busy} onClick={() => setAction(undefined)}>取消</Button>
-        <Button tone="accent" loading={busy} disabled={action === "following" ? !reviewOn : !decision.trim()}
-          onClick={() => void change(action === "following" ? {
-            version: thread.version, state: "following", reviewOn, ...(decision.trim() && { decision: decision.trim() }),
-          } : { version: thread.version, state: "resolved", decision: decision.trim() })}>
-          {action === "following" ? "保存复查安排" : "确认解决"}
+        <Button tone="accent" loading={busy} disabled={action.state === "following" ? !reviewOn : !decision.trim()}
+          onClick={() => void change(action.state === "following" ? {
+            version: action.version, state: "following", reviewOn, ...(decision.trim() && { decision: decision.trim() }),
+          } : { version: action.version, state: "resolved", result: decision.trim() })}>
+          {action.state === "following" ? "保存复查安排" : "确认解决"}
         </Button>
       </>}>
       <div className="lt-stack">
         {error && <Alert tone="error" title={error} />}
-        {action === "following" && <DatePicker label="复查日期" value={reviewOn} disabled={busy}
+        {action.state === "following" && <DatePicker label="复查日期" value={reviewOn} disabled={busy}
           onValueChange={(value) => setReviewOn(value ?? "")} />}
-        <Form.Item label={action === "resolved" ? "处理结果" : "处理决定"} required={action === "resolved"}>
+        <Form.Item label={action.state === "resolved" ? "处理结果" : "处理决定"} required={action.state === "resolved"}>
           <Input.TextArea maxLength={4000} value={decision} disabled={busy}
             onChange={(event) => setDecision(event.target.value)} />
         </Form.Item>
       </div>
     </Dialog>}
-    {sharing && thread.taskId && <ExcerptDialog taskId={thread.taskId}
+    {sharing && thread.canShareExcerpt && thread.taskId && <ExcerptDialog taskId={thread.taskId}
       source={{ kind: "guidance", id, field: "question" }}
       fields={[
         { value: "question", label: "问题" },
@@ -232,12 +260,22 @@ function CreateDialog({ advisor, actorId, source, close, created }: {
   const [loadError, setLoadError] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const recipient = students?.find((student) => student.value === studentId);
 
   useEffect(() => {
     const controller = new AbortController();
     const signal = controller.signal;
     const fail = (message: string) => { if (!signal.aborted) setLoadError(message); };
-    if (advisor && !source.studentId) {
+    if (advisor && source.studentId) {
+      void getPerson(source.studentId, signal).then(({ data, error }) => {
+        if (signal.aborted) return;
+        if (data?.kind === "student" && data.inGroup) {
+          setStudents([{ value: data.id, label: data.name }]);
+        } else {
+          fail(errorMessage(error, "无法读取在组学生"));
+        }
+      }).catch(() => fail("无法读取在组学生"));
+    } else if (advisor) {
       void listStudentCandidates(signal).then(({ data, error }) => {
         if (signal.aborted) return;
         if (data) setStudents(data.map((student) => ({ value: student.id, label: student.name })));
@@ -268,7 +306,7 @@ function CreateDialog({ advisor, actorId, source, close, created }: {
   }, [actorId, advisor, source.journalDate, source.studentId, source.taskId]);
 
   async function submit() {
-    if (!question.trim() || (advisor && !studentId) || busy || loadingTasks) return;
+    if (!question.trim() || (advisor && !recipient) || busy || loadingTasks) return;
     setError("");
     setBusy(true);
     const body: CreateInput = {
@@ -294,13 +332,17 @@ function CreateDialog({ advisor, actorId, source, close, created }: {
     onOpenChange={(open) => { if (!open && !busy) close(); }}
     footer={<>
       <Button variant="outline" disabled={busy} onClick={close}>取消</Button>
-      <Button tone="accent" loading={busy} disabled={!question.trim() || (advisor && !studentId) || loadingTasks}
+      <Button tone="accent" loading={busy} disabled={!question.trim() || (advisor && !recipient) || loadingTasks}
         onClick={() => void submit()}>{advisor ? "保存指导记录" : "发送求助"}</Button>
     </>}>
     <div className="lt-stack">
       {(error || loadError) && <Alert tone="error" title={error || loadError} />}
       {advisor && !source.studentId && <Select label="学生" value={studentId}
         options={students ?? []} searchable disabled={busy || !students} onValueChange={(value) => setStudentId(value ?? "")} />}
+      {advisor && recipient && <div className="lt-row">
+        <span>接收学生</span>
+        <StudentProfileCard personId={recipient.value} name={recipient.label} />
+      </div>}
       {!advisor && !source.taskId && <Select label="关联任务" value={taskId} clearable
         placeholder="选择关联任务" options={tasks ?? []} searchable disabled={busy || !tasks}
         onValueChange={(value) => setTaskId(value ?? "")} />}
