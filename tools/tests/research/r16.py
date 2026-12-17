@@ -360,7 +360,8 @@ def check_journal_publication_race(db, origin, accounts, today, upcoming, facts)
 def check_aggregation(accounts, current, last, tasks, facts):
     student, advisor = accounts.student.client, accounts.advisor.client
     value = recap(student, current)
-    assert set(value) == {"previousWorkId", "from", "to", "openTasks", "progress", "plans", "requests"}
+    assert set(value) == {"previousWorkId", "from", "to", "previousDecisions", "openTasks", "progress", "plans", "requests"}
+    assert value["previousDecisions"] == []
     assert (value["previousWorkId"], value["from"], value["to"]) == (last["presentationId"], last["date"], current["date"])
     assert value == recap(advisor, current)
     open_tasks = {item["id"]: item["disposition"] for item in value["openTasks"]}

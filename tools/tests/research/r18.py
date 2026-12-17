@@ -18,6 +18,7 @@ TOOLS = Path(__file__).resolve().parents[2]
 R16 = runpy.run_path(str(Path(__file__).with_name("r16.py")))
 MEETINGS = R16["MEETINGS"]
 R03 = runpy.run_path(str(Path(__file__).with_name("r03.py")))
+R08 = runpy.run_path(str(Path(__file__).with_name("r08.py")))
 EXPECTED_MIGRATION = 44
 
 file_policies = json.loads(os.environ.get("LABTRACK_FILE_POLICIES", "{}"))
@@ -126,6 +127,18 @@ def check_concurrent_assignment(db, origin, accounts, report, due):
     return request, first, detail, student_notice
 
 
+def check_no_change(accounts, report, command, recorded, current_task):
+    advisor, student = accounts.advisor.client, accounts.student.client
+    history = decision_history(advisor, report)
+    before = notices(student, current_task["task"]["id"])
+    assert record(advisor, report, command, status=200) == recorded
+    duplicate = {**command, "requestId": str(uuid4()), "version": current_task["task"]["version"]}
+    record(advisor, report, duplicate, status=409, code="MEETING_DECISION_NO_CHANGE")
+    assert decision_history(advisor, report) == history
+    assert notices(student, current_task["task"]["id"]) == before
+    assert R03["detail"](advisor, current_task) == current_task
+
+
 def check_review_actions(origin, accounts, report, due):
     advisor, student = accounts.advisor.client, accounts.student.client
     task = R03["create"](student, "R18 先确认再复查验收", dueDate=due)
@@ -155,15 +168,17 @@ def check_review_actions(origin, accounts, report, due):
     returned = existing(confirmed, "return", version=confirmed["task"]["version"],
                         note="R18 请补齐对照组")
     return_row = record(advisor, report, returned)
-    returned_task = R03["detail"](student, submitted)
-    assert return_row["current"]["status"] == "returned"
+    returned_task = R03["detail"](advisor, submitted)
+    assert return_row["current"]["status"] == "returned" and return_row["note"] == returned["note"]
     assert returned_task["timeline"][-1]["afterStatus"] == "returned"
     assert returned_task["submissions"] == [original]
     expect_clipped(returned_task["timeline"], returned["note"])
+    check_no_change(accounts, report, returned, return_row, returned_task)
 
     resubmitted = R03["status"](student, returned_task, "pending_review")
-    accepted = record(advisor, report, existing(resubmitted, "accept", version=resubmitted["task"]["version"]))
-    completed = R03["detail"](student, submitted)
+    acceptance = existing(resubmitted, "accept", version=resubmitted["task"]["version"])
+    accepted = record(advisor, report, acceptance)
+    completed = R03["detail"](advisor, submitted)
     before_accept, last = resubmitted["submissions"]
     assert before_accept == original and accepted["current"]["status"] == "completed"
     assert completed["submissions"] == [original, {**last, "acceptedAt": completed["task"]["completedAt"]}]
@@ -171,6 +186,7 @@ def check_review_actions(origin, accounts, report, due):
     assert completed["timeline"][-1]["id"] != confirmed["timeline"][-1]["id"]
     assert completed["timeline"][-1]["actor"]["id"] == accounts.advisor.id
     assert completed["timeline"][-1]["afterStatus"] == "completed"
+    check_no_change(accounts, report, acceptance, accepted, completed)
 
     combined_task = R03["status"](student, R03["create"](student, "R18 合并确认与验收"), "pending_review")
     combined = existing(combined_task, "confirm_and_accept", version=combined_task["task"]["version"])
@@ -285,8 +301,8 @@ def check_change_and_transfer(accounts, report, next_report, command, original, 
                        note="R18 按复测结果调整期限", dueDate=new_due)
     changed = record(advisor, report, request)
     assert changed["then"]["dueDate"] == changed["current"]["dueDate"] == new_due
-    assert record(advisor, report, request, status=200) == changed
-    detail = R03["detail"](student, task)
+    detail = R03["detail"](advisor, task)
+    check_no_change(accounts, report, request, changed, detail)
     assert detail["task"]["originalDueDate"] == old_due and detail["task"]["dueDate"] == new_due
     assert detail["timeline"][-1]["kind"] == "updated"
 
@@ -296,6 +312,11 @@ def check_change_and_transfer(accounts, report, next_report, command, original, 
         [row] = [row for row in recap["previousDecisions"] if row["id"] == original["id"]]
         assert row["then"] == original["then"]
         assert row["current"]["dueDate"] == new_due
+        narrowed_from = str(date.fromisoformat(report["date"]) + timedelta(days=1))
+        narrowed = R16["recap"](actor, next_report, **{"from": narrowed_from, "to": recap["to"]})
+        assert narrowed["from"] == narrowed_from and narrowed["to"] == recap["to"]
+        assert narrowed["previousWorkId"] == report["presentationId"]
+        assert narrowed["previousDecisions"] == recap["previousDecisions"]
         return row
 
     assert next_decision(student)["current"]["assignee"]["id"] == accounts.student.id
@@ -379,6 +400,67 @@ def check_ineligible_presenter(origin, accounts, today):
     assert decision_history(advisor, report) == []
 
 
+def check_departed_topic_member(accounts, today, due, new_due, review_on):
+    advisor, member = accounts.advisor.client, accounts.other
+    student = member.client
+    topic = R08["create_topic"](advisor, accounts.student, "R18 退出合作范围的课题")
+    R08["change_members"](advisor, topic, "add", member)
+    presentation = R16["presentation"]
+    report = presentation(accounts, member, today - timedelta(days=4), "work", "R18 退出课题前的工作汇报",
+                          body="R18 仍有效的协作汇报正文")
+    next_report = presentation(accounts, member, today + timedelta(days=7), "work", "R18 退出课题后复查")
+    active = R03["create"](
+        advisor, "R18 已退出范围的历史交付", assigneeId=member.id, topicId=topic["id"],
+        description="R18 已退出范围的原始要求", dueDate=due,
+    )
+    submitted = R03["status"](student, active, "pending_review")
+    task = R03["status"](advisor, submitted, "completed")
+    task_id = task["task"]["id"]
+    attachment = R08["upload"](advisor, task["task"], "advisor_reference", "r18-revoked-topic-file")
+    link = existing(task, "link")
+    recorded = record(advisor, report, link)
+    assert decision_history(student, report) == [recorded]
+    assert R16["recap"](student, next_report)["previousDecisions"] == [recorded]
+    R08["assert_download"](student, attachment)
+    prior_notices = notices(student, task_id)
+    assert any(notice["message"] == "有新的组会安排" for notice in prior_notices)
+
+    control = R03["status"](advisor, R03["create"](
+        advisor, "R18 普通任务入口行为对照", assigneeId=member.id, topicId=topic["id"],
+    ), "completed")
+    task = R03["detail"](advisor, task)
+    R08["change_members"](advisor, topic, "remove", member)
+    assert R03["detail"](advisor, task) == task
+    assert task["task"]["assignee"]["id"] == member.id and task["task"]["status"] == "completed"
+    student.request("GET", R03["path"](task), **MISSING)
+    MEETINGS["raw_request"](student, "GET", attachment.url, 404, code="NOT_FOUND")
+    assert decision_history(student, report) == []
+    recap = R16["recap"](student, next_report)
+    assert recap["previousWorkId"] == report["presentationId"] and recap["previousDecisions"] == []
+    expect_clipped(recap, recorded["id"], task_id, task["task"]["title"], task["task"]["description"])
+    prior_ids = {notice["id"] for notice in prior_notices}
+    inbox = student.request("GET", "notifications")
+    revoked = [notice for notice in inbox["items"] if notice["id"] in prior_ids]
+    assert len(revoked) == len(prior_ids) and all(notice["source"] is None for notice in revoked)
+
+    assert record(advisor, report, link, status=200) == recorded
+    direct = R03["status"](advisor, control, "returned")
+    assert direct["task"]["status"] == "returned" and direct["task"]["assignee"]["id"] == member.id
+    student.request("GET", R03["path"](control), **MISSING)
+    inbox = student.request("GET", "notifications")
+    attempts = (
+        existing(task, "link"),
+        existing(task, "follow_up", reviewOn=review_on, note="R18 不可新增的跟进"),
+        existing(task, "adjust_due_date", version=task["task"]["version"], dueDate=new_due),
+        existing(task, "return", version=task["task"]["version"]),
+    )
+    for request in attempts:
+        record(advisor, report, request, status=409, code="MEETING_TASK_ASSIGNEE_MISMATCH")
+        assert decision_history(advisor, report) == [recorded]
+        assert R03["detail"](advisor, task) == task
+        assert student.request("GET", "notifications") == inbox
+
+
 def test_r18(db, origin, accounts):
     advisor, student, other = accounts.advisor.client, accounts.student.client, accounts.other.client
     today = date.fromisoformat(student.request("GET", "journals")["today"])
@@ -445,6 +527,7 @@ def test_r18(db, origin, accounts):
                    TASK_TITLE, TASK_DESCRIPTION, TASK_RESULT, original["taskId"])
     check_retained_decision(accounts, today, report, next_report, literature)
     check_ineligible_presenter(origin, accounts, today)
+    check_departed_topic_member(accounts, today, due, new_due, review_on)
 
     browser_report = present(accounts, accounts.student, today - timedelta(days=1), "work", "R18 浏览器工作汇报",
                              body="R18 浏览器本次汇报正文", attendees=(accounts.other.id,))
