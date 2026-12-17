@@ -119,6 +119,11 @@ export function PresentationDetailPage({ presentationId }: { presentationId: str
   const [actionError, setActionError] = React.useState<string | null>(null);
 
   const [bodyDraft, setBodyDraft] = React.useState<BlockEditorBlock[] | null>(null);
+  const bodyDraftRef = React.useRef<BlockEditorBlock[] | null>(null);
+  const updateBodyDraft = React.useCallback((blocks: BlockEditorBlock[] | null) => {
+    bodyDraftRef.current = blocks;
+    setBodyDraft(blocks);
+  }, []);
   const [savingBody, setSavingBody] = React.useState(false);
   const [publishingRecap, setPublishingRecap] = React.useState(false);
 
@@ -166,7 +171,7 @@ export function PresentationDetailPage({ presentationId }: { presentationId: str
       if (res.data) {
         const next = res.data;
         setDetail(next);
-        setBodyDraft(null);
+        updateBodyDraft(null);
         if (next.score !== undefined) {
           setScoreDraft(next.score.value);
         }
@@ -179,7 +184,7 @@ export function PresentationDetailPage({ presentationId }: { presentationId: str
     } finally {
       setLoading(false);
     }
-  }, [presentationId, loadAdvisorNotes]);
+  }, [presentationId, loadAdvisorNotes, updateBodyDraft]);
 
   React.useEffect(() => {
     void load();
@@ -188,6 +193,22 @@ export function PresentationDetailPage({ presentationId }: { presentationId: str
   const canEdit = detail?.actions.includes("edit_material") ?? false;
   const canEditScore = detail?.actions.includes("edit_score") ?? false;
   const canViewNotes = detail?.actions.includes("view_advisor_notes") ?? false;
+
+  const refreshAfterRecapConflict = async () => {
+    setActionError(null);
+    try {
+      const { data, error } = await getPresentation(presentationId);
+      if (!data) {
+        setActionError(errorMessage(error, "无法刷新汇报正文，请重试"));
+      } else if (bodyDraftRef.current && data.version !== detail?.version) {
+        setActionError("汇报正文已更新，本页草稿已保留。请复制草稿后刷新，核对最新版。");
+      } else if (!bodyDraftRef.current) {
+        setDetail((current) => current && current.version > data.version ? current : data);
+      }
+    } catch {
+      setActionError("无法刷新汇报正文，请重试");
+    }
+  };
 
   const handleSaveBody = async () => {
     if (!detail) return;
@@ -202,11 +223,15 @@ export function PresentationDetailPage({ presentationId }: { presentationId: str
       if (res.data) {
         const updated = res.data;
         setDetail(updated);
-        setBodyDraft(null);
+        updateBodyDraft(null);
         toast.success({ title: "汇报正文已保存" });
       } else {
-        if (errorCode(res.error) === "STALE_VERSION") await load();
-        setActionError(errorMessage(res.error, "保存正文失败"));
+        if (errorCode(res.error) === "STALE_VERSION" && bodyDraftRef.current) {
+          setActionError("汇报正文已更新，本页草稿已保留。请复制草稿后刷新，核对最新版。");
+        } else {
+          if (errorCode(res.error) === "STALE_VERSION") await load();
+          setActionError(errorMessage(res.error, "保存正文失败"));
+        }
       }
     } finally {
       setSavingBody(false);
@@ -413,7 +438,14 @@ export function PresentationDetailPage({ presentationId }: { presentationId: str
           author={session?.effective.kind === "student" && session.effective.accountId === session.real.accountId}
           blocked={bodyDraft !== null || savingBody}
           onPublishing={setPublishingRecap}
-          onPublished={setDetail}
+          onPublished={(published) => {
+            if (bodyDraftRef.current) {
+              setActionError("公开摘录已加入正文，本页草稿已保留。请复制草稿后刷新，核对最新版。");
+            } else {
+              setDetail((current) => current && current.version > published.version ? current : published);
+            }
+          }}
+          onConflict={refreshAfterRecapConflict}
         />}
 
         {detail.score !== undefined && (
@@ -482,7 +514,7 @@ export function PresentationDetailPage({ presentationId }: { presentationId: str
             readOnly={!canEdit || publishingRecap}
             locale="zh"
             label="汇报正文"
-            onChange={setBodyDraft}
+            onChange={updateBodyDraft}
             uploadFile={
               canEdit
                 ? async (file) => {

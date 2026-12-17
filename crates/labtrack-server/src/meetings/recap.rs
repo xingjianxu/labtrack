@@ -1,5 +1,5 @@
 use std::{
-    collections::{HashMap, HashSet},
+    collections::{HashMap, HashSet, hash_map::Entry},
     sync::{Arc, Mutex},
     time::{Duration, Instant},
 };
@@ -166,6 +166,7 @@ async fn first_day(
 struct Period {
     from: NaiveDate,
     to: NaiveDate,
+    meeting_day: NaiveDate,
     after: Option<DateTime<Utc>>,
     before: Option<DateTime<Utc>>,
 }
@@ -182,10 +183,11 @@ fn period(
     Ok(Period {
         from,
         to,
+        meeting_day: target.held_date.min(target.today),
         after: previous
             .filter(|p| p.held_date == from)
             .and_then(|p| p.held_at),
-        before: target.held_at.filter(|_| to == target.held_date),
+        before: target.held_at,
     })
 }
 
@@ -259,7 +261,7 @@ async fn plans(db: &mut PgConnection, student: Uuid, period: Period) -> ApiResul
     .bind(student)
     .bind(week_start(period.from))
     .bind(week_start(period.to))
-    .bind(period.to)
+    .bind(period.meeting_day)
     .bind(period.before)
     .fetch_all(db)
     .await?)
@@ -333,6 +335,19 @@ async fn conclusions(
         .bind(selected)
         .fetch_all(&mut *db)
         .await?;
+        // Journal edits lock the journal before checking linked tasks. Hold the same order here
+        // so a selected journal stays filled while the progress query waits for task locks.
+        sqlx::query(
+            "SELECT j.id FROM labtrack.journal j
+             WHERE j.student_id = $1 AND j.id IN (
+                 SELECT source_id FROM labtrack.weekly_report_effective_progress
+                 WHERE student_id = $1 AND id = ANY($2) AND source_kind = 'journal'
+             ) ORDER BY j.id FOR SHARE",
+        )
+        .bind(student)
+        .bind(selected)
+        .fetch_all(&mut *db)
+        .await?;
         sqlx::query(
             "SELECT t.id FROM labtrack.research_topic t
              WHERE t.id IN (
@@ -358,6 +373,10 @@ async fn conclusions(
          CROSS JOIN LATERAL (SELECT COALESCE(v.saved_at, e.occurred_at) AS occurred_at) fact
          WHERE p.student_id = $1 AND p.week_start BETWEEN $2 AND $3
            AND ($4::uuid[] IS NULL OR p.id = ANY($4))
+           AND (p.source_kind <> 'report' OR p.week_start + 7 <= $9 OR (
+               (p.created_at AT TIME ZONE 'Asia/Shanghai')::date <= $9
+               AND ($8::timestamptz IS NULL OR p.created_at < $8)
+           ))
            AND (p.source_kind = 'report' OR
                 COALESCE(j.journal_date, (fact.occurred_at AT TIME ZONE 'Asia/Shanghai')::date)
                 BETWEEN $5 AND $6)
@@ -374,6 +393,7 @@ async fn conclusions(
     .bind(period.to)
     .bind(period.after)
     .bind(period.before)
+    .bind(period.meeting_day)
     .fetch_all(&mut *db)
     .await?;
     if range.is_empty() {
@@ -458,7 +478,6 @@ const PREVIEW_LIFETIME: Duration = Duration::from_secs(600);
 #[derive(Clone, Default)]
 struct Previews(Arc<Mutex<HashMap<Uuid, Preview>>>);
 
-#[derive(Clone)]
 struct Preview {
     session: Vec<u8>,
     presentation: Uuid,
@@ -491,16 +510,20 @@ impl Previews {
         Ok(())
     }
 
-    fn read(&self, id: Uuid, principal: &Principal, presentation: Uuid) -> ApiResult<Preview> {
-        let previews = self.0.lock().map_err(|_| ApiError::internal())?;
-        let preview = previews.get(&id).ok_or_else(stale_preview)?;
+    fn consume(&self, id: Uuid, principal: &Principal, presentation: Uuid) -> ApiResult<Preview> {
+        let mut previews = self.0.lock().map_err(|_| ApiError::internal())?;
+        let Entry::Occupied(entry) = previews.entry(id) else {
+            return Err(stale_preview());
+        };
+        let preview = entry.get();
         if preview.session != principal.session_digest() || preview.presentation != presentation {
             return Err(ApiError::missing());
         }
+        let preview = entry.remove();
         if preview.deadline <= Instant::now() {
             return Err(stale_preview());
         }
-        Ok(preview.clone())
+        Ok(preview)
     }
 }
 
@@ -550,14 +573,54 @@ fn has_jump(text: &str) -> bool {
         .any(|path| decoded.contains(path))
 }
 
-fn excerpt_fingerprint(excerpts: &[Conclusion]) -> ApiResult<[u8; 32]> {
-    let snapshot = serde_json::to_vec(
-        &excerpts
-            .iter()
-            .map(|item| (item.version, item))
-            .collect::<Vec<_>>(),
+#[derive(Serialize, sqlx::FromRow)]
+struct ExcerptSource {
+    progress_id: Uuid,
+    source_id: Uuid,
+    member_since: Option<DateTime<Utc>>,
+    task_version: Option<i64>,
+    task_membership: Option<Uuid>,
+    progress_membership: Option<Uuid>,
+    journal_revision: Option<i64>,
+}
+
+async fn excerpt_fingerprint(
+    db: &mut PgConnection,
+    student: Uuid,
+    excerpts: &[Conclusion],
+) -> ApiResult<[u8; 32]> {
+    // The current projection can look identical after a task returns to its original
+    // assignee or a student rejoins the group or a topic. Include the membership periods.
+    let sources: Vec<ExcerptSource> = sqlx::query_as(
+        "SELECT p.id AS progress_id, p.source_id, wm.started_at AS member_since,
+                t.version AS task_version,
+                task_member.id AS task_membership, progress_member.id AS progress_membership,
+                j.revision AS journal_revision
+         FROM labtrack.weekly_report_effective_progress p
+         LEFT JOIN labtrack.weekly_report_membership wm
+            ON wm.student_id = p.student_id AND wm.ended_at IS NULL
+         LEFT JOIN labtrack.task t ON t.id = p.task_id
+         LEFT JOIN labtrack.topic_membership task_member
+            ON task_member.topic_id = t.topic_id AND task_member.student_id = p.student_id
+           AND task_member.ended_at IS NULL
+         LEFT JOIN labtrack.topic_membership progress_member
+            ON progress_member.topic_id = p.effective_topic_id AND progress_member.student_id = p.student_id
+           AND progress_member.ended_at IS NULL
+         LEFT JOIN labtrack.journal j
+            ON p.source_kind = 'journal' AND j.id = p.source_id AND j.student_id = p.student_id
+         WHERE p.student_id = $1 AND p.id = ANY($2)
+         ORDER BY p.id",
     )
-    .map_err(|_| ApiError::internal())?;
+    .bind(student)
+    .bind(excerpts.iter().map(|item| item.id).collect::<Vec<_>>())
+    .fetch_all(db)
+    .await?;
+    let versions_and_text = excerpts
+        .iter()
+        .map(|item| (item.version, item))
+        .collect::<Vec<_>>();
+    let snapshot =
+        serde_json::to_vec(&(versions_and_text, sources)).map_err(|_| ApiError::internal())?;
     Ok(Sha256::digest(snapshot).into())
 }
 
@@ -634,7 +697,7 @@ async fn share_excerpts(
                     previous_work,
                     period,
                     selection: progress_ids,
-                    fingerprint: excerpt_fingerprint(&excerpts)?,
+                    fingerprint: excerpt_fingerprint(&mut tx, target.student, &excerpts).await?,
                     deadline: Instant::now() + PREVIEW_LIFETIME,
                 },
             )?;
@@ -646,7 +709,7 @@ async fn share_excerpts(
             .into_response())
         }
         ExcerptInput::Confirm { preview_id } => {
-            let preview = previews.read(preview_id, &principal, id)?;
+            let preview = previews.consume(preview_id, &principal, id)?;
             if target.version != preview.version
                 || target.meeting_version != preview.meeting_version
                 || previous_work != preview.previous_work
@@ -670,7 +733,8 @@ async fn share_excerpts(
             )
             .await?
             .ok_or_else(stale_preview)?;
-            if preview.fingerprint != excerpt_fingerprint(&excerpts)?
+            if preview.fingerprint
+                != excerpt_fingerprint(&mut tx, target.student, &excerpts).await?
                 || preview.deadline <= Instant::now()
             {
                 return Err(stale_preview());
@@ -701,7 +765,6 @@ async fn share_excerpts(
             .await?;
             let detail = load_presentation_detail(&mut tx, &principal, id).await?;
             tx.commit().await?;
-            // The committed version change makes this preview unusable even on a parallel retry.
             Ok((StatusCode::CREATED, Json(detail)).into_response())
         }
     }

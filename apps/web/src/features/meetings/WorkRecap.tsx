@@ -27,12 +27,13 @@ function send(presentationId: string, body: ExcerptInput) {
   });
 }
 
-export function WorkRecap({ detail, author, blocked, onPublishing, onPublished }: {
+export function WorkRecap({ detail, author, blocked, onPublishing, onPublished, onConflict }: {
   detail: PresentationDetail;
   author: boolean;
   blocked: boolean;
   onPublishing: (pending: boolean) => void;
   onPublished: (detail: PresentationDetail) => void;
+  onConflict: () => Promise<void>;
 }) {
   const { hash } = useRoute();
   const toast = useToast();
@@ -52,7 +53,6 @@ export function WorkRecap({ detail, author, blocked, onPublishing, onPublished }
     const { signal } = controller;
     setLoading(true);
     setLoadError("");
-    setShareError("");
     setSelection([]);
     setPreview(undefined);
     const fail = (message: string) => {
@@ -82,16 +82,31 @@ export function WorkRecap({ detail, author, blocked, onPublishing, onPublished }
 
   const datesApplied = recap?.from === dates.from && recap?.to === dates.to;
 
+  async function reloadAfterConflict(message: string) {
+    setShareError(message);
+    setPreview(undefined);
+    setSelection([]);
+    setRecap(undefined);
+    setLoading(true);
+    setFilter((current) => ({ ...current }));
+    await onConflict();
+  }
+
   async function previewSelection() {
     if (!recap || !datesApplied || !selection.length || busy || blocked) return;
     setBusy(true);
     setShareError("");
     try {
-      const { data, error } = await send(presentationId, {
+      const { data, error, response } = await send(presentationId, {
         kind: "preview", version, from: recap.from, to: recap.to, progressIds: selection,
       });
-      if (data && "previewId" in data) setPreview(data);
-      else setShareError(errorMessage(error, "无法预览所选摘录"));
+      if (data && "previewId" in data) {
+        setPreview(data);
+      } else if (response.status === 409) {
+        await reloadAfterConflict("内容已更新，请重新选择结论并预览。");
+      } else {
+        setShareError(errorMessage(error, "无法预览所选摘录"));
+      }
     } catch {
       setShareError("无法预览所选摘录，请重试");
     } finally {
@@ -105,12 +120,14 @@ export function WorkRecap({ detail, author, blocked, onPublishing, onPublished }
     onPublishing(true);
     setShareError("");
     try {
-      const { data, error } = await send(presentationId, { kind: "confirm", previewId: preview.previewId });
+      const { data, error, response } = await send(presentationId, { kind: "confirm", previewId: preview.previewId });
       setPreview(undefined);
       if (data && "bodyBlocks" in data) {
         setSelection([]);
         onPublished(data);
         toast.success({ title: "公开摘录已加入汇报正文" });
+      } else if (response.status === 409) {
+        await reloadAfterConflict("摘录预览已失效，请重新选择结论并预览。");
       } else {
         setShareError(errorMessage(error, "无法发布所选摘录"));
       }
@@ -132,12 +149,13 @@ export function WorkRecap({ detail, author, blocked, onPublishing, onPublished }
           <DatePicker label="结束日期" value={dates.to} disabled={loading || busy}
             onValueChange={(to) => setDates({ ...dates, to })} />
           <Button variant="outline" disabled={loading || busy || !dates.from || !dates.to}
-            onClick={() => setFilter({ ...dates })}>应用</Button>
+            onClick={() => { setShareError(""); setFilter({ ...dates }); }}>应用</Button>
         </div>
         {loadError && <Alert tone="error" title={loadError} action={
           <Button size="sm" onClick={() => setFilter({})}>重新加载默认期间</Button>
         } />}
         {loading && <Spinner label="加载会前回顾" />}
+        {shareError && <Alert tone="error" title={shareError} />}
         {!loading && recap && <>
           {recap.previousWorkId && <div>
             <Link href={`/presentations/${recap.previousWorkId}`}>上次有效工作汇报</Link>
@@ -171,7 +189,6 @@ export function WorkRecap({ detail, author, blocked, onPublishing, onPublished }
                 onClick={() => void previewSelection()}>预览公开摘录</Button>
               {blocked && <Text muted>保存正文后可发布摘录</Text>}
             </div>}
-            {shareError && <Alert tone="error" title={shareError} />}
           </div>
           <div className="lt-stack">
             <Text strong>周计划</Text>
