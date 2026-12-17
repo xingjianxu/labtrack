@@ -1002,7 +1002,7 @@ export interface paths {
          * @description 仅在组导师可按有效身份确认。新增成员随即可以查看全部现有及后续课题任务和材料，包含已完成任务。
          *     移出学生前须处理该生所有仍未结的课题任务。每项转派到另一位当前合格成员，或解除课题归属并保留现执行人。
          *     暂时无法登录的协作者仍可移出，其未结任务同样需要交接。已结任务保留历史执行人与材料作者。移出后旧地址按当前权限校验。
-         *     提交时锁定并重新核对预览，预览过期或成员、任务及材料版本与预览不符时返回 409，须重新查看预览。
+         *     提交时锁定并重新核对预览，预览过期或成员、任务、材料版本及已发布的任务讨论与预览不符时返回 409，须重新查看预览。
          *     成员变更、任务交接及相应记录在同一事务提交。个人实验日志和个人计划沿用各自权限。
          */
         post: operations["changeTopicMembers"];
@@ -3738,6 +3738,8 @@ export interface components {
             logVersionCount: number;
             /** @description 当前及历史保留引用中不同附件的数量。 */
             attachmentCount: number;
+            /** @description 已发布的任务讨论条数，含已确认发布的摘录。 */
+            discussionCount: number;
         };
         ContributorCandidate: {
             id: components["schemas"]["PersonId"];
@@ -8465,7 +8467,8 @@ export interface operations {
                      *       "handoffTaskIds": [],
                      *       "logCount": 1,
                      *       "logVersionCount": 2,
-                     *       "attachmentCount": 2
+                     *       "attachmentCount": 2,
+                     *       "discussionCount": 3
                      *     }
                      */
                     "application/json": components["schemas"]["ScopePreview"];
