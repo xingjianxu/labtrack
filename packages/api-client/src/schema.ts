@@ -2010,9 +2010,83 @@ export interface paths {
          * 关联、更换或解除任务的个人课题归属
          * @description 在组导师按有效身份操作。目标须为当前合格执行人已开展的个人课题。topicId 为 null 时解除归属，包括转派离组执行人的任务前的解除操作。
          *     检查任务版本。相同归属不新增期间、事件或通知。实际变更保留任务状态、日期和材料，按事件发生时间记录归属，已有事件保留原归属。
-         *     目标课题有仍未移出的协作者时，转入须另行确认历史共享范围。解除协作归属也须校验原执行人当前的课题权限。
+         *     目标课题有仍未移出的协作者时，请使用任务转入申请预览和确认。更换或解除协作归属也须校验原执行人当前的课题权限。
          */
         post: operations["setTaskTopic"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/task-topic-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 查看待处理的任务转入申请
+         * @description 在组导师查看全部待处理申请，在组学生仅查看本人待处理、全部任务仍由本人执行且任务及目标课题仍可读取的申请。
+         *     按创建时间倒序、申请 ID 排序。申请列表只提供处理所需的任务及课题名称；接收名单和材料范围仅在导师预览中返回。
+         */
+        get: operations["listTaskTopicRequests"];
+        put?: never;
+        /**
+         * 发起已有任务转入协作课题的申请
+         * @description 在组学生仅可申请当前由本人执行的任务，在组导师可直接为一项或多项任务发起申请。
+         *     目标须是仍有协作者关系的已开展课题，每项任务的当前执行人须是该课题的合格成员。所有任务均须尚未归属该目标课题。
+         *     批量申请为一次操作。创建申请期间原归属和读权保持原状。
+         */
+        post: operations["createTaskTopicRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/task-topic-requests/{id}/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 导师预览转入课题后将开放的范围
+         * @description 仅在组导师可预览待处理申请。返回目标课题当前名称、接收人、仍有关系但暂不可访问的成员、选定任务及其版本、任务日志、保留版本、附件和已发布讨论的数量。
+         *     预览版本绑定本次申请、当前有效和实际操作身份及接收人、任务与材料。预览期间原归属和读权保持原状。
+         */
+        post: operations["previewTaskTopicRequest"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/task-topic-requests/{id}/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 批准、拒绝或取消任务转入申请
+         * @description 在组导师可批准或拒绝待处理申请。原申请人和在组导师均可取消待处理申请。只有同一实际和有效身份完成这项申请的预览后才能批准。
+         *     批准时在同一事务锁定并重新复核目标、资格、接收人、任务及材料。范围变化、版本过期或与当前预览不符时返回 409，任何选定任务均不改变归属。
+         *     批准后全部目标课题成员按当前资格立即读取任务及历史材料。原课题成员依现行权限重新鉴权。拒绝、取消和批准均保留处理记录。
+         */
+        post: operations["decideTaskTopicRequest"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3669,6 +3743,8 @@ export interface components {
             dueDate: string | null;
             state: components["schemas"]["TopicState"];
             version: components["schemas"]["Revision"];
+            /** @description 课题当前是否仍有协作者关系，包括尚无访问资格但仍保有关系的成员。 */
+            hasCollaborators: boolean;
         };
         /** @enum {string} */
         TopicDecision: "approve" | "request_revision" | "reject" | "resubmit" | "pause" | "resume" | "complete" | "terminate";
@@ -3715,13 +3791,15 @@ export interface components {
         };
         ScopePreview: {
             scopeVersion: components["schemas"]["TopicScopeVersion"];
-            /** @description 应用本次变更后的成员 ID，按 ID 排序。 */
+            /** @description 任务转入时返回目标课题当前生效的名称。 */
+            topicTitle?: string;
+            /** @description 成员变更后的成员 ID，或任务转入的当前接收成员 ID，按 ID 排序。 */
             memberIds: components["schemas"]["PersonId"][];
             /** @description 与 memberIds 对应的成员和姓名。 */
             members: components["schemas"]["PersonRef"][];
-            /** @description 变更后仍保有课题关系但当前无权访问的成员，资格恢复后可读取该范围。 */
+            /** @description 仍保有课题关系但当前无权访问的成员，资格恢复后可读取该范围。 */
             inactiveMembers: components["schemas"]["PersonRef"][];
-            /** @description 当前课题归属下全部任务的 ID，含已结任务，按 ID 排序。 */
+            /** @description 成员变更时列出当前课题下的全部任务，含已结任务。任务转入时列出本次申请的任务。均按 ID 排序。 */
             taskIds: string[];
             /** @description 与 taskIds 对应的任务名称与版本。 */
             tasks: {
@@ -3730,7 +3808,7 @@ export interface components {
                 title: components["schemas"]["TaskTitle"];
                 version: components["schemas"]["Revision"];
             }[];
-            /** @description 移出前须完成转派或解除课题归属的未结任务 ID。 */
+            /** @description 移出前须完成转派或解除课题归属的未结任务 ID。任务转入时返回空数组。 */
             handoffTaskIds: string[];
             /** @description 当前任务日志条数。 */
             logCount: number;
@@ -4334,6 +4412,42 @@ export interface components {
             submissions: components["schemas"]["TaskSubmission"][];
             /** @description 按开始时间排列的可见课题归属期间。仅列出当前有权读取的课题。 */
             topicPeriods: components["schemas"]["TaskTopicPeriod"][];
+        };
+        /** @enum {string} */
+        TaskTopicRequestState: "pending" | "approved" | "rejected" | "cancelled";
+        TaskTopicRequest: {
+            /** Format: uuid */
+            id: string;
+            state: components["schemas"]["TaskTopicRequestState"];
+            taskIds: string[];
+            /** @description 与 taskIds 对应的任务及其当前标题，按任务 ID 排序。 */
+            tasks: {
+                /** Format: uuid */
+                id: string;
+                title: components["schemas"]["TaskTitle"];
+            }[];
+            /** Format: uuid */
+            topicId: string;
+            topicTitle: string;
+            requestedBy: components["schemas"]["PersonRef"];
+            /** Format: date-time */
+            createdAt: string;
+        };
+        TaskTopicRequestCreate: {
+            taskIds: string[];
+            /** Format: uuid */
+            topicId: string;
+        };
+        TaskTopicRequestResult: {
+            /** Format: uuid */
+            id: string;
+            state: components["schemas"]["TaskTopicRequestState"];
+        };
+        TaskTopicRequestDecision: {
+            /** @enum {string} */
+            decision: "approve" | "reject" | "cancel";
+            /** @description 批准时必须原样提交预览返回的范围版本，拒绝和取消可省略。 */
+            scopeVersion?: components["schemas"]["TopicScopeVersion"];
         };
         TaskLogBlock: {
             type: string;
@@ -5093,6 +5207,7 @@ export interface components {
                  *       "dueDate": null,
                  *       "state": "proposed",
                  *       "version": 1,
+                 *       "hasCollaborators": false,
                  *       "permissions": {
                  *         "edit": true,
                  *         "decisions": []
@@ -11247,6 +11362,358 @@ export interface operations {
                 };
             };
             /** @description 字段有误，目标课题尚未开展或当前执行人不具备执行资格。 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    listTaskTopicRequests: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 当前身份可见的待处理申请。没有符合条件的申请时返回空数组。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example [
+                     *       {
+                     *         "id": "5141ff2a-d9a6-4d2d-8dc3-1f3a6547ea4e",
+                     *         "state": "pending",
+                     *         "taskIds": [
+                     *           "532b7e93-af36-48f3-b0be-397b2dbd514b"
+                     *         ],
+                     *         "tasks": [
+                     *           {
+                     *             "id": "532b7e93-af36-48f3-b0be-397b2dbd514b",
+                     *             "title": "整理实验记录"
+                     *           }
+                     *         ],
+                     *         "topicId": "cd880242-29c4-4009-a835-e0854ceef612",
+                     *         "topicTitle": "多语言文本检索",
+                     *         "requestedBy": {
+                     *           "id": "7e20680e-e8f4-4a08-a3ba-f3c4d318f721",
+                     *           "name": "林宁"
+                     *         },
+                     *         "createdAt": "2026-12-17T04:00:00Z"
+                     *       }
+                     *     ]
+                     */
+                    "application/json": components["schemas"]["TaskTopicRequest"][];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description 当前有效身份无权执行此操作。 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "FORBIDDEN",
+                     *       "message": "无权执行此操作"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    createTaskTopicRequest: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "taskIds": [
+                 *         "532b7e93-af36-48f3-b0be-397b2dbd514b"
+                 *       ],
+                 *       "topicId": "cd880242-29c4-4009-a835-e0854ceef612"
+                 *     }
+                 */
+                "application/json": components["schemas"]["TaskTopicRequestCreate"];
+            };
+        };
+        responses: {
+            /** @description 已创建待处理申请。 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "id": "5141ff2a-d9a6-4d2d-8dc3-1f3a6547ea4e",
+                     *       "state": "pending"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["TaskTopicRequestResult"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description 当前有效身份无权执行此操作。 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "FORBIDDEN",
+                     *       "message": "无权执行此操作"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description 任务、申请或课题不存在，或当前身份无权读取。 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "NOT_FOUND",
+                     *       "message": "记录不存在"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description 申请目标或任务当前状态无法进行协作课题转入。 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description 字段无效、课题尚未开展或任务执行人不具有接收资格。 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    previewTaskTopicRequest: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 导师确认前看到的接收人与任务范围及对应版本。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "scopeVersion": "0dee92cb00bc19c8c2e48ed100ca0db87c3338ffe22147d2080e3f1820493252",
+                     *       "topicTitle": "多语言文本检索",
+                     *       "memberIds": [
+                     *         "7e20680e-e8f4-4a08-a3ba-f3c4d318f721",
+                     *         "cd880242-29c4-4009-a835-e0854ceef612"
+                     *       ],
+                     *       "members": [
+                     *         {
+                     *           "id": "7e20680e-e8f4-4a08-a3ba-f3c4d318f721",
+                     *           "name": "林宁"
+                     *         },
+                     *         {
+                     *           "id": "cd880242-29c4-4009-a835-e0854ceef612",
+                     *           "name": "陈晨"
+                     *         }
+                     *       ],
+                     *       "inactiveMembers": [
+                     *         {
+                     *           "id": "f8b95039-d259-4f1e-acdd-892e23eefa08",
+                     *           "name": "吴晓"
+                     *         }
+                     *       ],
+                     *       "taskIds": [
+                     *         "532b7e93-af36-48f3-b0be-397b2dbd514b"
+                     *       ],
+                     *       "tasks": [
+                     *         {
+                     *           "id": "532b7e93-af36-48f3-b0be-397b2dbd514b",
+                     *           "title": "整理实验记录",
+                     *           "version": 5
+                     *         }
+                     *       ],
+                     *       "handoffTaskIds": [],
+                     *       "logCount": 1,
+                     *       "logVersionCount": 2,
+                     *       "attachmentCount": 2,
+                     *       "discussionCount": 3
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ScopePreview"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description 当前有效身份无权执行此操作。 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "FORBIDDEN",
+                     *       "message": "无权执行此操作"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description 任务、申请或课题不存在，或当前身份无权读取。 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "NOT_FOUND",
+                     *       "message": "记录不存在"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description 申请目标或任务当前状态无法进行协作课题转入。 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description 字段无效、课题尚未开展或任务执行人不具有接收资格。 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    decideTaskTopicRequest: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaskTopicRequestDecision"];
+            };
+        };
+        responses: {
+            /** @description 已记录处理决定。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskTopicRequestResult"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description 当前有效身份无权执行此操作。 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "FORBIDDEN",
+                     *       "message": "无权执行此操作"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description 任务、申请或课题不存在，或当前身份无权读取。 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "NOT_FOUND",
+                     *       "message": "记录不存在"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description 已处理、没有可用的对应预览、预览过期，或接收资格、任务及材料与预览相比已变化。整批保持原状。 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description 字段无效、课题尚未开展或任务执行人不具有接收资格。 */
             422: {
                 headers: {
                     [name: string]: unknown;

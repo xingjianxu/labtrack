@@ -1,5 +1,5 @@
 pub(crate) mod members;
-mod scope;
+pub(crate) mod scope;
 pub(crate) mod thesis;
 
 use crate::{
@@ -168,6 +168,7 @@ struct Topic {
     due_date: Option<NaiveDate>,
     state: TopicState,
     version: i64,
+    has_collaborators: bool,
 }
 
 #[derive(Serialize, sqlx::FromRow)]
@@ -196,7 +197,9 @@ struct Detail {
 
 const SELECT_TOPICS: &str = "
     SELECT t.id, t.owner_id, p.name AS owner_name, m.student_id AS main_for,
-           COALESCE(r.current_title, t.title) AS title, t.goal, t.expected, t.due_date, t.state, t.version
+           COALESCE(r.current_title, t.title) AS title, t.goal, t.expected, t.due_date, t.state, t.version,
+           EXISTS (SELECT 1 FROM labtrack.topic_membership c WHERE c.topic_id = t.id AND c.ended_at IS NULL)
+               AS has_collaborators
     FROM labtrack.research_topic t
     JOIN labtrack.person p ON p.id = t.owner_id
     LEFT JOIN labtrack.research_topic_main m ON m.topic_id = t.id AND m.ended_at IS NULL

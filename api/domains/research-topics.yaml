@@ -141,7 +141,7 @@ schemas:
     enum: [approve, request_revision, reject, resubmit, pause, resume, complete, terminate]
   Topic:
     type: object
-    required: [id, ownerId, ownerName, mainFor, title, goal, expected, dueDate, state, version]
+    required: [id, ownerId, ownerName, mainFor, title, goal, expected, dueDate, state, version, hasCollaborators]
     properties:
       id: {type: string, format: uuid}
       ownerId: {$ref: '../openapi.yaml#/components/schemas/PersonId'}
@@ -153,6 +153,9 @@ schemas:
       dueDate: *date
       state: {$ref: '#/schemas/TopicState'}
       version: *version
+      hasCollaborators:
+        type: boolean
+        description: 课题当前是否仍有协作者关系，包括尚无访问资格但仍保有关系的成员。
   TopicDetail:
     allOf:
       - {$ref: '#/schemas/Topic'}
@@ -200,6 +203,7 @@ responses:
           dueDate: null
           state: proposed
           version: 1
+          hasCollaborators: false
           permissions: {edit: true, decisions: []}
           periods:
             - state: proposed

@@ -20,6 +20,7 @@ import { StudentProfileCard } from "../people/StudentDirectory";
 import { listPeople } from "../people/queries";
 import { CreateTaskDialog } from "./CreateTaskDialog";
 import { TaskConfirmationDialog } from "./TaskConfirmation";
+import { TopicTransfer, TopicTransferRequests } from "./TopicTransfer";
 import {
   canManageTasks,
   confirmationOptions,
@@ -40,6 +41,8 @@ export function TasksPage() {
   const { session } = useSession();
   const toast = useToast();
   const manager = canManageTasks(session?.effective);
+  const advisor = session?.effective.kind === "advisor";
+  const personId = session?.effective.personId;
   const canCreate = manager || session?.effective.kind === "student";
   const canFilterTopic = session?.effective.kind === "advisor" || session?.effective.kind === "student";
   const topicResult = useTaskTopics(canFilterTopic);
@@ -58,9 +61,10 @@ export function TasksPage() {
   const [creating, setCreating] = useState(false);
   const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const [batch, setBatch] = useState<Task[]>();
+  const [transfer, setTransfer] = useState<Task[]>();
   const [reload, setReload] = useState(0);
   const createLabel = manager ? "交办任务" : "新建任务";
-  const selectedTasks = tasks?.filter((task) => task.permissions.confirm && selectedIds.includes(task.id)) ?? [];
+  const selectedTasks = tasks?.filter((task) => selectedIds.includes(task.id)) ?? [];
 
   function refresh() {
     setSelectedIds([]);
@@ -75,6 +79,7 @@ export function TasksPage() {
   useEffect(() => {
     setSelectedIds([]);
     setBatch(undefined);
+    setTransfer(undefined);
     setTopicFilter(null);
   }, [session?.effective.personId, manager]);
 
@@ -252,7 +257,10 @@ export function TasksPage() {
                 <>
                   {selectedTasks.length > 0 && <>
                     <Text aria-live="polite">已选 {selectedTasks.length} 项</Text>
-                    <Button variant="outline" onClick={() => setBatch(selectedTasks)}>批量确认</Button>
+                    {selectedTasks.every((task) => task.permissions.confirm) &&
+                      <Button variant="outline" onClick={() => setBatch(selectedTasks)}>批量确认</Button>}
+                    <Button variant="outline" disabled={selectedTasks.length > 100}
+                      onClick={() => setTransfer(selectedTasks)}>转入协作课题</Button>
                   </>}
                   {canCreate && <Button tone="accent" variant="solid" onClick={() => setCreating(true)}>
                     {createLabel}
@@ -289,7 +297,7 @@ export function TasksPage() {
             trailing={
               <div className="lt-row">
                 <TaskState task={task} />
-                {task.permissions.confirm && <Checkbox aria-label={`选择${task.title}`}
+                {(advisor || session?.effective.kind === "student" && task.assignee.id === personId) && <Checkbox aria-label={`选择${task.title}`}
                   checked={selectedIds.includes(task.id)} onCheckedChange={(checked) => {
                     setSelectedIds((ids) => checked ? [...ids, task.id] : ids.filter((id) => id !== task.id));
                   }} />}
@@ -298,6 +306,10 @@ export function TasksPage() {
           />
         )}
       />
+      {canFilterTopic && personId && <TopicTransferRequests key={personId}
+        advisor={advisor} personId={personId} revision={reload} onChanged={refresh} />}
+      {transfer && <TopicTransfer key={personId} tasks={transfer} advisor={advisor}
+        close={() => setTransfer(undefined)} onChanged={refresh} />}
       {creating && <CreateTaskDialog onClose={() => setCreating(false)}
         onSaved={({ task }) => navigate(`/tasks/${task.id}`)} />}
       {batch && <TaskConfirmationDialog tasks={batch} onClose={() => setBatch(undefined)}

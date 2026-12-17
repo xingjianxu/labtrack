@@ -13,6 +13,7 @@ import { TaskConfirmation } from "./TaskConfirmation";
 import { TaskHandoff } from "./TaskHandoff";
 import { TaskDialog } from "./TaskDialog";
 import { TaskMaterialsPanel } from "./TaskMaterialsPanel";
+import { TopicTransfer, TopicTransferRequests } from "./TopicTransfer";
 import {
   canManageTasks, confirmationLabels, priorityLabels, statusLabels, TaskFields, TaskState, TaskTopicField, useTaskTopics,
   type Task, type TaskDetail, type TaskDraft, type TaskStatus,
@@ -60,13 +61,16 @@ function studentAction(current: TaskStatus, next: TaskStatus) {
 
 type DetailDialog =
   | { kind: "edit" | "status" }
-  | { kind: "topic"; task: Task; currentTitle?: string };
+  | { kind: "topic"; task: Task; currentTitle?: string }
+  | { kind: "transfer"; task: Task; topicId?: string };
 
 export function TaskDetailPage({ taskId }: { taskId: string }) {
   const { session } = useSession();
   const { hash } = useRoute();
   const recordAnchor = hash.slice(1);
   const manager = canManageTasks(session?.effective);
+  const advisor = session?.effective.kind === "advisor";
+  const personId = session?.effective.personId;
   const toast = useToast();
   const [detail, setDetail] = useState<TaskDetail>();
   const [journalLinks, setJournalLinks] = useState<components["schemas"]["TaskJournalLink"][]>([]);
@@ -159,7 +163,8 @@ export function TaskDetailPage({ taskId }: { taskId: string }) {
 
   const task = detail?.task;
   const currentTopic = detail?.topicPeriods.find((period) => period.endedAt === null && period.topicId === task?.topicId);
-  const canReadTopics = session?.effective.kind === "advisor" || session?.effective.kind === "student";
+  const canReadTopics = advisor || session?.effective.kind === "student";
+  const canRequestTransfer = advisor || session?.effective.kind === "student" && task?.assignee.id === personId;
   const latestStatus = detail?.timeline.filter((event) => event.kind === "status_changed").at(-1);
   const latestSubmission = detail?.submissions.at(-1);
   const awaitingOnTime = task?.confirmation !== "declined" && task?.status === "pending_review"
@@ -171,6 +176,8 @@ export function TaskDetailPage({ taskId }: { taskId: string }) {
         {task?.permissions.edit && <Button variant="outline" onClick={() => setDialog({ kind: "edit" })}>编辑任务</Button>}
         {task?.permissions.editTopic && <Button variant="outline"
           onClick={() => setDialog({ kind: "topic", task, currentTitle: currentTopic?.topicTitle })}>调整课题归属</Button>}
+        {task && canRequestTransfer && <Button variant="outline"
+          onClick={() => setDialog({ kind: "transfer", task })}>转入协作课题</Button>}
         {task && <TaskConfirmation task={task}
           onSaved={() => { refresh(); toast.success({ title: "任务确认已处理" }); }}
           onConflict={(message) => { refresh(); toast.error({ title: message }); }} />}
@@ -228,6 +235,8 @@ export function TaskDetailPage({ taskId }: { taskId: string }) {
                 && session.effective.personId === detail.task.assignee.id}
               onSave={(next, message) => { setDetail(next); setError(""); toast.success({ title: message }); }}
               onConflict={(message) => { toast.error({ title: message }); refresh(); }} />
+            {canReadTopics && personId && <TopicTransferRequests key={`${personId}:${taskId}`} taskId={detail.task.id}
+              advisor={advisor} personId={personId} revision={reload} onChanged={refresh} />}
             <TaskMaterialsPanel taskId={taskId} taskVersion={detail.task.version} refreshTask={refresh} />
             <TaskSubmissions submissions={detail.submissions} />
             {detail.topicPeriods.length > 0 && <section aria-label="课题归属历史">
@@ -302,9 +311,14 @@ export function TaskDetailPage({ taskId }: { taskId: string }) {
       {task && dialog?.kind === "status" && (
         <StatusDialog task={task} close={() => setDialog(undefined)} save={(status, note) => changeStatus(task, status, note)} />
       )}
+      {canRequestTransfer && dialog?.kind === "transfer" && dialog.task.id === taskId.toLowerCase() && (
+        <TopicTransfer key={personId} tasks={[dialog.task]} advisor={advisor} initialTopicId={dialog.topicId}
+          close={() => setDialog(undefined)} onChanged={refresh} />
+      )}
       {task?.permissions.editTopic && dialog?.kind === "topic" && dialog.task.id === taskId.toLowerCase() && (
         <TaskTopicEditor task={dialog.task} currentTitle={dialog.currentTitle}
-          close={() => setDialog(undefined)} save={async (topicId) => {
+          close={() => setDialog((current) => current?.kind === "topic" ? undefined : current)}
+          save={async (topicId) => {
             const result = await api.POST("/api/tasks/{taskId}/topic", {
               params: { path: { taskId: dialog.task.id }, header: originHeader() },
               body: { version: dialog.task.version, topicId },
@@ -314,6 +328,10 @@ export function TaskDetailPage({ taskId }: { taskId: string }) {
               setDetail(undefined);
               toast.error({ title: "任务已更新，请重新选择课题归属" });
               refresh();
+              return;
+            }
+            if (topicId && result.error?.code === "TASK_TOPIC_SCOPE_CONFIRMATION_REQUIRED") {
+              setDialog({ kind: "transfer", task: dialog.task, topicId });
               return;
             }
             if (!result.data) {
