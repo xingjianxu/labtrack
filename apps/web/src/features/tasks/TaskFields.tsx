@@ -1,6 +1,8 @@
+import { useEffect, useState } from "react";
 import { DatePicker, Form, Input, Select, Tag } from "@bixlab/mtone";
 import type { components } from "@labtrack/api-client";
-import type { ActorInfo } from "../../lib/api";
+import { errorMessage, type ActorInfo } from "../../lib/api";
+import { listTopics, type Topic } from "../topics/queries";
 
 export type Task = components["schemas"]["TaskView"];
 export type TaskDetail = components["schemas"]["TaskDetail"];
@@ -46,6 +48,47 @@ export function canManageTasks(actor?: ActorInfo) {
 
 export function canBrowseTasks(actor?: ActorInfo) {
   return canManageTasks(actor) || actor?.kind === "student";
+}
+
+export function useTaskTopics(enabled: boolean, ownerId?: string) {
+  const [result, setResult] = useState<{ ownerId?: string; topics?: Topic[]; error?: string }>();
+  useEffect(() => {
+    if (!enabled) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    void listTopics(ownerId, signal).then(({ data, error }) => {
+      if (!signal.aborted) setResult(data ? { ownerId, topics: data } : { ownerId, error: errorMessage(error, "无法读取课题") });
+    }).catch(() => {
+      if (!signal.aborted) setResult({ ownerId, error: "无法读取课题" });
+    });
+    return () => controller.abort();
+  }, [enabled, ownerId]);
+  return enabled && result?.ownerId === ownerId ? result : undefined;
+}
+
+export const independentTopicOption = { value: "independent", label: "独立任务" };
+
+export function taskTopicOptions(topics: Array<Pick<Topic, "id" | "title">>) {
+  const counts = new Map<string, number>();
+  for (const { title } of topics) counts.set(title, (counts.get(title) ?? 0) + 1);
+  return topics.map(({ id, title }) => ({
+    value: id,
+    label: counts.get(title) === 1 ? title : `${title}（${id.slice(0, 6)}）`,
+  }));
+}
+
+export function TaskTopicField({ topics, value, onChange, loading }: {
+  topics: Array<Pick<Topic, "id" | "title">>;
+  value: string | null;
+  onChange: (topicId: string | null) => void;
+  loading: boolean;
+}) {
+  return <Form.Item label="课题">
+    <Select label="课题" searchable disabled={loading} aria-busy={loading}
+      options={[independentTopicOption, ...taskTopicOptions(topics)]}
+      value={value ?? independentTopicOption.value}
+      onValueChange={(selected) => onChange(selected === independentTopicOption.value ? null : selected)} />
+  </Form.Item>;
 }
 
 export type TaskDraft = Pick<Task, "title" | "description" | "expectedOutcome" | "priority" | "dueDate">;

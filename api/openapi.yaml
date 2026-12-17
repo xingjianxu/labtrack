@@ -165,6 +165,8 @@ paths:
     $ref: './domains/tasks.yaml#/confirmations'
   /api/tasks/{taskId}:
     $ref: './domains/tasks.yaml#/task'
+  /api/tasks/{taskId}/topic:
+    $ref: './domains/task-topics.yaml#/topic'
   /api/tasks/{taskId}/status:
     $ref: './domains/tasks.yaml#/status'
   /api/tasks/{taskId}/deadline-requests:
@@ -185,6 +187,12 @@ paths:
     $ref: './domains/task-materials.yaml#/version'
   /api/tasks/{taskId}/journal-links:
     $ref: './domains/journal-links.yaml#/taskJournalLinks'
+  /api/weekly-items:
+    $ref: './domains/weekly-items.yaml#/weeklyItems'
+  /api/weekly-items/{itemId}:
+    $ref: './domains/weekly-items.yaml#/weeklyItem'
+  /api/weekly-items/{itemId}/carry:
+    $ref: './domains/weekly-items.yaml#/carry'
   /api/journals:
     $ref: './domains/journals.yaml#/journals'
   /api/journals/{studentId}/{date}:

@@ -1856,6 +1856,7 @@ export interface paths {
          *     学生省略执行人或填写本人，选其他执行人时返回 403。
          *     新任务的初始状态为待开始，省略优先级时使用中等优先级。
          *     导师或管理员交办时直接确认。学生自建任务待确认，可开始、记录材料和提交验收。
+         *     在组导师交办及学生自建时，可选择执行人已开展的个人课题。省略课题或填写 null 时创建独立任务。
          *     创建与事件、通知一并提交。每次实际操作广播给除操作者外、账号已启用的全体在组导师。
          *     交办及导师或管理员进行的任务变更另提醒执行人，同一事件对同一账号只发一条。
          */
@@ -1918,6 +1919,30 @@ export interface paths {
          *     确有变更但版本过旧时返回 409。实际修改记录事件并派发通知。
          */
         patch: operations["updateTask"];
+        trace?: never;
+    };
+    "/api/tasks/{taskId}/topic": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                taskId: components["parameters"]["TaskId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 关联、更换或解除任务的个人课题归属
+         * @description 在组导师按有效身份操作。目标须为当前合格执行人已开展的个人课题。topicId 为 null 时解除归属，包括转派离组执行人的任务前的解除操作。
+         *     检查任务版本。相同归属不新增期间、事件或通知。实际变更保留任务状态、日期和材料，按事件发生时间记录归属，已有事件保留原归属。
+         *     该命令仅用于个人课题归属。
+         */
+        post: operations["setTaskTopic"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
         trace?: never;
     };
     "/api/tasks/{taskId}/status": {
@@ -2025,6 +2050,7 @@ export interface paths {
         /**
          * 在组导师或管理员转派未结任务
          * @description 复核任务版本及新执行人的在组学生、已开户和账号启用资格。新执行人必须与原执行人不同。
+         *     有个人课题归属的任务须由导师先解除课题归属，再转派给其他学生。
          *     转派事件记录双方及因转派结束的待审申请。截止日、任务状态、完成时间和材料作者保持原值。
          *     事务提交后，前任失去任务和文件访问权，新执行人可读前任材料，仍受原有材料写权限约束。
          *     交接、待审终结、任务版本、时间线及收件同事务生效。导师广播和旧新执行人提醒按同一转派事件去重。
@@ -2186,6 +2212,86 @@ export interface paths {
         get: operations["getTaskJournalLinks"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/weekly-items": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 读取学生某周的计划事项
+         * @description 在组学生可读取本人计划，在组导师可读取指定学生的计划。课题共享权限不开放个人计划。
+         *     学生省略 studentId 时使用本人，导师须指定学生。省略 weekStart 时使用北京时间本周周一。
+         */
+        get: operations["listWeeklyItems"];
+        put?: never;
+        /**
+         * 建立独立事项、关联任务或同时创建任务和事项
+         * @description 在组学生可为本人制定计划，在组导师可为指定在组学生制定计划。学生省略 studentId 时使用本人。
+         *     同时省略 taskId 和 newTask 时创建独立事项。提供 taskId 时只可关联当前分配给该学生且未完成、未被不采纳的任务。
+         *     提供 newTask 时由任务域创建正式任务，并与事项在同一事务提交。学生自建的任务待确认，导师交办的任务直接确认。
+         */
+        post: operations["createWeeklyItem"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/weekly-items/{itemId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                itemId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * 调整计划、记录结果或为独立事项建立任务关联
+         * @description 用 version 检查并发修改。省略字段保留当前值，dueDate、result、reason 可用 null 清除。
+         *     修改目标或计划日期时保留原始值及周中各次调整。不更新正式任务的状态或截止日期。
+         *     未完成、未取消且无后继的独立事项可用 taskId 关联已有任务，或用 newTask 在同一事务中新建正式任务。
+         *     已有关联的事项保留原关联。deferred 表示暂缓，暂缓不生成后继，事项仍可回顾或在以后延续。
+         */
+        patch: operations["updateWeeklyItem"];
+        trace?: never;
+    };
+    "/api/weekly-items/{itemId}/carry": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                itemId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 将未结事项延续到后续周
+         * @description 默认延续到下一周，使用当前目标，计划日期留空。可指定任一后续周的周一，或填写调整后的目标和日期。
+         *     可用 reason 为原事项补充原因。已有原因时可省略或传相同值，修改或清除须单独编辑原事项，否则返回 409。
+         *     后继通过 previousId 关联原事项。仅当任务仍由该学生执行，且尚未完成或被不采纳时可新建关联后继，否则返回 404。
+         *     正式任务不会因此被验收、重新创建或延期。完成或取消的事项不能生成后继。
+         *     每项至多一个后继。按首次延续的版本重试时，使用首次操作时的目标与原有原因作为默认值。
+         *     使用原事项的当前版本时，按当前目标及原因检查请求。相同的安排返回现有后继，不同的安排或其他过期版本返回 409。
+         *     重试不会改写原因，且保留首次延续成功时的任务关系。
+         */
+        post: operations["carryWeeklyItem"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3809,9 +3915,16 @@ export interface components {
         TaskPriority: "low" | "medium" | "high";
         /** @enum {string} */
         TaskConfirmation: "pending" | "confirmed" | "declined";
+        /**
+         * Format: uuid
+         * @description 当前可见课题。独立任务或当前无课题读取权限时返回 null。
+         */
+        TaskTopicId: string | null;
         TaskPermissions: {
             edit: boolean;
             editDueDate: boolean;
+            /** @description 当前有效导师可调整任务的个人课题归属。 */
+            editTopic: boolean;
             /** @description 当前有效导师可裁决待确认任务。 */
             confirm: boolean;
             /** @description 当前导师可一次确认并验收学生提交。 */
@@ -3831,6 +3944,7 @@ export interface components {
             originalDueDate: components["schemas"]["TaskDueDate"];
             status: components["schemas"]["TaskStatus"];
             confirmation: components["schemas"]["TaskConfirmation"];
+            topicId: components["schemas"]["TaskTopicId"];
             /** Format: date-time */
             completedAt: string | null;
             /** @description 任务未完成且仍需推进，截止日期是业务时区的当日。 */
@@ -3932,12 +4046,14 @@ export interface components {
             /** Format: uuid */
             id: string;
             /** @enum {string} */
-            kind: "created" | "updated" | "status_changed" | "confirmed" | "declined" | "log_created" | "log_updated" | "log_deleted" | "log_version_deleted" | "attachment_added" | "attachment_replaced" | "attachment_unlinked" | "deadline_requested" | "deadline_approved" | "deadline_rejected" | "reassigned";
+            kind: "created" | "updated" | "status_changed" | "confirmed" | "declined" | "topic_changed" | "log_created" | "log_updated" | "log_deleted" | "log_version_deleted" | "attachment_added" | "attachment_replaced" | "attachment_unlinked" | "deadline_requested" | "deadline_approved" | "deadline_rejected" | "reassigned";
             actor: components["schemas"]["PersonRef"];
             /** @description 事件发生时的执行人，用于追溯和活动归属。 */
             assignee: components["schemas"]["PersonRef"];
             /** Format: date-time */
             occurredAt: string;
+            /** @description 事件发生时的课题归属。独立任务的事件为 null。当前无课题读取权限时省略。 */
+            topicId?: components["schemas"]["TaskTopicId"];
             /** @description 创建事件为 null。 */
             beforeStatus: components["schemas"]["TaskStatus"] | null;
             afterStatus: components["schemas"]["TaskStatus"];
@@ -3961,12 +4077,32 @@ export interface components {
             /** @description 提交时冻结的按期结果。无截止日期或无可核实的旧数据时为空。 */
             onTime: boolean | null;
         };
+        TaskTopicPeriod: {
+            /** Format: uuid */
+            topicId: string;
+            /** @description 该课题的现行名称。 */
+            topicTitle: string;
+            /**
+             * Format: date-time
+             * @description 归属生效时间。
+             */
+            startedAt: string;
+            /**
+             * Format: date-time
+             * @description 此时间起归属已解除或已更换。当前期间为空。
+             */
+            endedAt: string | null;
+            startedBy: components["schemas"]["PersonRef"];
+            endedBy: components["schemas"]["PersonRef"] | null;
+        };
         TaskDetail: {
             task: components["schemas"]["TaskView"];
             /** @description 当前待审时提供。已结案申请保留在时间线中。 */
             pendingDeadlineRequest?: components["schemas"]["PendingRequest"];
             timeline: components["schemas"]["TaskEvent"][];
             submissions: components["schemas"]["TaskSubmission"][];
+            /** @description 按开始时间排列的可见课题归属期间。仅列出当前有权读取的课题。 */
+            topicPeriods: components["schemas"]["TaskTopicPeriod"][];
         };
         TaskLogBlock: {
             type: string;
@@ -4029,6 +4165,74 @@ export interface components {
             studentId: components["schemas"]["PersonId"];
             /** Format: date */
             date: string;
+        };
+        /**
+         * Format: date
+         * @description 北京时间自然周的周一，格式 YYYY-MM-DD。不是周一的日期返回 422。
+         */
+        WeekStart: string;
+        /**
+         * @description 完成、部分完成、未完成、取消或尚未记录。
+         * @enum {string|null}
+         */
+        WeekItemResult: "completed" | "partial" | "incomplete" | "cancelled" | null;
+        WeekItemAdjustment: {
+            version: components["schemas"]["Revision"];
+            goal: string;
+            /** Format: date */
+            dueDate: string | null;
+            /** Format: date-time */
+            changedAt: string;
+        };
+        WeekItem: {
+            /** Format: uuid */
+            id: string;
+            studentId: components["schemas"]["PersonId"];
+            weekStart: components["schemas"]["WeekStart"];
+            goal: string;
+            /** Format: date */
+            dueDate: string | null;
+            /**
+             * Format: uuid
+             * @description 当前有权读取的关联任务标识。无关联或已失去任务读权时为空。
+             */
+            taskId: string | null;
+            /** @description 是否已建立任务关联。 */
+            taskLinked: boolean;
+            /** Format: uuid */
+            previousId: string | null;
+            /**
+             * Format: date
+             * @description 前一项所在周的周一。无前项时为空。
+             */
+            previousWeekStart: string | null;
+            /** Format: uuid */
+            nextId: string | null;
+            /**
+             * Format: date
+             * @description 后继所在周的周一。无后继时为空。
+             */
+            nextWeekStart: string | null;
+            /** @description 延续至当前事项的次数。起始事项为零，跳过的周不计。 */
+            carryCount: number;
+            result: components["schemas"]["WeekItemResult"];
+            reason: string | null;
+            deferred: boolean;
+            version: components["schemas"]["Revision"];
+            originalGoal: string;
+            /** Format: date */
+            originalDueDate: string | null;
+            adjustments: components["schemas"]["WeekItemAdjustment"][];
+        };
+        WeekItemNewTask: {
+            title: components["schemas"]["TaskTitle"];
+            /** @default  */
+            description: string;
+            /** @default  */
+            expectedOutcome: string;
+            /** @default medium */
+            priority: components["schemas"]["TaskPriority"];
+            dueDate?: components["schemas"]["TaskDueDate"];
         };
         JournalStudent: {
             id: components["schemas"]["PersonId"];
@@ -4961,7 +5165,7 @@ export interface components {
                 "application/json": components["schemas"]["ApiError"];
             };
         };
-        /** @description 当前任务、按事件写入先后排列的时间线及历次学生提交。 */
+        /** @description 当前任务、课题归属期间、按事件写入先后排列的时间线及历次学生提交。 */
         TaskDetail: {
             headers: {
                 [name: string]: unknown;
@@ -5018,6 +5222,56 @@ export interface components {
                  *       "message": "任务处于进行中时才能修改学生材料"
                  *     }
                  */
+                "application/json": components["schemas"]["ApiError"];
+            };
+        };
+        /** @description 已保存的计划事项及当前可读的任务关联。 */
+        WeekItem: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "id": "f8dd96d9-d89a-45cc-bbef-40d53e2cdc51",
+                 *       "studentId": "7e20680e-e8f4-4a08-a3ba-f3c4d318f721",
+                 *       "weekStart": "2026-12-21",
+                 *       "goal": "复核两组数据",
+                 *       "dueDate": null,
+                 *       "taskId": null,
+                 *       "taskLinked": false,
+                 *       "previousId": null,
+                 *       "previousWeekStart": null,
+                 *       "nextId": null,
+                 *       "nextWeekStart": null,
+                 *       "carryCount": 0,
+                 *       "result": null,
+                 *       "reason": null,
+                 *       "deferred": false,
+                 *       "version": 1,
+                 *       "originalGoal": "复核两组数据",
+                 *       "originalDueDate": null,
+                 *       "adjustments": []
+                 *     }
+                 */
+                "application/json": components["schemas"]["WeekItem"];
+            };
+        };
+        /** @description 字段无效或任务域建单校验失败。拒绝时不写入计划事项或任务。 */
+        InvalidWrite: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["ApiError"];
+            };
+        };
+        /** @description 版本过期、事项已结或已有不同的后继、延续请求试图改写原原因，或独立事项已不能建立任务关联。 */
+        "weekly-items_responses-Conflict": {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
                 "application/json": components["schemas"]["ApiError"];
             };
         };
@@ -9771,7 +10025,12 @@ export interface operations {
     };
     listTasks: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description 按当前归属的课题筛选。只能查询当前有权读取的课题。 */
+                topicId?: string;
+                /** @description 为 true 时仅返回当前响应中课题归属为空的任务，此时不能同时按课题筛选。 */
+                independent?: boolean;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -9789,6 +10048,8 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["InvalidFields"];
         };
     };
     createTask: {
@@ -9816,6 +10077,7 @@ export interface operations {
                     priority?: components["schemas"]["TaskPriority"];
                     dueDate?: components["schemas"]["TaskDueDate"];
                     assigneeId?: components["schemas"]["PersonId"];
+                    topicId?: components["schemas"]["TaskTopicId"];
                 };
             };
         };
@@ -9838,6 +10100,7 @@ export interface operations {
                      *         "originalDueDate": "2026-12-08",
                      *         "status": "not_started",
                      *         "confirmation": "confirmed",
+                     *         "topicId": null,
                      *         "completedAt": null,
                      *         "dueToday": false,
                      *         "overdue": false,
@@ -9854,6 +10117,7 @@ export interface operations {
                      *         "permissions": {
                      *           "edit": true,
                      *           "editDueDate": true,
+                     *           "editTopic": true,
                      *           "confirm": false,
                      *           "confirmAndAccept": false,
                      *           "transitions": [
@@ -9880,10 +10144,12 @@ export interface operations {
                      *           "beforeStatus": null,
                      *           "afterStatus": "not_started",
                      *           "changedFields": [],
-                     *           "note": null
+                     *           "note": null,
+                     *           "topicId": null
                      *         }
                      *       ],
-                     *       "submissions": []
+                     *       "submissions": [],
+                     *       "topicPeriods": []
                      *     }
                      */
                     "application/json": components["schemas"]["TaskDetail"];
@@ -9891,7 +10157,8 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
-            /** @description 字段无效，或执行人不存在、已离组、未开户或账号禁用。拒绝时不写任务、事件或通知。 */
+            404: components["responses"]["NotFound"];
+            /** @description 字段无效、目标课题尚未开展，或执行人不存在、已离组、未开户或账号禁用。拒绝时不写任务、事件或通知。 */
             422: {
                 headers: {
                     [name: string]: unknown;
@@ -9951,6 +10218,7 @@ export interface operations {
                      *           "originalDueDate": "2026-12-08",
                      *           "status": "completed",
                      *           "confirmation": "confirmed",
+                     *           "topicId": null,
                      *           "completedAt": "2026-12-09T02:00:02Z",
                      *           "dueToday": false,
                      *           "overdue": false,
@@ -9967,6 +10235,7 @@ export interface operations {
                      *           "permissions": {
                      *             "edit": true,
                      *             "editDueDate": true,
+                     *             "editTopic": true,
                      *             "confirm": false,
                      *             "confirmAndAccept": false,
                      *             "transitions": [
@@ -10071,7 +10340,8 @@ export interface operations {
                      *             "acceptedAt": "2026-12-09T02:00:02Z",
                      *             "onTime": true
                      *           }
-                     *         ]
+                     *         ],
+                     *         "topicPeriods": []
                      *       }
                      *     ]
                      */
@@ -10158,6 +10428,162 @@ export interface operations {
             404: components["responses"]["NotFound"];
             409: components["responses"]["VersionConflict"];
             422: components["responses"]["InvalidFields"];
+        };
+    };
+    setTaskTopic: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path: {
+                taskId: components["parameters"]["TaskId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    version: components["schemas"]["Revision"];
+                    topicId: components["schemas"]["TaskTopicId"];
+                };
+            };
+        };
+        responses: {
+            /** @description 当前任务、课题归属期间、时间线和历次学生提交。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "task": {
+                     *         "id": "532b7e93-af36-48f3-b0be-397b2dbd514b",
+                     *         "title": "整理实验记录",
+                     *         "description": "",
+                     *         "expectedOutcome": "",
+                     *         "priority": "medium",
+                     *         "dueDate": "2026-12-08",
+                     *         "originalDueDate": "2026-12-08",
+                     *         "status": "not_started",
+                     *         "confirmation": "confirmed",
+                     *         "completedAt": null,
+                     *         "dueToday": false,
+                     *         "overdue": false,
+                     *         "createdBy": {
+                     *           "id": "dbeaeddb-80eb-4221-b305-3b7ca898e042",
+                     *           "name": "周文"
+                     *         },
+                     *         "assignee": {
+                     *           "id": "7e20680e-e8f4-4a08-a3ba-f3c4d318f721",
+                     *           "name": "林宁"
+                     *         },
+                     *         "updatedAt": "2026-12-02T10:00:00Z",
+                     *         "version": 2,
+                     *         "permissions": {
+                     *           "edit": true,
+                     *           "editDueDate": true,
+                     *           "editTopic": true,
+                     *           "confirm": false,
+                     *           "confirmAndAccept": false,
+                     *           "transitions": [
+                     *             "in_progress",
+                     *             "pending_review",
+                     *             "returned",
+                     *             "completed"
+                     *           ]
+                     *         },
+                     *         "topicId": "cd880242-29c4-4009-a835-e0854ceef612"
+                     *       },
+                     *       "timeline": [
+                     *         {
+                     *           "id": "a645f68f-3bb3-42d4-8026-60f34c252484",
+                     *           "kind": "created",
+                     *           "actor": {
+                     *             "id": "dbeaeddb-80eb-4221-b305-3b7ca898e042",
+                     *             "name": "周文"
+                     *           },
+                     *           "assignee": {
+                     *             "id": "7e20680e-e8f4-4a08-a3ba-f3c4d318f721",
+                     *             "name": "林宁"
+                     *           },
+                     *           "occurredAt": "2026-12-01T10:00:00Z",
+                     *           "beforeStatus": null,
+                     *           "afterStatus": "not_started",
+                     *           "changedFields": [],
+                     *           "note": null,
+                     *           "topicId": null
+                     *         },
+                     *         {
+                     *           "id": "a645f68f-3bb3-42d4-8026-60f34c252485",
+                     *           "kind": "topic_changed",
+                     *           "actor": {
+                     *             "id": "dbeaeddb-80eb-4221-b305-3b7ca898e042",
+                     *             "name": "周文"
+                     *           },
+                     *           "assignee": {
+                     *             "id": "7e20680e-e8f4-4a08-a3ba-f3c4d318f721",
+                     *             "name": "林宁"
+                     *           },
+                     *           "occurredAt": "2026-12-02T10:00:00Z",
+                     *           "beforeStatus": "not_started",
+                     *           "afterStatus": "not_started",
+                     *           "changedFields": [],
+                     *           "note": null,
+                     *           "topicId": "cd880242-29c4-4009-a835-e0854ceef612"
+                     *         }
+                     *       ],
+                     *       "submissions": [],
+                     *       "topicPeriods": [
+                     *         {
+                     *           "topicId": "cd880242-29c4-4009-a835-e0854ceef612",
+                     *           "topicTitle": "多语言文本检索",
+                     *           "startedAt": "2026-12-02T10:00:00Z",
+                     *           "endedAt": null,
+                     *           "startedBy": {
+                     *             "id": "dbeaeddb-80eb-4221-b305-3b7ca898e042",
+                     *             "name": "周文"
+                     *           },
+                     *           "endedBy": null
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["TaskDetail"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description 当前身份无权更改归属，或目标课题属于其他学生。 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "FORBIDDEN",
+                     *       "message": "无权执行此操作"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["VersionConflict"];
+            /** @description 字段有误，目标课题尚未开展或当前执行人不具备执行资格。 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
         };
     };
     changeTaskStatus: {
@@ -10350,7 +10776,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
-            /** @description 任务已完成或版本已变更。 */
+            /** @description 任务已完成、版本已变更或个人课题归属需要先解除。 */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -10673,6 +11099,153 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    listWeeklyItems: {
+        parameters: {
+            query?: {
+                studentId?: components["schemas"]["PersonId"];
+                weekStart?: components["schemas"]["WeekStart"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 按创建顺序返回该周计划及各事项的调整和结果。没有计划时返回空数组。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WeekItem"][];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    createWeeklyItem: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    studentId?: components["schemas"]["PersonId"];
+                    weekStart: components["schemas"]["WeekStart"];
+                    goal: string;
+                    /** Format: date */
+                    dueDate?: string | null;
+                    /** Format: uuid */
+                    taskId?: string;
+                    newTask?: components["schemas"]["WeekItemNewTask"];
+                };
+            };
+        };
+        responses: {
+            201: components["responses"]["WeekItem"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["InvalidWrite"];
+        };
+    };
+    updateWeeklyItem: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path: {
+                itemId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    version: components["schemas"]["Revision"];
+                    goal?: string;
+                    /** Format: date */
+                    dueDate?: string | null;
+                    result?: components["schemas"]["WeekItemResult"];
+                    reason?: string | null;
+                    deferred?: boolean;
+                    /** Format: uuid */
+                    taskId?: string;
+                    newTask?: components["schemas"]["WeekItemNewTask"];
+                };
+            };
+        };
+        responses: {
+            200: components["responses"]["WeekItem"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["weekly-items_responses-Conflict"];
+            422: components["responses"]["InvalidWrite"];
+        };
+    };
+    carryWeeklyItem: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path: {
+                itemId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "version": 2,
+                 *       "weekStart": "2027-01-04",
+                 *       "goal": "复核第二组数据",
+                 *       "reason": "数据需要重跑"
+                 *     }
+                 */
+                "application/json": {
+                    version: components["schemas"]["Revision"];
+                    weekStart?: components["schemas"]["WeekStart"];
+                    goal?: string;
+                    /** Format: date */
+                    dueDate?: string | null;
+                    reason?: string | null;
+                };
+            };
+        };
+        responses: {
+            200: components["responses"]["WeekItem"];
+            201: components["responses"]["WeekItem"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["weekly-items_responses-Conflict"];
             422: components["responses"]["InvalidFields"];
         };
     };

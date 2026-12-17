@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  Alert, Button, Form, Input, PageLayout, PropertyItem, PropertyList,
+  Alert, Button, Form, Input, Link, PageLayout, PropertyItem, PropertyList,
   Select, Spinner, Text, Timeline, Title, useToast,
 } from "@bixlab/mtone";
 import { api, errorMessage, originHeader } from "../../lib/api";
@@ -12,7 +12,7 @@ import { TaskHandoff } from "./TaskHandoff";
 import { TaskDialog } from "./TaskDialog";
 import { TaskMaterialsPanel } from "./TaskMaterialsPanel";
 import {
-  canManageTasks, confirmationLabels, priorityLabels, statusLabels, TaskFields, TaskState,
+  canManageTasks, confirmationLabels, priorityLabels, statusLabels, TaskFields, TaskState, TaskTopicField, useTaskTopics,
   type Task, type TaskDetail, type TaskDraft, type TaskStatus,
 } from "./TaskFields";
 import { useDetailBreadcrumb } from "../../layout/breadcrumbs";
@@ -25,6 +25,7 @@ const eventLabels = {
   deadline_approved: "批准改期",
   deadline_rejected: "驳回改期",
   reassigned: "转派任务",
+  topic_changed: "调整课题归属",
   log_created: "新增日志",
   log_updated: "更新日志",
   log_deleted: "删除日志",
@@ -55,6 +56,10 @@ function studentAction(current: TaskStatus, next: TaskStatus) {
   return current === "returned" ? "继续任务" : "开始任务";
 }
 
+type DetailDialog =
+  | { kind: "edit" | "status" }
+  | { kind: "topic"; task: Task; currentTitle?: string };
+
 export function TaskDetailPage({ taskId }: { taskId: string }) {
   const { session } = useSession();
   const { hash } = useRoute();
@@ -63,7 +68,7 @@ export function TaskDetailPage({ taskId }: { taskId: string }) {
   const toast = useToast();
   const [detail, setDetail] = useState<TaskDetail>();
   const [error, setError] = useState("");
-  const [dialog, setDialog] = useState<"edit" | "status">();
+  const [dialog, setDialog] = useState<DetailDialog>();
   const [saving, setSaving] = useState(false);
   const [reload, setReload] = useState(0);
   const content = useRef<HTMLDivElement>(null);
@@ -95,7 +100,7 @@ export function TaskDetailPage({ taskId }: { taskId: string }) {
         if (controller.signal.aborted) return;
         const loaded = result.data;
         if (loaded) {
-          setDetail((current) => current && current.task.version > loaded.task.version ? current : loaded);
+          setDetail((current) => current?.task.id === loaded.task.id && current.task.version > loaded.task.version ? current : loaded);
           setError("");
         } else {
           setDetail(undefined);
@@ -135,6 +140,8 @@ export function TaskDetailPage({ taskId }: { taskId: string }) {
   }
 
   const task = detail?.task;
+  const currentTopic = detail?.topicPeriods.find((period) => period.endedAt === null && period.topicId === task?.topicId);
+  const canReadTopics = session?.effective.kind === "advisor" || session?.effective.kind === "student";
   const latestStatus = detail?.timeline.filter((event) => event.kind === "status_changed").at(-1);
   const latestSubmission = detail?.submissions.at(-1);
   const awaitingOnTime = task?.confirmation !== "declined" && task?.status === "pending_review"
@@ -143,12 +150,14 @@ export function TaskDetailPage({ taskId }: { taskId: string }) {
   return (
     <PageLayout title={task?.title ?? "任务详情"} bordered={false} actions={
       <div className="lt-row">
-        {task?.permissions.edit && <Button variant="outline" onClick={() => setDialog("edit")}>编辑任务</Button>}
+        {task?.permissions.edit && <Button variant="outline" onClick={() => setDialog({ kind: "edit" })}>编辑任务</Button>}
+        {task?.permissions.editTopic && <Button variant="outline"
+          onClick={() => setDialog({ kind: "topic", task, currentTitle: currentTopic?.topicTitle })}>调整课题归属</Button>}
         {task && <TaskConfirmation task={task}
           onSaved={() => { refresh(); toast.success({ title: "任务确认已处理" }); }}
           onConflict={(message) => { refresh(); toast.error({ title: message }); }} />}
         {manager && task && task.permissions.transitions.length > 0 && (
-          <Button tone="accent" variant="solid" onClick={() => setDialog("status")}>更改状态</Button>
+          <Button tone="accent" variant="solid" onClick={() => setDialog({ kind: "status" })}>更改状态</Button>
         )}
         {!manager && task?.permissions.transitions.map((status) => (
           <Button key={status} disabled={saving} tone="accent" variant={status === "pending_review" ? "solid" : "outline"}
@@ -170,6 +179,9 @@ export function TaskDetailPage({ taskId }: { taskId: string }) {
               <PropertyItem label="执行人">
                 <StudentProfileCard personId={detail.task.assignee.id} name={detail.task.assignee.name} />
               </PropertyItem>
+              {canReadTopics && <PropertyItem label="课题">
+                {currentTopic ? <Link href={`/topics/${currentTopic.topicId}`}>{currentTopic.topicTitle}</Link> : "独立任务"}
+              </PropertyItem>}
               <PropertyItem label="创建人">
                 <StudentProfileCard personId={detail.task.createdBy.id} name={detail.task.createdBy.name} />
               </PropertyItem>
@@ -193,6 +205,21 @@ export function TaskDetailPage({ taskId }: { taskId: string }) {
               onConflict={(message) => { toast.error({ title: message }); refresh(); }} />
             <TaskMaterialsPanel taskId={taskId} taskVersion={detail.task.version} refreshTask={refresh} />
             <TaskSubmissions submissions={detail.submissions} />
+            {detail.topicPeriods.length > 0 && <section aria-label="课题归属历史">
+              <Title level={3}>课题归属历史</Title>
+              <Timeline timeWidth="10em" items={detail.topicPeriods.map((period) => ({
+                key: period.startedAt,
+                time: new Date(period.startedAt).toLocaleString("zh-CN"),
+                title: <Link href={`/topics/${period.topicId}`}>{period.topicTitle}</Link>,
+                content: <>
+                  <p>关联人 <StudentProfileCard personId={period.startedBy.id} name={period.startedBy.name} /></p>
+                  {period.endedAt && period.endedBy && <p>
+                    结束于 {new Date(period.endedAt).toLocaleString("zh-CN")} · 操作人{" "}
+                    <StudentProfileCard personId={period.endedBy.id} name={period.endedBy.name} />
+                  </p>}
+                </>,
+              }))} />
+            </section>}
             <section aria-label="时间线">
               <Title level={3}>时间线</Title>
               <Timeline timeWidth="10em" items={detail.timeline.map((event) => ({
@@ -234,7 +261,7 @@ export function TaskDetailPage({ taskId }: { taskId: string }) {
           </>
         )}
       </div>
-      {task && dialog === "edit" && <EditTaskDialog task={task} close={() => setDialog(undefined)} save={async (draft) => {
+      {task && dialog?.kind === "edit" && <EditTaskDialog task={task} close={() => setDialog(undefined)} save={async (draft) => {
         const { dueDate, ...editable } = draft;
         const result = await api.PATCH("/api/tasks/{taskId}", {
           params: { path: { taskId }, header: originHeader() },
@@ -247,11 +274,50 @@ export function TaskDetailPage({ taskId }: { taskId: string }) {
         setDetail(result.data);
         toast.success({ title: "任务已保存" });
       }} />}
-      {task && dialog === "status" && (
+      {task && dialog?.kind === "status" && (
         <StatusDialog task={task} close={() => setDialog(undefined)} save={(status, note) => changeStatus(task, status, note)} />
+      )}
+      {task?.permissions.editTopic && dialog?.kind === "topic" && dialog.task.id === taskId.toLowerCase() && (
+        <TaskTopicEditor task={dialog.task} currentTitle={dialog.currentTitle}
+          close={() => setDialog(undefined)} save={async (topicId) => {
+            const result = await api.POST("/api/tasks/{taskId}/topic", {
+              params: { path: { taskId: dialog.task.id }, header: originHeader() },
+              body: { version: dialog.task.version, topicId },
+            });
+            if (result.response.status === 409) {
+              setDialog(undefined);
+              setDetail(undefined);
+              toast.error({ title: "任务已更新，请重新选择课题归属" });
+              refresh();
+              return;
+            }
+            if (!result.data) {
+              throw new Error(errorMessage(result.error, "无法调整课题归属"));
+            }
+            setDetail(result.data);
+            toast.success({ title: "课题归属已保存" });
+          }} />
       )}
     </PageLayout>
   );
+}
+
+function TaskTopicEditor({ task, currentTitle, close, save }: {
+  task: Task;
+  currentTitle?: string;
+  close: () => void;
+  save: (topicId: string | null) => Promise<void>;
+}) {
+  const result = useTaskTopics(true, task.assignee.id);
+  const [selected, setSelected] = useState(task.topicId);
+  const topics: Array<{ id: string; title: string }> = result?.topics?.filter((topic) => topic.state === "active") ?? [];
+  if (task.topicId && currentTitle && !topics.some((topic) => topic.id === task.topicId)) {
+    topics.push({ id: task.topicId, title: currentTitle });
+  }
+  return <TaskDialog title="调整课题归属" submitLabel="保存" close={close} save={() => save(selected)}>
+    {result?.error && <Alert tone="error" title={result.error} />}
+    <TaskTopicField topics={topics} value={selected} onChange={setSelected} loading={false} />
+  </TaskDialog>;
 }
 
 function TaskSubmissions({ submissions }: { submissions: TaskDetail["submissions"] }) {
