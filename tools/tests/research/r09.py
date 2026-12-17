@@ -455,6 +455,7 @@ def check_membership(accounts, topic_id, task, log, files, messages, closed, jou
     join = {"action": "add", "studentId": accounts.other.id}
     before = advisor.request("POST", members + "/preview", join)
     assert before["taskIds"] == [task["id"]] and before["logCount"] == 1 and before["attachmentCount"] == 2
+    assert before["discussionCount"] == len(messages)
     new_post = post_discussion(student, discussion, kind="comment", body=AFTER_PREVIEW)
     advisor.request("POST", members, {**join, "scopeVersion": before["scopeVersion"], "handoffs": []},
                     status=409, code="STALE_VERSION")
@@ -463,6 +464,8 @@ def check_membership(accounts, topic_id, task, log, files, messages, closed, jou
 
     refreshed = advisor.request("POST", members + "/preview", join)
     assert refreshed["scopeVersion"] != before["scopeVersion"]
+    assert refreshed["discussionCount"] == before["discussionCount"] + 1
+    assert refreshed["logCount"] == before["logCount"] and refreshed["attachmentCount"] == before["attachmentCount"]
     confirmed = advisor.request("POST", members, {**join, "scopeVersion": refreshed["scopeVersion"], "handoffs": []})
     assert {person["id"] for person in confirmed} == {accounts.student.id, accounts.other.id}
     actual = member.request("GET", discussion)
@@ -489,6 +492,11 @@ def check_membership(accounts, topic_id, task, log, files, messages, closed, jou
     finally:
         accounts.admin.request("DELETE", "session/impersonation")
 
+    former = create_task(advisor, accounts.other, "R09 保留退出成员署名的已结任务", topicId=topic_id)
+    former_path = f"tasks/{former['id']}"
+    completed = advisor.request("POST", former_path + "/status", {"version": former["version"], "status": "completed"})
+    assert completed["task"]["status"] == "completed"
+    assert member.request("GET", former_path)["task"]["assignee"]["id"] == accounts.other.id
     leave = {**join, "action": "remove"}
     removal = advisor.request("POST", members + "/preview", leave)
     advisor.request("POST", members, {**leave, "scopeVersion": removal["scopeVersion"], "handoffs": []})
@@ -498,9 +506,22 @@ def check_membership(accounts, topic_id, task, log, files, messages, closed, jou
         raw_request(member, "GET", file_path, 404, code="NOT_FOUND")
     assert student.request("GET", discussion)["items"] == actual["items"]
 
+    retained = advisor.request("GET", former_path)["task"]
+    assert retained["status"] == "completed" and retained["assignee"]["id"] == accounts.other.id
+    member.request("GET", former_path, status=404, code="NOT_FOUND")
+    before_rejected = guidance(advisor, studentId=accounts.other.id)
+    former_inbox = notice_ids(member)
+    advisor.request("POST", "guidance", {
+        "studentId": accounts.other.id, "taskId": former["id"], "question": "R09 不能沿历史署名关联新指导",
+    }, status=404, code="NOT_FOUND")
+    assert guidance(advisor, studentId=accounts.other.id) == before_rejected
+    assert new_notices(member, former_inbox) == []
+    independent = request_help(advisor, "R09 退出课题后仍可独立指导该学生", studentId=accounts.other.id)
+    assert independent["taskId"] is None and independent["studentId"] == accounts.other.id
+
     current = advisor.request("POST", members + "/preview", join)
     advisor.request("POST", members, {**join, "scopeVersion": current["scopeVersion"], "handoffs": []})
-    print("R09 HTTP with R08: new discussion invalidated membership preview; read-only collaborator saw history and both files; private sources stayed hidden; old links revoked on exit", flush=True)
+    print("R09 HTTP with R08: new discussion invalidated membership preview; read-only collaborator saw history and both files; private sources stayed hidden; exit revoked old links and barred using past attribution as a guidance source", flush=True)
 
 
 def prepare_browser(accounts, day, topic_id, shared_schema):

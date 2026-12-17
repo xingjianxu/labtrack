@@ -308,7 +308,7 @@ def check_initial_read(origin, accounts, topic, completed):
         "scopeVersion": first_preview["scopeVersion"], "memberIds": sorted([owner.id, member.id]),
         "members": expected_members, "inactiveMembers": [], "taskIds": [task["id"]],
         "tasks": [{field: task[field] for field in ("id", "title", "version")}], "handoffTaskIds": [],
-        "logCount": 1, "logVersionCount": 2, "attachmentCount": 3,
+        "logCount": 1, "logVersionCount": 2, "attachmentCount": 3, "discussionCount": 0,
     }
     for unauthorized in (accounts.admin, owner.client, actor, accounts.secretary.client):
         confirm(unauthorized, topic, "add", member, first_preview, **FORBIDDEN)
