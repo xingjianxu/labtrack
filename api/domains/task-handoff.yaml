@@ -30,12 +30,13 @@ requests:
       '403': &forbidden {$ref: '../openapi.yaml#/components/responses/Forbidden'}
       '404': &notFound {$ref: '../openapi.yaml#/components/responses/NotFound'}
       '409':
-        description: 不能为完成任务或已有待审申请的任务提交，或任务版本已变更。
+        description: 任务已完成、未采纳、已有待审申请或版本已变更。
         content:
           application/json:
             schema: &error {$ref: '../openapi.yaml#/components/schemas/ApiError'}
             examples:
               closed: {value: {code: TASK_COMPLETED, message: 已完成任务不能申请改期}}
+              declined: {value: {code: TASK_DECLINED, message: 任务已不采纳}}
               pending: {value: {code: DEADLINE_REQUEST_PENDING, message: 此任务已有待审改期申请}}
               stale: &stale {value: {code: STALE_VERSION, message: 记录已更新，请刷新}}
       '422':
@@ -55,7 +56,7 @@ decision:
     operationId: decideTaskDeadline
     summary: 在组导师或管理员批准或驳回任务改期
     description: |
-      只处理本任务的待审申请。申请人离组、任务结项或直接编辑截止日均保留待审资格。
+      只处理本任务的待审申请。申请人离组、任务结项、未采纳或直接编辑截止日均保留待审资格。
       检查申请仍待审后校验任务版本。批准使用裁决时现行期限作为变更前值，驳回保留现行期限。
       状态和完成时间保持原值。裁决仅生效一次，任务版本、申请结果、时间线、待办消除及收件同事务生效。
       除导师广播，通知申请人；同一事件每账号仅一条。其他任务的申请 ID 返回 404。

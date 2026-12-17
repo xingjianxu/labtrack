@@ -1,5 +1,5 @@
 use super::{
-    super::{Access as TaskAccess, PersonRef, TaskRow, lock_task, read_task},
+    super::{Access as TaskAccess, PersonRef, TaskRow, can_access_task, lock_task},
     MaterialPermissions, is_advisor, record_change, require_student_edit,
 };
 use crate::{
@@ -163,7 +163,9 @@ impl FileDomain for TaskFiles {
             return Ok(false);
         };
         if let Access::Read(file_id) = action {
-            read_task(db, owner.id, access).await?;
+            if !can_access_task(db, actor, owner.id).await? {
+                return Err(ApiError::missing());
+            }
             return readable_file(db, owner.id, file_id).await;
         }
 

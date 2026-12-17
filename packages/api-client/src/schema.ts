@@ -865,7 +865,7 @@ export interface paths {
         /**
          * 查看一名在读学生的未结任务及最近记录来源
          * @description 仅在组导师可按有效身份访问。任务按截止日升序排列，无截止日排在末尾，同日按任务 ID 排列。
-         *     已完成任务仍有待审改期时，也计入改期事项，详情在 completedDeadlineChanges 提供其任务来源。
+         *     已完成或不采纳的任务仍有待审改期时，也计入改期事项，详情在 completedDeadlineChanges 提供其任务来源。
          *     来源提供现有日志和汇报的定位信息，源页面与接口继续鉴权。
          */
         get: operations["getResearchBoardStudent"];
@@ -1894,7 +1894,7 @@ export interface paths {
         put?: never;
         /**
          * 在组导师或管理员批准或驳回任务改期
-         * @description 只处理本任务的待审申请。申请人离组、任务结项或直接编辑截止日均保留待审资格。
+         * @description 只处理本任务的待审申请。申请人离组、任务结项、未采纳或直接编辑截止日均保留待审资格。
          *     检查申请仍待审后校验任务版本。批准使用裁决时现行期限作为变更前值，驳回保留现行期限。
          *     状态和完成时间保持原值。裁决仅生效一次，任务版本、申请结果、时间线、待办消除及收件同事务生效。
          *     除导师广播，通知申请人；同一事件每账号仅一条。其他任务的申请 ID 返回 404。
@@ -3081,7 +3081,7 @@ export interface components {
             title: components["schemas"]["TaskTitle"];
             dueDate: components["schemas"]["TaskDueDate"];
             status: components["schemas"]["TaskStatus"];
-            /** @description 任务未完成且按任务时区已超过截止日。 */
+            /** @description 任务仍需推进且按任务时区已超过截止日。 */
             overdue: boolean;
             /** @description 当前有待审改期申请。 */
             deadlineChangePending: boolean;
@@ -3137,7 +3137,7 @@ export interface components {
         BoardStudent: {
             studentId: components["schemas"]["PersonId"];
             tasks: components["schemas"]["BoardTask"][];
-            /** @description 仍有待审改期的已完成任务。 */
+            /** @description 仍有待审改期的已完成或不采纳任务。 */
             completedDeadlineChanges: components["schemas"]["BoardTask"][];
             sources: {
                 journal: components["schemas"]["BoardJournalSource"] | null;
@@ -9695,7 +9695,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
-            /** @description 不能为完成任务或已有待审申请的任务提交，或任务版本已变更。 */
+            /** @description 任务已完成、未采纳、已有待审申请或版本已变更。 */
             409: {
                 headers: {
                     [name: string]: unknown;

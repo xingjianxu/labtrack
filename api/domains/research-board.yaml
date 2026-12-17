@@ -79,7 +79,7 @@ boardStudent:
     summary: 查看一名在读学生的未结任务及最近记录来源
     description: |
       仅在组导师可按有效身份访问。任务按截止日升序排列，无截止日排在末尾，同日按任务 ID 排列。
-      已完成任务仍有待审改期时，也计入改期事项，详情在 completedDeadlineChanges 提供其任务来源。
+      已完成或不采纳的任务仍有待审改期时，也计入改期事项，详情在 completedDeadlineChanges 提供其任务来源。
       来源提供现有日志和汇报的定位信息，源页面与接口继续鉴权。
     responses:
       '200':
@@ -162,7 +162,7 @@ schemas:
       title: {$ref: './tasks.yaml#/schemas/TaskTitle'}
       dueDate: {$ref: './tasks.yaml#/schemas/TaskDueDate'}
       status: {$ref: './tasks.yaml#/schemas/TaskStatus'}
-      overdue: {type: boolean, description: 任务未完成且按任务时区已超过截止日。}
+      overdue: {type: boolean, description: 任务仍需推进且按任务时区已超过截止日。}
       deadlineChangePending: {type: boolean, description: 当前有待审改期申请。}
   BoardStudent:
     type: object
@@ -173,7 +173,7 @@ schemas:
       tasks: {type: array, items: {$ref: '#/schemas/BoardTask'}}
       completedDeadlineChanges:
         type: array
-        description: 仍有待审改期的已完成任务。
+        description: 仍有待审改期的已完成或不采纳任务。
         items: {$ref: '#/schemas/BoardTask'}
       sources:
         type: object

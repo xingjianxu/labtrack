@@ -76,14 +76,14 @@ const columns: DataTableColumn<StudentRow>[] = [
   },
 ];
 
-function TaskItems({ tasks }: { tasks: BoardTask[] }) {
+function TaskItems({ tasks, showStatus = true }: { tasks: BoardTask[]; showStatus?: boolean }) {
   return (
     <ul className="lt-stack lt-stack--sm">
       {tasks.map((task) => (
         <li key={task.taskId} className="lt-row">
           <Link href={taskHref(task)}>{task.title}</Link>
           <Text muted>{task.dueDate ? `截止 ${task.dueDate}` : "未设截止日"}</Text>
-          <Tag>{statusLabels[task.status]}</Tag>
+          {showStatus && <Tag>{statusLabels[task.status]}</Tag>}
           {task.deadlineChangePending && <Tag tone="warning">改期待审</Tag>}
           {task.overdue && <Tag tone="error">超期</Tag>}
         </li>
@@ -120,9 +120,9 @@ function StudentDetails({ row }: { row: StudentRow }) {
             </section>
           ) : <Text muted>暂无未结任务</Text>}
           {data.completedDeadlineChanges.length > 0 && (
-            <section className="lt-stack lt-stack--sm" aria-label="已完成任务的待审改期">
-              <Text strong>已完成任务的待审改期</Text>
-              <TaskItems tasks={data.completedDeadlineChanges} />
+            <section className="lt-stack lt-stack--sm" aria-label="已结任务的待审改期">
+              <Text strong>已结任务的待审改期</Text>
+              <TaskItems tasks={data.completedDeadlineChanges} showStatus={false} />
             </section>
           )}
         </>

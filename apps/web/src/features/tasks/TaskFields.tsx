@@ -6,6 +6,7 @@ export type Task = components["schemas"]["TaskView"];
 export type TaskDetail = components["schemas"]["TaskDetail"];
 export type TaskStatus = components["schemas"]["TaskStatus"];
 export type TaskPriority = components["schemas"]["TaskPriority"];
+export type TaskConfirmationState = components["schemas"]["TaskConfirmation"];
 
 export const statusLabels: Record<TaskStatus, string> = {
   not_started: "待开始",
@@ -19,6 +20,14 @@ export const statusOptions = (Object.entries(statusLabels) as [TaskStatus, strin
   value,
   label,
 }));
+
+export const confirmationLabels: Record<TaskConfirmationState, string> = {
+  pending: "待确认",
+  confirmed: "已确认",
+  declined: "未采纳",
+};
+
+export const confirmationOptions = Object.entries(confirmationLabels).map(([value, label]) => ({ value, label }));
 
 export const priorityLabels: Record<TaskPriority, string> = {
   low: "低",
@@ -39,11 +48,12 @@ export function canBrowseTasks(actor?: ActorInfo) {
   return canManageTasks(actor) || actor?.kind === "student";
 }
 
-export type TaskDraft = Pick<Task, "title" | "description" | "priority" | "dueDate">;
+export type TaskDraft = Pick<Task, "title" | "description" | "expectedOutcome" | "priority" | "dueDate">;
 
 export const emptyTask: TaskDraft = {
   title: "",
   description: "",
+  expectedOutcome: "",
   priority: "medium",
   dueDate: null,
 };
@@ -74,6 +84,13 @@ export function TaskFields({
           onChange={(event) => onChange({ ...value, description: event.target.value })}
         />
       </Form.Item>
+      <Form.Item label="预期成果">
+        <Input.TextArea
+          aria-label="预期成果"
+          value={value.expectedOutcome}
+          onChange={(event) => onChange({ ...value, expectedOutcome: event.target.value })}
+        />
+      </Form.Item>
       <div className="lt-form-grid">
         <Form.Item label="优先级">
           <Select
@@ -97,12 +114,21 @@ export function TaskFields({
   );
 }
 
-export function TaskState({ task }: { task: Task }) {
+export function TaskState({ task, showConfirmation = true, awaitingOnTime = false }: {
+  task: Task;
+  showConfirmation?: boolean;
+  awaitingOnTime?: boolean;
+}) {
+  if (task.confirmation === "declined" && showConfirmation) {
+    return <Tag tone="neutral">{confirmationLabels.declined}</Tag>;
+  }
   return (
     <span className="lt-row">
       <Tag tone={task.status === "completed" ? "success" : task.status === "pending_review" ? "info" : "neutral"}>
-        {statusLabels[task.status]}
+        {awaitingOnTime ? "按期提交，等待验收" : statusLabels[task.status]}
       </Tag>
+      {showConfirmation && task.confirmation === "pending" && <Tag tone="warning">{confirmationLabels.pending}</Tag>}
+      {task.dueToday && <Tag tone="warning">今日到期</Tag>}
       {task.overdue && <Tag tone="error">已超期</Tag>}
     </span>
   );
