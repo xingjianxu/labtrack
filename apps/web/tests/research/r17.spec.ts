@@ -19,6 +19,7 @@ type InboxFixture = {
   browserAlertId: string;
   alertNextId: string;
   alertNextName: string;
+  nextAlertId: string;
   latestConclusion: string;
   latestDueWeek: string;
   singleMatchTaskId: string;
@@ -227,6 +228,32 @@ test("到期复查重新出现，已读保留提醒并展开周报与最近结�
     && url.searchParams.get("name") === "R17 浏览" && url.searchParams.get("studentId") === data.alertNextId);
   await expect(studentRow(page, data.alertNextId).getByRole("button", { name: `收起 ${data.alertNextName}`, exact: true })).toBeVisible();
   await expect(row).toHaveCount(0);
+
+  const nextDetail = page.locator(`#research-student-${data.alertNextId}-details`);
+  await nextDetail.getByRole("button", { name: "复查", exact: true }).click();
+  await review.getByRole("textbox", { name: "跟进备注", exact: true }).fill(staleNote);
+  const nextApi = researchUrl(`/api/research/alerts/${data.nextAlertId}/follow-up`);
+  const nextOriginal = await (await concurrent.request.get(nextApi)).json();
+  const winning = await concurrent.request.post(nextApi, {
+    headers: { Origin: new URL(nextApi).origin },
+    data: { version: nextOriginal.version, action: "resolve", note: otherNote },
+  });
+  expect(winning.status()).toBe(200);
+  const losing = requestTo(page, "POST", `research/alerts/${data.nextAlertId}/follow-up`);
+  await review.getByRole("button", { name: "保存", exact: true }).click();
+  expect((await losing).status()).toBe(409);
+  await expect(review).toBeHidden();
+  await expect(studentRow(page, data.alertNextId)).toHaveCount(0);
+  await expect(page.getByRole("alert")).toContainText("未保存");
+  const committed = await (await concurrent.request.get(nextApi)).json();
+  expect(committed).toMatchObject({ state: "resolved", version: nextOriginal.version + 1 });
+  expect(committed.history).toHaveLength(nextOriginal.history.length + 1);
+  expect(committed.history.at(-1)).toMatchObject({ action: "resolve", note: otherNote });
+  await page.getByRole("button", { name: "查看最新跟进", exact: true }).click();
+  const closed = page.getByRole("region", { name: "提醒跟进", exact: true });
+  await expect(closed.getByText("已解决", { exact: true })).toBeVisible();
+  await closed.getByText("跟进记录", { exact: true }).click();
+  await expect(closed.getByText(otherNote, { exact: true })).toBeVisible();
 });
 
 test("通知重新鉴权，换导师后的旧来源拒绝，新导师打开仍在处理的求助", async ({ researchPage }) => {

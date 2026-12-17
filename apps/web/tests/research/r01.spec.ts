@@ -27,8 +27,8 @@ const nav = (page: Page) => page.getByRole("navigation", { name: "主导航" });
 const boardEntry = (page: Page) => nav(page).getByText("科研工作台", { exact: true });
 const board = (page: Page) => page.getByRole("table");
 const personLink = (page: Page, id: string) => page.locator(`a[href="/people/${id}"]`);
-const personRow = (table: Locator, page: Page, id: string) =>
-  table.getByRole("row").filter({ has: personLink(page, id) });
+const personRow = (table: Locator, id: string) =>
+  table.locator(`tr[data-board-student="${id}"]`);
 
 async function openBoard(page: Page) {
   await page.goto(researchUrl("/"));
@@ -49,7 +49,7 @@ test("导师在同名学生中展开科研记录，打开档案和任务后保�
   await openBoard(page);
   await expect(board(page).getByRole("link", { name: data.name, exact: true })).toHaveCount(2);
   await expect(board(page).getByRole("link", { name: "科研未分配学生", exact: true })).toBeVisible();
-  const other = personRow(board(page), page, data.otherStudentId);
+  const other = personRow(board(page), data.otherStudentId);
   await expect(other).toContainText("改期待审");
   await other.getByRole("button", { name: "展开 科研其他学生" }).click();
   await expect(page.getByText("已结任务的待审改期", { exact: true })).toBeVisible();
@@ -65,8 +65,8 @@ test("导师在同名学生中展开科研记录，打开档案和任务后保�
   await page.getByRole("checkbox", { name: "我指导的学生", exact: true }).click();
 
   const pagination = page.getByRole("navigation", { name: "分页" });
-  const unopened = personRow(board(page), page, data.unopenedId);
-  const active = personRow(board(page), page, data.studentId);
+  const unopened = personRow(board(page), data.unopenedId);
+  const active = personRow(board(page), data.studentId);
   await expect(unopened).toBeVisible();
   await expect(active).toHaveCount(0);
   await expect(unopened).toContainText("尚未设置");
@@ -158,7 +158,7 @@ test("未展开的靠下学生行打开档案后，返回直接恢复到该行",
   await page.setViewportSize({ width: 1280, height: 280 });
   await openBoard(page);
 
-  const lowerRow = personRow(board(page), page, data.unassignedId);
+  const lowerRow = personRow(board(page), data.unassignedId);
   const studentName = lowerRow.getByRole("link", { name: "科研未分配学生", exact: true });
   await expect(studentName).toBeVisible();
   await expect(studentName).not.toBeInViewport();
@@ -200,13 +200,14 @@ test("有导师权限的管理员切换为学生后重开旧工作台，原有�
   const data = researchData<BoardFixture>();
   const page = await researchPage("peer");
   await openBoard(page);
-  const active = personRow(board(page), page, data.studentId);
+  const active = personRow(board(page), data.studentId);
   await active.getByRole("button", { name: `展开 ${data.name}` }).click();
   await expect(page.getByRole("link", { name: data.otherTaskTitle, exact: true })).toBeVisible();
   const oldBoard = page.url();
 
   await nav(page).getByText("用户管理", { exact: true }).click();
-  const account = personRow(page.getByRole("table"), page, data.studentId).getByRole("button", { name: "账号管理" });
+  const account = page.getByRole("table").getByRole("row").filter({ has: personLink(page, data.studentId) })
+    .getByRole("button", { name: "账号管理" });
   await account.hover();
   await page.getByRole("menuitem", { name: "切换至此身份" }).click();
   await expect(page.getByRole("button", { name: "退出切换" })).toBeVisible();
@@ -220,7 +221,7 @@ test("导师从工作台处理已结任务的待审改期，回到原行后事�
   const data = researchData<BoardFixture>();
   const page = await researchPage("advisor");
   await openBoard(page);
-  const other = personRow(board(page), page, data.otherStudentId);
+  const other = personRow(board(page), data.otherStudentId);
   await other.getByRole("button", { name: "展开 科研其他学生" }).click();
   const completed = page.getByRole("link", { name: data.completedTaskTitle, exact: true });
   await completed.click();

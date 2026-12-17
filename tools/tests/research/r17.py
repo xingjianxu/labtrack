@@ -321,7 +321,8 @@ def check_no_arrangement(accounts, today):
             updates or {"carried": True}, page,
         )
         [row] = page["rows"]
-        assert row["nextTask"] is None and row["weekPlan"]["plannedCount"] == 0
+        assert row["nextTask"] is None
+        assert row["weekPlan"] == {"weekStart": week, "plannedCount": 1, "repeatedCount": 0}
 
     draft = accounts.browser.client.request("POST", "weekly-items", {
         "weekStart": week, "goal": "R17 仍在执行的本周计划",
@@ -715,7 +716,7 @@ def prepare_browser(db, accounts, data, older, newer, current):
         "weekStart": str(current), "goal": "R17 同一正式任务的另一计划目标", "taskId": data["taskId"],
     }, status=201)
     _, row = board_row(mentor, member, attention="repeated_plan")
-    assert row["weekPlan"] == {"weekStart": str(current), "plannedCount": 1, "repeatedCount": 1}
+    assert row["weekPlan"] == {"weekStart": str(current), "plannedCount": 2, "repeatedCount": 1}
     assert [(item["kind"], item["id"]) for item in row["todos"] if item.get("taskId") == data["taskId"]] == [
         ("pending_review", data["taskId"]),
     ]
@@ -727,13 +728,15 @@ def prepare_browser(db, accounts, data, older, newer, current):
     set_review_due(db, snoozed, today)
     for week in (older, newer):
         REPORTS["submit_report"](accounts.alert_next, week, summary=PRIVATE_REPORT)
-    board_row(mentor, accounts.alert_next, attention="no_progress")
+    _, next_row = board_row(mentor, accounts.alert_next, attention="no_progress")
+    [next_alert] = [item for item in next_row["alerts"] if item["reason"] == "no_progress"]
     first_task, next_task = (
         status(target.client, create_task(mentor, target, task_title), "pending_review")
         for target, task_title in ((accounts.student, "R17 筛选后唯一待验收项"), (accounts.other, "R17 下一位待验收项"))
     )
     data.update(browserAlertId=alert["id"], latestConclusion=conclusion, latestDueWeek=str(newer),
                 alertNextId=accounts.alert_next.id, alertNextName=accounts.alert_next.person["name"],
+                nextAlertId=next_alert["id"],
                 singleMatchTaskId=first_task["id"], singleMatchTitle=first_task["title"],
                 nextMatchTitle=next_task["title"])
     print("R17 HTTP: latest due report and recent effective conclusion differ from work history, feedback source is protected, linked plans deduplicate", flush=True)
