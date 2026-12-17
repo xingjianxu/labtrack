@@ -7,8 +7,9 @@ import { StudentProfileCard } from "../people/StudentDirectory";
 import { JournalComments } from "./JournalComments";
 import { JournalEntry } from "./JournalEntry";
 import { JournalHistory } from "./JournalHistory";
+import { JournalTaskLinks } from "./JournalTaskLinks";
 import {
-  activeJournalRequest, formatJournalDate, journalDateTime, journalTime, journalWriteParams, shiftJournalDate,
+  activeJournalRequest, formatJournalDate, journalDateTime, journalTasksResource, journalTime, journalWriteParams, shiftJournalDate,
   useJournalDetail, type JournalDetail, type JournalRequest, type JournalTarget,
 } from "./queries";
 import { useJournalEditing } from "./useJournalEditing";
@@ -134,7 +135,7 @@ function LoadedJournalDocument({
         params: journalWriteParams(target),
         body: { revision: current.revision },
       },
-    ), finishRequestId);
+    ), { finishRequestId });
     setActionError(error);
     if (!error) setPanel(undefined);
   }
@@ -216,6 +217,10 @@ function LoadedJournalDocument({
           </div>} />
       )}
       {dirty && !writable && <p className="journal-sheet-feedback journal-muted">未保存正文可复制。日志已锁定。</p>}
+      <JournalTaskLinks target={target} revision={detail.revision} reload={reload} writable={writable} busy={actionBusy}
+        save={(taskIds, basedOnRevision) => editing.perform("无法保存关联任务", ({ revision }) => api.PUT(journalTasksResource, {
+          params: journalWriteParams(target), body: { revision, taskIds },
+        }), { basedOnRevision })} />
       <div inert={actionBusy} aria-busy={actionBusy}>
         <JournalEntry
           blocks={(dirty?.blocks ?? detail.blocks) as BlockEditorInput[]}

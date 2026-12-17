@@ -7,8 +7,9 @@ import { activeJournalRequest, journalResource, journalWriteParams, type Journal
 
 type Draft = { blocks: BlockEditorBlock[]; revision: number };
 type SaveFailure = { message: string; retry: boolean; conflict: boolean };
-type WriteResult = { data?: JournalDetail; error?: unknown; response: Response };
+type WriteResult = { data?: JournalDetail | Pick<JournalDetail, "revision">; error?: unknown; response: Response };
 type WriteAction = (detail: JournalDetail) => Promise<WriteResult>;
+type WriteOptions = { finishRequestId?: string; basedOnRevision?: number };
 
 const saveDelay = 3000;
 const discardPendingMessage = "请先确认放弃未保存内容，或取消后再退出。";
@@ -17,6 +18,7 @@ export function useJournalEditing(initial: JournalDetail, onChanged: () => void,
   const { registerExitGuard } = useSession();
   const [detail, setDetail] = useState(initial);
   const latest = useRef(initial);
+  const serverRevision = useRef(initial.revision);
   const draft = useRef<Draft | null>(null);
   const discardPending = useRef(discardOpen);
   const [dirty, setDirty] = useState<Draft | null>(null);
@@ -26,6 +28,7 @@ export function useJournalEditing(initial: JournalDetail, onChanged: () => void,
   const saving = useRef<Promise<boolean> | null>(null);
   const [saveBusy, setSaveBusy] = useState(false);
   const writing = useRef(false);
+  const saveAfterAction = useRef(false);
   const [actionBusy, setActionBusy] = useState(false);
   const read = useRef<AbortController | null>(null);
   const path: JournalTarget = { studentId: initial.studentId, date: initial.date };
@@ -54,8 +57,9 @@ export function useJournalEditing(initial: JournalDetail, onChanged: () => void,
         setReadError(errorMessage(result.error, "无法刷新日志详情"));
         return false;
       }
-      if (!draft.current && latest.current.revision !== result.data.revision) {
-        setEditorGeneration((value) => value + 1);
+      if (latest.current.revision !== result.data.revision) {
+        serverRevision.current = result.data.revision;
+        if (!draft.current) setEditorGeneration((value) => value + 1);
       }
       setReadError("");
       apply(result.data);
@@ -114,8 +118,12 @@ export function useJournalEditing(initial: JournalDetail, onChanged: () => void,
     return work;
   }, [apply, date, onChanged, refresh, studentId, updateDraft]);
 
-  const flush = useCallback(async () => {
+  const flush = useCallback(async (withinAction = false) => {
     while (draft.current) {
+      if (writing.current && !withinAction) {
+        saveAfterAction.current = true;
+        return false;
+      }
       if (!(await save())) return false;
     }
     return true;
@@ -133,7 +141,7 @@ export function useJournalEditing(initial: JournalDetail, onChanged: () => void,
     writing.current = true;
     setActionBusy(true);
     try {
-      const saved = await flush();
+      const saved = await flush(true);
       if (discardPending.current) throw new Error(discardPendingMessage);
       if (!saved) {
         throw new Error("实验日志保存失败。请重试或放弃未保存内容后再退出。");
@@ -141,6 +149,7 @@ export function useJournalEditing(initial: JournalDetail, onChanged: () => void,
       await exit();
     } finally {
       writing.current = false;
+      saveAfterAction.current = false;
       setActionBusy(false);
     }
   }), [flush, registerExitGuard]);
@@ -163,7 +172,7 @@ export function useJournalEditing(initial: JournalDetail, onChanged: () => void,
     function keyboard(event: KeyboardEvent) {
       if (event.key.toLowerCase() !== "s" || !(event.ctrlKey || event.metaKey)) return;
       event.preventDefault();
-      if (!discardPending.current && !writing.current) void flush();
+      if (!discardPending.current) void flush();
     }
     function reload() {
       if (!writing.current && !saving.current) void refresh();
@@ -193,7 +202,7 @@ export function useJournalEditing(initial: JournalDetail, onChanged: () => void,
     setFailure((value) => value?.conflict ? value : undefined);
   }
 
-  async function perform(fallback: string, action: WriteAction, finishRequestId?: string) {
+  async function perform(fallback: string, action: WriteAction, { finishRequestId, basedOnRevision }: WriteOptions = {}) {
     if (writing.current) return fallback;
     writing.current = true;
     setActionBusy(true);
@@ -201,20 +210,32 @@ export function useJournalEditing(initial: JournalDetail, onChanged: () => void,
       if (finishRequestId && activeJournalRequest(latest.current)?.id !== finishRequestId) {
         return "修改窗口已变化，请关闭后重新确认。";
       }
-      if (finishRequestId && !(await flush())) {
+      if (finishRequestId && !(await flush(true))) {
         return "正文保存失败，无法提前结束修改。";
       }
       await saving.current;
       if (finishRequestId && activeJournalRequest(latest.current)?.id !== finishRequestId) {
         return "修改窗口已变化，请关闭后重新确认。";
       }
+      if (basedOnRevision !== undefined && basedOnRevision < serverRevision.current) {
+        return "日志已在其他会话更新，请重新打开关联任务再试。";
+      }
       read.current?.abort();
-      const result = await action(latest.current);
+      const current = latest.current;
+      const result = await action(current);
       if (result.data) {
-        if (!draft.current && result.data.revision !== latest.current.revision) {
-          setEditorGeneration((value) => value + 1);
+        if ("blocks" in result.data) {
+          if (!draft.current && result.data.revision !== current.revision) {
+            setEditorGeneration((value) => value + 1);
+          }
+          apply(result.data);
+        } else if (result.data.revision !== current.revision) {
+          // A local association update leaves the draft's base text intact.
+          if (draft.current?.revision === current.revision) {
+            updateDraft({ ...draft.current, revision: result.data.revision });
+          }
+          apply({ ...current, revision: result.data.revision });
         }
-        apply(result.data);
         setReadError("");
         onChanged();
         return;
@@ -229,6 +250,10 @@ export function useJournalEditing(initial: JournalDetail, onChanged: () => void,
     } finally {
       writing.current = false;
       setActionBusy(false);
+      if (saveAfterAction.current) {
+        saveAfterAction.current = false;
+        void flush();
+      }
     }
   }
 

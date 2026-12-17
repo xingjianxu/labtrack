@@ -157,7 +157,7 @@ finish:
   post:
     operationId: finishJournalEdit
     summary: 学生提前结束本人获批的修改窗口
-    description: 校验当前编辑窗口和最后保存的修订号后锁定日志。正文有变更才生成新版本。
+    description: 校验当前编辑窗口和最后保存的修订号后锁定日志。正文有变更才生成新版本，并保留当时关联的任务。
     parameters: *writeParameters
     requestBody:
       required: true
@@ -264,7 +264,7 @@ schemas:
         items: {$ref: '#/schemas/JournalRequest'}
       versions:
         type: array
-        description: 从早到晚排列的不可变正文快照，首次填写锁定后从 V1 开始，后续按正文实际变更增加版本。
+        description: 从早到晚排列的不可变正文快照，包含锁定时的任务关联。首次填写锁定后从 V1 开始，后续按正文实际变更增加版本。
         items: {$ref: '#/schemas/JournalVersion'}
       comments:
         type: array
@@ -289,12 +289,16 @@ schemas:
   JournalVersion:
     type: object
     additionalProperties: false
-    required: [number, createdAt, blocks, requestId]
+    required: [number, createdAt, blocks, requestId, taskIds]
     properties:
       number: {type: integer, minimum: 1}
       createdAt: *time
       blocks: *blocks
       requestId: &nullableUuid {type: [string, 'null'], format: uuid}
+      taskIds:
+        type: array
+        description: 锁定时关联且当前身份仍可读取的任务 ID。
+        items: *uuid
   JournalComment:
     type: object
     additionalProperties: false
