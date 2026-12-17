@@ -662,6 +662,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/people/{personId}/research": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                personId: components["schemas"]["PersonId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * 查看学生的科研档案
+         * @description 仅有完整组内权限的有效导师身份和学生本人可以读取。导师也可回顾已离组学生。
+         *     任务事件归属事件发生时的执行人，任务日志归属作者；仅返回当前仍可读取来源的记录。
+         *     任务按业务时区确定发生日期，实验日志按保存有有效内容的日志日期列出，组会汇报按已举行的会议日期列出，须有有效正文或课件。
+         *     档案只提供来源定位与标题，不返回正文、附件、评分或导师内部备注。打开来源时由对应模块重新鉴权。
+         *     日期和权限筛选先于分页。结果按日期降序，同日按记录 ID 升序。
+         */
+        get: operations["listResearchHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/people/{personId}/achievements": {
         parameters: {
             query?: never;
@@ -2931,6 +2957,64 @@ export interface components {
         };
         StudentActivityPage: {
             entries: (components["schemas"]["TaskLogActivity"] | components["schemas"]["TaskStatusActivity"] | components["schemas"]["PresentationActivity"])[];
+            nextOffset: number | null;
+        };
+        ResearchTaskEvent: {
+            /** @constant */
+            kind: "task_event";
+            /** Format: uuid */
+            id: string;
+            /** Format: date */
+            date: string;
+            title: string;
+            source: {
+                /** Format: uuid */
+                taskId: string;
+                /** @description 任务时间线记录的事件类别，例如 created 或 status_changed。 */
+                eventKind: string;
+            };
+        };
+        ResearchTaskLog: {
+            /** @constant */
+            kind: "task_log";
+            /** Format: uuid */
+            id: string;
+            /** Format: date */
+            date: string;
+            title: string;
+            source: {
+                /** Format: uuid */
+                taskId: string;
+            };
+        };
+        ResearchJournal: {
+            /** @constant */
+            kind: "journal";
+            /** Format: uuid */
+            id: string;
+            /** Format: date */
+            date: string;
+            title: string;
+            source: {
+                studentId: components["schemas"]["PersonId"];
+            };
+        };
+        ResearchPresentation: {
+            /** @constant */
+            kind: "presentation";
+            /** Format: uuid */
+            id: string;
+            /** Format: date */
+            date: string;
+            title: string;
+            source: {
+                /** Format: uuid */
+                meetingId: string;
+                presentationKind: components["schemas"]["PresentationKind"];
+            };
+        };
+        ResearchHistory: {
+            entries: (components["schemas"]["ResearchTaskEvent"] | components["schemas"]["ResearchTaskLog"] | components["schemas"]["ResearchJournal"] | components["schemas"]["ResearchPresentation"])[];
             nextOffset: number | null;
         };
         AcademicProfilePerson: {
@@ -6753,6 +6837,74 @@ export interface operations {
                      * @example {
                      *       "code": "NOT_FOUND",
                      *       "message": "未找到记录"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    listResearchHistory: {
+        parameters: {
+            query?: {
+                /**
+                 * @description 期间起日，包含当日。省略表示无下界。
+                 * @example 2026-12-01
+                 */
+                from?: string;
+                /**
+                 * @description 期间末日，包含当日，不得早于起日。省略表示无上界。
+                 * @example 2026-12-31
+                 */
+                to?: string;
+                /** @description 从筛选和权限裁剪后的结果计数。 */
+                offset?: number;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                personId: components["schemas"]["PersonId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 有权查看的记录页。下一页保持原筛选和页大小，使用 nextOffset；没有后续记录时为 null。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResearchHistory"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description 当前有效身份无科研档案读取权限，或未获完整组内权限。 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "FORBIDDEN",
+                     *       "message": "无权执行此操作"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description 已获读取权限的身份指定了不存在或不属于学生类别的档案。 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "NOT_FOUND",
+                     *       "message": "记录不存在"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiError"];

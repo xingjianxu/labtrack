@@ -2,6 +2,7 @@ mod activity;
 mod directions;
 mod membership;
 mod portrait;
+mod research;
 
 use crate::{
     api::{ApiError, ApiResult, Body, Params, Search, present},
@@ -31,6 +32,7 @@ pub fn routes() -> Router<App> {
             get(detail).patch(update).delete(remove),
         )
         .route("/people/{personId}/activity", get(activity::list))
+        .route("/people/{personId}/research", get(research::list))
         .merge(directions::routes())
         .merge(membership::routes())
         .route("/me/student-profile", get(profile).put(complete))

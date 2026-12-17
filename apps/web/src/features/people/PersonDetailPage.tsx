@@ -29,6 +29,7 @@ import { MembershipDialog } from "./MembershipDialog";
 import { InvitationPanel } from "./InvitationPanel";
 import { ThesisRecord } from "./ThesisRecord";
 import { PersonEditorDialog } from "./PersonEditorDialog";
+import { ResearchHistory } from "./ResearchHistory";
 import { StudentActivity } from "./StudentActivity";
 import { useDetailBreadcrumb } from "../../layout/breadcrumbs";
 import { useStudentDirectory } from "./StudentDirectory";
@@ -179,6 +180,10 @@ export function PersonDetailPage({ personId }: { personId: string }) {
             </PropertyList>
           </Card>
         )}
+        {showActions && person?.kind === "student" && session?.access === "full"
+          && (session.effective.kind === "advisor" || session.effective.personId === person.id) && (
+            <ResearchHistory personId={person.id} />
+          )}
         {showActions && person && <AuthorPublications authorId={person.id} />}
         {showActions && <AuthoredBooks personId={personId} />}
         {showActions && person?.kind === "student" && (canManageGroup || person.id === actor?.personId) && (
