@@ -336,6 +336,7 @@ def check_initial_read(origin, accounts, topic, completed):
     assert topic["id"] in ids(actor.request("GET", "topics"))
     assert actor.request("GET", f"topics/{topic['id']}")["title"] == topic["title"]
     assert ids(actor.request("GET", members_path(topic))) == sorted([owner.id, member.id])
+    actor.request("GET", members_path(topic) + "/management", **FORBIDDEN)
     assert ids(actor.request("GET", f"tasks?topicId={topic['id']}")) == [task["id"]]
     assert ids(actor.request("GET", "tasks")) == [task["id"]]
     detail = task_details(actor, task)

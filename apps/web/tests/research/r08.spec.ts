@@ -80,6 +80,7 @@ test("成员读取历史和附件，转派、移出和毕业即时重算旧标�
   const affected = addDialog.getByRole("list", { name: "涉及任务", exact: true });
   await expect(affected.getByText(`${data.task.title} · v${data.task.version}`, { exact: true })).toBeVisible();
   await expect(affected.getByText(`${data.ongoing.title} · v${data.ongoing.version}`, { exact: true })).toBeVisible();
+  await expect(addDialog.getByText("资格恢复后可访问", { exact: true })).toBeVisible();
   await expect(addDialog.getByRole("link", { name: data.inactive.name, exact: true })).toBeVisible();
   const addConfirmed = responseFor(advisor, members, "POST");
   await addDialog.getByRole("button", { name: "确认加入", exact: true }).click();
