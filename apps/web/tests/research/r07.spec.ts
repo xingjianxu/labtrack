@@ -354,7 +354,7 @@ test("关联弹窗刷新后屏蔽已转派任务，并要求重新打开", async
   expect((await refreshedTasks.json() as Task[]).some(({ id }) => id === task.id)).toBe(false);
   await expect(selected).toHaveCount(0);
   await expect.soft(staleDialog).not.toContainText(task.id);
-  await expect(staleDialog.getByRole("alert")).toContainText("请关闭后重新打开关联任务");
+  await expect(staleDialog.getByRole("status")).toContainText("请关闭后重新打开关联任务");
   await expect(staleDialog.getByRole("button", { name: "保存关联", exact: true })).toBeDisabled();
   expect(linkWrites).toBe(0);
   const after = await student.request.get(links);
