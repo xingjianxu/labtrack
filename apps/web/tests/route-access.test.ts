@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { routeRedirect } from "../src/lib/route-access.ts";
+import type { SessionInfo } from "../src/lib/api.ts";
+import { canUseResearchBoard, routeRedirect } from "../src/lib/route-access.ts";
 
 test("匿名只可直达登录、设密或备份登录入口", () => {
   for (const route of ["login", "setup", "backup"] as const) {
@@ -27,4 +28,22 @@ test("离组身份按直达页面资格处理，正常会话从登录页进入�
   assert.equal(routeRedirect("login", "full"), "/students");
   assert.equal(routeRedirect("home", "full"), "/students");
   assert.equal(routeRedirect(undefined, "full"), undefined);
+});
+
+test("科研工作台仅允许当前在组导师使用", () => {
+  const advisor: SessionInfo["effective"] = {
+    accountId: "advisor", personId: "advisor-person", name: "导师", kind: "advisor", inGroup: true, roles: [],
+  };
+  const student: SessionInfo["effective"] = {
+    accountId: "student", personId: "student-person", name: "学生", kind: "student", inGroup: true, roles: [],
+  };
+  const admin: SessionInfo["effective"] = { ...advisor, kind: "staff", roles: ["admin"] };
+
+  assert.equal(canUseResearchBoard({ real: advisor, effective: advisor, access: "full" }), true);
+  assert.equal(canUseResearchBoard({ real: admin, effective: advisor, access: "full" }), true);
+  assert.equal(canUseResearchBoard({ real: advisor, effective: student, access: "full" }), false);
+  assert.equal(canUseResearchBoard({ real: admin, effective: admin, access: "full" }), false);
+  assert.equal(canUseResearchBoard({ real: advisor, effective: { ...advisor, inGroup: false }, access: "full" }), false);
+  assert.equal(canUseResearchBoard({ real: advisor, effective: advisor, access: "change_password" }), false);
+  assert.equal(canUseResearchBoard(undefined), false);
 });
