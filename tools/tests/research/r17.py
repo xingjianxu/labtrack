@@ -1,9 +1,11 @@
 """Exercise the advisor inbox over the leased service and the real Web routes."""
 
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, time, timedelta
 import json
 from pathlib import Path
 import runpy
+from threading import Barrier
 from time import monotonic, sleep
 from urllib.error import URLError
 from urllib.parse import urlencode
@@ -43,15 +45,19 @@ def seed(binary, origin):
     for role, name, fields in (
         ("browser", "R17 浏览学生", {"advisorId": accounts.peer.id, "enrollmentMonth": "2024-09"}),
         ("departing", "R17 离组验证", {"advisorId": accounts.advisor.id}),
-        ("boundary", "R17 北京周界", {}),
+        ("boundary", "R17 北京周界", {"enrollmentMonth": "2023-09"}),
         ("partial", "R17 周界之后", {}),
+        ("race_student", "R17 并发离组", {}),
     ):
         person = accounts.admin.request("POST", "people", {"name": name, "kind": "student", **fields}, status=201)
         client, account_id = JOURNALS["fixtures"]["setup_account"](
             accounts.admin, origin, person["id"], person["version"], f"r17-{role}@example.test",
             complete_student=True,
         )
-        setattr(accounts, role, JOURNALS["Member"](client, person, account_id))
+        member = JOURNALS["Member"](client, person, account_id)
+        if fields:
+            change_person(accounts.admin, member, **fields)
+        setattr(accounts, role, member)
     return accounts
 
 
@@ -214,7 +220,7 @@ def check_reassignment(origin, accounts, task, thread, notice):
     JOURNALS["Client"](origin).request("GET", "research/board?todo=all", status=401)
     for actor in (admin, student.client, other.client, accounts.secretary.client):
         assert_absent(actor.request("GET", "research/board?todo=all", **FORBIDDEN), *private)
-    assert other.client.request("GET", f"guidance?id={thread['id']}") == []
+    assert_absent(other.client.request("GET", f"guidance?id={thread['id']}", **MISSING), *private)
     for path, content in files:
         assert raw_request(new, "GET", path, 200)[0] == content
         assert raw_request(student.client, "GET", path, 200)[0] == content
@@ -228,7 +234,7 @@ def check_reassignment(origin, accounts, task, thread, notice):
                 assert board_row(admin, student, todo="guidance")[1] == row
             else:
                 assert_absent(admin.request("GET", "research/board?todo=all", **FORBIDDEN), *private)
-                assert admin.request("GET", f"guidance?id={thread['id']}") == []
+                assert_absent(admin.request("GET", f"guidance?id={thread['id']}", **MISSING), *private)
                 for path, _ in files:
                     raw_request(admin, "GET", path, 404, code="NOT_FOUND")
             assert_absent(admin.request("GET", source_path(notice), **MISSING), *private)
@@ -264,6 +270,28 @@ def check_source_todos(accounts, today):
     print("R17 HTTP: topic and task confirmation, task association, thesis, and journal edit each retain their domain source", flush=True)
 
 
+def check_multi_student_request(accounts):
+    mentor = accounts.peer.client
+    members = (accounts.browser, accounts.boundary)
+    topic = REPORTS["create_topic"](mentor, accounts.browser, "R17 双学生协作课题")
+    REPORTS["add_collaborator"](mentor, topic, accounts.boundary)
+    tasks = [create_task(mentor, student, f"R17 批量关联实验 {index}")
+             for index, student in enumerate(members, start=1)]
+    request = mentor.request("POST", "task-topic-requests", {
+        "taskIds": [task["id"] for task in tasks], "topicId": topic["id"],
+    }, status=201)
+    filters = {"name": "R17", "todo": "task_topic_request", "limit": 1}
+    for offset, expected_members in enumerate(([members[0]], [members[1]], [])):
+        page = board(mentor, **filters, offset=offset)
+        assert [row["studentId"] for row in page["rows"]] == [member.id for member in expected_members]
+        assert page["total"] == 2 and page["counts"] == {"people": 2, "items": 1}, page
+        for row in page["rows"]:
+            assert [(item["kind"], item["id"], item["owner"]) for item in row["todos"]] == [
+                ("task_topic_request", request["id"], "advisor"),
+            ]
+    print("R17 HTTP: a single association request appears for both affected students and counts once across pages", flush=True)
+
+
 def add_work_report(accounts, student, today):
     first = runpy.run_path(str(Path(__file__).with_name("r01.py")))
     report = first["presentation"](accounts, student, today - timedelta(days=8), "work", WORK_TITLE,
@@ -292,6 +320,7 @@ def test_r17(db, origin, accounts):
     overdue = check_deadline_race(db, accounts, overdue, today)
     check_reassignment(origin, accounts, overdue, thread, notice)
     check_source_todos(accounts, today)
+    check_multi_student_request(accounts)
     browser = accounts.browser
     submitted = status(browser.client, create_task(accounts.peer.client, browser, BROWSER_TASK), "pending_review")
     browser_help = request_help(browser, BROWSER_HELP)
@@ -389,12 +418,18 @@ def check_snooze(accounts, other, today, older, newer):
     receipt = old.request("PUT", path + "/read")
     assert receipt["id"] == alert["id"] and receipt["readAt"]
     assert old.request("PUT", path + "/read") == receipt
-    assert old.request("GET", path + "/follow-up") == {**alert, "readAt": receipt["readAt"]}
+    seen = old.request("GET", path + "/follow-up")
+    assert seen == {**alert, "readAt": seen["readAt"]}
+    assert datetime.fromisoformat(seen["readAt"]) == datetime.fromisoformat(receipt["readAt"])
     assert new.request("GET", path + "/follow-up")["readAt"] is None
     assert board_row(old, other, attention="missing_report")[0]["counts"] == page["counts"]
     follow_up(old, alert, "snooze", expected=INVALID)
     follow_up(old, alert, "snooze", expected=INVALID, reviewOn=str(today))
     follow_up(new, alert, "snooze", expected=INVALID, reviewOn=str(today + timedelta(days=1)), note="超" * 1001)
+    follow_up(old, alert, "review", expected=INVALID, reviewOn=None)
+    follow_up(old, alert, "review", expected=INVALID, note=None)
+    follow_up(old, alert, "review", expected=INVALID, note=" " * 1001)
+    assert old.request("GET", path + "/follow-up") == seen
     date_next = str(today + timedelta(days=2))
     snoozed = follow_up(old, alert, "snooze", reviewOn=date_next, note=PRIVATE_NOTE)
     assert (snoozed["state"], snoozed["version"], snoozed["reviewOn"]) == ("snoozed", alert["version"] + 1, date_next)
@@ -424,6 +459,99 @@ def set_review_due(db, alert, today):
                   WHERE alert_id = '{UUID(alert['id'])}' AND version = {int(alert['version'])}""")
 
 
+def restart_during_departure(db, accounts, restart, prepare, week):
+    member = accounts.race_student
+    member_id, account_id = UUID(member.id), UUID(member.account_id)
+    path = f"people/{member.id}"
+    version = accounts.admin.request("GET", path)["version"]
+    gate_key, gate_slot = 177430286, 17
+    waiting = f"""FROM pg_locks
+                   WHERE locktype = 'advisory' AND classid = {gate_key} AND objid = {gate_slot}
+                     AND database = (SELECT oid FROM pg_database WHERE datname = current_database())"""
+
+    def install_gate():
+        prepare()
+        at = datetime.combine(week, time.min, BEIJING)
+        query(db, f"""
+            UPDATE labtrack.weekly_report_membership SET started_at = '{at.isoformat()}'
+                WHERE student_id = '{member_id}';
+            CREATE TABLE labtrack.r17_delivery_gate (released boolean NOT NULL, member_at_insert boolean);
+            INSERT INTO labtrack.r17_delivery_gate (released) VALUES (false);
+            CREATE FUNCTION labtrack.r17_hold_delivery() RETURNS trigger LANGUAGE plpgsql AS $$
+            BEGIN
+                IF NEW.recipient_account_id = '{account_id}' AND NEW.source_kind = 'weekly_report_reminder'
+                    AND EXISTS (SELECT FROM labtrack.research_schedule_event e
+                                WHERE e.id = NEW.event_id AND e.kind = 'report_unsubmitted') THEN
+                    PERFORM pg_advisory_xact_lock({gate_key}, {gate_slot});
+                    UPDATE labtrack.r17_delivery_gate SET member_at_insert = (
+                        SELECT in_group FROM labtrack.person WHERE id = '{member_id}'
+                    );
+                END IF;
+                RETURN NEW;
+            END $$;
+            CREATE TRIGGER r17_hold_delivery BEFORE INSERT ON labtrack.notification
+                FOR EACH ROW EXECUTE FUNCTION labtrack.r17_hold_delivery();
+        """)
+        pool.submit(query, db, f"""
+            DO $$
+            DECLARE deadline timestamptz := clock_timestamp() + interval '15 seconds';
+            BEGIN
+                PERFORM pg_advisory_xact_lock({gate_key}, {gate_slot});
+                WHILE NOT (SELECT released FROM labtrack.r17_delivery_gate) LOOP
+                    IF clock_timestamp() >= deadline THEN RAISE EXCEPTION 'R17 delivery gate timed out'; END IF;
+                    PERFORM pg_sleep(0.03);
+                END LOOP;
+            END $$;
+        """)
+        wait_for("the test's scheduler gate", lambda: query(db, f"SELECT EXISTS (SELECT {waiting} AND granted)") == "t")
+
+    def departure_order(departure, scheduler):
+        if departure.done():
+            departure.result()
+            return "departure"
+        blocked = query(db, f"""SELECT EXISTS (SELECT FROM pg_stat_activity
+                                  WHERE {int(scheduler)} = ANY(pg_blocking_pids(pid)))""")
+        return "scheduler" if blocked == "t" else None
+
+    with ThreadPoolExecutor(2) as pool:
+        try:
+            restart(install_gate)
+            scheduler = wait_for("the scheduler reaching the pending student receipt",
+                                 lambda: query(db, f"SELECT pid {waiting} AND NOT granted"))
+            departure = pool.submit(accounts.admin.request, "POST", path + "/departure",
+                                    {"version": version, "kind": "graduated"}, status=204)
+            order = wait_for("the membership write to commit or wait for the scheduler",
+                             lambda: departure_order(departure, scheduler))
+            query(db, "UPDATE labtrack.r17_delivery_gate SET released = true")
+            departure.result(timeout=8)
+            wait_for("the scheduler transaction to leave the delivery gate",
+                     lambda: query(db, f"SELECT NOT EXISTS (SELECT {waiting})") == "t")
+            result = query(db, f"""SELECT count(*) FROM labtrack.notification n
+                                  JOIN labtrack.research_schedule_event e ON e.id = n.event_id
+                                  WHERE n.recipient_account_id = '{account_id}' AND e.kind = 'report_unsubmitted'""")
+            eligible_at_insert = query(db, "SELECT member_at_insert FROM labtrack.r17_delivery_gate")
+            if order == "departure":
+                assert result == "0", "the scheduler inserted a receipt after the concurrent departure committed"
+            else:
+                assert result == "1" and eligible_at_insert == "t", (result, eligible_at_insert)
+            assert query(db, f"SELECT in_group FROM labtrack.person WHERE id = '{member_id}'") == "f"
+            print(f"R17 scheduler: concurrent departure serialized with report delivery ({order} committed first)", flush=True)
+        finally:
+            query(db, """
+                DO $$ BEGIN
+                    IF to_regclass('labtrack.r17_delivery_gate') IS NOT NULL THEN
+                        UPDATE labtrack.r17_delivery_gate SET released = true;
+                    END IF;
+                END $$;
+            """)
+            query(db, """
+                SET lock_timeout = '5s';
+                DROP TRIGGER IF EXISTS r17_hold_delivery ON labtrack.notification;
+                DROP FUNCTION IF EXISTS labtrack.r17_hold_delivery();
+                DROP TABLE IF EXISTS labtrack.r17_delivery_gate;
+            """)
+
+
 def check_due_review(accounts, alert, today):
     mentor, other = accounts.peer.client, accounts.other
     path = alert_path(alert)
@@ -440,9 +568,72 @@ def check_due_review(accounts, alert, today):
     ]
     assert mentor.request("GET", path + "/follow-up") == resolved
     assert board(mentor, name=other.person["name"], attention="missing_report")["total"] == 0
-    assert board_row(mentor, other, todo="guidance")[1]["studentId"] == other.id
+    _, row = board_row(mentor, other, todo="guidance")
+    assert row["studentId"] == other.id
+    assert not any(item["id"] == alert["id"] for item in row["alerts"]), row["alerts"]
+    assert not any(item["kind"] == "missing_report" for item in row["todos"]), row["todos"]
+    assert_absent(row, PRIVATE_NOTE, "R17 已复查原始记录", "R17 已完成线下跟进")
     follow_up(mentor, resolved, "resolve", expected={"status": 409, "code": "ALERT_RESOLVED"})
     print("R17 HTTP: first read is idempotent, snooze hides and due review returns, changed advisor sees history, resolve preserves independent work", flush=True)
+
+
+def check_progress_correction(db, accounts, newer, current):
+    member, writer, reader = accounts.boundary, accounts.peer.client, accounts.advisor.client
+    title = "R17 可纠正归属的主课题"
+    TOPICS["set_title"](writer, member, title)
+    main = TOPICS["main_topic"](member, title)
+    collaboration = REPORTS["create_topic"](writer, member, "R17 可承接原结论的协作课题")
+    started = newer - timedelta(days=7)
+    for topic in (main, collaboration):
+        REPORTS["backdate_topic"](db, topic, started)
+    query(db, f"""UPDATE labtrack.research_topic_main SET started_at = '{started} 12:00:00+08'
+                  WHERE topic_id = '{UUID(main['id'])}' AND ended_at IS NULL""")
+    previous_report = REPORTS["submit_report"](member, newer, progress=[
+        {"topicId": main["id"], "conclusion": "R17 主课题先证实对照有效"},
+    ])
+    current_report = REPORTS["submit_report"](member, current, progress=[
+        {"topicId": main["id"], "conclusion": "R17 下一轮发现属于协作课题"},
+    ])
+    [earlier] = previous_report["progress"]
+    [latest] = current_report["progress"]
+
+    def selection(row):
+        return tuple((row[field]["id"], row[field]["topicId"], row[field]["conclusion"])
+                     for field in ("progress", "mainProgress"))
+
+    original = (latest["id"], main["id"], latest["conclusion"])
+    moved = (latest["id"], collaboration["id"], latest["conclusion"])
+    fallback = (earlier["id"], main["id"], earlier["conclusion"])
+    assert selection(board_row(reader, member)[1]) == (original, original)
+    rendezvous = Barrier(2, timeout=5)
+
+    def read_board():
+        rendezvous.wait()
+        page = board(reader)
+        [row] = [row for row in page["rows"] if row["studentId"] == member.id]
+        return selection(row)
+
+    def correct():
+        rendezvous.wait()
+        return writer.request("POST", f"progress/{latest['id']}/corrections", {
+            "version": latest["version"], "topicId": collaboration["id"], "valid": True,
+            "reason": "R17 复核发现结论应归协作课题",
+        })
+
+    with ThreadPoolExecutor(2) as pool:
+        reading, correcting = pool.submit(read_board), pool.submit(correct)
+        concurrent = reading.result(timeout=8)
+        correction = correcting.result(timeout=8)
+    assert concurrent in ((original, original), (moved, fallback)), concurrent
+    assert (correction["id"], correction["version"], correction["topicId"]) == (
+        latest["id"], latest["version"] + 1, collaboration["id"],
+    )
+    assert selection(board_row(reader, member)[1]) == (moved, fallback)
+    [other] = reader.request("GET", f"research/board/{member.id}")["otherTopicProgress"]
+    assert (other["topicId"], other["conclusion"], other["weekStart"]) == (
+        collaboration["id"], latest["conclusion"], str(current),
+    )
+    print("R17 HTTP: concurrent board read and correction gave a consistent personal and main snapshot; collaboration shows moved conclusion", flush=True)
 
 
 def prepare_browser(db, accounts, data, older, newer, current):
@@ -521,7 +712,7 @@ def test_restarts(db, origin, accounts, data, restart):
         query(db, f"""UPDATE labtrack.weekly_report_membership SET started_at = '{at.isoformat()}'
                       WHERE student_id = '{UUID(accounts.partial.id)}'""")
 
-    restart(prepare_second_restart)
+    restart_during_departure(db, accounts, restart, prepare_second_restart, newer)
     wait_for("the second startup's newly eligible student receipt",
              lambda: notices(accounts.partial.client, "weekly_report_reminder", date=str(newer)))
     current_notices = notices(peer, "research_alert", id=alert["id"])
@@ -536,4 +727,5 @@ def test_restarts(db, origin, accounts, data, restart):
     assert notices(accounts.student.client, "weekly_report_reminder", date=str(newer)) == [same_reminder]
     assert notices(peer, "guidance", id=data["fallbackId"]) == guidance
     check_due_review(accounts, alert, today)
+    check_progress_correction(db, accounts, newer, current)
     prepare_browser(db, accounts, data, older, newer, current)
