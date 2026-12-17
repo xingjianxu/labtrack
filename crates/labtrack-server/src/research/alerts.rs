@@ -70,6 +70,29 @@ pub(crate) struct AlertDecision {
     pub(crate) weeks: [NaiveDate; 2],
 }
 
+struct WeekStatus {
+    required: bool,
+    exempt: bool,
+    submitted: bool,
+    has_progress: bool,
+}
+
+fn pair_reasons(scope: AlertScope, weeks: [WeekStatus; 2]) -> impl Iterator<Item = AlertReason> {
+    let required = weeks.iter().all(|week| week.required && !week.exempt);
+    let missing = weeks.iter().any(|week| !week.submitted);
+    let no_progress = weeks.iter().all(|week| !week.has_progress);
+    [
+        (required && missing && scope == AlertScope::Student).then_some(AlertReason::MissingReport),
+        (required && no_progress).then_some(if missing {
+            AlertReason::VerifyProgress
+        } else {
+            AlertReason::NoProgress
+        }),
+    ]
+    .into_iter()
+    .flatten()
+}
+
 /// `facts` supplies one row per student, scope and week, including ineligible weeks.
 pub(crate) fn evaluate_weeks(as_of: DateTime<Utc>, facts: &[WeekFact]) -> Vec<AlertDecision> {
     let mut by_scope = BTreeMap::<_, Vec<_>>::new();
@@ -85,35 +108,24 @@ pub(crate) fn evaluate_weeks(as_of: DateTime<Utc>, facts: &[WeekFact]) -> Vec<Al
         let [latest, preceding, ..] = group.as_slice() else {
             continue;
         };
-        if preceding.week_start.checked_add_days(Days::new(7)) != Some(latest.week_start)
-            || [*latest, *preceding]
-                .iter()
-                .any(|fact| !fact.required || fact.exempt)
-        {
+        if preceding.week_start.checked_add_days(Days::new(7)) != Some(latest.week_start) {
             continue;
         }
         let weeks = [preceding.week_start, latest.week_start];
         let scope = AlertScope::for_topic(topic_id);
-        let mut push = |reason| {
-            decisions.push(AlertDecision {
-                student_id,
-                topic_id,
-                scope,
-                reason,
-                weeks,
-            })
-        };
-        let missing = !latest.submitted || !preceding.submitted;
-        if missing && scope == AlertScope::Student {
-            push(AlertReason::MissingReport);
-        }
-        if latest.progress_ids.is_empty() && preceding.progress_ids.is_empty() {
-            push(if missing {
-                AlertReason::VerifyProgress
-            } else {
-                AlertReason::NoProgress
-            });
-        }
+        let status = [*preceding, *latest].map(|fact| WeekStatus {
+            required: fact.required,
+            exempt: fact.exempt,
+            submitted: fact.submitted,
+            has_progress: !fact.progress_ids.is_empty(),
+        });
+        decisions.extend(pair_reasons(scope, status).map(|reason| AlertDecision {
+            student_id,
+            topic_id,
+            scope,
+            reason,
+            weeks,
+        }));
     }
     decisions
 }
@@ -148,20 +160,45 @@ impl WeekSnapshot {
             progress_ids: self.progress_ids.clone(),
         }
     }
+
+    fn status(&self) -> WeekStatus {
+        WeekStatus {
+            required: self.required,
+            exempt: self.exempt,
+            submitted: self.report_version.is_some(),
+            has_progress: !self.progress_ids.is_empty(),
+        }
+    }
 }
 
 type Snapshot = [WeekSnapshot; 2];
 
+struct CalendarWeek {
+    evidence: WeekSnapshot,
+    required_now: bool,
+}
+
+impl CalendarWeek {
+    fn current_evidence(&self) -> WeekSnapshot {
+        WeekSnapshot {
+            required: self.required_now,
+            ..self.evidence.clone()
+        }
+    }
+}
+
 async fn snapshots(
     db: &mut PgConnection,
     student: Uuid,
-    weeks: [NaiveDate; 2],
-) -> ApiResult<BTreeMap<Option<Uuid>, Snapshot>> {
+    first: NaiveDate,
+    last: NaiveDate,
+) -> ApiResult<BTreeMap<Option<Uuid>, Vec<CalendarWeek>>> {
     #[derive(sqlx::FromRow)]
     struct Row {
         topic_id: Option<Uuid>,
         week_start: NaiveDate,
         required: bool,
+        required_now: bool,
         exempt: bool,
         report_version: Option<i64>,
         progress_ids: Vec<Uuid>,
@@ -171,7 +208,8 @@ async fn snapshots(
         "WITH weeks AS (
              SELECT week, week::timestamp AT TIME ZONE 'Asia/Shanghai' AS starts,
                     (week + 7)::timestamp AT TIME ZONE 'Asia/Shanghai' AS ends
-             FROM unnest($2::date[]) weeks(week)
+             FROM generate_series(0, ($3::date - $2::date) / 7) offsets(n)
+             CROSS JOIN LATERAL (SELECT $2::date + n * 7 AS week) bounds
          ), main AS (
              SELECT m.topic_id, GREATEST(m.started_at, p.started_at) AS started_at
              FROM labtrack.research_topic_main m
@@ -185,8 +223,21 @@ async fn snapshots(
                  WHERE student_id = $1 AND state = 'active'
          )
          SELECT s.topic_id, w.week AS week_start,
+                e.enabled_at <= w.starts AND EXISTS (
+                    SELECT 1 FROM labtrack.weekly_report_membership past
+                    WHERE past.student_id = $1 AND past.started_at <= w.starts
+                      AND (past.ended_at IS NULL OR past.ended_at >= w.ends)
+                ) AND (s.topic_id IS NULL OR EXISTS (
+                    SELECT 1 FROM labtrack.research_topic_main previous_main
+                    JOIN labtrack.research_topic_period p ON p.topic_id = previous_main.topic_id
+                    WHERE previous_main.student_id = $1 AND previous_main.topic_id = s.topic_id
+                      AND previous_main.started_at <= w.starts
+                      AND (previous_main.ended_at IS NULL OR previous_main.ended_at >= w.ends)
+                      AND p.state = 'active' AND p.started_at <= w.starts
+                      AND (p.ended_at IS NULL OR p.ended_at >= w.ends)
+                )) AS required,
                 COALESCE(e.enabled_at <= w.starts AND m.started_at <= w.starts
-                    AND (s.topic_id IS NULL OR main.started_at <= w.starts), false) AS required,
+                    AND (s.topic_id IS NULL OR main.started_at <= w.starts), false) AS required_now,
                 EXISTS (SELECT 1 FROM labtrack.research_progress_exemption x
                     WHERE x.student_id = $1 AND x.topic_id IS NOT DISTINCT FROM s.topic_id
                       AND x.starts_on < w.week + 7 AND x.ends_on >= w.week) AS exempt,
@@ -202,7 +253,8 @@ async fn snapshots(
          ORDER BY s.topic_id NULLS FIRST, w.week",
     )
     .bind(student)
-    .bind(weeks.as_slice())
+    .bind(first)
+    .bind(last)
     .fetch_all(db)
     .await?;
     let mut by_topic = BTreeMap::<_, Vec<_>>::new();
@@ -210,21 +262,18 @@ async fn snapshots(
         by_topic
             .entry(row.topic_id)
             .or_default()
-            .push(WeekSnapshot {
-                week_start: row.week_start,
-                required: row.required,
-                exempt: row.exempt,
-                report_version: row.report_version,
-                progress_ids: row.progress_ids,
+            .push(CalendarWeek {
+                required_now: row.required_now,
+                evidence: WeekSnapshot {
+                    week_start: row.week_start,
+                    required: row.required,
+                    exempt: row.exempt,
+                    report_version: row.report_version,
+                    progress_ids: row.progress_ids,
+                },
             });
     }
-    by_topic
-        .into_iter()
-        .map(|(topic, facts)| {
-            let pair = facts.try_into().map_err(|_| ApiError::internal())?;
-            Ok((topic, pair))
-        })
-        .collect()
+    Ok(by_topic)
 }
 
 #[derive(sqlx::FromRow)]
@@ -234,6 +283,25 @@ struct ActiveAlert {
     reason: AlertReason,
     version: i64,
     evidence: SqlJson<Snapshot>,
+}
+
+fn missed_interruption(alert: &ActiveAlert, timeline: &[CalendarWeek]) -> Option<Snapshot> {
+    let last_observed = alert.evidence[1].week_start;
+    let scope = AlertScope::for_topic(alert.topic_id);
+    let [elapsed @ .., _current] = timeline else {
+        return None;
+    };
+    elapsed
+        .windows(2)
+        .find(|pair| {
+            pair[1].evidence.week_start > last_observed
+                && !pair_reasons(
+                    scope,
+                    [pair[0].evidence.status(), pair[1].evidence.status()],
+                )
+                .any(|reason| reason == alert.reason)
+        })
+        .map(|pair| [pair[0].evidence.clone(), pair[1].evidence.clone()])
 }
 
 async fn record(
@@ -262,7 +330,28 @@ pub(crate) async fn refresh_student(db: &mut PgConnection, student: Uuid) -> Api
     let as_of: DateTime<Utc> = sqlx::query_scalar("SELECT clock_timestamp()")
         .fetch_one(&mut *db)
         .await?;
-    let snapshots = snapshots(db, student, latest_due_weeks(as_of)).await?;
+    let active: Vec<ActiveAlert> = sqlx::query_as(
+        "SELECT a.id, a.topic_id, a.reason, a.version, e.evidence
+         FROM labtrack.research_progress_alert a
+         JOIN labtrack.research_progress_alert_event e ON e.alert_id = a.id AND e.version = a.version
+         WHERE a.student_id = $1 AND a.state = 'active'",
+    ).bind(student).fetch_all(&mut *db).await?;
+    let [previous, latest] = latest_due_weeks(as_of);
+    let first = active
+        .iter()
+        .map(|alert| alert.evidence[1].week_start)
+        .fold(previous, NaiveDate::min);
+    let timelines = snapshots(db, student, first, latest).await?;
+    let mut snapshots = BTreeMap::new();
+    for (topic, weeks) in &timelines {
+        let [.., previous, latest] = weeks.as_slice() else {
+            return Err(ApiError::internal());
+        };
+        snapshots.insert(
+            *topic,
+            [previous.current_evidence(), latest.current_evidence()],
+        );
+    }
     let facts: Vec<_> = snapshots
         .iter()
         .flat_map(|(topic, weeks)| weeks.iter().map(|week| week.fact(student, *topic)))
@@ -271,14 +360,13 @@ pub(crate) async fn refresh_student(db: &mut PgConnection, student: Uuid) -> Api
         .into_iter()
         .map(|decision| (decision.topic_id, decision.reason))
         .collect();
-    let active: Vec<ActiveAlert> = sqlx::query_as(
-        "SELECT a.id, a.topic_id, a.reason, a.version, e.evidence
-         FROM labtrack.research_progress_alert a
-         JOIN labtrack.research_progress_alert_event e ON e.alert_id = a.id AND e.version = a.version
-         WHERE a.student_id = $1 AND a.state = 'active'",
-    ).bind(student).fetch_all(&mut *db).await?;
     for alert in active {
-        let keep = desired.remove(&(alert.topic_id, alert.reason));
+        // Inspect only windows that closed after the alert's last recorded evaluation.
+        let timeline = timelines
+            .get(&alert.topic_id)
+            .ok_or_else(ApiError::internal)?;
+        let interruption = missed_interruption(&alert, timeline);
+        let keep = interruption.is_none() && desired.remove(&(alert.topic_id, alert.reason));
         let evidence = snapshots
             .get(&alert.topic_id)
             .ok_or_else(ApiError::internal)?;
@@ -299,7 +387,14 @@ pub(crate) async fn refresh_student(db: &mut PgConnection, student: Uuid) -> Api
         .bind(version)
         .execute(&mut *db)
         .await?;
-        record(db, alert.id, version, state, evidence).await?;
+        record(
+            db,
+            alert.id,
+            version,
+            state,
+            interruption.as_ref().unwrap_or(evidence),
+        )
+        .await?;
     }
     for (topic, reason) in desired {
         let id = sqlx::query_scalar(

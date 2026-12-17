@@ -564,28 +564,7 @@ pub(crate) async fn read_evidence(
         super::student_scope(principal, Some(student))?;
     }
     let mut items = read(db, student, ids).await?;
-    if items.is_empty() {
-        return Ok(items);
-    }
-    let mut tasks = BTreeSet::new();
-    let mut topics = BTreeSet::new();
-    let mut logs = BTreeSet::new();
-    for item in &items {
-        item.references(&mut tasks, &mut topics, &mut logs);
-    }
-    let visible = Visible::load(db, principal, &tasks, &topics, &logs).await?;
-    items.retain_mut(|item| {
-        if item.task_id.is_some_and(|id| !visible.task(id))
-            || item.topic_id.is_some_and(|id| !visible.topic(id))
-            || item
-                .log_version()
-                .is_some_and(|version| !visible.log(version))
-        {
-            return false;
-        }
-        item.trim(&visible);
-        true
-    });
+    trim_progress(db, principal, &mut items).await?;
     Ok(items)
 }
 
