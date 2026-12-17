@@ -2,6 +2,7 @@ mod admin;
 mod api;
 mod audit;
 pub mod files;
+mod guidance;
 mod identity;
 mod jobs;
 mod journals;
@@ -74,6 +75,7 @@ fn router(
         .merge(wiki::routes(identity.clone()))
         .merge(tasks::routes(identity.clone()))
         .merge(journals::routes(identity.clone()))
+        .merge(guidance::routes(identity.clone()))
         .merge(planning::routes(identity.clone()))
         .merge(research::routes(identity.clone()))
         .merge(thesis::routes(identity.clone()))

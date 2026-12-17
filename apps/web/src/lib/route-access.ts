@@ -2,7 +2,7 @@ import type { SessionInfo } from "./api";
 
 export type RouteAccess =
   | "home" | "login" | "setup" | "change-password" | "complete-profile"
-  | "admin" | "backup" | "own" | "departed" | "journals" | "research" | "topics" | "planning";
+  | "admin" | "backup" | "own" | "departed" | "journals" | "research" | "topics" | "planning" | "guidance";
 
 export function canUseJournals(session: SessionInfo | null | undefined) {
   return session?.access === "full" && session.effective.inGroup
@@ -19,6 +19,11 @@ export function canUseTopics(session: SessionInfo | null | undefined) {
 }
 
 export function canUsePlanning(session: SessionInfo | null | undefined) {
+  return session?.access === "full" && session.effective.inGroup
+    && (session.effective.kind === "student" || session.effective.kind === "advisor");
+}
+
+export function canUseGuidance(session: SessionInfo | null | undefined) {
   return session?.access === "full" && session.effective.inGroup
     && (session.effective.kind === "student" || session.effective.kind === "advisor");
 }
