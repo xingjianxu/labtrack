@@ -14,7 +14,7 @@ guidance:
       - {in: query, name: state, schema: {$ref: '#/schemas/GuidanceState'}}
     responses:
       '200':
-        description: 按最近更新倒序返回独立指导记录及各自回复。无匹配记录时返回空数组。
+        description: 按最近更新倒序返回独立指导记录、各自回复，以及按版本正序排列的私密处理记录。无匹配记录时返回空数组。
         content:
           application/json:
             schema: {type: array, items: {$ref: '#/schemas/Guidance'}}
@@ -31,6 +31,8 @@ guidance:
                 state: following
                 reviewOn: '2026-12-23'
                 decision: 按相同仪器设置独立补测一组。
+                result: null
+                canShareExcerpt: true
                 version: 3
                 createdAt: '2026-12-16T08:00:00Z'
                 updatedAt: '2026-12-17T04:00:00Z'
@@ -39,6 +41,23 @@ guidance:
                     author: &advisor {id: 50156132-2448-428a-962d-ef74fad5b809, name: 周敏, kind: advisor}
                     body: 先比较仪器设置和校准记录。
                     createdAt: '2026-12-17T03:50:00Z'
+                history:
+                  - &opened
+                    version: 1
+                    actor: &student {id: 7e20680e-e8f4-4a08-a3ba-f3c4d318f721, name: 林宁, kind: student}
+                    occurredAt: '2026-12-16T08:00:00Z'
+                    state: open
+                    reviewOn: null
+                    decision: null
+                    result: null
+                  - &scheduled
+                    version: 3
+                    actor: *advisor
+                    occurredAt: '2026-12-17T04:00:00Z'
+                    state: following
+                    reviewOn: '2026-12-23'
+                    decision: 按相同仪器设置独立补测一组。
+                    result: null
       '401': &unauthorized {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
       '403': &forbidden {$ref: '../openapi.yaml#/components/responses/Forbidden'}
       '404': &missing {$ref: '../openapi.yaml#/components/responses/NotFound'}
@@ -86,6 +105,7 @@ guidance:
               version: 1
               updatedAt: '2026-12-16T08:00:00Z'
               replies: []
+              history: [*opened]
       '401': *unauthorized
       '403': *forbidden
       '404': *missing
@@ -97,7 +117,9 @@ guidanceReplies:
   post:
     operationId: replyToGuidance
     summary: 学生或导师在尚未解决的私密指导中回复
-    description: 写入回复并递增请求版本。回复只向当事学生或当前指导导师发送通用通知。
+    description: |
+      写入回复并递增请求版本。导师回复向当事学生发送通用通知。
+      学生回复优先通知当前可接收提醒的指导导师，无可用指导导师时通知全体在组导师。
     parameters:
       - *origin
     requestBody:
@@ -123,8 +145,10 @@ guidanceReplies:
               state: open
               reviewOn: null
               decision: null
+              canShareExcerpt: false
               version: 2
               updatedAt: '2026-12-17T03:50:00Z'
+              history: [*opened]
       '401': *unauthorized
       '403': *forbidden
       '404': *missing
@@ -146,7 +170,9 @@ guidanceItem:
     summary: 导师约定复查，或师生记录处理结果并解决指导
     description: |
       导师可安排或调整复查日。师生均可用当前版本解决尚未解决的指导，并须提供处理结果。
-      解决后保留先前的复查日和回复。同行操作以先获得记录锁并匹配版本的处理为准。
+      安排复查时省略 decision 保留当前决定。解决时以独立的 result 保存处理结果，保留先前的决定、复查日和回复。
+      每次处理按新版本保存时间、操作者、状态、决定、复查日和结果。并发操作以首个匹配当前版本的写入为准。
+      陈旧版本需要重新读取当前安排，再按当前版本发起新操作。
     parameters:
       - *origin
     requestBody:
@@ -156,7 +182,7 @@ guidanceItem:
           schema: {$ref: '#/schemas/GuidanceUpdate'}
           examples:
             follow: {value: {version: 2, state: following, reviewOn: '2026-12-23', decision: 按相同仪器设置独立补测一组。}}
-            resolve: {value: {version: 3, state: resolved, decision: 补测确认校准偏移，已修正仪器设置。}}
+            resolve: {value: {version: 3, state: resolved, result: 补测确认校准偏移，已修正仪器设置。}}
     responses:
       '200':
         description: 处理后的指导及其新版本。
@@ -164,14 +190,27 @@ guidanceItem:
           application/json:
             schema: {$ref: '#/schemas/Guidance'}
             examples:
-              follow: {value: *following}
+              follow:
+                value:
+                  <<: *following
+                  canShareExcerpt: false
               resolve:
                 value:
                   <<: *following
                   state: resolved
-                  decision: 补测确认校准偏移，已修正仪器设置。
+                  result: 补测确认校准偏移，已修正仪器设置。
                   version: 4
                   updatedAt: '2026-12-23T02:00:00Z'
+                  history:
+                    - *opened
+                    - *scheduled
+                    - version: 4
+                      actor: *student
+                      occurredAt: '2026-12-23T02:00:00Z'
+                      state: resolved
+                      reviewOn: '2026-12-23'
+                      decision: 按相同仪器设置独立补测一组。
+                      result: 补测确认校准偏移，已修正仪器设置。
       '401': *unauthorized
       '403': *forbidden
       '404': *missing
@@ -306,15 +345,15 @@ schemas:
           decision: *text
       - type: object
         additionalProperties: false
-        required: [version, state, decision]
+        required: [version, state, result]
         properties:
           version: *version
           state: {type: string, const: resolved}
-          decision: *text
+          result: *text
   Guidance:
     type: object
     additionalProperties: false
-    required: [id, studentId, studentName, taskId, journalDate, question, attempts, need, state, reviewOn, decision, version, createdAt, updatedAt, replies]
+    required: [id, studentId, studentName, taskId, journalDate, question, attempts, need, state, reviewOn, decision, result, canShareExcerpt, version, createdAt, updatedAt, replies, history]
     properties:
       id: *id
       studentId: *personId
@@ -326,13 +365,21 @@ schemas:
       need: *optionalText
       state: {$ref: '#/schemas/GuidanceState'}
       reviewOn: *nullableDate
-      decision: {type: [string, 'null'], maxLength: 4000}
+      decision: &nullableText {type: [string, 'null'], maxLength: 4000}
+      result: *nullableText
+      canShareExcerpt:
+        type: boolean
+        description: 当前身份为这条指导提问的学生作者且仍有当前关联任务的执行权限。
       version: *version
       createdAt: &timestamp {type: string, format: date-time}
       updatedAt: *timestamp
       replies:
         type: array
         items: {$ref: '#/schemas/GuidanceReply'}
+      history:
+        type: array
+        description: 含建立记录和处理操作的快照。单独回复另存，处理记录的版本可以间隔。
+        items: {$ref: '#/schemas/GuidanceHistoryEntry'}
   GuidanceReply:
     type: object
     additionalProperties: false
@@ -349,6 +396,18 @@ schemas:
           kind: {type: string, enum: [student, advisor]}
       body: *text
       createdAt: *timestamp
+  GuidanceHistoryEntry:
+    type: object
+    additionalProperties: false
+    required: [version, actor, occurredAt, state, reviewOn, decision, result]
+    properties:
+      version: *version
+      actor: *author
+      occurredAt: *timestamp
+      state: {$ref: '#/schemas/GuidanceState'}
+      reviewOn: *nullableDate
+      decision: *nullableText
+      result: *nullableText
   TaskDiscussion:
     type: object
     additionalProperties: false

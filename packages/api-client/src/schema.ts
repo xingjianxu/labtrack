@@ -2296,7 +2296,9 @@ export interface paths {
         /**
          * 导师约定复查，或师生记录处理结果并解决指导
          * @description 导师可安排或调整复查日。师生均可用当前版本解决尚未解决的指导，并须提供处理结果。
-         *     解决后保留先前的复查日和回复。同行操作以先获得记录锁并匹配版本的处理为准。
+         *     安排复查时省略 decision 保留当前决定。解决时以独立的 result 保存处理结果，保留先前的决定、复查日和回复。
+         *     每次处理按新版本保存时间、操作者、状态、决定、复查日和结果。并发操作以首个匹配当前版本的写入为准。
+         *     陈旧版本需要重新读取当前安排，再按当前版本发起新操作。
          */
         patch: operations["updateGuidance"];
         trace?: never;
@@ -2314,7 +2316,8 @@ export interface paths {
         put?: never;
         /**
          * 学生或导师在尚未解决的私密指导中回复
-         * @description 写入回复并递增请求版本。回复只向当事学生或当前指导导师发送通用通知。
+         * @description 写入回复并递增请求版本。导师回复向当事学生发送通用通知。
+         *     学生回复优先通知当前可接收提醒的指导导师，无可用指导导师时通知全体在组导师。
          */
         post: operations["replyToGuidance"];
         delete?: never;
@@ -4337,6 +4340,22 @@ export interface components {
             /** Format: date-time */
             createdAt: string;
         };
+        GuidanceHistoryEntry: {
+            version: components["schemas"]["Revision"];
+            actor: {
+                id: components["schemas"]["PersonId"];
+                name: string;
+                /** @enum {string} */
+                kind: "student" | "advisor";
+            };
+            /** Format: date-time */
+            occurredAt: string;
+            state: components["schemas"]["GuidanceState"];
+            /** Format: date */
+            reviewOn: string | null;
+            decision: string | null;
+            result: string | null;
+        };
         Guidance: {
             /** Format: uuid */
             id: string;
@@ -4353,12 +4372,17 @@ export interface components {
             /** Format: date */
             reviewOn: string | null;
             decision: string | null;
+            result: string | null;
+            /** @description 当前身份为这条指导提问的学生作者且仍有当前关联任务的执行权限。 */
+            canShareExcerpt: boolean;
             version: components["schemas"]["Revision"];
             /** Format: date-time */
             createdAt: string;
             /** Format: date-time */
             updatedAt: string;
             replies: components["schemas"]["GuidanceReply"][];
+            /** @description 含建立记录和处理操作的快照。单独回复另存，处理记录的版本可以间隔。 */
+            history: components["schemas"]["GuidanceHistoryEntry"][];
         };
         GuidanceCreate: {
             studentId?: components["schemas"]["PersonId"];
@@ -4384,7 +4408,7 @@ export interface components {
             version: components["schemas"]["Revision"];
             /** @constant */
             state: "resolved";
-            decision: string;
+            result: string;
         };
         /**
          * Format: date
@@ -11458,7 +11482,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 按最近更新倒序返回独立指导记录及各自回复。无匹配记录时返回空数组。 */
+            /** @description 按最近更新倒序返回独立指导记录、各自回复，以及按版本正序排列的私密处理记录。无匹配记录时返回空数组。 */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -11478,6 +11502,8 @@ export interface operations {
                      *         "state": "following",
                      *         "reviewOn": "2026-12-23",
                      *         "decision": "按相同仪器设置独立补测一组。",
+                     *         "result": null,
+                     *         "canShareExcerpt": true,
                      *         "version": 3,
                      *         "createdAt": "2026-12-16T08:00:00Z",
                      *         "updatedAt": "2026-12-17T04:00:00Z",
@@ -11491,6 +11517,34 @@ export interface operations {
                      *             },
                      *             "body": "先比较仪器设置和校准记录。",
                      *             "createdAt": "2026-12-17T03:50:00Z"
+                     *           }
+                     *         ],
+                     *         "history": [
+                     *           {
+                     *             "version": 1,
+                     *             "actor": {
+                     *               "id": "7e20680e-e8f4-4a08-a3ba-f3c4d318f721",
+                     *               "name": "林宁",
+                     *               "kind": "student"
+                     *             },
+                     *             "occurredAt": "2026-12-16T08:00:00Z",
+                     *             "state": "open",
+                     *             "reviewOn": null,
+                     *             "decision": null,
+                     *             "result": null
+                     *           },
+                     *           {
+                     *             "version": 3,
+                     *             "actor": {
+                     *               "id": "50156132-2448-428a-962d-ef74fad5b809",
+                     *               "name": "周敏",
+                     *               "kind": "advisor"
+                     *             },
+                     *             "occurredAt": "2026-12-17T04:00:00Z",
+                     *             "state": "following",
+                     *             "reviewOn": "2026-12-23",
+                     *             "decision": "按相同仪器设置独立补测一组。",
+                     *             "result": null
                      *           }
                      *         ]
                      *       }
@@ -11543,10 +11597,27 @@ export interface operations {
                      *       "state": "open",
                      *       "reviewOn": null,
                      *       "decision": null,
+                     *       "result": null,
+                     *       "canShareExcerpt": true,
                      *       "version": 1,
                      *       "createdAt": "2026-12-16T08:00:00Z",
                      *       "updatedAt": "2026-12-16T08:00:00Z",
-                     *       "replies": []
+                     *       "replies": [],
+                     *       "history": [
+                     *         {
+                     *           "version": 1,
+                     *           "actor": {
+                     *             "id": "7e20680e-e8f4-4a08-a3ba-f3c4d318f721",
+                     *             "name": "林宁",
+                     *             "kind": "student"
+                     *           },
+                     *           "occurredAt": "2026-12-16T08:00:00Z",
+                     *           "state": "open",
+                     *           "reviewOn": null,
+                     *           "decision": null,
+                     *           "result": null
+                     *         }
+                     *       ]
                      *     }
                      */
                     "application/json": components["schemas"]["Guidance"];
@@ -11652,6 +11723,8 @@ export interface operations {
                      *       "state": "open",
                      *       "reviewOn": null,
                      *       "decision": null,
+                     *       "result": null,
+                     *       "canShareExcerpt": false,
                      *       "version": 2,
                      *       "createdAt": "2026-12-16T08:00:00Z",
                      *       "updatedAt": "2026-12-17T03:50:00Z",
@@ -11665,6 +11738,21 @@ export interface operations {
                      *           },
                      *           "body": "先比较仪器设置和校准记录。",
                      *           "createdAt": "2026-12-17T03:50:00Z"
+                     *         }
+                     *       ],
+                     *       "history": [
+                     *         {
+                     *           "version": 1,
+                     *           "actor": {
+                     *             "id": "7e20680e-e8f4-4a08-a3ba-f3c4d318f721",
+                     *             "name": "林宁",
+                     *             "kind": "student"
+                     *           },
+                     *           "occurredAt": "2026-12-16T08:00:00Z",
+                     *           "state": "open",
+                     *           "reviewOn": null,
+                     *           "decision": null,
+                     *           "result": null
                      *         }
                      *       ]
                      *     }
