@@ -1,16 +1,21 @@
 import { useEffect, useState } from "react";
-import { Alert, Button, Card, DataList, Empty, Link, Toolbar } from "@bixlab/mtone";
+import { Alert, Button, Card, DataList, Empty, InlineList, Link, Toolbar } from "@bixlab/mtone";
+import type { components } from "@labtrack/api-client";
 import { api, errorMessage } from "../../lib/api";
 import { navigate } from "../../lib/navigation";
 import { useSession } from "../auth/session";
+import { StudentProfileCard } from "../people/StudentDirectory";
 import { CreateTaskDialog } from "../tasks/CreateTaskDialog";
 import { TaskState, type Task } from "../tasks/TaskFields";
 import type { Topic } from "./queries";
 
-export function TopicTasks({ topic }: { topic: Topic }) {
+export function TopicTasks({ topic, members }: { topic: Topic; members: components["schemas"]["PersonRef"][] }) {
   const { session } = useSession();
   const advisor = session?.effective.kind === "advisor";
-  const canCreate = topic.state === "active" && (advisor || session?.effective.personId === topic.ownerId);
+  const canCreate = topic.state === "active" && (advisor
+    ? members.length > 0
+    : members.some((member) => member.id === session?.effective.personId));
+  const defaultAssignee = members.find((member) => member.id === topic.ownerId)?.id ?? members[0]?.id;
   const [tasks, setTasks] = useState<Task[]>();
   const [error, setError] = useState("");
   const [page, setPage] = useState(1);
@@ -27,7 +32,7 @@ export function TopicTasks({ topic }: { topic: Topic }) {
       if (!signal.aborted) setError("无法读取课题任务");
     });
     return () => controller.abort();
-  }, [topic.id, session?.effective.personId]);
+  }, [topic.id, topic.version, session?.effective.personId]);
 
   return <Card title="任务">
     <DataList aria-label="课题任务" items={tasks ?? []} getKey={(task) => task.id} getLabel={(task) => task.title}
@@ -39,11 +44,14 @@ export function TopicTasks({ topic }: { topic: Topic }) {
       } />}
       renderItem={(task) => <DataList.Item
         title={<Link href={`/tasks/${task.id}`}>{task.title}</Link>}
-        meta={task.dueDate && <time dateTime={task.dueDate}>{task.dueDate}</time>}
+        description={<InlineList>
+          <StudentProfileCard personId={task.assignee.id} name={task.assignee.name} />
+          {task.dueDate && <time dateTime={task.dueDate}>{task.dueDate}</time>}
+        </InlineList>}
         trailing={<TaskState task={task} />}
       />}
     />
-    {creating && <CreateTaskDialog assigneeId={topic.ownerId} topicId={topic.id}
+    {creating && <CreateTaskDialog assigneeId={defaultAssignee} topicContext={{ topic, members }}
       onClose={() => setCreating(false)} onSaved={({ task }) => navigate(`/tasks/${task.id}`)} />}
   </Card>;
 }

@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import type { components } from "@labtrack/api-client";
 import {
   Alert, Button, Card, Form, Input, Link, PageLayout, PropertyItem, PropertyList,
   Spinner, Tag, Timeline, useToast,
@@ -10,6 +11,7 @@ import { StudentProfileCard } from "../people/StudentDirectory";
 import { TaskDialog } from "../tasks/TaskDialog";
 import { TopicEditor, TopicState } from "./TopicsPage";
 import { TopicTasks } from "./TopicTasks";
+import { TopicMembers } from "./TopicMembers";
 import { decideTopic, getTopic, updateTopic, type TopicDecision, type TopicDetail } from "./queries";
 
 const decisionLabels: Record<TopicDecision, string> = {
@@ -31,6 +33,7 @@ export function TopicDetailPage({ topicId }: { topicId: string }) {
   const { session } = useSession();
   const toast = useToast();
   const [topic, setTopic] = useState<TopicDetail>();
+  const [members, setMembers] = useState<components["schemas"]["PersonRef"][]>();
   const [error, setError] = useState("");
   const [revision, setRevision] = useState(0);
   const [edit, setEdit] = useState<TopicDetail>();
@@ -58,6 +61,8 @@ export function TopicDetailPage({ topicId }: { topicId: string }) {
     ? <Alert tone="error" title={error} />
     : <Spinner label="加载研究课题" />;
 
+  const advisor = session?.effective.kind === "advisor";
+  const ownTopic = session?.effective.personId === topic.ownerId;
   const thesisLink = session?.effective.personId === topic.ownerId
     ? "/profile#thesis"
     : `/people/${topic.ownerId}#thesis`;
@@ -89,13 +94,15 @@ export function TopicDetailPage({ topicId }: { topicId: string }) {
         <PropertyList>
           <PropertyItem label="负责人"><StudentProfileCard personId={topic.ownerId} name={topic.ownerName} /></PropertyItem>
           <PropertyItem label="状态"><TopicState state={topic.state} /></PropertyItem>
-          {topic.mainFor && <PropertyItem label="主课题"><Link href={thesisLink}>查看学位论文</Link></PropertyItem>}
+          {topic.mainFor && (advisor || ownTopic) && <PropertyItem label="主课题"><Link href={thesisLink}>查看学位论文</Link></PropertyItem>}
           {topic.goal && <PropertyItem label="研究目标"><span style={{ whiteSpace: "pre-wrap" }}>{topic.goal}</span></PropertyItem>}
           {topic.expected && <PropertyItem label="预期成果"><span style={{ whiteSpace: "pre-wrap" }}>{topic.expected}</span></PropertyItem>}
           {topic.dueDate && <PropertyItem label="计划完成日期">{topic.dueDate}</PropertyItem>}
         </PropertyList>
       </Card>
-      <TopicTasks key={topic.id} topic={topic} />
+      <TopicMembers key={topic.id} topic={topic} advisor={advisor} members={members} setMembers={setMembers}
+        onChanged={() => setRevision((current) => current + 1)} />
+      <TopicTasks key={topic.id} topic={topic} members={members ?? []} />
       <Card title="状态历史">
         <Timeline items={topic.periods.slice().reverse().map((period) => ({
           time: timeFormat.format(new Date(period.startedAt)),

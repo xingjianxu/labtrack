@@ -99,6 +99,17 @@ async fn transition(
         .bind(reinstate)
         .execute(&mut *tx)
         .await?;
+    if !reinstate {
+        sqlx::query(
+            "UPDATE labtrack.topic_membership
+             SET ended_at = GREATEST(clock_timestamp(), joined_at), ended_by = $2
+             WHERE student_id = $1 AND ended_at IS NULL",
+        )
+        .bind(id)
+        .bind(p.effective.person_id)
+        .execute(&mut *tx)
+        .await?;
+    }
     audit::record(
         &mut tx,
         Some(p.actors()),

@@ -7,6 +7,7 @@ mod security;
 mod sessions;
 
 pub use accounts::bootstrap_admin;
+pub(crate) use credentials::{digest, token};
 
 use crate::{
     api::{ApiError, ApiResult},

@@ -76,7 +76,7 @@ struct Receipt {
     message: String,
     created_at: DateTime<Utc>,
     read_at: Option<DateTime<Utc>>,
-    task_assignee_id: Option<Uuid>,
+    task_visible: bool,
     thesis_student: Option<Uuid>,
     thesis_advisor: Option<Uuid>,
     journal_student: Option<Uuid>,
@@ -105,11 +105,9 @@ struct Notification {
 }
 
 impl Receipt {
-    fn view(self, access: Option<Access>, p: &Principal) -> Notification {
+    fn view(self, p: &Principal) -> Notification {
         let visible = match self.source_kind.as_str() {
-            "task" => self
-                .task_assignee_id
-                .is_some_and(|id| access.is_some_and(|access| access.reader(id))),
+            "task" => self.task_visible,
             "thesis_request" | "thesis_record" => self.thesis_student.is_some_and(|student| {
                 student == p.effective.person_id
                     || p.is_admin()
@@ -155,8 +153,11 @@ async fn principal_in<'a>(
 
 async fn list(State(app): State<App>, headers: HeaderMap) -> ApiResult<Json<Inbox>> {
     let (mut tx, principal) = principal_in(&app, &headers).await?;
+    let access = Access::for_principal(&principal).ok();
     let rows = sqlx::query_as::<_, Receipt>(
-        "SELECT n.*, t.assignee_id AS task_assignee_id, c.student_id AS thesis_student,
+        "SELECT n.*, (t.id IS NOT NULL AND
+                ($2 OR labtrack.task_student_can_read(t.topic_id, t.assignee_id, $3))) AS task_visible,
+                c.student_id AS thesis_student,
                 s.advisor_id AS thesis_advisor, jp.id AS journal_student, j.journal_date
          FROM labtrack.notification n
          LEFT JOIN labtrack.task t ON n.source_kind = 'task' AND t.id = n.source_id
@@ -167,15 +168,13 @@ async fn list(State(app): State<App>, headers: HeaderMap) -> ApiResult<Json<Inbo
          WHERE n.recipient_account_id = $1 ORDER BY n.created_at DESC, n.id",
     )
     .bind(principal.effective.account_id)
+    .bind(access.is_some_and(|access| access.manager))
+    .bind(access.and_then(|access| access.student_id))
     .fetch_all(&mut *tx)
     .await?;
     let unread_count = rows.iter().filter(|row| row.read_at.is_none()).count();
-    let access = Access::for_principal(&principal).ok();
     Ok(Json(Inbox {
-        items: rows
-            .into_iter()
-            .map(|row| row.view(access, &principal))
-            .collect(),
+        items: rows.into_iter().map(|row| row.view(&principal)).collect(),
         unread_count,
     }))
 }
