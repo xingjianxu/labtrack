@@ -7,42 +7,46 @@ import { StudentProfileCard } from "../people/StudentDirectory";
 import { planWeek, shiftPlanDate, thisPlanWeek } from "../planning/queries";
 import { listReports, reportHref, type ReportList } from "./queries";
 
-export function reportReview(value: unknown): "unread" | undefined {
-  return value === "unread" ? value : undefined;
+export type ReportReview = "unread" | "missing";
+
+export function reportReview(value: unknown): ReportReview | undefined {
+  return value === "unread" || value === "missing" ? value : undefined;
 }
 
-export function reportListHref(week: string, review?: "unread") {
-  return `/reports?weekStart=${week}${review ? "&review=unread" : ""}`;
+export function reportListHref(week: string, review?: ReportReview) {
+  return `/reports?weekStart=${week}${review ? `&review=${review}` : ""}`;
 }
 
-export function reviewReportHref(studentId: string, week: string, review?: "unread", version?: number) {
+export function reviewReportHref(studentId: string, week: string, review?: ReportReview, version?: number) {
   const href = reportHref(studentId, week, version);
-  return review ? `${href}${version ? "&" : "?"}review=unread` : href;
+  return review ? `${href}${version ? "&" : "?"}review=${review}` : href;
 }
 
-export function ReportsPage({ weekStart, review }: { weekStart?: string; review?: "unread" }) {
+export function ReportsPage({ weekStart, review }: { weekStart?: string; review?: ReportReview }) {
   const { session } = useSession();
   const week = weekStart ?? thisPlanWeek();
   const showNames = session?.effective.kind === "advisor";
-  return <ReportsWeek key={`${session?.effective.accountId}:${week}`} week={week}
-    showNames={showNames} review={showNames ? review : undefined} />;
+  const mode = showNames ? review : undefined;
+  return <ReportsWeek key={`${session?.effective.accountId}:${week}:${mode === "missing"}`} week={week}
+    showNames={showNames} review={mode} />;
 }
 
-function ReportsWeek({ week, showNames, review }: { week: string; showNames: boolean; review?: "unread" }) {
+function ReportsWeek({ week, showNames, review }: { week: string; showNames: boolean; review?: ReportReview }) {
   const [data, setData] = useState<ReportList>();
   const [error, setError] = useState("");
   const [reload, setReload] = useState(0);
+  const missing = review === "missing";
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
     const fail = (message: string) => { if (!signal.aborted) setError(message); };
-    void listReports(week, signal).then(({ data, error }) => {
+    void listReports(week, signal, missing).then(({ data, error }) => {
       if (signal.aborted) return;
       if (data) setData(data);
       else fail(errorMessage(error, "无法读取周报"));
     }).catch(() => fail("无法读取周报"));
     return () => controller.abort();
-  }, [week, reload]);
+  }, [week, missing, reload]);
 
   const changeWeek = (value?: string) => { if (value) navigate(reportListHref(value, review)); };
   const previous = shiftPlanDate(week, -7);
@@ -51,7 +55,7 @@ function ReportsWeek({ week, showNames, review }: { week: string; showNames: boo
   const unread = items.filter((item) => item.state === "submitted" && !item.readAt);
 
   return <PageLayout title="周报" subtitle={`${week} 至 ${shiftPlanDate(week, 6)}`}>
-    <DataList items={review ? unread : items} getKey={(item) => item.studentId}
+    <DataList items={review === "unread" ? unread : items} getKey={(item) => item.studentId}
       getLabel={(item) => showNames ? item.studentName : item.weekStart} loading={!data && !error}
       toolbar={<Toolbar aria-label="周报周次" start={<>
         <Button disabled={!previous || (!!data && previous < data.enabledWeek)}
@@ -63,13 +67,15 @@ function ReportsWeek({ week, showNames, review }: { week: string; showNames: boo
       </>} end={showNames && <>
         <Button aria-pressed={!review} variant={review ? "outline" : "solid"}
           onClick={() => navigate(reportListHref(week))}>全部</Button>
-        <Button aria-pressed={Boolean(review)} variant={review ? "solid" : "outline"}
+        <Button aria-pressed={review === "unread"} variant={review === "unread" ? "solid" : "outline"}
           onClick={() => navigate(reportListHref(week, "unread"))}>待阅</Button>
+        <Button aria-pressed={missing} variant={missing ? "solid" : "outline"}
+          onClick={() => navigate(reportListHref(week, "missing"))}>待催报</Button>
       </>} />}
       empty={error ? <Alert tone="error" title={error} action={<Button onClick={() => {
         setError("");
         setReload((value) => value + 1);
-      }}>重试</Button>} /> : <Empty title={review ? "该周暂无待阅周报" : "该周暂无可查看的周报"} />}
+      }}>重试</Button>} /> : <Empty title={missing ? "该周暂无待催报学生" : review === "unread" ? "该周暂无待阅周报" : "该周暂无可查看的周报"} />}
       renderItem={(item) => <DataList.Item title={showNames
         ? <StudentProfileCard personId={item.studentId} name={item.studentName} />
         : <Text strong>{item.weekStart} 至 {shiftPlanDate(item.weekStart, 6)}</Text>}

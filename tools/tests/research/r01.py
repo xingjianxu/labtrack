@@ -38,6 +38,7 @@ class Accounts:
     admin: Client
     advisor: Member
     peer: Member
+    viewer: Member
     student: Member
     other: Member
     unopened: dict
@@ -68,6 +69,7 @@ def seed(binary, origin):
     advisor = member(person("科研导师甲", "advisor"), "board-advisor")
     peer = member(person("科研导师乙", "advisor"), "board-peer")
     admin.request("PUT", f"admin/accounts/{peer.account_id}/roles/admin?version=1")
+    viewer = member(person("科研导师丙", "advisor"), "board-viewer")
 
     direction = admin.request("POST", "directions", {"name": "科研光学"}, status=201)
     other_direction = admin.request("POST", "directions", {"name": "科研材料"}, status=201)
@@ -83,7 +85,7 @@ def seed(binary, origin):
         "version": departed["version"], "kind": "graduated",
     }, status=204)
     unassigned = person("科研未分配学生", "student")
-    return Accounts(admin, advisor, peer, active, other, unopened, unassigned, departed, direction)
+    return Accounts(admin, advisor, peer, viewer, active, other, unopened, unassigned, departed, direction)
 
 
 def list_board(actor, **filters):
@@ -199,7 +201,10 @@ def prepare_scenario(db, accounts):
     advisor, student = accounts.advisor.client, accounts.student
     title_path = f"people/{student.id}/thesis"
     advisor.request("PUT", title_path + "-title", {"title": THESIS, "version": 1})
-    student.client.request("POST", title_path + "-requests", {"title": "还未生效的题目"}, status=201)
+    title_history = student.client.request(
+        "POST", title_path + "-requests", {"title": "还未生效的题目"}, status=201,
+    )["history"]
+    [pending_title] = [entry for entry in title_history if entry["outcome"] == "pending"]
 
     today = date.fromisoformat(student.client.request("GET", "journals")["today"])
     early = add_task(accounts, EARLY_TASK, today - timedelta(days=3), "pending_review")
@@ -236,12 +241,12 @@ def prepare_scenario(db, accounts):
         })
     journal = journal_sources(accounts, today)
     work = work_source(db, accounts, today)
-    return early, late, undated, completed_change, journal, work
+    return early, late, undated, completed_change, journal, work, pending_title
 
 
 def prepare_previous(db, _origin, accounts):
     accounts.legacy_scenario = prepare_scenario(db, accounts)
-    early, _, _, _, journal, _ = accounts.legacy_scenario
+    early, _, _, _, journal, _, _ = accounts.legacy_scenario
 
     def verify():
         student = accounts.student.client
@@ -255,7 +260,9 @@ def prepare_previous(db, _origin, accounts):
 
 def test_r01(db, origin, accounts):
     advisor, student = accounts.advisor.client, accounts.student
-    early, late, undated, completed_change, journal, work = accounts.legacy_scenario or prepare_scenario(db, accounts)
+    early, late, undated, completed_change, journal, work, pending_title = (
+        accounts.legacy_scenario or prepare_scenario(db, accounts)
+    )
     filters = {
         "name": SAME_NAME, "advisorId": accounts.advisor.id, "directionId": accounts.direction["id"],
         "year": 2025, "mine": "true",
@@ -280,7 +287,9 @@ def test_r01(db, origin, accounts):
     assert active["lastJournalDate"] == journal and active["lastWorkDate"] == work["date"]
     assert unopened["taskCounts"] == {"pendingReview": 0, "deadlineChange": 0, "overdue": 0}
     assert active["taskCounts"] == {"pendingReview": 2, "deadlineChange": 2, "overdue": 2}
-    assert page["counts"] == {"people": 1, "items": 6}
+    [title_todo] = [item for item in active["todos"] if item["kind"] == "thesis_request"]
+    assert (title_todo["id"], title_todo["owner"]) == (pending_title["id"], "advisor")
+    assert page["counts"] == {"people": 1, "items": 7}
     for offset, row in enumerate(rows):
         paged = list_board(advisor, **filters, offset=offset, limit=1)
         assert paged == {**page, "rows": [row]}
@@ -295,10 +304,18 @@ def test_r01(db, origin, accounts):
     assert full["total"] == 4
     assert full["rows"][0]["nextTask"] == undated[1]
     assert full["rows"][0]["taskCounts"] == {"pendingReview": 0, "deadlineChange": 1, "overdue": 0}
-    assert full["counts"] == {"people": 2, "items": 7}
+    assert full["counts"] == {"people": 2, "items": 8}
     other = advisor.request("GET", f"{BOARD}/{accounts.other.id}")
     assert other["tasks"] == [undated[1]] and other["completedDeadlineChanges"] == [completed_change]
-    assert list_board(accounts.peer.client)["rows"] == full["rows"], "other advisors see the same team"
+    # The advising teacher and the advisor who also has admin rights see the application.
+    assert list_board(accounts.peer.client)["rows"] == full["rows"]
+    other_advisor = list_board(accounts.viewer.client)
+    visible_rows = [
+        {**row, "todos": [item for item in row["todos"] if item["kind"] != "thesis_request"]}
+        for row in full["rows"]
+    ]
+    assert other_advisor == {**full, "rows": visible_rows, "counts": {"people": 2, "items": 7}}
+    assert pending_title["proposedTitle"] not in str(other_advisor)
     assert list_board(accounts.peer.client, mine="true")["total"] == 1
     assert list_board(advisor, name="科研同名")["rows"] == rows
 

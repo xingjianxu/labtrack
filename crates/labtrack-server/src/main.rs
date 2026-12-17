@@ -156,6 +156,7 @@ async fn serve(pool: PgPool) -> Result<()> {
         .merge(results::evidence::routes(jobs.clone()))
         .merge(backups.start(jobs.clone())?);
     jobs.start();
+    research::schedule::start(pool.clone(), maintenance.clone());
     let app = router(pool, web_dir, settings, store, job_routes)
         .layer(axum::middleware::from_fn(move |req, next| {
             admin::backup::guard(maintenance.clone(), req, next)

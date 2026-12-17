@@ -9,14 +9,14 @@ import { StudentProfileCard } from "../people/StudentDirectory";
 import { shiftPlanDate } from "../planning/queries";
 import { WeekPlan } from "../planning/WeekPlan";
 import { emptyTask, statusLabels, TaskFields, taskTopicOptions, type Task } from "../tasks/TaskFields";
-import { reportListHref, reviewReportHref } from "./ReportsPage";
+import { reportListHref, reviewReportHref, type ReportReview } from "./ReportsPage";
 import { ProgressAttribution, ProgressReview, ReviewActions, ReviewTasks } from "./ReviewActions";
 import {
   getReport, listReports, reportHref, writeReport, type NextPlan, type ProgressInput, type Report,
   type ReportList, type ReportTarget, type ReportWrite,
 } from "./queries";
 
-type PageProps = ReportTarget & { version?: number; review?: "unread" };
+type PageProps = ReportTarget & { version?: number; review?: ReportReview };
 type Action = "save" | "submit" | "revise";
 type DraftProgress = Report["progressDraft"][number];
 type DraftPlan = Report["nextPlans"][number];
@@ -24,8 +24,10 @@ type DraftPlan = Report["nextPlans"][number];
 export function ReportPage(props: PageProps) {
   const { session } = useSession();
   const showName = session?.effective.kind === "advisor";
-  return <ReportDetail key={`${session?.effective.accountId}:${props.studentId}:${props.weekStart}:${props.version}`}
-    {...props} review={showName ? props.review : undefined} showName={showName} />;
+  const review = showName ? props.review : undefined;
+  return <ReportDetail
+    key={`${session?.effective.accountId}:${props.studentId}:${props.weekStart}:${props.version}:${review === "missing"}`}
+    {...props} review={review} showName={showName} />;
 }
 
 function ReportDetail({ studentId, weekStart, version, review, showName }: PageProps & { showName: boolean }) {
@@ -59,19 +61,21 @@ function ReportDetail({ studentId, weekStart, version, review, showName }: PageP
     return () => controller.abort();
   }, [studentId, weekStart, version, reload]);
 
+  const missing = review === "missing";
   useEffect(() => {
     if (!showName) return;
     const controller = new AbortController();
     const { signal } = controller;
-    void listReports(weekStart, signal).then(({ data }) => {
+    void listReports(weekStart, signal, missing).then(({ data }) => {
       if (!signal.aborted) setRoster(data?.items ?? []);
     }).catch(() => { if (!signal.aborted) setRoster([]); });
     return () => controller.abort();
-  }, [showName, weekStart]);
+  }, [showName, weekStart, missing]);
 
   const position = roster.findIndex((item) => item.studentId === studentId);
   const next = position === -1 ? undefined : roster.slice(position + 1)
-    .find((item) => item.state === "submitted" && (!review || !item.readAt));
+    .find((item) => missing ? item.missing
+      : item.state === "submitted" && (review !== "unread" || !item.readAt));
   const editing = report?.canEdit && (report.state === "draft" || revising);
   return <PageLayout title="周报详情" actions={
     <div className="lt-row">

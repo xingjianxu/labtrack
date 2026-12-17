@@ -18,8 +18,10 @@ export function reportHref(studentId: string, weekStart: string, version?: numbe
   return `/reports/${studentId}/${weekStart}${version ? `?version=${version}` : ""}`;
 }
 
-export function listReports(weekStart: string | undefined, signal: AbortSignal) {
-  return api.GET("/api/reports", { params: { query: { weekStart } }, signal });
+export function listReports(weekStart: string | undefined, signal: AbortSignal, assignedMissing = false) {
+  return api.GET("/api/reports", {
+    params: { query: { weekStart, assignedMissing: assignedMissing || undefined } }, signal,
+  });
 }
 
 export function getReport(path: ReportTarget, signal?: AbortSignal, version?: number) {

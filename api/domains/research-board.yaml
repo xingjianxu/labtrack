@@ -6,6 +6,8 @@ board:
       仅在组导师可按有效身份访问。先按人筛选、汇总并按名册默认顺序排列，再分页。
       未开户学生同样列出。姓名为子串匹配，省略或仅含空白时不筛选。所有筛选条件同时成立才能入选。
       counts 和 total 针对筛选后的所有学生，页面以外的记录同样计入。
+      每行保留所有可见事项。导师待办和学生超期分别标记处理方。求助、待阅及进展提醒按当前导师分派。
+      今日或更早到期且仍未解决的复查为待关注，尚未到期的暂缓和已解决提醒留在跟进历史。
     parameters:
       - in: query
         name: offset
@@ -31,6 +33,16 @@ board:
         name: mine
         description: 为 true 时只查有效导师本人正在指导的学生。
         schema: {type: boolean, default: false}
+      - in: query
+        name: todo
+        schema: {$ref: './research-inbox.yaml#/schemas/BoardTodoFilter'}
+        description: 只列有匹配导师待办的学生。all 匹配任何一项导师待办。
+        example: guidance
+      - in: query
+        name: attention
+        schema: {$ref: './research-inbox.yaml#/schemas/BoardAttentionFilter'}
+        description: 只列有匹配提醒或安排事实的学生。all 匹配任何一项未结提醒或超期。no_arrangement 匹配既无开放计划也无开放任务的学生。
+        example: overdue
     responses:
       '200':
         description: 已筛选的学生页及全量筛选统计。
@@ -53,6 +65,30 @@ board:
                   lastJournalDate: '2026-12-16'
                   lastWorkDate: '2026-12-07'
                   taskCounts: {pendingReview: 1, deadlineChange: 0, overdue: 1}
+                  progress:
+                    id: 87838152-7373-48b6-93d0-37dbab0ae567
+                    weekStart: '2026-12-07'
+                    reportWeekStart: '2026-12-07'
+                    conclusion: 补测表明扩大语料规模可提高召回率。
+                    topicId: null
+                    title: null
+                  mainProgress: null
+                  report: {weekStart: '2026-12-07', state: submitted, version: 2, readAt: '2026-12-15T11:00:00Z'}
+                  weekPlan: &examplePlan {weekStart: '2026-12-14', plannedCount: 0, repeatedCount: 0}
+                  todos:
+                    - kind: pending_review
+                      id: 80ec9581-1670-49c7-abd7-d01072f4ff9a
+                      taskId: 80ec9581-1670-49c7-abd7-d01072f4ff9a
+                      title: 测试语料检索
+                      owner: advisor
+                      date: '2026-12-15'
+                    - kind: overdue
+                      id: 80ec9581-1670-49c7-abd7-d01072f4ff9a
+                      taskId: 80ec9581-1670-49c7-abd7-d01072f4ff9a
+                      title: 测试语料检索
+                      owner: student
+                      date: '2026-12-15'
+                  alerts: []
                 - studentId: 7fc820d7-a234-4ed3-bdba-957696c82a89
                   name: 林宁
                   enrollmentYear: 2025
@@ -61,12 +97,23 @@ board:
                   lastJournalDate: null
                   lastWorkDate: null
                   taskCounts: {pendingReview: 0, deadlineChange: 0, overdue: 0}
+                  progress: null
+                  mainProgress: null
+                  report: null
+                  weekPlan: *examplePlan
+                  todos: []
+                  alerts: []
               total: 2
               counts:
                 people: 1
                 items: 2
       '401': {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
-      '403': {$ref: '../openapi.yaml#/components/responses/Forbidden'}
+      '403':
+        description: 当前有效身份没有在组导师权限。
+        content:
+          application/json:
+            schema: {$ref: '../openapi.yaml#/components/schemas/ApiError'}
+            example: {code: FORBIDDEN, message: 无权执行此操作}
       '422': {$ref: '../openapi.yaml#/components/responses/InvalidFields'}
 boardStudent:
   parameters:
@@ -151,7 +198,7 @@ schemas:
       items:
         type: integer
         minimum: 0
-        description: 待验收、待审改期及超期的事项总数。同一任务具有多类事实时，每类计为一项。
+        description: 匹配学生全部可见待办和未结提醒的总数。同一来源的同类事项只计一次，关联周计划不重复计为任务待办。
   BoardTaskCounts:
     type: object
     additionalProperties: false
@@ -163,7 +210,7 @@ schemas:
   StudentRow:
     type: object
     additionalProperties: false
-    required: [studentId, name, enrollmentYear, thesisTitle, nextTask, lastJournalDate, lastWorkDate, taskCounts]
+    required: [studentId, name, enrollmentYear, thesisTitle, nextTask, lastJournalDate, lastWorkDate, taskCounts, progress, mainProgress, report, weekPlan, todos, alerts]
     properties:
       studentId: {$ref: '../openapi.yaml#/components/schemas/PersonId'}
       name: {type: string}
@@ -177,6 +224,23 @@ schemas:
       lastJournalDate: {type: [string, 'null'], format: date, description: 最近有有效正文的日志日期。}
       lastWorkDate: {type: [string, 'null'], format: date, description: 本人最近已举行且有有效材料的工作汇报日期。北京时间当日有明确时间的组会须已到该时间。}
       taskCounts: {$ref: '#/schemas/BoardTaskCounts'}
+      progress: &progress
+        oneOf:
+          - {$ref: './research-inbox.yaml#/schemas/BoardProgress'}
+          - {type: 'null'}
+      mainProgress: *progress
+      report:
+        oneOf:
+          - {$ref: './research-inbox.yaml#/schemas/BoardReport'}
+          - {type: 'null'}
+      weekPlan: {$ref: './research-inbox.yaml#/schemas/BoardWeekPlan'}
+      todos:
+        type: array
+        items: {$ref: './research-inbox.yaml#/schemas/BoardTodo'}
+      alerts:
+        type: array
+        description: 当前分派的未解决提醒，含尚未到期的暂缓。统计只计当前可跟进的提醒。
+        items: {$ref: './research-inbox.yaml#/schemas/InboxAlert'}
   BoardTask:
     type: object
     additionalProperties: false

@@ -3,18 +3,52 @@ import { Alert, Button, Card, DataList, Link, Empty, PageLayout, Spinner, Tag, T
 import type { components, operations } from "@labtrack/api-client";
 import { api, errorMessage, originHeader } from "../../lib/api";
 import { useSession } from "../auth/session";
-import { navigate } from "../../lib/navigation";
+import { navigate, useRoute } from "../../lib/navigation";
 import { journalDateTime, journalHref } from "../journals/queries";
 import { StudentProfileCard } from "../people/StudentDirectory";
+import { reportHref } from "../reports/queries";
+import { reportListHref } from "../reports/ReportsPage";
 
 type Inbox = components["schemas"]["NotificationInbox"];
 type Notice = components["schemas"]["NotificationView"];
+type Source = NonNullable<Notice["source"]>;
+
+const sourceLabels: Record<Source["kind"], string> = {
+  task: "查看任务",
+  thesis_request: "查看学位论文",
+  thesis_record: "查看学位论文",
+  journal: "查看实验日志",
+  guidance: "查看指导",
+  weekly_report: "查看周报",
+  weekly_report_reminder: "查看周报",
+  weekly_report_missing: "查看缺报汇总",
+  research_alert: "查看提醒",
+};
+
+function sourceHref(source: Source) {
+  switch (source.kind) {
+    case "task": return `/tasks/${source.id}`;
+    case "thesis_request":
+    case "thesis_record": return `/people/${source.personId}`;
+    case "journal": return journalHref(source.personId, source.date);
+    case "guidance": return `/guidance?id=${source.id}`;
+    case "weekly_report":
+    case "weekly_report_reminder": return reportHref(source.personId, source.date);
+    case "weekly_report_missing": return reportListHref(source.date, "missing");
+    case "research_alert": return `/research?alertId=${source.id}`;
+  }
+}
+
 
 export function NotificationsPage() {
   const { session } = useSession();
   const [inbox, setInbox] = useState<Inbox>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState<string>();
+  const [sourceAttempt, setSourceAttempt] = useState(0);
+  const { search } = useRoute();
+  const sourceNotice = new URLSearchParams(search).get("source");
+  const accountId = session?.effective.accountId;
 
   const load = useCallback(async (signal?: AbortSignal) => {
     try {
@@ -31,6 +65,21 @@ export function NotificationsPage() {
     void load(controller.signal);
     return () => controller.abort();
   }, [load]);
+
+  useEffect(() => {
+    if (!sourceNotice) return;
+    const controller = new AbortController();
+    void api.GET("/api/notifications/{notificationId}/source", {
+      params: { path: { notificationId: sourceNotice } }, signal: controller.signal,
+    }).then(({ data, error }) => {
+      if (controller.signal.aborted) return;
+      if (data) navigate(sourceHref(data), { replace: true });
+      else setError(errorMessage(error, "无法打开通知来源"));
+    }).catch(() => {
+      if (!controller.signal.aborted) setError("无法打开通知来源");
+    });
+    return () => controller.abort();
+  }, [sourceNotice, accountId, sourceAttempt]);
 
   async function markRead(notice?: Notice) {
     if (busy) return;
@@ -83,23 +132,14 @@ export function NotificationsPage() {
           )}
           renderActions={(notice) => {
             const source = notice.source;
-            const taskId = source?.kind === "task" ? source.id : undefined;
-            const studentId = source?.kind === "thesis_request" || source?.kind === "thesis_record" ? source.personId : undefined;
-            const journal = source?.kind === "journal" ? source : undefined;
-            if (!taskId && !studentId && !journal && notice.readAt) return null;
+            if (!source && notice.readAt) return null;
             return (
               <div className="lt-row">
-                {taskId && (
-                  <Button variant="ghost" size="sm" onClick={() => navigate(`/tasks/${taskId}`)}>
-                    查看任务
-                  </Button>
-                )}
-                {studentId && <Button variant="ghost" size="sm" onClick={() => navigate(`/people/${studentId}`)}>查看学位论文</Button>}
-                {journal && (
-                  <Button variant="ghost" size="sm" onClick={() => navigate(journalHref(journal.personId, journal.date))}>
-                    查看实验日志
-                  </Button>
-                )}
+                {source && <Button variant="ghost" size="sm" onClick={() => {
+                  setError("");
+                  if (sourceNotice === notice.id) setSourceAttempt((attempt) => attempt + 1);
+                  else navigate(`/notifications?source=${notice.id}`);
+                }}>{sourceLabels[source.kind]}</Button>}
                 {!notice.readAt && (
                   <Button variant="outline" size="sm" loading={busy === notice.id} disabled={Boolean(busy)}
                     onClick={() => void markRead(notice)}>

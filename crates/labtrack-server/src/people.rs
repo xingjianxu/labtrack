@@ -545,6 +545,9 @@ async fn update(
     .bind(id)
     .execute(&mut *tx)
     .await?;
+    if input.advisor_id.is_some() {
+        crate::research::schedule::transfer(&mut tx, id).await?;
+    }
     audit::record(&mut tx, Some(p.actors()), "update_person", Some(id), "success",
         json!({"version":input.version+1,"advisorChanged":input.advisor_id.is_some(),"directionChanged":input.direction_id.is_some()})).await?;
     let row = view(&mut tx, &p, id).await?;

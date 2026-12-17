@@ -8,6 +8,8 @@ notifications:
       通过历史链接打开来源时，来源接口仍按当前权限鉴权。
       题目申请来源按该申请及其历史权限授权。失去指导关系而无其他历史权限的原导师，其旧通知来源为 null。
       实验日志通知仅包含操作提示，来源按当前实验日志访问权限授权。
+      求助通知对学生本人开放，对导师按该生目前的待办分派授权。进展提醒也按当前分派授权。
+      周报反馈按周报权限授权。学生的到期与补交通知按学生本人授权。未交汇总按当前导师分派及未交状态授权。
     responses:
       '200':
         description: 本人的收件记录及未读总数。
@@ -38,6 +40,40 @@ notifications:
                   source: null
       '401': {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
       '403': {$ref: '../openapi.yaml#/components/responses/Forbidden'}
+source:
+  parameters:
+    - in: path
+      name: notificationId
+      required: true
+      schema: {type: string, format: uuid}
+  get:
+    operationId: getMyNotificationSource
+    summary: 打开本人通知的当前来源
+    description: 打开时重新核对有效收件账号及来源读权。保留的已读记录也使用当前权限。
+    responses:
+      '200':
+        description: 本人目前可以打开的来源。
+        content:
+          application/json:
+            schema: {$ref: '#/schemas/NotificationSource'}
+            examples:
+              guidance:
+                value: {kind: guidance, id: 34c191b2-9546-4be5-a046-2060433584fa}
+              reportReminder:
+                value: {kind: weekly_report_reminder, id: fb6ad68f-5633-4bb5-9e9c-132325245680, personId: 7e20680e-e8f4-4a08-a3ba-f3c4d318f721, date: '2026-12-14'}
+              reportMissing:
+                value: {kind: weekly_report_missing, id: d29c89d7-118d-4e83-9309-6543d0c123d4, date: '2026-12-14'}
+              alert:
+                value: {kind: research_alert, id: 9600545d-0bd5-47fd-9d67-a464655f180a, personId: 7e20680e-e8f4-4a08-a3ba-f3c4d318f721}
+      '401': {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
+      '403': {$ref: '../openapi.yaml#/components/responses/Forbidden'}
+      '404':
+        description: 通知不存在、收件人不匹配或已失去来源读权。
+        content:
+          application/json:
+            schema: {$ref: '../openapi.yaml#/components/schemas/ApiError'}
+            example: {code: NOT_FOUND, message: 记录不存在}
+      '422': {$ref: '../openapi.yaml#/components/responses/InvalidFields'}
 read:
   parameters:
     - in: path
@@ -103,6 +139,34 @@ schemas:
           id: {type: string, format: uuid, description: 实验日志 ID。}
           personId: {$ref: '../openapi.yaml#/components/schemas/PersonId'}
           date: {type: string, format: date}
+      - type: object
+        additionalProperties: false
+        required: [kind, id]
+        properties:
+          kind: {type: string, const: guidance}
+          id: {type: string, format: uuid}
+      - type: object
+        additionalProperties: false
+        required: [kind, id, personId, date]
+        properties:
+          kind: {type: string, enum: [weekly_report, weekly_report_reminder]}
+          id: {type: string, format: uuid, description: 周报记录或提醒事件标识。}
+          personId: {$ref: '../openapi.yaml#/components/schemas/PersonId'}
+          date: {type: string, format: date, description: 周报的北京时间周一。}
+      - type: object
+        additionalProperties: false
+        required: [kind, id, date]
+        properties:
+          kind: {type: string, const: weekly_report_missing}
+          id: {type: string, format: uuid, description: 周汇总事件标识。}
+          date: {type: string, format: date, description: 汇总对应的北京时间周一。}
+      - type: object
+        additionalProperties: false
+        required: [kind, id, personId]
+        properties:
+          kind: {type: string, const: research_alert}
+          id: {type: string, format: uuid}
+          personId: {$ref: '../openapi.yaml#/components/schemas/PersonId'}
   NotificationView:
     type: object
     additionalProperties: false
