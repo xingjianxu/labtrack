@@ -116,21 +116,18 @@ pub(super) async fn list(
                 WHERE j.student_id = g.student_id AND j.journal_date = g.journal_date AND j.filled
             ))
         ), progress AS (
-            SELECT p.id, p.week_start, p.report_week_start, p.origin_report_id, p.conclusion
+            SELECT p.id, p.week_start, p.report_week_start, p.conclusion
             FROM labtrack.weekly_report_effective_progress p
             WHERE p.student_id = $1 AND ($9 IS NULL OR p.effective_topic_id = $9)
               AND (p.effective_topic_id IS NULL OR $5 OR labtrack.topic_has_member(p.effective_topic_id, $6))
               AND (p.task_id IS NULL OR EXISTS (SELECT 1 FROM visible_tasks t WHERE t.id = p.task_id))
-              AND CASE p.source_kind
-                    WHEN 'task_log' THEN EXISTS (
-                        SELECT 1 FROM labtrack.task_log_version v
-                        WHERE v.log_id = p.source_log_id AND v.version = p.source_log_version
-                    )
-                    WHEN 'journal' THEN EXISTS (
-                        SELECT 1 FROM labtrack.journal j WHERE j.id = p.source_id AND j.student_id = $1 AND j.filled
-                    )
-                    ELSE true
-                  END
+              AND (p.source_log_id IS NULL OR EXISTS (
+                  SELECT 1 FROM labtrack.task_log_version v
+                  WHERE v.log_id = p.source_log_id AND v.version = p.source_log_version
+              ))
+              AND (p.source_kind <> 'journal' OR EXISTS (
+                  SELECT 1 FROM labtrack.journal j WHERE j.id = p.source_id AND j.student_id = $1 AND j.filled
+              ))
         ), history AS (
             SELECT 'task_event'::text AS kind, e.id, (e.occurred_at AT TIME ZONE $4)::date AS date,
                    t.title, jsonb_build_object('taskId', t.id, 'eventKind', e.kind) AS source
@@ -195,12 +192,14 @@ pub(super) async fn list(
             WHERE activity.occurred_at IS NOT NULL
             UNION ALL
             SELECT 'weekly_report', f.id, f.created_at, '周报留言', r.week_start
-            FROM labtrack.weekly_report_feedback f JOIN labtrack.weekly_report r ON r.id = f.report_id
+            FROM labtrack.weekly_report_feedback f
+            JOIN labtrack.weekly_report r ON r.id = f.report_id
+            JOIN labtrack.weekly_report_revision v ON v.report_id = f.report_id AND v.version = f.version
             WHERE r.student_id = $1 AND ($9 IS NULL OR EXISTS (
-                SELECT 1 FROM progress p WHERE p.origin_report_id = r.id
+                SELECT 1 FROM progress p WHERE (v.snapshot -> 'progress') ? p.id::text
             ) OR EXISTS (
                 SELECT 1 FROM labtrack.weekly_report_task rt JOIN visible_tasks t ON t.id = rt.task_id
-                WHERE rt.report_id = r.id AND t.topic_id = $9
+                WHERE rt.report_id = f.report_id AND rt.version = f.version AND t.topic_id = $9
             ))
             ORDER BY occurred_at DESC, id
             LIMIT 10
