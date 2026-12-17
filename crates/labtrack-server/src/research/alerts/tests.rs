@@ -2,7 +2,7 @@ use chrono::{DateTime, NaiveDate, Utc};
 use uuid::Uuid;
 
 use super::{AlertReason, AlertScope, WeekFact, evaluate_weeks};
-use crate::research::calendar::week_due_at;
+use crate::research::calendar::{latest_due_weeks, week_due_at};
 
 const STUDENT: Uuid = Uuid::from_u128(1);
 const MAIN: Uuid = Uuid::from_u128(2);
@@ -66,6 +66,8 @@ fn latest_due_pair_shifts_at_beijing_monday_midnight_across_the_year() {
     let before = instant("2027-01-03T23:59:59.999+08:00");
     let boundary = instant("2027-01-03T16:00:00Z");
     assert_eq!(week_due_at(date(NEWER)), boundary);
+    assert_eq!(latest_due_weeks(before), [date(PREVIOUS), date(OLDER)]);
+    assert_eq!(latest_due_weeks(boundary), [date(OLDER), date(NEWER)]);
     assert!(evaluate_weeks(before, &facts).is_empty());
     assert_main_only(&facts);
 }
