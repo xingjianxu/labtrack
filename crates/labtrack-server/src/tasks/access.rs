@@ -26,20 +26,22 @@ impl Access {
         })
     }
 
-    pub(super) fn executes(self, task: &TaskRow) -> bool {
+    pub(crate) fn executes(self, task: &TaskRow) -> bool {
         self.student_id == Some(task.assignee_id) && task.student_readable
     }
 
     pub(super) fn can_edit(self, task: &TaskRow) -> bool {
-        self.manager
-            || (task.created_by == self.person_id
-                && self.executes(task)
-                && task.status != TaskStatus::Completed)
+        task.is_active()
+            && (self.manager
+                || (task.created_by == self.person_id
+                    && self.executes(task)
+                    && task.status != TaskStatus::Completed))
     }
 
     pub(super) fn permissions(self, task: &TaskRow) -> TaskPermissions {
-        let confirm = self.advisor && task.confirmation == Confirmation::Pending;
-        let transitions = if task.confirmation == Confirmation::Declined {
+        let confirm =
+            self.advisor && task.is_active() && task.confirmation == Confirmation::Pending;
+        let transitions = if !task.is_active() || task.confirmation == Confirmation::Declined {
             Vec::new()
         } else if self.manager {
             TaskStatus::ALL
@@ -56,13 +58,18 @@ impl Access {
         };
         TaskPermissions {
             edit: self.can_edit(task),
-            edit_due_date: self.manager,
-            edit_topic: self.advisor,
+            edit_due_date: self.manager && task.is_active(),
+            edit_topic: self.advisor && !task.disposition_state.is_terminal(),
             confirm,
             confirm_and_accept: confirm
                 && task.status == TaskStatus::PendingReview
                 && task.has_pending_submission,
             transitions,
+            disposition_actions: if self.advisor {
+                disposition::actions(task)
+            } else {
+                &[]
+            },
         }
     }
 }

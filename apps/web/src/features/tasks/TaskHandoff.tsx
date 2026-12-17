@@ -6,7 +6,7 @@ import { useSession } from "../auth/session";
 import { StudentProfileCard } from "../people/StudentDirectory";
 import { listStudentCandidates } from "../people/queries";
 import { TaskDialog } from "./TaskDialog";
-import type { TaskDetail } from "./TaskFields";
+import { canTransferTask, type TaskDetail } from "./TaskFields";
 
 type Action = "submit" | "approved" | "rejected" | "reassign";
 const labels = { submit: "申请改期", approved: "批准改期", rejected: "驳回改期", reassign: "转派任务" };
@@ -33,8 +33,8 @@ export function TaskHandoff({ detail, manager, isExecutingStudent, onSave, onCon
     </PropertyList>}
     <div className="lt-row">
       {pending && manager && <>{button("approved")}{button("rejected")}</>}
-      {task.status !== "completed" && !pending && isExecutingStudent && button("submit")}
-      {task.status !== "completed" && manager && button("reassign")}
+      {task.status !== "completed" && task.disposition.state === "active" && !pending && isExecutingStudent && button("submit")}
+      {task.status !== "completed" && canTransferTask(task) && manager && button("reassign")}
     </div>
     {dialog && <HandoffDialog action={dialog.action} detail={dialog.snapshot} close={() => setDialog(undefined)}
       onSave={onSave} onConflict={(message) => { setDialog(undefined); onConflict(message); }} />}

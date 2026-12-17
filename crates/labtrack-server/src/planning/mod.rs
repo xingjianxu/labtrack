@@ -99,16 +99,20 @@ enum ResultState {
 }
 
 fn require_open(result: Option<ResultState>) -> ApiResult<()> {
-    if matches!(
-        result,
-        Some(ResultState::Completed | ResultState::Cancelled)
-    ) {
+    if is_closed(result) {
         return Err(ApiError::conflict(
             "WEEK_ITEM_CLOSED",
             "已完成或取消的事项无法执行此操作",
         ));
     }
     Ok(())
+}
+
+fn is_closed(result: Option<ResultState>) -> bool {
+    matches!(
+        result,
+        Some(ResultState::Completed | ResultState::Cancelled)
+    )
 }
 
 #[derive(Deserialize, Serialize, sqlx::FromRow)]
@@ -229,6 +233,22 @@ async fn view(
 }
 
 async fn lock_item(db: &mut PgConnection, viewer: Viewer, id: Uuid) -> ApiResult<Item> {
+    let linked_task: Option<Uuid> = sqlx::query_scalar(
+        "SELECT task_id FROM labtrack.weekly_item WHERE id = $1 AND ($2::uuid IS NULL OR student_id = $2)",
+    )
+    .bind(id)
+    .bind(viewer.own_id())
+    .fetch_optional(&mut *db)
+    .await?
+    .ok_or_else(ApiError::missing)?;
+    // Conversion holds the task lock while selecting an open item. A linked
+    // item's writers must take the task lock before changing its open state.
+    if let Some(task_id) = linked_task {
+        sqlx::query("SELECT id FROM labtrack.task WHERE id = $1 FOR SHARE")
+            .bind(task_id)
+            .fetch_one(&mut *db)
+            .await?;
+    }
     let item: Item = sqlx::query_as(
         "SELECT * FROM labtrack.weekly_item WHERE id = $1 AND ($2::uuid IS NULL OR student_id = $2) FOR UPDATE",
     )
@@ -237,6 +257,9 @@ async fn lock_item(db: &mut PgConnection, viewer: Viewer, id: Uuid) -> ApiResult
     .fetch_optional(&mut *db)
     .await?
     .ok_or_else(ApiError::missing)?;
+    if item.task_id != linked_task {
+        return Err(ApiError::stale());
+    }
     require_student(db, item.student_id, true).await?;
     Ok(item)
 }
@@ -327,7 +350,8 @@ pub(crate) async fn can_link_existing(
         return Ok(false);
     }
     Ok(sqlx::query_scalar(
-        "SELECT status <> 'completed' AND confirmation <> 'declined' FROM labtrack.task WHERE id = $1",
+        "SELECT status <> 'completed' AND confirmation <> 'declined' AND disposition_state = 'active'
+         FROM labtrack.task WHERE id = $1",
     )
     .bind(task_id)
     .fetch_one(db)
@@ -435,6 +459,95 @@ async fn insert(db: &mut PgConnection, item: NewItem<'_>) -> ApiResult<Uuid> {
     .bind(item.previous.map(|previous| previous.goal.as_str()))
     .bind(item.previous.and_then(|previous| previous.reason.as_deref()))
     .bind(item.carry_reason)
+    .fetch_one(db)
+    .await?)
+}
+
+async fn open_task_items(
+    db: &mut PgConnection,
+    student_id: Uuid,
+    week: NaiveDate,
+    task_id: Uuid,
+) -> ApiResult<Vec<Uuid>> {
+    Ok(sqlx::query_scalar(
+        "SELECT item.id FROM labtrack.weekly_item item
+         WHERE item.student_id = $1 AND item.week_start = $2 AND item.task_id = $3
+           AND item.result IS DISTINCT FROM 'completed' AND item.result IS DISTINCT FROM 'cancelled'
+           AND NOT EXISTS (SELECT 1 FROM labtrack.weekly_item next WHERE next.previous_id = item.id)
+         ORDER BY item.id LIMIT 2",
+    )
+    .bind(student_id)
+    .bind(week)
+    .bind(task_id)
+    .fetch_all(db)
+    .await?)
+}
+
+fn plan_items_conflict() -> ApiError {
+    ApiError::conflict(
+        "TASK_PLAN_ITEMS_CONFLICT",
+        "该周已有多个关联事项，请先处理重复安排",
+    )
+}
+
+// The task domain holds the task write lock and has checked the student's eligibility.
+pub(crate) async fn item_for_task_disposition(
+    db: &mut PgConnection,
+    student_id: Uuid,
+    week_start: NaiveDate,
+    task_id: Uuid,
+    title: &str,
+) -> ApiResult<Uuid> {
+    let existing = open_task_items(db, student_id, week_start, task_id).await?;
+    match existing.as_slice() {
+        [id] => Ok(*id),
+        [] => {
+            let goal: String = title.chars().take(4000).collect();
+            insert(
+                db,
+                NewItem {
+                    student_id,
+                    week_start,
+                    goal: &goal,
+                    due_date: None,
+                    task_id: Some(task_id),
+                    previous: None,
+                    carry_reason: None,
+                },
+            )
+            .await
+        }
+        _ => Err(plan_items_conflict()),
+    }
+}
+
+async fn converted_plan_origin(
+    db: &mut PgConnection,
+    task_id: Uuid,
+    student_id: Uuid,
+) -> ApiResult<Option<Uuid>> {
+    Ok(sqlx::query_scalar(
+        "SELECT item.id FROM labtrack.task t
+         JOIN labtrack.weekly_item item ON item.id = t.disposition_item_id AND item.task_id = t.id
+         WHERE t.id = $1 AND item.student_id = $2",
+    )
+    .bind(task_id)
+    .bind(student_id)
+    .fetch_optional(db)
+    .await?)
+}
+
+async fn in_converted_plan(db: &mut PgConnection, item: Uuid, origin: Uuid) -> ApiResult<bool> {
+    Ok(sqlx::query_scalar(
+        "WITH RECURSIVE chain AS (
+             SELECT id, previous_id FROM labtrack.weekly_item WHERE id = $1
+             UNION ALL
+             SELECT prior.id, prior.previous_id FROM labtrack.weekly_item prior
+             JOIN chain ON prior.id = chain.previous_id WHERE chain.id <> $2
+         ) SELECT EXISTS (SELECT 1 FROM chain WHERE id = $2)",
+    )
+    .bind(item)
+    .bind(origin)
     .fetch_one(db)
     .await?)
 }
@@ -564,6 +677,18 @@ async fn update(
         .transpose()?
         .unwrap_or(item.due_date);
     let result = input.result.unwrap_or(item.result);
+    if is_closed(item.result)
+        && !is_closed(result)
+        && let Some(task_id) = item.task_id
+        && let Some(origin) = converted_plan_origin(&mut tx, task_id, item.student_id).await?
+        && !in_converted_plan(&mut tx, item.id, origin).await?
+        && successor(&mut tx, item.id).await?.is_none()
+    {
+        return Err(ApiError::conflict(
+            "WEEK_ITEM_REOPEN_CONFLICT",
+            "任务已转入周计划，请继续已有计划事项",
+        ));
+    }
     let reason = input
         .reason
         .as_ref()
@@ -666,6 +791,35 @@ async fn successor(db: &mut PgConnection, id: Uuid) -> ApiResult<Option<Successo
     .await?)
 }
 
+async fn carry_task(
+    db: &mut PgConnection,
+    item: &Item,
+    week_start: NaiveDate,
+) -> ApiResult<Option<Uuid>> {
+    let Some(task_id) = item.task_id else {
+        return Ok(None);
+    };
+    if can_link_existing(db, item.student_id, task_id).await? {
+        return Ok(Some(task_id));
+    }
+    let origin = converted_plan_origin(db, task_id, item.student_id)
+        .await?
+        .ok_or_else(ApiError::missing)?;
+    if !in_converted_plan(db, item.id, origin).await? {
+        return Err(ApiError::missing());
+    }
+    if !open_task_items(db, item.student_id, week_start, task_id)
+        .await?
+        .is_empty()
+    {
+        return Err(ApiError::conflict(
+            "WEEK_ITEM_CARRY_CONFLICT",
+            "目标周已有该任务的关联事项，请先处理重复安排",
+        ));
+    }
+    Ok(Some(task_id))
+}
+
 async fn carry(
     State(app): State<App>,
     headers: HeaderMap,
@@ -726,7 +880,7 @@ async fn carry(
         return Err(reason_conflict());
     }
     let reason = reason.unwrap_or(original_reason);
-    let task_id = associate_task(&mut tx, &principal, item.student_id, item.task_id, None).await?;
+    let task_id = carry_task(&mut tx, &item, week_start).await?;
     let successor = insert(
         &mut tx,
         NewItem {

@@ -86,6 +86,7 @@ async fn submit(
     }
     confirmation::require_adopted(&row)?;
     require_unfinished(&row)?;
+    disposition::require_active(&row)?;
     if pending(&mut tx, id).await?.is_some() {
         return Err(ApiError::conflict(
             "DEADLINE_REQUEST_PENDING",
@@ -261,6 +262,7 @@ pub(super) async fn reassign_in_tx(
     row: &mut TaskRow,
     assignee_id: Uuid,
 ) -> ApiResult<()> {
+    disposition::require_unsettled(row)?;
     if row.assignee_id == assignee_id {
         return Err(ApiError::new(
             StatusCode::UNPROCESSABLE_ENTITY,
@@ -338,6 +340,7 @@ pub(crate) async fn departed_assignee_todos(db: &mut PgConnection) -> ApiResult<
              'student',jsonb_build_object('id',p.id,'name',p.name),'status',t.status)
          FROM labtrack.task t JOIN labtrack.person p ON p.id=t.assignee_id
          WHERE NOT p.in_group AND t.status<>'completed' AND t.confirmation<>'declined'
+           AND t.disposition_state IN ('active', 'paused')
          ORDER BY t.updated_at DESC,t.id",
     )
     .fetch_all(db)

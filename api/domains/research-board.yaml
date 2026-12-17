@@ -80,6 +80,7 @@ boardStudent:
     description: |
       仅在组导师可按有效身份访问。任务按截止日升序排列，无截止日排在末尾，同日按任务 ID 排列。
       已完成或不采纳的任务仍有待审改期时，也计入改期事项，详情在 completedDeadlineChanges 提供其任务来源。
+      暂缓的未结任务仍有待审改期时，详情在 pausedDeadlineChanges 提供其来源。计入改期事项，暂缓期间暂停验收和超期提醒。
       来源提供现有日志和汇报的定位信息，源页面与接口继续鉴权。
     responses:
       '200':
@@ -87,16 +88,31 @@ boardStudent:
         content:
           application/json:
             schema: {$ref: '#/schemas/BoardStudent'}
-            example:
-              studentId: 7e20680e-e8f4-4a08-a3ba-f3c4d318f721
-              tasks: [*exampleTask]
-              completedDeadlineChanges: []
-              sources:
-                journal: {date: '2026-12-16'}
-                workPresentation:
-                  presentationId: 24732349-065b-4bb6-b5fe-3bc9c6e6415d
-                  meetingId: 11036c6c-0c92-4a7e-837a-d2713e88e671
-                  date: '2026-12-07'
+            examples:
+              active:
+                value:
+                  studentId: &exampleStudent 7e20680e-e8f4-4a08-a3ba-f3c4d318f721
+                  tasks: [*exampleTask]
+                  completedDeadlineChanges: []
+                  sources:
+                    journal: {date: '2026-12-16'}
+                    workPresentation:
+                      presentationId: 24732349-065b-4bb6-b5fe-3bc9c6e6415d
+                      meetingId: 11036c6c-0c92-4a7e-837a-d2713e88e671
+                      date: '2026-12-07'
+              paused:
+                value:
+                  studentId: *exampleStudent
+                  tasks: []
+                  completedDeadlineChanges: []
+                  pausedDeadlineChanges:
+                    - taskId: 80ec9581-1670-49c7-abd7-d01072f4ff9a
+                      title: 测试语料检索
+                      dueDate: '2026-12-15'
+                      status: in_progress
+                      overdue: false
+                      deadlineChangePending: true
+                  sources: {journal: null, workPresentation: null}
       '401': {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
       '403': {$ref: '../openapi.yaml#/components/responses/Forbidden'}
       '404':
@@ -146,7 +162,7 @@ schemas:
       enrollmentYear: {type: [integer, 'null'], minimum: 1, maximum: 9999}
       thesisTitle: {type: [string, 'null'], description: 已生效题目。}
       nextTask:
-        description: 按截止日升序的第一项未结任务，无截止日排在末尾。同日及均无截止日时取任务 ID 最小的一项。
+        description: 按截止日升序的第一项仍需推进的任务，无截止日排在末尾。同日及均无截止日时取任务 ID 最小的一项。
         oneOf:
           - {$ref: '#/schemas/BoardTask'}
           - {type: 'null'}
@@ -170,10 +186,15 @@ schemas:
     required: [studentId, tasks, completedDeadlineChanges, sources]
     properties:
       studentId: {$ref: '../openapi.yaml#/components/schemas/PersonId'}
-      tasks: {type: array, items: {$ref: '#/schemas/BoardTask'}}
+      tasks: {type: array, description: 仍需推进的任务。, items: {$ref: '#/schemas/BoardTask'}}
       completedDeadlineChanges:
         type: array
         description: 仍有待审改期的已完成或不采纳任务。
+        items: {$ref: '#/schemas/BoardTask'}
+      pausedDeadlineChanges:
+        type: array
+        minItems: 1
+        description: 暂缓后仍有待审改期的未结任务。无此类事项时省略。
         items: {$ref: '#/schemas/BoardTask'}
       sources:
         type: object

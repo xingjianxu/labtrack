@@ -6,6 +6,7 @@ requests:
     summary: 当前执行学生申请更改未完成任务的截止日期
     description: |
       在事务内复核有效身份、当前执行人、任务状态、待审申请及任务版本。每任务仅允许一个待审。
+      暂缓及已处置的任务不可新申请，现有待审申请仍可裁决。
       申请记录提交时截止日、申请日期、意见与有效操作者。申请、任务版本、事件、导师收件同步写入。
       所有实际操作广播给账号启用的在组导师，排除有效操作者，纯管理员不接收广播。
       所有写操作均按事件和收件账号去重，审计记录真实与有效操作者。拒绝不产生变更。
@@ -37,6 +38,7 @@ requests:
             examples:
               closed: {value: {code: TASK_COMPLETED, message: 已完成任务不能申请改期}}
               declined: {value: {code: TASK_DECLINED, message: 任务已不采纳}}
+              disposed: {value: {code: TASK_DISPOSITION_UNAVAILABLE, message: 当前任务无法执行此处置}}
               pending: {value: {code: DEADLINE_REQUEST_PENDING, message: 此任务已有待审改期申请}}
               stale: &stale {value: {code: STALE_VERSION, message: 记录已更新，请刷新}}
       '422':
@@ -99,6 +101,7 @@ reassign:
     summary: 在组导师或管理员转派未结任务
     description: |
       复核任务版本及新执行人的在组学生、已开户和账号启用资格。新执行人必须与原执行人不同。
+      暂缓的未结任务可转派。终止、已合并或已转周计划的原任务不可转派。
       有个人课题归属的任务须由导师先解除课题归属，再转派给其他学生。协作任务只能转派给当前合格课题成员。
       转派事件记录双方及因转派结束的待审申请。截止日、任务状态、完成时间和材料作者保持原值。
       事务提交后，仍在协作课题中的前任保留任务及文件读取权。独立任务的前任随即失去访问权。新执行人可读前任材料，仅维护自己提交的材料。
@@ -131,6 +134,7 @@ reassign:
               closed: {value: {code: TASK_COMPLETED, message: 只能转派未结任务}}
               stale: *stale
               topic: {value: {code: TASK_TOPIC_DETACH_REQUIRED, message: 请先解除任务的个人课题归属再转派}}
+              disposed: {value: {code: TASK_DISPOSITION_UNAVAILABLE, message: 当前任务无法执行此处置}}
       '422':
         description: 目标执行人不存在、无资格、与原执行人相同、不在当前协作课题或字段无效。
         content:

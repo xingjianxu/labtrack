@@ -77,6 +77,7 @@ tasks:
                 originalDueDate: '2026-12-08'
                 status: not_started
                 confirmation: confirmed
+                disposition: {state: active}
                 topicId: null
                 completedAt: null
                 dueToday: false
@@ -85,7 +86,7 @@ tasks:
                 assignee: {id: 7e20680e-e8f4-4a08-a3ba-f3c4d318f721, name: 林宁}
                 updatedAt: '2026-12-01T10:00:00Z'
                 version: 1
-                permissions: {edit: true, editDueDate: true, editTopic: true, confirm: false, confirmAndAccept: false, transitions: [in_progress, pending_review, returned, completed]}
+                permissions: {edit: true, editDueDate: true, editTopic: true, confirm: false, confirmAndAccept: false, transitions: [in_progress, pending_review, returned, completed], dispositionActions: [pause, stop, merge, to_plan]}
               timeline:
                 - id: a645f68f-3bb3-42d4-8026-60f34c252484
                   kind: created
@@ -99,6 +100,7 @@ tasks:
                   topicId: null
               submissions: []
               topicPeriods: []
+              mergeSources: []
       '401': {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
       '403': {$ref: '../openapi.yaml#/components/responses/Forbidden'}
       '404': {$ref: '../openapi.yaml#/components/responses/NotFound'}
@@ -129,6 +131,7 @@ task:
     description: |
       导师和管理员可修改标题、说明、预期成果、优先级和截止日期。
       学生仅可修改本人自建、仍分配给本人且未完成任务的标题、说明、预期成果与优先级，提交截止日期返回 403。
+      暂缓、终止、已合并或已转周计划的任务锁定资料编辑。
       省略字段保留原值，截止日期填 null 表示清除。状态和执行人由独立操作管理。
       提交值与当前值相同且操作获权时返回当前详情，不追加事件或通知，也不递增版本。
       确有变更但版本过旧时返回 409。实际修改记录事件并派发通知。
@@ -183,7 +186,7 @@ status:
       有实际变更时检查版本，进入完成态写入完成时间，离开完成态清空完成时间。
       学生每次进入待验收都记录一次提交。按业务时区及提交当时的截止日期判定是否按期。
       从待验收进入完成态时记录本次学生提交的验收时间。退出待验收后重交会产生新记录。
-      已不采纳的任务拒绝实际流转。
+      已不采纳或处于非活跃处置状态的任务拒绝实际流转。
       日志及附件实际变更也递增任务版本。过期页面发起的实际流转返回 409 STALE_VERSION。
       状态、时间线和收件记录同事务提交。任何拒绝均不改变这些记录。
     parameters:
@@ -229,6 +232,7 @@ status:
               transition: {value: {code: INVALID_TASK_TRANSITION, message: 当前任务状态不允许此操作}}
               confirmationRequired: {value: {code: TASK_CONFIRMATION_REQUIRED, message: 请先确认任务再验收}}
               declined: {value: {code: TASK_DECLINED, message: 任务已不采纳}}
+              disposed: {value: {code: TASK_DISPOSITION_UNAVAILABLE, message: 当前任务无法执行此处置}}
       '422': {$ref: '../openapi.yaml#/components/responses/InvalidFields'}
 confirmations:
   post:
@@ -236,6 +240,7 @@ confirmations:
     summary: 导师批量确认、不采纳或确认并验收任务
     description: |
       在组导师按有效身份裁决待确认的任务。confirm 保留执行状态，decline 要求填写原因并反馈给执行人。
+      暂缓、终止、已合并或已转周计划的任务不接受确认裁决。
       不采纳保留状态、期限、进度材料和已提交的改期申请，任务退出当日到期、超期和待验收催办。
       confirm_and_accept 仅适用于存在当前学生提交的待验收任务，依次记录确认与验收两个事件。
       采用任务 ID 稳定顺序锁定并检查各任务版本，所有裁决、事件和通知在同一事务内提交。
@@ -291,6 +296,7 @@ confirmations:
                   originalDueDate: '2026-12-08'
                   status: completed
                   confirmation: confirmed
+                  disposition: {state: active}
                   topicId: null
                   completedAt: '2026-12-09T02:00:02Z'
                   dueToday: false
@@ -299,7 +305,7 @@ confirmations:
                   assignee: *exampleStudent
                   updatedAt: '2026-12-09T02:00:02Z'
                   version: 5
-                  permissions: {edit: true, editDueDate: true, editTopic: true, confirm: false, confirmAndAccept: false, transitions: [not_started, in_progress, pending_review, returned]}
+                  permissions: {edit: true, editDueDate: true, editTopic: true, confirm: false, confirmAndAccept: false, transitions: [not_started, in_progress, pending_review, returned], dispositionActions: []}
                 timeline:
                   - id: 85b50329-5fdc-4d94-84ca-31cf9382b614
                     kind: created
@@ -352,6 +358,7 @@ confirmations:
                     acceptedAt: '2026-12-09T02:00:02Z'
                     onTime: true
                 topicPeriods: []
+                mergeSources: []
       '401': {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
       '403': {$ref: '../openapi.yaml#/components/responses/Forbidden'}
       '404': {$ref: '../openapi.yaml#/components/responses/NotFound'}
@@ -402,7 +409,7 @@ schemas:
   TaskPermissions:
     type: object
     additionalProperties: false
-    required: [edit, editDueDate, editTopic, confirm, confirmAndAccept, transitions]
+    required: [edit, editDueDate, editTopic, confirm, confirmAndAccept, transitions, dispositionActions]
     properties:
       edit: {type: boolean}
       editDueDate: {type: boolean}
@@ -414,10 +421,15 @@ schemas:
         uniqueItems: true
         description: 按当前状态可发起的实际流转。
         items: {$ref: '#/schemas/TaskStatus'}
+      dispositionActions:
+        type: array
+        uniqueItems: true
+        description: 当前身份和处置状态可发起的动作。提交时复核改期与合并目标。
+        items: {$ref: './task-disposition.yaml#/schemas/TaskDispositionAction'}
   TaskView:
     type: object
     additionalProperties: false
-    required: [id, title, description, expectedOutcome, priority, dueDate, originalDueDate, status, confirmation, topicId, completedAt, dueToday, overdue, createdBy, assignee, updatedAt, version, permissions]
+    required: [id, title, description, expectedOutcome, priority, dueDate, originalDueDate, status, confirmation, disposition, topicId, completedAt, dueToday, overdue, createdBy, assignee, updatedAt, version, permissions]
     properties:
       id: {type: string, format: uuid}
       title: {$ref: '#/schemas/TaskTitle'}
@@ -430,6 +442,7 @@ schemas:
         description: 创建时的截止日期。未设或无可核实的旧数据时为空。
       status: {$ref: '#/schemas/TaskStatus'}
       confirmation: {$ref: '#/schemas/TaskConfirmation'}
+      disposition: {$ref: './task-disposition.yaml#/schemas/TaskDispositionView'}
       topicId: {$ref: './task-topics.yaml#/schemas/TaskTopicId'}
       completedAt: {type: [string, 'null'], format: date-time}
       dueToday:
@@ -451,7 +464,7 @@ schemas:
       id: {type: string, format: uuid}
       kind:
         type: string
-        enum: [created, updated, status_changed, confirmed, declined, topic_changed, log_created, log_updated, log_deleted, log_version_deleted, attachment_added, attachment_replaced, attachment_unlinked, deadline_requested, deadline_approved, deadline_rejected, reassigned]
+        enum: [created, updated, status_changed, confirmed, declined, topic_changed, log_created, log_updated, log_deleted, log_version_deleted, attachment_added, attachment_replaced, attachment_unlinked, deadline_requested, deadline_approved, deadline_rejected, reassigned, disposition_changed]
       actor: {$ref: './people.yaml#/schemas/PersonRef'}
       assignee:
         $ref: './people.yaml#/schemas/PersonRef'
@@ -472,6 +485,9 @@ schemas:
         description: 编辑任务资料时实际变更的字段。
         items: {type: string, enum: [title, description, expectedOutcome, priority, dueDate]}
       note: {type: [string, 'null']}
+      disposition:
+        $ref: './task-disposition.yaml#/schemas/TaskDispositionEvent'
+        description: 处置事件必含该记录。合并目标或计划事项失权时省略对应链接与处置备注。
       deadline:
         $ref: './task-handoff.yaml#/schemas/DeadlineEvent'
         description: 提交及裁决事件必含该记录，意见见事件 note。转派结束申请时由转派事件记录。
@@ -486,7 +502,7 @@ schemas:
   TaskDetail:
     type: object
     additionalProperties: false
-    required: [task, timeline, submissions, topicPeriods]
+    required: [task, timeline, submissions, topicPeriods, mergeSources]
     properties:
       task: {$ref: '#/schemas/TaskView'}
       pendingDeadlineRequest:
@@ -494,6 +510,10 @@ schemas:
         description: 当前待审时提供。已结案申请保留在时间线中。
       timeline: {type: array, items: {$ref: '#/schemas/TaskEvent'}}
       submissions: {type: array, items: {$ref: '#/schemas/TaskSubmission'}}
+      mergeSources:
+        type: array
+        description: 直接并入本任务的当前可读来源，按合并时间倒序。逐任务检查当前读权。
+        items: {$ref: './task-disposition.yaml#/schemas/TaskMergeSource'}
       topicPeriods:
         type: array
         description: 按开始时间排列的可见课题归属期间。仅列出当前有权读取的课题。

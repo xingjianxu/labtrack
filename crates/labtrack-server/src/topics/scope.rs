@@ -95,7 +95,7 @@ pub(super) async fn load(
 ) -> ApiResult<Snapshot> {
     let tasks: Vec<Task> = sqlx::query_as(
         "SELECT id, title, version, assignee_id, topic_id, (COALESCE(assignee_id = $2, FALSE) AND status <> 'completed'
-            AND confirmation <> 'declined') AS needs_handoff
+            AND confirmation <> 'declined' AND disposition_state IN ('active', 'paused')) AS needs_handoff
          FROM labtrack.task WHERE topic_id = $1 ORDER BY id FOR UPDATE",
     )
     .bind(topic)
