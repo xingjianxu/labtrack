@@ -71,6 +71,12 @@ async function expectDeniedDetails(page: Page, path: string, title: string) {
   await expect(page.getByText(title, { exact: true })).toHaveCount(0);
 }
 
+async function expectAuthorship(page: Page, data: Fixture) {
+  const authors = page.locator("dl > div")
+    .filter({ has: page.getByText("作者", { exact: true }) }).locator("dd");
+  await expect(authors).toHaveText(`${data.authorNames.join("、")}（通讯作者）`);
+}
+
 test("导师在课题内关联和解绑论文，协作学生可双向打开有权成果", async ({ researchPage }) => {
   test.setTimeout(60_000);
   const { mutations: data } = researchData<{ mutations: Fixture }>();
@@ -117,9 +123,7 @@ test("导师在课题内关联和解绑论文，协作学生可双向打开有�
   expect(await (await paperTopics).json()).toEqual([data.topic]);
   await expect(topics(student).getByRole("link")).toHaveCount(1);
   await expect(student.getByText(data.privateTopic.title, { exact: true })).toHaveCount(0);
-  for (const author of data.authorNames) {
-    await expect(student.getByText(author, { exact: true }).first()).toBeVisible();
-  }
+  await expectAuthorship(student, data);
   await topics(student).getByRole("link", { name: data.topic.title, exact: true }).click();
   await expectStudentResults(student, data, true);
 
@@ -156,6 +160,7 @@ test("导师在课题内关联和解绑论文，协作学生可双向打开有�
   expect((await unlinkedTopics).status()).toBe(200);
   expect(await (await unlinkedTopics).json()).toEqual([]);
   await expect(student.getByRole("heading", { name: data.paper.title, exact: true })).toBeVisible();
+  await expectAuthorship(student, data);
   await expect(topics(student).getByRole("link")).toHaveCount(0);
 });
 
@@ -206,4 +211,39 @@ test("切换为协作学生后旧草稿、项目和文件链接失权，退出�
   await expect(draftLink).toHaveCount(0);
   await expectDeniedDetails(peer, paperPath(data.draft), data.draft.title);
   await expectPrivateFile(peer, data.files[0]);
+});
+
+test("课题中同名论文与项目可区分，解除项目关联后保留论文关联", async ({ researchPage }) => {
+  const { sameTitle: data } = researchData<{
+    sameTitle: { topic: RecordRef; paper: RecordRef; project: RecordRef; projectLinkId: string };
+  }>();
+  const advisor = await researchPage("advisor");
+  await advisor.goto(researchUrl(topicPath(data.topic)));
+  const card = results(advisor);
+  await expect(card.getByRole("link")).toHaveCount(2);
+  const paperLabel = `${data.paper.title}（论文）`;
+  const projectLabel = `${data.project.title}（项目）`;
+  const paper = card.getByRole("link", { name: paperLabel, exact: true });
+  const project = card.getByRole("link", { name: projectLabel, exact: true });
+  await expect(paper).toHaveAttribute("href", paperPath(data.paper));
+  await expect(project).toHaveAttribute("href", projectPath(data.project));
+
+  await card.getByRole("button", { name: `解除关联 ${projectLabel}`, exact: true }).click();
+  await expect(advisor.getByText(`解除与「${projectLabel}」的关联？`, { exact: true })).toBeVisible();
+  const removed = waitForApi(advisor, "DELETE", `${topicPath(data.topic)}/results/${data.projectLinkId}`);
+  await advisor.getByRole("button", { name: "确认解除", exact: true }).click();
+  expect((await removed).status()).toBe(204);
+  const retained = card.getByRole("link", { name: data.paper.title, exact: true });
+  await expect(retained).toHaveAttribute("href", paperPath(data.paper));
+  await expect(card.getByRole("link")).toHaveCount(1);
+  await retained.click();
+  await expect(topics(advisor).getByRole("link", { name: data.topic.title, exact: true }))
+    .toHaveAttribute("href", topicPath(data.topic));
+
+  const projectTopics = waitForApi(advisor, "GET", "/research/result-topics", { kind: "project", recordId: data.project.id });
+  await advisor.goto(researchUrl(projectPath(data.project)));
+  await expect(advisor.getByRole("heading", { name: data.project.title, exact: true })).toBeVisible();
+  expect((await projectTopics).status()).toBe(200);
+  expect(await (await projectTopics).json()).toEqual([]);
+  await expect(topics(advisor).getByText("暂无关联课题", { exact: true })).toBeVisible();
 });

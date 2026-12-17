@@ -141,6 +141,37 @@ def verify_concurrent_link(accounts, topic, paper):
     return association
 
 
+def verify_project_access_change(advisor, collaborator, topic, project, project_file, project_link, paper_link):
+    student = collaborator.client
+    path = source_path("project", project)
+    edit = {
+        "title": project["title"], "leaderId": project["leader"]["id"], "fundingNumber": project["fundingNumber"],
+    }
+    joined = advisor.request("PUT", path, {**edit, "version": project["version"], "memberIds": [collaborator.id]})
+    assert [member["id"] for member in joined["members"]] == [collaborator.id]
+    topic_results = student.request("GET", results_path(topic))
+    assert_entries(topic_results, project_link, paper_link)
+    assert reverse(student, "project", project) == [topic_ref(topic)]
+    detail = student.request("GET", path)
+    assert detail["id"] == project["id"] and detail["title"] == project["title"]
+    assert_hidden(detail, project_file["id"], project_file["filename"])
+    request_file(student, "GET", file_path(project_file), 404, error="NOT_FOUND")
+
+    removed = advisor.request("PUT", path, {**edit, "version": joined["version"], "memberIds": []})
+    assert removed["members"] == []
+    assert student.request("GET", f"topics/{topic['id']}")["id"] == topic["id"]
+    assert student.request("GET", results_path(topic)) == [paper_link]
+    assert student.request("GET", "projects") == []
+    denial = student.request("GET", path, **NOT_FOUND)
+    assert reverse(student, "project", project, **NOT_FOUND) == denial
+    assert_hidden(denial, topic["title"], project["id"], project["title"], project_file["filename"])
+    raw, _ = request_file(student, "GET", file_path(project_file), 404, error="NOT_FOUND")
+    assert_hidden(json.loads(raw), project["title"], project_file["filename"])
+    assert reverse(advisor, "project", project) == [topic_ref(topic)]
+    assert project_link in advisor.request("GET", results_path(topic))
+    projects["download"](advisor, project_file, projects["files"]["pdf"](project_file["filename"]))
+
+
 def test_r14(_db, origin, accounts):
     advisor, owner, collaborator = accounts.advisor.client, accounts.student, accounts.other
     student, outsider = collaborator.client, accounts.outsider.client
@@ -220,6 +251,7 @@ def test_r14(_db, origin, accounts):
     assert reverse(switched, "publication", draft) == [topic_ref(topic)]
     projects["download"](switched, project_file, projects["files"]["pdf"](project_file["filename"]))
 
+    verify_project_access_change(advisor, collaborator, topic, project, project_file, project_link, paper_link)
     change_member(advisor, topic, collaborator, "remove")
     student.request("GET", results_path(topic), **NOT_FOUND)
     assert reverse(student, "publication", paper) == []
@@ -236,10 +268,12 @@ def test_r14(_db, origin, accounts):
     unlink(advisor, topic, draft_link, **NOT_FOUND)
     reverse(advisor, "publication", draft, **NOT_FOUND)
     request_file(owner.client, "GET", file_path(draft_file), 404, error="NOT_FOUND")
-    print("R14 HTTP: verified authorization intersection, minimal projections, deduplication, effective role, member removal, authorship and linked draft deletion", flush=True)
+    print("R14 HTTP: verified authorization intersection, minimal projections, deduplication, effective role, "
+          "topic and project membership revocation, authorship and linked draft deletion", flush=True)
     return {
         "mutations": prepare_browser(accounts, venue, "R14 浏览器关联"),
         "switching": prepare_browser(accounts, venue, "R14 浏览器切换"),
+        "sameTitle": prepare_same_title_browser(accounts, venue),
     }
 
 
@@ -265,3 +299,15 @@ def prepare_browser(accounts, venue, prefix):
         "files": [{"path": file_path(file), "filename": file["filename"]} for file in (draft_file, private_file, visible_file)],
         "collaboratorId": collaborator.id, "authorNames": [author["name"] for author in paper["authors"]],
     }
+
+
+def prepare_same_title_browser(accounts, venue):
+    advisor, owner = accounts.advisor.client, accounts.student
+    topic = create_topic(advisor, owner, "R14 区分同名成果的课题")
+    title = "R14 同名论文与项目"
+    paper = create_paper(owner, title, venue=venue)
+    project = new_project(advisor, owner, title, funding_number="R14-SAME-TITLE")
+    link(advisor, topic, "publication", paper)
+    project_link = link(advisor, topic, "project", project)
+    return {"topic": topic_ref(topic), "paper": topic_ref(paper), "project": topic_ref(project),
+            "projectLinkId": project_link["id"]}
