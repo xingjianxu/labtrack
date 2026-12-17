@@ -14,6 +14,9 @@ test("会话加载后进入学生名册，侧栏导航与系统管理分组支�
   await expect(nav.getByText("用户管理", { exact: true })).toBeVisible();
   await expect(nav.getByText("登录与操作日志", { exact: true })).toBeVisible();
   await expect(nav.getByText("备份与恢复", { exact: true })).toBeVisible();
+  await expect(nav.getByRole("button", { name: "任务", exact: true })).toBeVisible();
+  await expect(nav.getByRole("button", { name: "课题与任务", exact: true })).toHaveCount(0);
+  await expect(nav.getByRole("button", { name: "过程记录", exact: true })).toHaveCount(0);
 
   const footer = page.locator(".lt-app-sider > .mt-scroll-layout-footer");
   const runtime = footer.getByTestId("runtime-version");
@@ -62,6 +65,32 @@ test("非管理员侧栏不显示系统管理模块，直达管理页面回落�
   await expect(nav.getByText("用户管理", { exact: true })).toHaveCount(0);
   await expect(nav.getByText("登录与操作日志", { exact: true })).toHaveCount(0);
   await expect(nav.getByText("备份与恢复", { exact: true })).toHaveCount(0);
+
+  const topicsTasks = nav.getByRole("button", { name: "课题与任务", exact: true });
+  const records = nav.getByRole("button", { name: "过程记录", exact: true });
+  const meetings = nav.getByRole("button", { name: "组会汇报", exact: true });
+  await expect(topicsTasks).toHaveAttribute("aria-expanded", "false");
+  await expect(records).toHaveAttribute("aria-expanded", "false");
+  await expect(meetings).toHaveAttribute("aria-expanded", "true");
+
+  await topicsTasks.click();
+  await expect(topicsTasks).toHaveAttribute("aria-expanded", "true");
+  await nav.getByRole("button", { name: "研究课题", exact: true }).click();
+  await expect(page).toHaveURL(new URL("/topics", origin).href);
+
+  await page.goto(new URL("/journals", origin).href);
+  await expect(records).toHaveAttribute("aria-expanded", "true");
+  await expect(topicsTasks).toHaveAttribute("aria-expanded", "false");
+
+  const footer = page.locator(".lt-app-sider > .mt-scroll-layout-footer");
+  await footer.getByRole("button", { name: "收起侧边栏" }).click();
+  await expect(page.locator(".lt-app-sider")).toHaveAttribute("data-collapsed", "true");
+  await expect(records.locator(".mt-nav-submenu-label-active")).toHaveCount(1);
+  await topicsTasks.click();
+  await page.locator(".mt-nav-submenu-popup").getByRole("button", { name: "任务", exact: true }).click();
+  await expect(page).toHaveURL(new URL("/tasks", origin).href);
+  await expect(topicsTasks.locator(".mt-nav-submenu-label-active")).toHaveCount(1);
+  await footer.getByRole("button", { name: "展开侧边栏" }).click();
 
   await page.goto(new URL("/people", origin).href);
   await expect(page.getByRole("heading", { name: "学生名册", exact: true })).toBeVisible();

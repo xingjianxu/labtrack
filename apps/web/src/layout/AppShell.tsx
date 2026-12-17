@@ -6,8 +6,10 @@ import {
   KeyRound,
   Layers,
   LogOut,
+  NotebookTabs,
   Presentation,
   User,
+  Workflow,
 } from "lucide-react";
 import {
   AdminLayout,
@@ -61,22 +63,72 @@ export function AppShell({
   const isOwnAccount = Boolean(actor && session?.real.accountId === actor.accountId);
   const isAdmin = Boolean(isFull && actor?.inGroup && actor.roles.includes("admin"));
 
+  const normalizedPath = pathname.replace(/\/+$/, "").toLowerCase();
+  const topicsActive = normalizedPath === topics.href || normalizedPath.startsWith(`${topics.href}/`);
+  const tasksActive = pathname === tasks.href || pathname.startsWith(`${tasks.href}/`);
+  const planningActive = normalizedPath === planning.href;
+  const journalsActive = normalizedPath === journals.href;
+  const reportsActive = normalizedPath === reports.href || normalizedPath.startsWith(`${reports.href}/`);
   const meetingsActive = pathname.startsWith(meetings.href) || pathname.startsWith("/presentations");
   const meetingStatsActive = pathname.startsWith(meetingStats.href);
   const publicationsActive = pathname.startsWith(publications.href);
   const booksActive = pathname === books.href || pathname.startsWith(`${books.href}/`);
   const projectsActive = pathname === projects.href || pathname.startsWith(`${projects.href}/`);
   const venuesActive = pathname === venues.href || pathname.startsWith(`${venues.href}/`);
-  const normalizedPath = pathname.replace(/\/+$/, "").toLowerCase();
   const home = actor && personalHomeRoute(actor.personId);
   const ownAchievementsActive = Boolean(
     home && normalizedPath === home.href.toLowerCase(),
   );
 
+  const [topicsTasksOpen, setTopicsTasksOpen] = useAutoExpand(topicsActive || tasksActive, false);
+  const [recordsOpen, setRecordsOpen] = useAutoExpand(
+    planningActive || journalsActive || reportsActive,
+    false,
+  );
   const [meetingsOpen, setMeetingsOpen] = useAutoExpand(meetingsActive || meetingStatsActive);
   const [resultsOpen, setResultsOpen] = useAutoExpand(
     publicationsActive || booksActive || projectsActive || venuesActive,
   );
+
+  type NavRoute = (typeof navigationRoutes)[keyof typeof navigationRoutes];
+  type NavBranchItem = { route: NavRoute; active: boolean };
+  const isNavBranchItem = (item: NavBranchItem | false | undefined): item is NavBranchItem => Boolean(item);
+  const topicTaskItems = [
+    canUseTopics(session) && { route: topics, active: topicsActive },
+    canBrowseTasks(actor) && { route: tasks, active: tasksActive },
+  ].filter(isNavBranchItem);
+  const recordItems = [
+    canUsePlanning(session) && { route: planning, active: planningActive },
+    canUseJournals(session) && { route: journals, active: journalsActive },
+    canUseReports(session) && { route: reports, active: reportsActive },
+  ].filter(isNavBranchItem);
+
+  const renderNavBranch = (
+    label: string,
+    icon: ReactNode,
+    items: NavBranchItem[],
+    expanded: boolean,
+    onExpandedChange: (next: boolean) => void,
+  ) => {
+    if (items.length === 0) return null;
+    if (items.length === 1) {
+      const { route, active } = items[0];
+      return (
+        <NavItem icon={route.icon} active={active} onClick={() => navigate(route.href)}>
+          {route.label}
+        </NavItem>
+      );
+    }
+    return (
+      <NavSubmenu label={label} icon={icon} expanded={expanded} onExpandedChange={onExpandedChange}>
+        {items.map(({ route, active }) => (
+          <NavItem key={route.href} icon={route.icon} active={active} onClick={() => navigate(route.href)}>
+            {route.label}
+          </NavItem>
+        ))}
+      </NavSubmenu>
+    );
+  };
 
   const roleLabel = actor
     ? [KIND_LABELS[actor.kind], ...actor.roles.map((r) => ROLE_LABELS[r])].join(" · ")
@@ -212,48 +264,8 @@ export function AppShell({
                     {myResearch.label}
                   </NavItem>
                 )}
-                {canUseTopics(session) && (
-                  <NavItem
-                    icon={topics.icon}
-                    active={normalizedPath === topics.href || normalizedPath.startsWith(`${topics.href}/`)}
-                    onClick={() => navigate(topics.href)}
-                  >
-                    {topics.label}
-                  </NavItem>
-                )}
-                {canBrowseTasks(actor) && (
-                  <NavItem
-                    icon={tasks.icon}
-                    active={pathname === tasks.href || pathname.startsWith(`${tasks.href}/`)}
-                    onClick={() => navigate(tasks.href)}
-                  >
-                    {tasks.label}
-                  </NavItem>
-                )}
-                {canUsePlanning(session) && (
-                  <NavItem
-                    icon={planning.icon} active={normalizedPath === planning.href}
-                    onClick={() => navigate(planning.href)}
-                  >
-                    {planning.label}
-                  </NavItem>
-                )}
-                {canUseJournals(session) && (
-                  <NavItem
-                    icon={journals.icon} active={normalizedPath === journals.href}
-                    onClick={() => navigate(journals.href)}
-                  >
-                    {journals.label}
-                  </NavItem>
-                )}
-                {canUseReports(session) && (
-                  <NavItem
-                    icon={reports.icon} active={normalizedPath === reports.href || normalizedPath.startsWith(`${reports.href}/`)}
-                    onClick={() => navigate(reports.href)}
-                  >
-                    {reports.label}
-                  </NavItem>
-                )}
+                {renderNavBranch("课题与任务", <Icon icon={Workflow} />, topicTaskItems, topicsTasksOpen, setTopicsTasksOpen)}
+                {renderNavBranch("过程记录", <Icon icon={NotebookTabs} />, recordItems, recordsOpen, setRecordsOpen)}
                 <NavSubmenu
                   label="组会汇报"
                   icon={<Icon icon={Presentation} />}

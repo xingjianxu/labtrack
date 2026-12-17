@@ -78,7 +78,13 @@ async function pauseClock(page: Page) {
 
 async function enterJournals(page: Page, entry = "/") {
   await page.goto(new URL(entry, origin).href);
-  await page.getByRole("navigation", { name: "主导航" }).getByText("实验日志", { exact: true }).click();
+  const nav = page.getByRole("navigation", { name: "主导航" });
+  const records = nav.getByRole("button", { name: "过程记录", exact: true });
+  await records.waitFor();
+  if ((await records.getAttribute("aria-expanded")) !== "true") {
+    await records.click();
+  }
+  await nav.getByRole("button", { name: "实验日志", exact: true }).click();
   await expect(page).toHaveURL((url) => url.pathname === "/journals");
   const response = await page.request.get(new URL("/api/journals", origin).href);
   expect(response.status()).toBe(200);
