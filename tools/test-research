@@ -3,12 +3,16 @@
 
 A suite may provide seed(binary, origin) and prepare_previous(db, origin, accounts).
 The latter returns a callable to verify its fixtures against the upgraded server.
+A suite may provide test_restarts(db, origin, accounts, data, restart) to test
+the same build after restarts within the same lease, before the browser starts.
+The restart callback can run a fixture while that server is stopped.
 EXPECTED_MIGRATION requires that migration on a normal run and checks the
 latest migration against it in upgrade mode. PREVIOUS_MIGRATION can override
 the default of the immediately preceding migration.
 """
 
 import argparse
+from contextlib import ExitStack
 from http.cookiejar import CookieJar
 import json
 import os
@@ -118,9 +122,14 @@ def main():
             verify_previous = suite.get("prepare_previous", prepare_legacy_task)(db, origin, accounts)
             print(f"Prepared prior server {sha} through migration {max(prior_checksums)}", flush=True)
 
-    with identity["running"](binary, origin) as sha:
-        check_version(identity, origin, sha)
-        assert sha == expected_sha, f"running build {sha} differs from worktree HEAD {expected_sha}"
+    with ExitStack() as server:
+        def start():
+            sha = server.enter_context(identity["running"](binary, origin))
+            check_version(identity, origin, sha)
+            assert sha == expected_sha, f"running build {sha} differs from worktree HEAD {expected_sha}"
+            return sha
+
+        sha = start()
         print(f"Research {args.case}: {sha} at {origin}", flush=True)
         if previous is not None:
             upgraded = migrations(db)
@@ -135,6 +144,15 @@ def main():
                 assert expected_migration in migrations(db), f"candidate is missing migration {expected_migration}"
             accounts = seed(binary, origin)
         data = exercise(db, origin, accounts)
+        if test_restarts := suite.get("test_restarts"):
+            def restart(while_stopped=None):
+                server.close()
+                if while_stopped is not None:
+                    while_stopped()
+                sha = start()
+                print(f"Research {args.case} restarted: {sha} at {origin}", flush=True)
+
+            test_restarts(db, origin, accounts, data, restart)
         browser_tests(spec, output, accounts, data)
 
 

@@ -1,6 +1,7 @@
 import { useCallback } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import { AdvisorBoard, type BoardSearch } from "../features/research/AdvisorBoard";
+import { boardAttention, boardTodo } from "../features/research/BoardFilters";
 import { navigationRoutes } from "../layout/navigation-routes";
 
 function uuid(value: unknown) {
@@ -27,8 +28,12 @@ export const Route = createFileRoute("/research/")({
       directionId: uuid(search.directionId),
       year: integer(search.year, 1, 9999),
       mine: search.mine === true ? true : undefined,
+      todo: boardTodo(search.todo),
+      attention: boardAttention(search.attention),
+      alertId: uuid(search.alertId),
       studentId: uuid(search.studentId),
       position: uuid(search.position),
+      positionIndex: integer(search.positionIndex, 0, Number.MAX_SAFE_INTEGER),
     };
   },
   component: ResearchRoute,

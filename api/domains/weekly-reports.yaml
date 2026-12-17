@@ -7,9 +7,15 @@ reports:
       学生只能查阅本人。导师可查阅该周在组学生及指定学生的历史。纯管理员、秘书和其他学生无权查阅。
       启用周或入组周与在组期间相交即可填写。从启用后且全周在组的首周起计应报，整周到期后才标记缺报。
       上线前、未来周和在组期间之外的日期不生成草稿。既有提交保留供导师回顾。
+      缺报汇总打开所选周的待催报名单。只列当前仍在组、该周应报且未提交，并且目前分派给有效导师或暂无符合条件指定导师的学生。
     parameters:
       - {in: query, name: weekStart, schema: &week {$ref: './weekly-items.yaml#/schemas/WeekStart'}}
       - {in: query, name: studentId, schema: &person {$ref: '../openapi.yaml#/components/schemas/PersonId'}}
+      - in: query
+        name: assignedMissing
+        description: 为 true 时仅有效在组导师可查询自己的待催报名单。
+        schema: {type: boolean, default: false}
+        example: true
     responses:
       '200':
         description: 按名册顺序返回当前可阅读的周报状态。未保存的草稿也会列出。

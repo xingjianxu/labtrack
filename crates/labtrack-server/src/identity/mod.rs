@@ -100,6 +100,15 @@ impl App {
 
 const AUTH_LOCK: i64 = 0x4c545f41555448;
 
+/// Keep membership and identity assignments stable while authorizing a transaction.
+pub(crate) async fn lock_authorization(db: &mut PgConnection) -> ApiResult<()> {
+    sqlx::query("SELECT pg_advisory_xact_lock_shared($1)")
+        .bind(AUTH_LOCK)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
 #[derive(Clone, Serialize, sqlx::FromRow)]
 #[serde(rename_all = "camelCase")]
 pub struct Actor {
@@ -144,10 +153,7 @@ impl Actor {
         db: &mut Transaction<'_, Postgres>,
         id: Uuid,
     ) -> ApiResult<Option<Self>> {
-        sqlx::query("SELECT pg_advisory_xact_lock_shared($1)")
-            .bind(AUTH_LOCK)
-            .execute(&mut **db)
-            .await?;
+        lock_authorization(db).await?;
         Ok(load_actor(db, id)
             .await?
             .filter(|a| !a.must_change_password))
@@ -200,10 +206,7 @@ impl Principal {
         tx: &mut Transaction<'_, Postgres>,
         headers: &HeaderMap,
     ) -> ApiResult<(Self, Option<Uuid>, bool)> {
-        sqlx::query("SELECT pg_advisory_xact_lock_shared($1)")
-            .bind(AUTH_LOCK)
-            .execute(&mut **tx)
-            .await?;
+        lock_authorization(tx).await?;
         let mut cookies = headers
             .get_all(header::COOKIE)
             .iter()

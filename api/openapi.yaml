@@ -89,6 +89,10 @@ paths:
     $ref: './domains/research-alerts.yaml#/alerts'
   /api/research/alerts/exemptions:
     $ref: './domains/research-alerts.yaml#/exemptions'
+  /api/research/alerts/{id}/follow-up:
+    $ref: './domains/research-inbox.yaml#/followUp'
+  /api/research/alerts/{id}/read:
+    $ref: './domains/research-inbox.yaml#/read'
   /api/research/result-topics:
     $ref: './domains/topic-results.yaml#/resultTopics'
   /api/topics:
@@ -265,6 +269,8 @@ paths:
     $ref: './domains/journals.yaml#/comments'
   /api/notifications:
     $ref: './domains/notifications.yaml#/notifications'
+  /api/notifications/{notificationId}/source:
+    $ref: './domains/notifications.yaml#/source'
   /api/notifications/{notificationId}/read:
     $ref: './domains/notifications.yaml#/read'
   /api/notifications/read-all:

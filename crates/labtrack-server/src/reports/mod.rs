@@ -123,6 +123,7 @@ async fn rows(
     student: Option<Uuid>,
     calendar: &Calendar,
     week: NaiveDate,
+    missing_for: Option<Uuid>,
 ) -> ApiResult<Vec<Row>> {
     if week < calendar.enabled_week || week > calendar.current_week {
         return Ok(Vec::new());
@@ -158,6 +159,13 @@ async fn rows(
              ON seen.report_id = r.id AND seen.version = r.version AND seen.advisor_account_id = $5
          WHERE p.kind = 'student' AND ($3::uuid IS NULL OR p.id = $3)
            AND (e.student_id IS NOT NULL OR r.id IS NOT NULL)
+           AND ($6::uuid IS NULL OR EXISTS (
+               SELECT FROM labtrack.research_required_report required
+               JOIN labtrack.research_advising current_advising ON current_advising.student_id = required.student_id
+               WHERE required.student_id = p.id AND required.week_start = $1 AND $1::date < $2
+                 AND NOT required.submitted
+                 AND (current_advising.advisor_id IS NULL OR current_advising.advisor_id = $6)
+           ))
          ORDER BY NULLIF(left(p.enrollment_month, 4), '0000')::integer DESC NULLS LAST,
                   advisor.name COLLATE pg_catalog.\"zh-x-icu\" NULLS LAST,
                   CASE p.degree WHEN 'bachelor' THEN 1 WHEN 'academic_master' THEN 2
@@ -169,6 +177,7 @@ async fn rows(
     .bind(student)
     .bind(writer)
     .bind(reader)
+    .bind(missing_for)
     .fetch_all(db)
     .await?)
 }
@@ -178,6 +187,7 @@ async fn rows(
 struct Filter {
     student_id: Option<Uuid>,
     week_start: Option<String>,
+    assigned_missing: Option<bool>,
 }
 
 #[derive(Serialize)]
@@ -193,6 +203,14 @@ async fn list(
     Search(filter): Search<Filter>,
 ) -> ApiResult<Json<List>> {
     let (mut tx, principal) = actor(&app, &headers).await?;
+    let missing_for = if filter.assigned_missing.unwrap_or(false) {
+        if !review::advisor(&principal) {
+            return Err(ApiError::forbidden());
+        }
+        Some(principal.effective.person_id)
+    } else {
+        None
+    };
     let student = student_scope(&principal, filter.student_id)?;
     let calendar = calendar(&mut tx).await?;
     let week = filter
@@ -204,7 +222,7 @@ async fn list(
     if let Some(id) = filter.student_id {
         require_student(&mut tx, id).await?;
     }
-    let items = rows(&mut tx, &principal, student, &calendar, week).await?;
+    let items = rows(&mut tx, &principal, student, &calendar, week, missing_for).await?;
     Ok(Json(List { calendar, items }))
 }
 
@@ -226,7 +244,7 @@ async fn require_row(
 ) -> ApiResult<Row> {
     student_scope(principal, Some(student))?;
     let calendar = calendar(db).await?;
-    rows(db, principal, Some(student), &calendar, week)
+    rows(db, principal, Some(student), &calendar, week, None)
         .await?
         .pop()
         .ok_or_else(ApiError::missing)
