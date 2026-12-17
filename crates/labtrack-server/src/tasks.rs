@@ -1,7 +1,9 @@
+mod access;
 mod confirmation;
 mod handoff;
 mod materials;
 mod topic;
+pub(crate) use access::{Access, can_access_task, can_execute_task};
 pub(crate) use handoff::{deadline_todos, departed_assignee_todos};
 pub use materials::register_files;
 
@@ -36,75 +38,6 @@ pub fn routes(app: App) -> Router {
             .with_state(app.clone()),
         app,
     )
-}
-
-#[derive(Clone, Copy)]
-pub(crate) struct Access {
-    pub person_id: Uuid,
-    pub manager: bool,
-    advisor: bool,
-    student_id: Option<Uuid>,
-}
-
-impl Access {
-    pub(crate) fn for_principal(principal: &Principal) -> ApiResult<Self> {
-        principal.full()?;
-        let manager = principal.advisor_or_admin().is_ok();
-        if !manager {
-            principal.own_student()?;
-        }
-        Ok(Self {
-            person_id: principal.effective.person_id,
-            manager,
-            advisor: principal.effective.kind == "advisor",
-            student_id: principal
-                .own_student()
-                .ok()
-                .map(|()| principal.effective.person_id),
-        })
-    }
-
-    pub(crate) fn reader(self, assignee_id: Uuid) -> bool {
-        self.manager || self.person_id == assignee_id
-    }
-
-    fn reads_topic(self, owner_id: Uuid) -> bool {
-        self.advisor || self.student_id == Some(owner_id)
-    }
-
-    fn can_edit(self, task: &TaskRow) -> bool {
-        self.manager
-            || (task.created_by == self.person_id
-                && task.assignee_id == self.person_id
-                && task.status != TaskStatus::Completed)
-    }
-
-    fn permissions(self, task: &TaskRow) -> TaskPermissions {
-        let confirm = self.advisor && task.confirmation == Confirmation::Pending;
-        let transitions = if task.confirmation == Confirmation::Declined {
-            Vec::new()
-        } else if self.manager {
-            TaskStatus::ALL
-                .into_iter()
-                .filter(|status| *status != task.status)
-                .filter(|status| {
-                    *status != TaskStatus::Completed || task.confirmation == Confirmation::Confirmed
-                })
-                .collect()
-        } else {
-            task.status.student_transitions().to_vec()
-        };
-        TaskPermissions {
-            edit: self.can_edit(task),
-            edit_due_date: self.manager,
-            edit_topic: self.advisor,
-            confirm,
-            confirm_and_accept: confirm
-                && task.status == TaskStatus::PendingReview
-                && task.has_pending_submission,
-            transitions,
-        }
-    }
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Eq, PartialEq, Serialize, sqlx::Type)]
@@ -168,7 +101,8 @@ pub(crate) struct TaskRow {
     pub assignee_id: Uuid,
     assignee_name: String,
     topic_id: Option<Uuid>,
-    topic_owner_id: Option<Uuid>,
+    topic_readable: bool,
+    student_readable: bool,
     title: String,
     description: String,
     expected_outcome: String,
@@ -184,12 +118,13 @@ pub(crate) struct TaskRow {
 }
 
 const TASK_COLUMNS: &str =
-    "SELECT t.*, creator.name AS created_by_name, assignee.name AS assignee_name, topic.owner_id AS topic_owner_id,
+    "SELECT t.*, creator.name AS created_by_name, assignee.name AS assignee_name,
+        ($1 OR labtrack.topic_has_member(t.topic_id, $2)) AS topic_readable,
+        labtrack.task_student_can_read(t.topic_id, t.assignee_id, $2) AS student_readable,
         EXISTS (SELECT 1 FROM labtrack.task_submission s WHERE s.task_id = t.id AND s.closed_at IS NULL)
         AS has_pending_submission
      FROM labtrack.task t JOIN labtrack.person creator ON creator.id = t.created_by
-     JOIN labtrack.person assignee ON assignee.id = t.assignee_id
-     LEFT JOIN labtrack.research_topic topic ON topic.id = t.topic_id";
+     JOIN labtrack.person assignee ON assignee.id = t.assignee_id";
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -249,10 +184,7 @@ impl TaskRow {
             original_due_date: self.original_due_date,
             status: self.status,
             confirmation: self.confirmation,
-            topic_id: self.topic_id.filter(|_| {
-                self.topic_owner_id
-                    .is_some_and(|owner| access.reads_topic(owner))
-            }),
+            topic_id: self.topic_id.filter(|_| self.topic_readable),
             completed_at: self.completed_at,
             due_today: adopted
                 && self.status != TaskStatus::Completed
@@ -303,7 +235,7 @@ struct EventRow {
     assignee_name: String,
     occurred_at: DateTime<Utc>,
     topic_id: Option<Uuid>,
-    topic_owner_id: Option<Uuid>,
+    topic_readable: bool,
     before_status: Option<TaskStatus>,
     after_status: TaskStatus,
     changed_fields: Vec<String>,
@@ -313,7 +245,7 @@ struct EventRow {
 }
 
 impl TaskEvent {
-    fn from_row(row: EventRow, access: Access) -> Self {
+    fn from_row(row: EventRow) -> Self {
         Self {
             id: row.id,
             kind: row.kind,
@@ -326,10 +258,7 @@ impl TaskEvent {
                 name: row.assignee_name,
             },
             occurred_at: row.occurred_at,
-            topic_id: row
-                .topic_owner_id
-                .is_none_or(|id| access.reads_topic(id))
-                .then_some(row.topic_id),
+            topic_id: row.topic_readable.then_some(row.topic_id),
             before_status: row.before_status,
             after_status: row.after_status,
             changed_fields: row.changed_fields,
@@ -397,18 +326,17 @@ async fn list_tasks(
     }
     let today = business_date(&mut tx).await?;
     let sql = format!(
-        "{TASK_COLUMNS} WHERE ($1 OR t.assignee_id = $2)
-         AND ($3::uuid IS NULL OR t.topic_id = $3)
-         AND (NOT $4 OR t.topic_id IS NULL OR NOT ($5 OR COALESCE(topic.owner_id = $6, FALSE)))
+        "{TASK_COLUMNS} WHERE ($3 OR labtrack.task_student_can_read(t.topic_id, t.assignee_id, $2))
+         AND ($4::uuid IS NULL OR t.topic_id = $4)
+         AND (NOT $5 OR t.topic_id IS NULL OR NOT ($1 OR labtrack.topic_has_member(t.topic_id, $2)))
          ORDER BY t.updated_at DESC, t.id"
     );
     let rows: Vec<TaskRow> = sqlx::query_as(AssertSqlSafe(sql))
-        .bind(access.manager)
-        .bind(access.person_id)
-        .bind(filters.topic_id)
-        .bind(filters.independent)
         .bind(access.advisor)
         .bind(access.student_id)
+        .bind(access.manager)
+        .bind(filters.topic_id)
+        .bind(filters.independent)
         .fetch_all(&mut *tx)
         .await?;
     Ok(Json(
@@ -432,40 +360,12 @@ async fn read_task(db: &mut PgConnection, id: Uuid, access: Access) -> ApiResult
     select_task(db, id, access, "FOR SHARE").await
 }
 
-pub(crate) async fn can_access_task(
-    db: &mut PgConnection,
-    principal: &Principal,
-    id: Uuid,
-) -> ApiResult<bool> {
-    let Ok(access) = Access::for_principal(principal) else {
-        return Ok(false);
-    };
-    lock_visible_task_id(db, id, access, "FOR SHARE").await
-}
-
 pub(crate) async fn lock_task(
     db: &mut PgConnection,
     id: Uuid,
     access: Access,
 ) -> ApiResult<TaskRow> {
     select_task(db, id, access, "FOR UPDATE").await
-}
-
-async fn lock_visible_task_id(
-    db: &mut PgConnection,
-    id: Uuid,
-    access: Access,
-    lock: &'static str,
-) -> ApiResult<bool> {
-    let sql =
-        format!("SELECT id FROM labtrack.task WHERE id = $1 AND ($2 OR assignee_id = $3) {lock}");
-    Ok(sqlx::query_scalar::<_, Uuid>(AssertSqlSafe(sql))
-        .bind(id)
-        .bind(access.manager)
-        .bind(access.person_id)
-        .fetch_optional(db)
-        .await?
-        .is_some())
 }
 
 async fn select_task(
@@ -476,11 +376,13 @@ async fn select_task(
 ) -> ApiResult<TaskRow> {
     // After waiting for a reassignment, a joined locking query can recheck the
     // new task row against the old assignee tuple and lose the authorized row.
-    if !lock_visible_task_id(db, id, access, lock).await? {
+    if !access::lock_visible_task_id(db, id, access, lock).await? {
         return Err(ApiError::missing());
     }
-    let sql = format!("{TASK_COLUMNS} WHERE t.id = $1");
+    let sql = format!("{TASK_COLUMNS} WHERE t.id = $3");
     sqlx::query_as(AssertSqlSafe(sql))
+        .bind(access.advisor)
+        .bind(access.student_id)
         .bind(id)
         .fetch_optional(db)
         .await?
@@ -491,17 +393,19 @@ async fn detail(db: &mut PgConnection, mut row: TaskRow, access: Access) -> ApiR
     let timeline = sqlx::query_as::<_, EventRow>(
         "SELECT e.id, e.kind, e.actor_id, actor.name AS actor_name, e.assignee_id,
               assignee.name AS assignee_name, e.occurred_at, e.before_status, e.after_status, e.changed_fields, e.note,
-              e.material, e.handoff, e.topic_id, t.owner_id AS topic_owner_id
+              e.material, e.handoff, e.topic_id,
+              (e.topic_id IS NULL OR $2 OR labtrack.topic_has_member(e.topic_id, $3)) AS topic_readable
          FROM labtrack.task_event e JOIN labtrack.person actor ON actor.id = e.actor_id
          JOIN labtrack.person assignee ON assignee.id = e.assignee_id
-         LEFT JOIN labtrack.research_topic t ON t.id = e.topic_id
          WHERE e.task_id = $1 ORDER BY e.position",
     )
     .bind(row.id)
+    .bind(access.advisor)
+    .bind(access.student_id)
     .fetch_all(&mut *db)
     .await?
     .into_iter()
-    .map(|event| TaskEvent::from_row(event, access))
+    .map(TaskEvent::from_row)
     .collect();
     let submissions = confirmation::submissions(db, row.id).await?;
     row.has_pending_submission = submissions
@@ -693,6 +597,24 @@ async fn require_assignee(db: &mut PgConnection, id: Uuid) -> ApiResult<String> 
     })
 }
 
+pub(crate) async fn apply_topic_handoff(
+    db: &mut PgConnection,
+    principal: &Principal,
+    id: Uuid,
+    topic_id: Uuid,
+    assignee_id: Option<Uuid>,
+) -> ApiResult<()> {
+    let access = Access::for_principal(principal)?;
+    let mut row = lock_task(db, id, access).await?;
+    if row.topic_id != Some(topic_id) {
+        return Err(ApiError::stale());
+    }
+    match assignee_id {
+        Some(assignee) => handoff::reassign_in_tx(db, principal, &mut row, assignee).await,
+        None => topic::change_in_tx(db, principal, &mut row, None).await,
+    }
+}
+
 async fn create_task(
     State(app): State<App>,
     headers: HeaderMap,
@@ -719,10 +641,10 @@ pub(crate) async fn create_in_tx(
         }
         access.person_id
     };
-    require_assignee(tx, assignee).await?;
     if let Some(topic_id) = input.topic_id {
         topic::require_target(tx, principal, assignee, topic_id).await?;
     }
+    require_assignee(tx, assignee).await?;
     let title = title(&input.title)?;
     validate_text(&input.description)?;
     validate_text(&input.expected_outcome)?;
@@ -903,7 +825,8 @@ async fn change_status(
     let (mut tx, principal, access) = principal_in(&app, &headers).await?;
     let mut row = lock_task(&mut tx, id, access).await?;
     if !access.manager
-        && (input.note.is_some()
+        && (!access.executes(&row)
+            || input.note.is_some()
             || !matches!(
                 input.status,
                 TaskStatus::InProgress | TaskStatus::PendingReview
@@ -990,7 +913,7 @@ async fn set_status(
     }
     if status == TaskStatus::PendingReview
         && principal.effective.kind == "student"
-        && access.person_id == row.assignee_id
+        && access.executes(row)
     {
         confirmation::record_submission(db, row, event_id).await?;
     }

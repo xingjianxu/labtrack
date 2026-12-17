@@ -56,13 +56,31 @@ function HandoffDialog({ action, detail, close, onSave, onConflict }: {
   useEffect(() => {
     if (action !== "reassign") return;
     const controller = new AbortController();
-    void listStudentCandidates(controller.signal).then((result) => {
-      if (controller.signal.aborted) return;
-      if (result.data) setCandidates(result.data.filter((person) => person.id !== task.assignee.id));
-      else setLoadError(errorMessage(result.error, "无法读取执行人候选"));
-    }).catch(() => { if (!controller.signal.aborted) setLoadError("无法读取执行人候选"); });
+    const { signal } = controller;
+    async function loadCandidates() {
+      try {
+        if (task.topicId) {
+          const roster = await api.GET("/api/topics/{topicId}/members", {
+            params: { path: { topicId: task.topicId } }, signal,
+          });
+          if (signal.aborted) return;
+          const currentMembers = roster.data?.filter((person) => person.id !== task.assignee.id);
+          if (currentMembers?.length) {
+            setCandidates(currentMembers);
+            return;
+          }
+        }
+        const result = await listStudentCandidates(signal);
+        if (signal.aborted) return;
+        if (result.data) setCandidates(result.data.filter((person) => person.id !== task.assignee.id));
+        else setLoadError(errorMessage(result.error, "无法读取执行人候选"));
+      } catch {
+        if (!signal.aborted) setLoadError("无法读取执行人候选");
+      }
+    }
+    void loadCandidates();
     return () => controller.abort();
-  }, [action, task.assignee.id]);
+  }, [action, task.assignee.id, task.topicId]);
 
   async function save() {
     const params = { path: { taskId: task.id }, header: originHeader() };
@@ -85,7 +103,7 @@ function HandoffDialog({ action, detail, close, onSave, onConflict }: {
     if (result.data) onSave(result.data, { submit: "已提交改期申请", approved: "已批准改期", rejected: "已驳回改期", reassign: "任务已转派" }[action]);
     else {
       const message = errorMessage(result.error, "无法保存任务");
-      if (result.response.status === 409 || result.response.status === 404) onConflict(message);
+      if ([403, 404, 409].includes(result.response.status)) onConflict(message);
       else throw new Error(message);
     }
   }

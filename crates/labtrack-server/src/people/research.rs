@@ -76,13 +76,13 @@ pub(super) async fn list(
                    t.title, jsonb_build_object('taskId', t.id, 'eventKind', e.kind) AS source
             FROM labtrack.task_event e
             JOIN labtrack.task t ON t.id = e.task_id
-            WHERE e.assignee_id = $1 AND ($5 OR t.assignee_id = $6)
+            WHERE e.assignee_id = $1 AND ($5 OR labtrack.task_student_can_read(t.topic_id, t.assignee_id, $6))
             UNION ALL
             SELECT 'task_log', l.id, (l.created_at AT TIME ZONE $4)::date,
                    t.title, jsonb_build_object('taskId', t.id)
             FROM labtrack.task_log l
             JOIN labtrack.task t ON t.id = l.task_id
-            WHERE l.author_id = $1 AND ($5 OR t.assignee_id = $6)
+            WHERE l.author_id = $1 AND ($5 OR labtrack.task_student_can_read(t.topic_id, t.assignee_id, $6))
             UNION ALL
             SELECT 'journal', j.id, j.journal_date, '实验日志', jsonb_build_object('studentId', j.student_id)
             FROM labtrack.journal j
@@ -107,7 +107,7 @@ pub(super) async fn list(
         .bind(to)
         .bind(business_time_zone())
         .bind(task_access.manager)
-        .bind(task_access.person_id)
+        .bind(task_access.student_id)
         .bind(limit + 1)
         .bind(offset)
         .fetch_all(&mut *tx)

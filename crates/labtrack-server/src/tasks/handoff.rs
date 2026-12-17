@@ -81,7 +81,7 @@ async fn submit(
     let (mut tx, principal, access) = principal_in(&app, &headers).await?;
     let mut row = lock_task(&mut tx, id, access).await?;
     principal.own_student()?;
-    if access.person_id != row.assignee_id {
+    if !access.executes(&row) {
         return Err(ApiError::forbidden());
     }
     confirmation::require_adopted(&row)?;
@@ -242,46 +242,69 @@ async fn reassign(
     Body(input): Body<Reassign>,
 ) -> ApiResult<Json<TaskDetail>> {
     let (mut tx, principal, access) = principal_in(&app, &headers).await?;
-    let mut row = lock_task(&mut tx, id, access).await?;
-    principal.advisor_or_admin()?;
+    if !access.manager {
+        read_task(&mut tx, id, access).await?;
+        return Err(ApiError::forbidden());
+    }
+    let mut row = topic::lock_for_scope_change(&mut tx, id, None, access).await?;
     require_unfinished(&row)?;
     check_version(&row, input.version)?;
-    if row.assignee_id == input.assignee_id {
+    reassign_in_tx(&mut tx, &principal, &mut row, input.assignee_id).await?;
+    let detail = detail(&mut tx, row, access).await?;
+    tx.commit().await?;
+    Ok(Json(detail))
+}
+
+pub(super) async fn reassign_in_tx(
+    db: &mut PgConnection,
+    principal: &Principal,
+    row: &mut TaskRow,
+    assignee_id: Uuid,
+) -> ApiResult<()> {
+    if row.assignee_id == assignee_id {
         return Err(ApiError::new(
             StatusCode::UNPROCESSABLE_ENTITY,
             "ASSIGNEE_INELIGIBLE",
             "请选择另一位执行人",
         ));
     }
-    if row.topic_id.is_some() {
-        return Err(ApiError::conflict(
-            "TASK_TOPIC_DETACH_REQUIRED",
-            "请先解除任务的个人课题归属再转派",
-        ));
+    if let Some(topic_id) = row.topic_id {
+        if !crate::topics::members::is_collaborative(db, topic_id).await? {
+            return Err(ApiError::conflict(
+                "TASK_TOPIC_DETACH_REQUIRED",
+                "请先解除任务的个人课题归属再转派",
+            ));
+        }
+        if !crate::topics::members::has_membership(db, topic_id, assignee_id).await? {
+            return Err(ApiError::new(
+                StatusCode::UNPROCESSABLE_ENTITY,
+                "TASK_TOPIC_MEMBER_REQUIRED",
+                "请选择该课题的当前成员",
+            ));
+        }
     }
-    let new_name = require_assignee(&mut tx, input.assignee_id).await?;
+    let new_name = require_assignee(db, assignee_id).await?;
     let previous = PersonRef {
         id: row.assignee_id,
-        name: row.assignee_name,
+        name: std::mem::replace(&mut row.assignee_name, new_name),
     };
-    row.assignee_id = input.assignee_id;
-    row.assignee_name = new_name;
-    save(&mut tx, &mut row).await?;
+    row.assignee_id = assignee_id;
+    save(db, row).await?;
     let closed: Option<Uuid> = sqlx::query_scalar(
         "UPDATE labtrack.task_deadline_request SET outcome='reassigned', closed_at=$2, closed_by=$3
          WHERE task_id=$1 AND outcome='pending' RETURNING id",
     )
-    .bind(id)
+    .bind(row.id)
     .bind(row.updated_at)
-    .bind(access.person_id)
-    .fetch_optional(&mut *tx)
+    .bind(principal.effective.person_id)
+    .fetch_optional(&mut *db)
     .await?;
     let handoff = json!({"reassignment": {"previousAssignee":previous, "newAssignee":{"id":row.assignee_id,"name":row.assignee_name},
         "closedRequestId":closed}});
     record_event_with_target(
-        &mut tx,
-        &principal,
-        &row,
+        db,
+        principal,
+        row,
         EventChange {
             kind: "reassigned",
             before: Some(row.status),
@@ -294,9 +317,7 @@ async fn reassign(
         Some(EventTarget::Handoff(handoff)),
     )
     .await?;
-    let detail = detail(&mut tx, row, access).await?;
-    tx.commit().await?;
-    Ok(Json(detail))
+    Ok(())
 }
 
 pub(crate) async fn deadline_todos(db: &mut PgConnection) -> ApiResult<Vec<Value>> {

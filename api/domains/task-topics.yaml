@@ -7,7 +7,7 @@ topic:
     description: |
       在组导师按有效身份操作。目标须为当前合格执行人已开展的个人课题。topicId 为 null 时解除归属，包括转派离组执行人的任务前的解除操作。
       检查任务版本。相同归属不新增期间、事件或通知。实际变更保留任务状态、日期和材料，按事件发生时间记录归属，已有事件保留原归属。
-      转入协作课题须另行确认历史共享范围，此命令拒绝转入。解除协作归属也须校验原执行人当前的课题权限。
+      目标课题有仍未移出的协作者时，转入须另行确认历史共享范围。解除协作归属也须校验原执行人当前的课题权限。
     parameters:
       - {$ref: '../openapi.yaml#/components/parameters/Origin'}
     requestBody:
@@ -102,7 +102,7 @@ topic:
             schema: {$ref: '../openapi.yaml#/components/schemas/ApiError'}
             examples:
               invalid: {value: {code: INVALID_FIELDS, message: 请核对填写的字段}}
-              topic: {value: {code: TASK_TOPIC_INELIGIBLE, message: 请选择已开展的个人课题}}
+              topic: {value: {code: TASK_TOPIC_INELIGIBLE, message: 请选择已开展的课题}}
               assignee: {value: {code: ASSIGNEE_INELIGIBLE, message: 请选择已开户且账号启用的在组学生}}
 
 schemas:

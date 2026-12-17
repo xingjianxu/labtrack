@@ -109,7 +109,7 @@ tasks:
             schema: {$ref: '../openapi.yaml#/components/schemas/ApiError'}
             examples:
               candidate: {value: {code: ASSIGNEE_INELIGIBLE, message: 请选择已开户且账号启用的在组学生}}
-              topic: {value: {code: TASK_TOPIC_INELIGIBLE, message: 请选择已开展的个人课题}}
+              topic: {value: {code: TASK_TOPIC_INELIGIBLE, message: 请选择已开展的课题}}
               fields: {value: {code: INVALID_FIELDS, message: 请核对填写的字段}}
 task:
   parameters:

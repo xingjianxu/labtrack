@@ -86,6 +86,7 @@ members:
             schema: *error
             examples:
               member: {value: {code: ASSIGNEE_INELIGIBLE, message: 请选择已开户且账号启用的在组学生}}
+              handoffMember: {value: {code: TASK_TOPIC_MEMBER_REQUIRED, message: 请选择该课题的当前成员}}
               fields: {value: {code: INVALID_FIELDS, message: 请核对填写的字段}}
 
 preview:
