@@ -65,6 +65,8 @@ paths:
     $ref: './domains/student-activity.yaml#/activity'
   /api/people/{personId}/research:
     $ref: './domains/research-profile.yaml#/research'
+  /api/people/{personId}/progress:
+    $ref: './domains/report-review.yaml#/personProgress'
   /api/people/{personId}/achievements:
     $ref: './domains/achievements.yaml#/achievements'
   /api/people/{personId}/thesis:
@@ -217,6 +219,14 @@ paths:
     $ref: './domains/weekly-reports.yaml#/submitReport'
   /api/reports/{studentId}/{weekStart}/revisions:
     $ref: './domains/weekly-reports.yaml#/reportRevisions'
+  /api/reports/{studentId}/{weekStart}/read:
+    $ref: './domains/report-review.yaml#/readReport'
+  /api/reports/{studentId}/{weekStart}/feedback:
+    $ref: './domains/report-review.yaml#/reportFeedback'
+  /api/reports/{studentId}/{weekStart}/tasks:
+    $ref: './domains/report-review.yaml#/reportTasks'
+  /api/progress/{id}/corrections:
+    $ref: './domains/report-review.yaml#/progressCorrections'
   /api/weekly-items:
     $ref: './domains/weekly-items.yaml#/weeklyItems'
   /api/weekly-items/{itemId}:
@@ -324,6 +334,14 @@ components:
           schema: {$ref: '#/components/schemas/ApiError'}
           example: {code: STALE_VERSION, message: 记录已更新，请刷新}
   schemas:
+    ReportFeedback:
+      $ref: './domains/report-review.yaml#/schemas/ReportFeedback'
+    ReportFollowUpTask:
+      $ref: './domains/report-review.yaml#/schemas/ReportFollowUpTask'
+    ProgressAttribution:
+      $ref: './domains/report-review.yaml#/schemas/ProgressAttribution'
+    ProgressCorrection:
+      $ref: './domains/report-review.yaml#/schemas/ProgressCorrection'
     PersonId:
       type: string
       format: uuid

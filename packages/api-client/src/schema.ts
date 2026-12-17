@@ -688,6 +688,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/people/{personId}/progress": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                personId: components["schemas"]["PersonId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * 按实际发生周和课题查询学生的有效进展
+         * @description 学生只读本人，在组导师可读学生的有效进展。课题成员身份不授予个人进展读权。
+         *     from 和 to 为可选的北京时间日期。以两端日期所在周作包含式查询；省略一端时该侧不限。
+         *     可按当前有效课题归属筛选。省略 topicId 时返回个人各课题及独立的进展。
+         *     相同进展只返回一次。其 weekStart 按实际发生周，reportWeekStart 指向首次填报周。
+         *     进展按发生周及首次收录时间倒序排列。来源与历史字段按现行权限裁剪。
+         */
+        get: operations["listPersonProgress"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/people/{personId}/achievements": {
         parameters: {
             query?: never;
@@ -2552,6 +2578,8 @@ export interface paths {
          *     草稿中失去来源权限的条目以 unavailable 标记，保留该草稿手填文字。
          *     下周安排关联的任务已暂缓或处置时，也标记 unavailable。周报的待验收和超期依据该周结束前的最后处置状态，当前周截至查看时刻。实际任务事件及材料仍按发生周汇总。
          *     eligibleTopics 仅在本人可编辑的当前版本提供当周可选的进展归属课题。
+         *     已阅时间对应当前访问导师和所查修订。旧周报保留当时的进展归属及有效性，纠正历史可继续查阅。
+         *     当前周报同时显示此前修订的反馈及可访问的后续任务。查阅指定修订时显示截至该修订的留言和后续任务。
          */
         get: operations["getWeeklyReport"];
         /**
@@ -2614,6 +2642,104 @@ export interface paths {
          *     按相同版本和内容重试返回原修订结果。历史周报可通过详情的 version 参数读取。
          */
         post: operations["reviseWeeklyReport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/reports/{studentId}/{weekStart}/read": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                studentId: components["schemas"]["PersonId"];
+                weekStart: components["schemas"]["WeekStart"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 导师标记当前周报版本已阅
+         * @description 仅有效身份为在组导师时可记录。状态按导师和已提交修订分别保存，重复标记同一修订返回首次已阅时间。
+         *     学生提交新修订后，该导师对最新版本的已阅状态为空。旧页面不能标记更新的版本。
+         */
+        post: operations["markWeeklyReportRead"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/reports/{studentId}/{weekStart}/feedback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                studentId: components["schemas"]["PersonId"];
+                weekStart: components["schemas"]["WeekStart"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 导师对已提交周报留言
+         * @description 留言关联导师所见的当前修订，对学生本人和在组导师可见。站内仅向当事学生发送通用通知。
+         *     留言独立于已阅、进展纠正和任务流转。
+         */
+        post: operations["giveWeeklyReportFeedback"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/reports/{studentId}/{weekStart}/tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                studentId: components["schemas"]["PersonId"];
+                weekStart: components["schemas"]["WeekStart"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 导师查阅周报时为该学生交办任务
+         * @description 在当前已提交修订中记录后续任务，与标准任务创建使用相同的资格、课题、审计和通知规则。
+         *     执行人固定为周报学生。任务正文仅使用显式填写的内容。
+         *     周报来源关系只通过有权的周报详情查询，且仅显示当前可访问的任务。
+         */
+        post: operations["createTaskFromWeeklyReport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/progress/{id}/corrections": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 导师纠正具体进展的有效性及课题归属
+         * @description 对当前进展版本写入独立纠正记录，保留学生原文、实际发生周与此前提交的周报快照。
+         *     topicId 需为学生在实际发生周参加且当前仍参加的课题，显式 null 表示独立归属。
+         *     原课题可保持不变。已撤回的条目不可纠正。学生补充或重新引用同一条进展不能覆盖导师决定。
+         *     同事务记录受影响学生、发生周及前后课题的进展变化，并向当事学生发送通用通知。
+         */
+        post: operations["correctWeeklyProgress"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3288,6 +3414,69 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        ReportFeedback: {
+            /** Format: uuid */
+            id: string;
+            version: components["schemas"]["Revision"];
+            body: string;
+            advisorId: components["schemas"]["PersonId"];
+            advisorName: string;
+            /** Format: date-time */
+            createdAt: string;
+        };
+        ReportFollowUpTask: {
+            /** Format: uuid */
+            id: string;
+            title: components["schemas"]["TaskTitle"];
+        };
+        /**
+         * @description 明确区分独立进展、可读课题及已裁剪的归属。仅可读课题提供标识和标题。
+         * @example {
+         *       "kind": "independent"
+         *     }
+         * @example {
+         *       "kind": "topic",
+         *       "id": "49791858-58d3-463e-bcb3-e41ff2895679",
+         *       "title": "仪器校准"
+         *     }
+         * @example {
+         *       "kind": "unavailable"
+         *     }
+         */
+        ProgressAttribution: {
+            /** @constant */
+            kind: "independent";
+        } | {
+            /** @constant */
+            kind: "topic";
+            /** Format: uuid */
+            id: string;
+            title: string;
+        } | {
+            /** @constant */
+            kind: "unavailable";
+        };
+        ProgressCorrection: {
+            /** Format: uuid */
+            id: string;
+            version: components["schemas"]["Revision"];
+            weekStart: components["schemas"]["WeekStart"];
+            reason: string;
+            /** Format: uuid */
+            previousTopicId: string | null;
+            /** Format: uuid */
+            topicId: string | null;
+            previousAttribution: components["schemas"]["ProgressAttribution"];
+            attribution: components["schemas"]["ProgressAttribution"];
+            /** @description 导师决策是否改变归属。归属已裁剪时仍保留此状态。 */
+            attributionChanged: boolean;
+            previousValid: boolean;
+            valid: boolean;
+            advisorId: components["schemas"]["PersonId"];
+            advisorName: string;
+            /** Format: date-time */
+            createdAt: string;
+        };
         /** Format: uuid */
         PersonId: string;
         Revision: number;
@@ -3607,6 +3796,41 @@ export interface components {
         ResearchHistory: {
             entries: (components["schemas"]["ResearchTaskEvent"] | components["schemas"]["ResearchTaskLog"] | components["schemas"]["ResearchJournal"] | components["schemas"]["ResearchPresentation"])[];
             nextOffset: number | null;
+        };
+        /**
+         * Format: date
+         * @description 北京时间自然周的周一，格式 YYYY-MM-DD。不是周一的日期返回 422。
+         */
+        WeekStart: string;
+        WeeklyProgress: {
+            /** Format: uuid */
+            id: string;
+            weekStart: components["schemas"]["WeekStart"];
+            /** @description 首次填报此进展的周报所属周，与实际发生周可以不同。 */
+            reportWeekStart: components["schemas"]["WeekStart"];
+            /** Format: uuid */
+            topicId: string | null;
+            /** @description 当前有效归属或历史修订固定的归属及标题。名称与链接按当前课题权限裁剪。 */
+            attribution: components["schemas"]["ProgressAttribution"];
+            /** Format: uuid */
+            taskId: string | null;
+            conclusion: string;
+            /** Format: uuid */
+            sourceId: string | null;
+            /** @enum {string|null} */
+            sourceKind: "report" | "journal" | "task_event" | "task_log" | null;
+            /** @description 当前有效性。查阅旧修订时保留该次提交时的有效性。 */
+            valid: boolean;
+            /** @description 进展本身的版本。旧周报快照保留当时的版本，纠正历史单独查询。 */
+            version: components["schemas"]["Revision"];
+            /** @description 按版本正序排列并按当前来源权限裁剪的导师纠正历史。 */
+            corrections: components["schemas"]["ProgressCorrection"][];
+            /** @description 导师阅报时可改选的归属课题，按该生在进展实际发生周及当前的参与资格确定。 */
+            correctionTopics: {
+                /** Format: uuid */
+                id: string;
+                title: string;
+            }[];
         };
         AcademicProfilePerson: {
             id: components["schemas"]["PersonId"];
@@ -4377,11 +4601,6 @@ export interface components {
         TaskConfirmation: "pending" | "confirmed" | "declined";
         /** @enum {string} */
         TaskDispositionState: "active" | "paused" | "stopped" | "merged" | "planned";
-        /**
-         * Format: date
-         * @description 北京时间自然周的周一，格式 YYYY-MM-DD。不是周一的日期返回 422。
-         */
-        WeekStart: string;
         TaskDispositionView: {
             state: components["schemas"]["TaskDispositionState"];
             /**
@@ -4906,6 +5125,11 @@ export interface components {
             missing: boolean;
             /** @description 访问者可保存或修订当前周报。查询旧版本时为 false。 */
             canEdit: boolean;
+            /**
+             * Format: date-time
+             * @description 当前导师已阅该修订的时间。待阅、草稿和学生视角为空。
+             */
+            readAt: string | null;
         };
         WeeklyReportList: {
             currentWeek: components["schemas"]["WeekStart"];
@@ -4919,7 +5143,10 @@ export interface components {
             conclusion: string;
             /** Format: uuid */
             topicId?: string;
-            /** Format: uuid */
+            /**
+             * Format: uuid
+             * @description 未指定 sourceId 时，同一份周报内相同任务及结论复用首次填报的进展和归属。
+             */
             taskId?: string;
             /**
              * Format: uuid
@@ -5062,22 +5289,6 @@ export interface components {
             question: string | null;
             state: components["schemas"]["GuidanceState"];
         };
-        WeeklyProgress: {
-            /** Format: uuid */
-            id: string;
-            weekStart: components["schemas"]["WeekStart"];
-            /** Format: uuid */
-            topicId: string | null;
-            /** Format: uuid */
-            taskId: string | null;
-            conclusion: string;
-            /** Format: uuid */
-            sourceId: string | null;
-            /** @enum {string|null} */
-            sourceKind: "report" | "journal" | "task_event" | "task_log" | null;
-            /** @description 当前有效性。引用同一条进展沿用其发生周与有效性。 */
-            valid: boolean;
-        };
         WeeklyReport: {
             studentId: components["schemas"]["PersonId"];
             studentName: string;
@@ -5091,6 +5302,17 @@ export interface components {
             missing: boolean;
             /** @description 访问者可保存或修订当前周报。查询旧版本时为 false。 */
             canEdit: boolean;
+            /**
+             * Format: date-time
+             * @description 当前导师已阅该修订的时间。待阅、草稿和学生视角为空。
+             */
+            readAt: string | null;
+            /** @description 当前在组导师可对最新的已提交修订执行阅报操作。 */
+            canReview: boolean;
+            /** @description 当前导师可在该修订中为该生交办任务。 */
+            canCreateTask: boolean;
+            feedback: components["schemas"]["ReportFeedback"][];
+            followUpTasks: components["schemas"]["ReportFollowUpTask"][];
             summary: string;
             difficulties: string;
             noProgressReason: string;
@@ -5104,6 +5326,12 @@ export interface components {
             progress: components["schemas"]["WeeklyProgress"][];
             /** @description 周报作者在本周参与且当前可访问的课题。引用任务或较早周的依据时使用来源的发生周及归属。 */
             eligibleTopics: {
+                /** Format: uuid */
+                id: string;
+                title: string;
+            }[];
+            /** @description 当前可从周报交办时，列出该生当前负责或参与且已开展的课题。关联课题的任务对其当前成员可读。 */
+            taskTopics: {
                 /** Format: uuid */
                 id: string;
                 title: string;
@@ -8183,6 +8411,73 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    listPersonProgress: {
+        parameters: {
+            query?: {
+                from?: string;
+                to?: string;
+                topicId?: string;
+            };
+            header?: never;
+            path: {
+                personId: components["schemas"]["PersonId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 匹配的有效进展数组。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example [
+                     *       {
+                     *         "id": "41eb08ee-e6f7-4adc-b164-a3bce6961285",
+                     *         "weekStart": "2026-12-14",
+                     *         "reportWeekStart": "2026-12-21",
+                     *         "topicId": "49791858-58d3-463e-bcb3-e41ff2895679",
+                     *         "attribution": {
+                     *           "kind": "topic",
+                     *           "id": "49791858-58d3-463e-bcb3-e41ff2895679",
+                     *           "title": "仪器校准"
+                     *         },
+                     *         "taskId": null,
+                     *         "conclusion": "校准偏移导致重复实验误差。",
+                     *         "sourceId": "2955f039-2f90-48d4-906e-fa19802244ba",
+                     *         "sourceKind": "journal",
+                     *         "valid": true,
+                     *         "version": 1,
+                     *         "corrections": [],
+                     *         "correctionTopics": []
+                     *       }
+                     *     ]
+                     */
+                    "application/json": components["schemas"]["WeeklyProgress"][];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description 当前有效身份无权执行该操作。 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "FORBIDDEN",
+                     *       "message": "无权执行此操作"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: components["responses"]["NotFound"];
             422: components["responses"]["InvalidFields"];
         };
     };
@@ -13187,7 +13482,8 @@ export interface operations {
                      *           "state": "draft",
                      *           "required": true,
                      *           "missing": true,
-                     *           "canEdit": true
+                     *           "canEdit": true,
+                     *           "readAt": null
                      *         }
                      *       ]
                      *     }
@@ -13231,6 +13527,12 @@ export interface operations {
                      *       "required": true,
                      *       "missing": false,
                      *       "canEdit": true,
+                     *       "readAt": null,
+                     *       "canReview": false,
+                     *       "canCreateTask": false,
+                     *       "taskTopics": [],
+                     *       "feedback": [],
+                     *       "followUpTasks": [],
                      *       "summary": "已复现第二组实验。",
                      *       "difficulties": "仪器背景噪声较高。",
                      *       "noProgressReason": "",
@@ -13329,6 +13631,12 @@ export interface operations {
                      *       "required": true,
                      *       "missing": false,
                      *       "canEdit": true,
+                     *       "readAt": null,
+                     *       "canReview": false,
+                     *       "canCreateTask": false,
+                     *       "taskTopics": [],
+                     *       "feedback": [],
+                     *       "followUpTasks": [],
                      *       "summary": "已复现第二组实验。",
                      *       "difficulties": "仪器背景噪声较高。",
                      *       "noProgressReason": "",
@@ -13417,6 +13725,12 @@ export interface operations {
                      *       "required": true,
                      *       "missing": false,
                      *       "canEdit": true,
+                     *       "readAt": null,
+                     *       "canReview": false,
+                     *       "canCreateTask": false,
+                     *       "taskTopics": [],
+                     *       "feedback": [],
+                     *       "followUpTasks": [],
                      *       "summary": "已复现第二组实验。",
                      *       "difficulties": "仪器背景噪声较高。",
                      *       "noProgressReason": "",
@@ -13438,12 +13752,19 @@ export interface operations {
                      *         {
                      *           "id": "41eb08ee-e6f7-4adc-b164-a3bce6961285",
                      *           "weekStart": "2026-12-21",
+                     *           "reportWeekStart": "2026-12-21",
                      *           "topicId": null,
+                     *           "attribution": {
+                     *             "kind": "independent"
+                     *           },
                      *           "taskId": null,
                      *           "conclusion": "校准偏移导致重复实验误差。",
                      *           "sourceId": "2955f039-2f90-48d4-906e-fa19802244ba",
                      *           "sourceKind": "journal",
-                     *           "valid": true
+                     *           "valid": true,
+                     *           "version": 1,
+                     *           "corrections": [],
+                     *           "correctionTopics": []
                      *         }
                      *       ],
                      *       "eligibleTopics": [],
@@ -13511,6 +13832,12 @@ export interface operations {
                      *       "required": true,
                      *       "missing": false,
                      *       "canEdit": true,
+                     *       "readAt": null,
+                     *       "canReview": false,
+                     *       "canCreateTask": false,
+                     *       "taskTopics": [],
+                     *       "feedback": [],
+                     *       "followUpTasks": [],
                      *       "summary": "已复现第二组实验，并复核了校准记录。",
                      *       "difficulties": "仪器背景噪声较高。",
                      *       "noProgressReason": "",
@@ -13532,12 +13859,19 @@ export interface operations {
                      *         {
                      *           "id": "41eb08ee-e6f7-4adc-b164-a3bce6961285",
                      *           "weekStart": "2026-12-21",
+                     *           "reportWeekStart": "2026-12-21",
                      *           "topicId": null,
+                     *           "attribution": {
+                     *             "kind": "independent"
+                     *           },
                      *           "taskId": null,
                      *           "conclusion": "校准偏移导致重复实验误差。",
                      *           "sourceId": "2955f039-2f90-48d4-906e-fa19802244ba",
                      *           "sourceKind": "journal",
-                     *           "valid": true
+                     *           "valid": true,
+                     *           "version": 1,
+                     *           "corrections": [],
+                     *           "correctionTopics": []
                      *         }
                      *       ],
                      *       "eligibleTopics": [],
@@ -13563,6 +13897,425 @@ export interface operations {
             404: components["responses"]["NotFound"];
             409: components["responses"]["ReportConflict"];
             422: components["responses"]["InvalidFields"];
+        };
+    };
+    markWeeklyReportRead: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path: {
+                studentId: components["schemas"]["PersonId"];
+                weekStart: components["schemas"]["WeekStart"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "version": 3
+                 *     }
+                 */
+                "application/json": {
+                    version: components["schemas"]["Revision"];
+                };
+            };
+        };
+        responses: {
+            /** @description 当前导师对本次周报修订的已阅记录。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "version": 3,
+                     *       "readAt": "2026-12-23T03:20:00Z"
+                     *     }
+                     */
+                    "application/json": {
+                        version: components["schemas"]["Revision"];
+                        /** Format: date-time */
+                        readAt: string;
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description 当前有效身份无权执行该操作。 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "FORBIDDEN",
+                     *       "message": "无权执行此操作"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["ReportConflict"];
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    giveWeeklyReportFeedback: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path: {
+                studentId: components["schemas"]["PersonId"];
+                weekStart: components["schemas"]["WeekStart"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "version": 3,
+                 *       "body": "请在下次汇报前核对校准参数。"
+                 *     }
+                 */
+                "application/json": {
+                    version: components["schemas"]["Revision"];
+                    body: string;
+                };
+            };
+        };
+        responses: {
+            /** @description 已保存的私密留言。 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "id": "743c3f37-241c-47eb-964a-245e18cee9aa",
+                     *       "version": 3,
+                     *       "body": "请在下次汇报前核对校准参数。",
+                     *       "advisorId": "50156132-2448-428a-962d-ef74fad5b809",
+                     *       "advisorName": "周敏",
+                     *       "createdAt": "2026-12-23T03:25:00Z"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ReportFeedback"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description 当前有效身份无权执行该操作。 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "FORBIDDEN",
+                     *       "message": "无权执行此操作"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["ReportConflict"];
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    createTaskFromWeeklyReport: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path: {
+                studentId: components["schemas"]["PersonId"];
+                weekStart: components["schemas"]["WeekStart"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "version": 3,
+                 *       "title": "复核校准参数"
+                 *     }
+                 */
+                "application/json": {
+                    version: components["schemas"]["Revision"];
+                    title: components["schemas"]["TaskTitle"];
+                    /** @default  */
+                    description?: string;
+                    /** @default  */
+                    expectedOutcome?: string;
+                    /** @default medium */
+                    priority?: components["schemas"]["TaskPriority"];
+                    dueDate?: components["schemas"]["TaskDueDate"];
+                    topicId?: components["schemas"]["TaskTopicId"];
+                };
+            };
+        };
+        responses: {
+            /** @description 按标准 TaskDetail 返回任务和首条事件。周报来源关系在周报详情可见。 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "task": {
+                     *         "id": "532b7e93-af36-48f3-b0be-397b2dbd514b",
+                     *         "title": "复核校准参数",
+                     *         "description": "",
+                     *         "expectedOutcome": "",
+                     *         "priority": "medium",
+                     *         "dueDate": null,
+                     *         "originalDueDate": null,
+                     *         "status": "not_started",
+                     *         "confirmation": "confirmed",
+                     *         "disposition": {
+                     *           "state": "active"
+                     *         },
+                     *         "topicId": null,
+                     *         "completedAt": null,
+                     *         "dueToday": false,
+                     *         "overdue": false,
+                     *         "createdBy": {
+                     *           "id": "50156132-2448-428a-962d-ef74fad5b809",
+                     *           "name": "周敏"
+                     *         },
+                     *         "assignee": {
+                     *           "id": "7e20680e-e8f4-4a08-a3ba-f3c4d318f721",
+                     *           "name": "林宁"
+                     *         },
+                     *         "updatedAt": "2026-12-23T03:30:00Z",
+                     *         "version": 1,
+                     *         "permissions": {
+                     *           "edit": true,
+                     *           "editDueDate": true,
+                     *           "editTopic": true,
+                     *           "confirm": false,
+                     *           "confirmAndAccept": false,
+                     *           "transitions": [
+                     *             "in_progress",
+                     *             "pending_review",
+                     *             "returned",
+                     *             "completed"
+                     *           ],
+                     *           "dispositionActions": [
+                     *             "pause",
+                     *             "stop",
+                     *             "merge",
+                     *             "to_plan"
+                     *           ]
+                     *         }
+                     *       },
+                     *       "timeline": [
+                     *         {
+                     *           "id": "a645f68f-3bb3-42d4-8026-60f34c252484",
+                     *           "kind": "created",
+                     *           "actor": {
+                     *             "id": "50156132-2448-428a-962d-ef74fad5b809",
+                     *             "name": "周敏"
+                     *           },
+                     *           "assignee": {
+                     *             "id": "7e20680e-e8f4-4a08-a3ba-f3c4d318f721",
+                     *             "name": "林宁"
+                     *           },
+                     *           "occurredAt": "2026-12-23T03:30:00Z",
+                     *           "beforeStatus": null,
+                     *           "afterStatus": "not_started",
+                     *           "changedFields": [],
+                     *           "note": null,
+                     *           "topicId": null
+                     *         }
+                     *       ],
+                     *       "submissions": [],
+                     *       "topicPeriods": [],
+                     *       "mergeSources": []
+                     *     }
+                     */
+                    "application/json": components["schemas"]["TaskDetail"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description 当前有效身份无权执行该操作。 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "FORBIDDEN",
+                     *       "message": "无权执行此操作"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["ReportConflict"];
+            /** @description 字段或课题无效，或周报学生目前不能接受任务。整笔操作保持原状。 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    correctWeeklyProgress: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path: {
+                id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "version": 1,
+                 *       "reason": "这项结果已在上月记录。",
+                 *       "valid": false,
+                 *       "topicId": null
+                 *     }
+                 */
+                "application/json": {
+                    version: components["schemas"]["Revision"];
+                    reason: string;
+                    valid: boolean;
+                    /** Format: uuid */
+                    topicId: string | null;
+                };
+            };
+        };
+        responses: {
+            /** @description 纠正后的当前进展状态，包含完整纠正历史。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "id": "41eb08ee-e6f7-4adc-b164-a3bce6961285",
+                     *       "weekStart": "2026-12-14",
+                     *       "reportWeekStart": "2026-12-21",
+                     *       "topicId": null,
+                     *       "attribution": {
+                     *         "kind": "independent"
+                     *       },
+                     *       "taskId": null,
+                     *       "conclusion": "校准偏移导致重复实验误差。",
+                     *       "sourceId": "2955f039-2f90-48d4-906e-fa19802244ba",
+                     *       "sourceKind": "journal",
+                     *       "valid": false,
+                     *       "version": 2,
+                     *       "corrections": [
+                     *         {
+                     *           "id": "76ed4cd4-ddee-4af9-b090-438ea3003065",
+                     *           "version": 2,
+                     *           "weekStart": "2026-12-14",
+                     *           "reason": "这项结果已在上月记录。",
+                     *           "previousTopicId": "49791858-58d3-463e-bcb3-e41ff2895679",
+                     *           "topicId": null,
+                     *           "previousAttribution": {
+                     *             "kind": "topic",
+                     *             "id": "49791858-58d3-463e-bcb3-e41ff2895679",
+                     *             "title": "仪器校准"
+                     *           },
+                     *           "attribution": {
+                     *             "kind": "independent"
+                     *           },
+                     *           "attributionChanged": true,
+                     *           "previousValid": true,
+                     *           "valid": false,
+                     *           "advisorId": "50156132-2448-428a-962d-ef74fad5b809",
+                     *           "advisorName": "周敏",
+                     *           "createdAt": "2026-12-23T03:25:00Z"
+                     *         }
+                     *       ],
+                     *       "correctionTopics": [
+                     *         {
+                     *           "id": "49791858-58d3-463e-bcb3-e41ff2895679",
+                     *           "title": "仪器校准"
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["WeeklyProgress"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description 当前有效身份无权执行该操作。 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "FORBIDDEN",
+                     *       "message": "无权执行此操作"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: components["responses"]["NotFound"];
+            /** @description 该进展的版本已变更，或条目已被学生撤回。 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description 理由或归属无效。周报、进展、纠正历史与通知保持原状。 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
         };
     };
     listWeeklyItems: {

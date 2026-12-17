@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use chrono::{DateTime, Days, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
@@ -272,7 +272,7 @@ pub(super) async fn load(
 
 pub(super) struct Visible {
     tasks: BTreeSet<Uuid>,
-    topics: BTreeSet<Uuid>,
+    topics: BTreeMap<Uuid, String>,
     logs: BTreeSet<LogVersion>,
 }
 
@@ -309,9 +309,12 @@ impl Visible {
         .await?
         .into_iter()
         .collect();
-        let topics = sqlx::query_scalar(
-            "SELECT id FROM labtrack.research_topic WHERE id = ANY($1)
-             AND ($2 OR labtrack.topic_has_member(id, $3))",
+        let topics = sqlx::query_as(
+            "SELECT t.id, COALESCE(th.current_title, t.title) AS title
+             FROM labtrack.research_topic t
+             LEFT JOIN labtrack.research_topic_main m ON m.topic_id = t.id AND m.ended_at IS NULL
+             LEFT JOIN labtrack.thesis_record th ON th.student_id = m.student_id
+             WHERE t.id = ANY($1) AND ($2 OR labtrack.topic_has_member(t.id, $3))",
         )
         .bind(topics.iter().copied().collect::<Vec<_>>())
         .bind(advisor)
@@ -344,7 +347,10 @@ impl Visible {
         self.tasks.contains(&id)
     }
     pub(super) fn topic(&self, id: Uuid) -> bool {
-        self.topics.contains(&id)
+        self.topics.contains_key(&id)
+    }
+    pub(super) fn topic_title(&self, id: Uuid) -> Option<&str> {
+        self.topics.get(&id).map(String::as_str)
     }
     pub(super) fn log(&self, version: LogVersion) -> bool {
         self.logs.contains(&version)
