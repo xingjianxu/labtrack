@@ -48,7 +48,7 @@ const columns: DataTableColumn<StudentRow>[] = [
           <Tag>{statusLabels[nextTask.status]}</Tag>
         </div>
       </div>
-    ) : <Text muted>暂无未结任务</Text>,
+    ) : <Text muted>暂无需推进的任务</Text>,
   },
   {
     key: "lastJournal",
@@ -118,7 +118,13 @@ function StudentDetails({ row }: { row: StudentRow }) {
               <Text strong>未结任务</Text>
               <TaskItems tasks={data.tasks} />
             </section>
-          ) : <Text muted>暂无未结任务</Text>}
+          ) : <Text muted>暂无需推进的任务</Text>}
+          {data.pausedDeadlineChanges && (
+            <section className="lt-stack lt-stack--sm" aria-label="暂缓任务的待审改期">
+              <Text strong>暂缓任务的待审改期</Text>
+              <TaskItems tasks={data.pausedDeadlineChanges} showStatus={false} />
+            </section>
+          )}
           {data.completedDeadlineChanges.length > 0 && (
             <section className="lt-stack lt-stack--sm" aria-label="已结任务的待审改期">
               <Text strong>已结任务的待审改期</Text>

@@ -185,7 +185,7 @@ export function TaskDetailPage({ taskId }: { taskId: string }) {
         {task && <TaskConfirmation task={task}
           onSaved={() => { refresh(); toast.success({ title: "任务确认已处理" }); }}
           onConflict={(message) => { refresh(); toast.error({ title: message }); }} />}
-        {task && <TaskDisposition key={task.id} task={task} onSaved={refresh} />}
+        {task && <TaskDisposition key={task.id} task={task} onChanged={refresh} />}
         {manager && task && task.permissions.transitions.length > 0 && (
           <Button tone="accent" variant="solid" onClick={() => setDialog({ kind: "status" })}>更改状态</Button>
         )}

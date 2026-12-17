@@ -894,6 +894,7 @@ export interface paths {
          * 查看一名在读学生的未结任务及最近记录来源
          * @description 仅在组导师可按有效身份访问。任务按截止日升序排列，无截止日排在末尾，同日按任务 ID 排列。
          *     已完成或不采纳的任务仍有待审改期时，也计入改期事项，详情在 completedDeadlineChanges 提供其任务来源。
+         *     暂缓的未结任务仍有待审改期时，详情在 pausedDeadlineChanges 提供其来源。计入改期事项，暂缓期间暂停验收和超期提醒。
          *     来源提供现有日志和汇报的定位信息，源页面与接口继续鉴权。
          */
         get: operations["getResearchBoardStudent"];
@@ -2153,6 +2154,7 @@ export interface paths {
          * @description 仅在组导师可办理。以任务 version 校验并发修改，保留正式执行状态、截止日和历次提交。
          *     活跃的未结任务可暂缓、终止、合并或转周计划。暂缓须填写复查日，可在保留待审改期的情况下恢复或进行其他处置。终止、合并和转周计划之前须先裁决源任务的待审改期。
          *     合并仅可选择同一课题的另一项活跃未结任务，或同一执行学生的另一项活跃未结独立任务。合并不复制材料和讨论，也不改变任何任务的归属或读权。目标任务存在待审改期时须先裁决。
+         *     合并可提交查看时的目标版本 targetVersion。服务端在同一事务核对源与目标的版本、范围及待审改期。
          *     转周计划在执行学生的个人计划中建立或复用指定周内唯一的开放关联事项。新建时以任务名称为目标，材料和原任务截止日不会写入计划。用同一版本和参数重试成功的转入时返回原事项。
          */
         post: operations["disposeTask"];
@@ -3715,7 +3717,7 @@ export interface components {
             enrollmentYear: number | null;
             /** @description 已生效题目。 */
             thesisTitle: string | null;
-            /** @description 按截止日升序的第一项未结任务，无截止日排在末尾。同日及均无截止日时取任务 ID 最小的一项。 */
+            /** @description 按截止日升序的第一项仍需推进的任务，无截止日排在末尾。同日及均无截止日时取任务 ID 最小的一项。 */
             nextTask: components["schemas"]["BoardTask"] | null;
             /**
              * Format: date
@@ -3754,9 +3756,12 @@ export interface components {
         };
         BoardStudent: {
             studentId: components["schemas"]["PersonId"];
+            /** @description 仍需推进的任务。 */
             tasks: components["schemas"]["BoardTask"][];
             /** @description 仍有待审改期的已完成或不采纳任务。 */
             completedDeadlineChanges: components["schemas"]["BoardTask"][];
+            /** @description 暂缓后仍有待审改期的未结任务。无此类事项时省略。 */
+            pausedDeadlineChanges?: components["schemas"]["BoardTask"][];
             sources: {
                 journal: components["schemas"]["BoardJournalSource"] | null;
                 workPresentation: components["schemas"]["BoardPresentationSource"] | null;
@@ -4554,6 +4559,8 @@ export interface components {
              * @description 合并时必填，其他动作省略。
              */
             targetTaskId?: string;
+            /** @description 合并时可提交已查看的目标任务版本，其他动作省略。 */
+            targetVersion?: components["schemas"]["Revision"];
             /** @description 转入周计划时必填，其他动作省略。 */
             weekStart?: components["schemas"]["WeekStart"];
             /**
@@ -4738,7 +4745,7 @@ export interface components {
             reviewOn: string | null;
             decision: string | null;
             result: string | null;
-            /** @description 当前身份为这条指导提问的学生作者且仍有当前关联任务的执行权限。 */
+            /** @description 当前身份为这条指导提问的学生作者，有关联任务的执行权限，且任务处于活跃处置状态。 */
             canShareExcerpt: boolean;
             version: components["schemas"]["Revision"];
             /** Format: date-time */
@@ -8233,32 +8240,6 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    /**
-                     * @example {
-                     *       "studentId": "7e20680e-e8f4-4a08-a3ba-f3c4d318f721",
-                     *       "tasks": [
-                     *         {
-                     *           "taskId": "80ec9581-1670-49c7-abd7-d01072f4ff9a",
-                     *           "title": "测试语料检索",
-                     *           "dueDate": "2026-12-15",
-                     *           "status": "pending_review",
-                     *           "overdue": true,
-                     *           "deadlineChangePending": false
-                     *         }
-                     *       ],
-                     *       "completedDeadlineChanges": [],
-                     *       "sources": {
-                     *         "journal": {
-                     *           "date": "2026-12-16"
-                     *         },
-                     *         "workPresentation": {
-                     *           "presentationId": "24732349-065b-4bb6-b5fe-3bc9c6e6415d",
-                     *           "meetingId": "11036c6c-0c92-4a7e-837a-d2713e88e671",
-                     *           "date": "2026-12-07"
-                     *         }
-                     *       }
-                     *     }
-                     */
                     "application/json": components["schemas"]["BoardStudent"];
                 };
             };
@@ -12542,18 +12523,12 @@ export interface operations {
                 };
             };
             404: components["responses"]["NotFound"];
-            /** @description 摘录预览已失效，需要重新预览。 */
+            /** @description 摘录预览已失效，或任务处置状态已经锁定发言。 */
             409: {
                 headers: {
                     [name: string]: unknown;
                 };
                 content: {
-                    /**
-                     * @example {
-                     *       "code": "DISCUSSION_PREVIEW_STALE",
-                     *       "message": "摘录预览已失效，请重新预览"
-                     *     }
-                     */
                     "application/json": components["schemas"]["ApiError"];
                 };
             };

@@ -306,11 +306,13 @@ taskDiscussion:
             example: {code: FORBIDDEN, message: 无权执行此操作}
       '404': *missing
       '409':
-        description: 摘录预览已失效，需要重新预览。
+        description: 摘录预览已失效，或任务处置状态已经锁定发言。
         content:
           application/json:
             schema: *error
-            example: {code: DISCUSSION_PREVIEW_STALE, message: 摘录预览已失效，请重新预览}
+            examples:
+              stale: {value: {code: DISCUSSION_PREVIEW_STALE, message: 摘录预览已失效，请重新预览}}
+              locked: {value: {code: TASK_MATERIALS_LOCKED, message: 当前任务处置状态不允许修改材料}}
       '422':
         description: 包含无效字段，或请求预览的内容不在所选来源的可分享正文中。
         content:
@@ -371,7 +373,7 @@ schemas:
       result: *nullableText
       canShareExcerpt:
         type: boolean
-        description: 当前身份为这条指导提问的学生作者且仍有当前关联任务的执行权限。
+        description: 当前身份为这条指导提问的学生作者，有关联任务的执行权限，且任务处于活跃处置状态。
       version: *version
       createdAt: &timestamp {type: string, format: date-time}
       updatedAt: *timestamp

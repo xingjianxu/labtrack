@@ -304,7 +304,7 @@ export function TasksPage() {
             trailing={
               <div className="lt-row">
                 <TaskState task={task} />
-                <TaskDisposition task={task} onSaved={refresh} />
+                <TaskDisposition task={task} onChanged={refresh} />
                 {canTransferTask(task) && (advisor || session?.effective.kind === "student" && task.assignee.id === personId) && <Checkbox aria-label={`选择${task.title}`}
                   checked={selectedIds.includes(task.id)} onCheckedChange={(checked) => {
                     setSelectedIds((ids) => checked ? [...ids, task.id] : ids.filter((id) => id !== task.id));

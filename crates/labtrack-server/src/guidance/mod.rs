@@ -194,17 +194,17 @@ async fn read_guidance(
     task_ids.dedup();
     let mut readable = Vec::with_capacity(task_ids.len());
     let mut shareable = Vec::new();
+    let access = Access::for_principal(principal)?;
     let person_id = principal.effective.person_id;
     for task_id in task_ids {
-        if filters.task_id == Some(task_id)
-            || tasks::can_access_task(db, principal, task_id).await?
-        {
-            readable.push(task_id);
-            if principal.own_student().is_ok()
-                && tasks::can_execute_task(db, person_id, task_id).await?
-            {
-                shareable.push(task_id);
-            }
+        let task = match tasks::read_task(db, task_id, access).await {
+            Ok(task) => task,
+            Err(error) if error.status == StatusCode::NOT_FOUND => continue,
+            Err(error) => return Err(error),
+        };
+        readable.push(task_id);
+        if task.is_active() && access.executes(&task) {
+            shareable.push(task_id);
         }
     }
     for item in &mut threads {

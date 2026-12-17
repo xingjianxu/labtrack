@@ -252,7 +252,8 @@ function EligibleTaskSelect({ studentId, taskId, onChange, disabled }: {
     const { signal } = controller;
     void api.GET("/api/tasks", { signal }).then(({ data, error }) => {
       if (signal.aborted) return;
-      if (data) setTasks(data.filter((task) => task.assignee.id === studentId && task.status !== "completed" && task.confirmation !== "declined"));
+      if (data) setTasks(data.filter((task) => task.assignee.id === studentId && task.disposition.state === "active"
+        && task.status !== "completed" && task.confirmation !== "declined"));
       else setError(errorMessage(error, "无法读取关联任务"));
     }).catch(() => { if (!signal.aborted) setError("无法读取关联任务"); });
     return () => controller.abort();

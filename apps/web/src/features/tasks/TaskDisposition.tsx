@@ -5,9 +5,11 @@ import {
 } from "@bixlab/mtone";
 import type { components } from "@labtrack/api-client";
 import { api, errorMessage, originHeader } from "../../lib/api";
+import { useSession } from "../auth/session";
+import { StudentProfileCard } from "../people/StudentDirectory";
 import { planWeek } from "../planning/queries";
 import { TaskDialog } from "./TaskDialog";
-import type { Task, TaskDetail } from "./TaskFields";
+import { TaskState, type Task, type TaskDetail } from "./TaskFields";
 
 type Action = components["schemas"]["TaskDispositionAction"];
 type Materials = components["schemas"]["TaskMaterials"];
@@ -28,16 +30,50 @@ const impact: Record<Action, string> = {
   to_plan: "从当前任务安排中移除，转入执行人的个人周计划。原材料仍在任务详情中。",
 };
 
-export function TaskDisposition({ task, onSaved }: { task: Task; onSaved: () => void }) {
-  const [open, setOpen] = useState(false);
-  if (!task.permissions.dispositionActions.length) return null;
+export function TaskDisposition({ task, onChanged }: { task: Task; onChanged: () => void }) {
+  const { session } = useSession();
+  const actor = session?.effective;
+  const [openedBy, setOpenedBy] = useState<string>();
+  if (actor?.kind !== "advisor" || !task.permissions.dispositionActions.length) return null;
   return <>
-    <Button variant="outline" onClick={() => setOpen(true)}>处置任务</Button>
-    {open && <DispositionDialog taskId={task.id} close={() => setOpen(false)} onSaved={onSaved} />}
+    <Button variant="outline" onClick={() => setOpenedBy(actor.accountId)}>处置任务</Button>
+    {openedBy === actor.accountId && <DispositionDialog taskId={task.id}
+      close={() => setOpenedBy(undefined)} onChanged={onChanged} />}
   </>;
 }
 
-function DispositionDialog({ taskId, close, onSaved }: { taskId: string; close: () => void; onSaved: () => void }) {
+function eligibleTarget(source: Task, target: Task) {
+  return target.id !== source.id && target.status !== "completed" && target.confirmation !== "declined"
+    && target.disposition.state === "active" && target.topicId === source.topicId
+    && (source.topicId !== null || target.assignee.id === source.assignee.id);
+}
+
+function deadlineLabel(task: Task) {
+  return task.dueDate ? `截止 ${task.dueDate}` : "未设截止日";
+}
+
+function targetOption(task: Task, candidates: Task[]) {
+  const duplicates = candidates.filter((other) => other.id !== task.id && other.title === task.title);
+  if (!duplicates.length) return { value: task.id, label: task.title };
+  const sameDetails = duplicates.some((other) => other.assignee.name === task.assignee.name && other.dueDate === task.dueDate);
+  return { value: task.id, label: `${task.title} · ${task.assignee.name} · ${deadlineLabel(task)}${sameDetails ? ` · ${task.id.slice(0, 8)}` : ""}` };
+}
+
+function TaskIdentity({ detail, link }: { detail: TaskDetail; link?: boolean }) {
+  const { task, topicPeriods } = detail;
+  const topic = topicPeriods.find(({ endedAt, topicId }) => endedAt === null && topicId === task.topicId);
+  return <>
+    <PropertyItem label={link ? "目标任务" : "任务"}>
+      {link ? <Link href={`/tasks/${task.id}`} target="_blank" rel="noreferrer">{task.title}</Link> : task.title}
+    </PropertyItem>
+    <PropertyItem label="执行人"><StudentProfileCard personId={task.assignee.id} name={task.assignee.name} /></PropertyItem>
+    <PropertyItem label="当前状态"><TaskState task={task} showConfirmation={false} /></PropertyItem>
+    <PropertyItem label="课题">{topic?.topicTitle ?? "独立任务"}</PropertyItem>
+    <PropertyItem label="截止日期">{task.dueDate ?? "未设置"}</PropertyItem>
+  </>;
+}
+
+function DispositionDialog({ taskId, close, onChanged }: { taskId: string; close: () => void; onChanged: () => void }) {
   const toast = useToast();
   const [snapshot, setSnapshot] = useState<{ detail: TaskDetail; materials: Materials }>();
   const [loadError, setLoadError] = useState("");
@@ -48,12 +84,17 @@ function DispositionDialog({ taskId, close, onSaved }: { taskId: string; close: 
   const [weekStart, setWeekStart] = useState<string>();
   const [note, setNote] = useState("");
   const [candidates, setCandidates] = useState<Task[]>();
-  const [targetError, setTargetError] = useState("");
+  const [candidateError, setCandidateError] = useState("");
+  const [targetCheck, setTargetCheck] = useState<{ id: string; detail?: TaskDetail; error?: string }>();
   const task = snapshot?.detail.task;
   const actions = task?.permissions.dispositionActions ?? [];
-  const action = selection && actions.includes(selection) ? selection : actions[0];
+  const action = selection && actions.includes(selection) ? selection : undefined;
   const pending = snapshot?.detail.pendingDeadlineRequest;
   const requiresDeadlineDecision = pending && action && action !== "pause" && action !== "resume";
+  const checkedTarget = targetCheck?.id === targetTaskId ? targetCheck : undefined;
+  const target = checkedTarget?.detail;
+  const targetUsable = task && target && eligibleTarget(task, target.task);
+  const targetPending = target?.pendingDeadlineRequest;
 
   useEffect(() => {
     const controller = new AbortController();
@@ -82,22 +123,33 @@ function DispositionDialog({ taskId, close, onSaved }: { taskId: string; close: 
     const controller = new AbortController();
     const { signal } = controller;
     setCandidates(undefined);
-    setTargetError("");
+    setCandidateError("");
     void api.GET("/api/tasks", { signal }).then(({ data, error }) => {
       if (signal.aborted) return;
       if (data) setCandidates(data);
-      else setTargetError(errorMessage(error, "无法读取合并目标"));
-    }).catch(() => { if (!signal.aborted) setTargetError("无法读取合并目标"); });
+      else setCandidateError(errorMessage(error, "无法读取合并目标"));
+    }).catch(() => { if (!signal.aborted) setCandidateError("无法读取合并目标"); });
     return () => controller.abort();
   }, [action, taskId, reload]);
 
-  const mergeTargets = (candidates ?? []).filter((target) => task
-    && target.id !== task.id && target.status !== "completed" && target.confirmation !== "declined"
-    && target.disposition.state === "active" && target.topicId === task.topicId
-    && (task.topicId !== null || target.assignee.id === task.assignee.id));
+  useEffect(() => {
+    if (action !== "merge" || !targetTaskId) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    void api.GET("/api/tasks/{taskId}", { params: { path: { taskId: targetTaskId } }, signal })
+      .then(({ data, error }) => {
+        if (signal.aborted) return;
+        if (data) setTargetCheck({ id: targetTaskId, detail: data });
+        else setTargetCheck({ id: targetTaskId, error: errorMessage(error, "无法读取合并目标") });
+      }).catch(() => { if (!signal.aborted) setTargetCheck({ id: targetTaskId, error: "无法读取合并目标" }); });
+    return () => controller.abort();
+  }, [action, targetTaskId]);
+
+  const mergeTargets = task ? (candidates ?? []).filter((target) => eligibleTarget(task, target)) : [];
 
   async function save() {
     if (!task || !action) throw new Error("当前任务无法处置");
+    if (requiresDeadlineDecision) throw new Error("请先处理来源任务的待审改期");
     const body: components["schemas"]["TaskDispositionRequest"] = { version: task.version, action, note };
     if (action === "stop" && !note.trim()) throw new Error("请填写终止原因");
     if (action === "pause") {
@@ -105,8 +157,10 @@ function DispositionDialog({ taskId, close, onSaved }: { taskId: string; close: 
       body.reviewOn = reviewOn;
     }
     if (action === "merge") {
-      if (!targetTaskId || !mergeTargets.some((target) => target.id === targetTaskId)) throw new Error("请选择合并目标");
-      body.targetTaskId = targetTaskId;
+      if (!target || !targetUsable) throw new Error("请查看仍需推进的合并目标");
+      if (targetPending) throw new Error("请先处理目标任务的待审改期");
+      body.targetTaskId = target.task.id;
+      body.targetVersion = target.task.version;
     }
     if (action === "to_plan") {
       if (!weekStart) throw new Error("请选择计划周");
@@ -116,22 +170,27 @@ function DispositionDialog({ taskId, close, onSaved }: { taskId: string; close: 
       params: { path: { taskId }, header: originHeader() }, body,
     });
     if (!response.data) {
-      if (response.error?.code === "STALE_VERSION") setReload((value) => value + 1);
+      const stale = response.error?.code === "STALE_VERSION";
+      if (stale || [401, 403, 404].includes(response.response.status)) {
+        toast.error({ title: stale ? "任务已更新，请重新查看并选择处置" : errorMessage(response.error, "无法处置任务") });
+        onChanged();
+        return;
+      }
       throw new Error(errorMessage(response.error, "无法处置任务"));
     }
     toast.success({ title: `已${dispositionActionLabels[action]}` });
-    onSaved();
+    onChanged();
   }
 
   return <TaskDialog title="处置任务" submitLabel={action ? `确认${dispositionActionLabels[action]}` : "确认"}
-    submitDisabled={!action} close={close} save={save}>
+    submitDisabled={!action || !!requiresDeadlineDecision || (action === "merge" && (!targetUsable || !!targetPending))}
+    close={close} save={save}>
     {(saving) => loadError ? <>
       <Alert tone="error" title={loadError} />
       <Button onClick={() => setReload((value) => value + 1)}>重新读取任务</Button>
     </> : !snapshot ? <Spinner label="加载任务及材料" /> : <>
       <PropertyList>
-        <PropertyItem label="任务">{task?.title}</PropertyItem>
-        <PropertyItem label="截止日期">{task?.dueDate ?? "未设置"}</PropertyItem>
+        <TaskIdentity detail={snapshot.detail} />
         <PropertyItem label="当前材料">
           {snapshot.materials.logs.length} 条日志 · {snapshot.materials.attachments.length} 份附件
           {(snapshot.materials.logs.length > 0 || snapshot.materials.attachments.length > 0) && <InlineList>
@@ -148,22 +207,39 @@ function DispositionDialog({ taskId, close, onSaved }: { taskId: string; close: 
         </PropertyItem>}
       </PropertyList>
       {actions.length > 0 ? <Form.Item label="处置方式" required>
-        <Select label="处置方式" value={action} disabled={saving} onValueChange={(value) => setSelection(value as Action)}
+        <Select label="处置方式" placeholder="选择处置方式" value={action} disabled={saving} onValueChange={(value) => {
+          setSelection(value as Action);
+          setTargetTaskId(null);
+          setTargetCheck(undefined);
+        }}
           options={actions.map((value) => ({ value, label: dispositionActionLabels[value] }))} />
       </Form.Item> : <Alert tone="info" title="当前任务已无法处置" />}
       {action && <Text>{impact[action]}</Text>}
-      {requiresDeadlineDecision && <Alert tone="warning" title="请先处理待审改期申请" />}
+      {requiresDeadlineDecision && <Alert tone="warning" title="请先处理来源任务的待审改期" />}
       {action === "pause" && <Form.Item label="复查日期" required>
         <DatePicker label="复查日期" value={reviewOn} disabled={saving} onValueChange={(date) => setReviewOn(date ?? "")} />
       </Form.Item>}
       {action === "merge" && <>
-        {targetError && <Alert tone="error" title={targetError} />}
+        {candidateError && <Alert tone="error" title={candidateError} />}
         <Form.Item label="合并目标" required>
           <Select label="合并目标" placeholder="选择同范围任务" value={targetTaskId} searchable
-            disabled={saving || candidates === undefined} onValueChange={setTargetTaskId}
-            options={mergeTargets.map((target) => ({ value: target.id, label: target.title }))} />
+            disabled={saving || candidates === undefined} onValueChange={(id) => {
+              if (id === targetTaskId) return;
+              setTargetTaskId(id);
+              setTargetCheck(undefined);
+            }} options={mergeTargets.map((target) => targetOption(target, mergeTargets))} />
         </Form.Item>
         {candidates && mergeTargets.length === 0 && <Text muted>没有可合并的同范围任务</Text>}
+        {targetTaskId && !checkedTarget && <Spinner label="加载目标任务" />}
+        {checkedTarget?.error && <Alert tone="error" title={checkedTarget.error} />}
+        {target && <section className="lt-stack lt-stack--sm" aria-label="目标任务详情">
+          <PropertyList>
+            <TaskIdentity detail={target} link />
+            {targetPending && <PropertyItem label="目标待审改期">申请改至 {targetPending.requestedDueDate}</PropertyItem>}
+          </PropertyList>
+          {targetPending && <Alert tone="warning" title="请先处理目标任务的待审改期" />}
+          {!targetUsable && <Alert tone="warning" title="目标任务已无法合并，请重新选择" />}
+        </section>}
       </>}
       {action === "to_plan" && <Form.Item label="计划周" required>
         <DatePicker label="计划周" value={weekStart ?? ""} disabled={saving} onValueChange={(date) => setWeekStart(planWeek(date))} />

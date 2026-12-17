@@ -157,6 +157,8 @@ struct Request {
     #[serde(default, deserialize_with = "supplied")]
     target_task_id: Option<Uuid>,
     #[serde(default, deserialize_with = "supplied")]
+    target_version: Option<i64>,
+    #[serde(default, deserialize_with = "supplied")]
     week_start: Option<String>,
     #[serde(default, deserialize_with = "supplied")]
     review_on: Option<String>,
@@ -169,6 +171,9 @@ impl Request {
             || self.note.chars().count() > 4000
             || (self.action == Action::Stop && self.note.trim().is_empty())
             || (self.action == Action::Merge) != self.target_task_id.is_some()
+            || self
+                .target_version
+                .is_some_and(|version| self.action != Action::Merge || version < 1)
             || (self.action == Action::ToPlan) != self.week_start.is_some()
             || (self.action == Action::Pause) != self.review_on.is_some()
             || self.target_task_id == Some(id)
@@ -227,6 +232,9 @@ async fn dispose(
         week_start: week,
     };
     if let Some(target) = target {
+        if let Some(version) = input.target_version {
+            handoff::check_version(&target, version)?;
+        }
         validate_target(&mut tx, &task, &target).await?;
     }
     if let Some(week) = week {

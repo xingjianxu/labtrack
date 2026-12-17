@@ -117,6 +117,7 @@ export function GuidanceThread({ id, thread, advisor, refreshing, update, refres
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const active = thread.state !== "resolved";
+  const shareTarget = !refreshing && thread.canShareExcerpt ? thread.taskId : null;
 
   async function change(body?: Update) {
     if (busy || refreshing) return;
@@ -206,7 +207,7 @@ export function GuidanceThread({ id, thread, advisor, refreshing, update, refres
             onClick={() => openAction("resolved")}>标记已解决</Button>
         </div>
       </form>}
-      {thread.canShareExcerpt && <div><Button variant="outline" onClick={() => setSharing(true)}>分享摘录</Button></div>}
+      {shareTarget && <div><Button variant="outline" onClick={() => setSharing(true)}>分享摘录</Button></div>}
     </div>
     {action && <Dialog open title={action.state === "following" ? "安排复查" : "标记已解决"}
       onOpenChange={(open) => { if (!open && !busy) setAction(undefined); }}
@@ -229,13 +230,17 @@ export function GuidanceThread({ id, thread, advisor, refreshing, update, refres
         </Form.Item>
       </div>
     </Dialog>}
-    {sharing && thread.canShareExcerpt && thread.taskId && <ExcerptDialog taskId={thread.taskId}
+    {sharing && shareTarget && <ExcerptDialog taskId={shareTarget}
       source={{ kind: "guidance", id, field: "question" }}
       fields={[
         { value: "question", label: "问题" },
         ...(thread.attempts ? [{ value: "attempts", label: "已尝试的方法" }] : []),
         ...(thread.need ? [{ value: "need", label: "期望的帮助" }] : []),
       ]}
+      accessChanged={() => {
+        setSharing(false);
+        refresh();
+      }}
       close={() => setSharing(false)} />}
   </Card>;
 }
