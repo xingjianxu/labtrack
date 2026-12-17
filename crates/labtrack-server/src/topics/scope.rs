@@ -20,6 +20,7 @@ struct Materials {
     logs: Value,
     log_versions: Value,
     file_references: Value,
+    discussion_post_ids: Vec<Uuid>,
     log_count: i64,
     log_version_count: i64,
     attachment_count: i64,
@@ -46,6 +47,7 @@ pub(super) struct Preview {
     log_count: i64,
     log_version_count: i64,
     attachment_count: i64,
+    discussion_count: usize,
 }
 
 impl Snapshot {
@@ -68,12 +70,13 @@ impl Snapshot {
             log_count: self.materials.log_count,
             log_version_count: self.materials.log_version_count,
             attachment_count: self.materials.attachment_count,
+            discussion_count: self.materials.discussion_post_ids.len(),
         }
     }
 }
 
 // The caller holds the topic lock. All code changing task scope takes the topic
-// lock before task locks. Material edits hold the task lock while advancing its version.
+// lock before task locks. Material edits and discussion posts hold the task lock through commit.
 pub(super) async fn load(
     db: &mut PgConnection,
     topic: Uuid,
@@ -172,7 +175,9 @@ async fn materials(db: &mut PgConnection, tasks: &[Uuid]) -> ApiResult<Materials
                 FROM refs r) AS file_references,
             (SELECT count(*) FROM logs) AS log_count,
             (SELECT count(*) FROM versions) AS log_version_count,
-            (SELECT count(DISTINCT file_id) FROM refs) AS attachment_count",
+            (SELECT count(DISTINCT file_id) FROM refs) AS attachment_count,
+            ARRAY(SELECT d.id FROM labtrack.task_discussion_post d
+                  WHERE d.task_id = ANY($1) ORDER BY d.id) AS discussion_post_ids",
     )
     .bind(tasks)
     .fetch_one(db)
