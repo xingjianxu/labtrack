@@ -413,7 +413,7 @@ pub(super) async fn validate(
     Ok(())
 }
 
-pub(super) async fn lock_student(db: &mut PgConnection, student: Uuid) -> ApiResult<()> {
+pub(crate) async fn lock_student(db: &mut PgConnection, student: Uuid) -> ApiResult<()> {
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1::uuid::text, 280))")
         .bind(student)
         .execute(db)

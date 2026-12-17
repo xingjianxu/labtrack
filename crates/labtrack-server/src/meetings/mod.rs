@@ -1,5 +1,6 @@
 pub(crate) mod blocks;
 mod files;
+mod recap;
 mod review;
 
 pub use files::register as register_files;
@@ -72,6 +73,7 @@ pub fn routes(app: App) -> Router {
             put(review::save_my_advisor_note).delete(review::clear_my_advisor_note),
         )
         .route("/meeting-stats", get(review::get_meeting_stats))
+        .merge(recap::routes())
         .with_state(app.clone());
     protected(routes, app)
 }
@@ -1217,11 +1219,33 @@ async fn save_presentation_body(
         return Err(ApiError::stale());
     }
 
+    write_presentation_body(
+        &mut tx,
+        &p,
+        presentation_id,
+        current_version,
+        input.blocks,
+        inspection,
+    )
+    .await?;
+    let detail = load_presentation_detail(&mut tx, &p, presentation_id).await?;
+    tx.commit().await?;
+    Ok(Json(detail))
+}
+
+async fn write_presentation_body(
+    db: &mut PgConnection,
+    principal: &Principal,
+    presentation_id: Uuid,
+    current_version: i64,
+    body: Value,
+    inspection: blocks::Inspection,
+) -> ApiResult<()> {
     let owned_files: HashSet<Uuid> = sqlx::query_scalar(
         "SELECT file_id FROM labtrack.presentation_file WHERE presentation_id = $1",
     )
     .bind(presentation_id)
-    .fetch_all(&mut *tx)
+    .fetch_all(&mut *db)
     .await?
     .into_iter()
     .collect();
@@ -1239,26 +1263,22 @@ async fn save_presentation_body(
              version = version + 1
          WHERE id = $4",
     )
-    .bind(DbJson(&input.blocks))
+    .bind(DbJson(body))
     .bind(effective)
-    .bind(p.effective.account_id)
+    .bind(principal.effective.account_id)
     .bind(presentation_id)
-    .execute(&mut *tx)
+    .execute(&mut *db)
     .await?;
 
     audit::record(
-        &mut tx,
-        Some(p.actors()),
+        db,
+        Some(principal.actors()),
         "save_presentation_body",
         Some(presentation_id),
         "success",
         json!({"version": current_version + 1, "hasEffectiveBody": effective}),
     )
-    .await?;
-
-    let detail = load_presentation_detail(&mut tx, &p, presentation_id).await?;
-    tx.commit().await?;
-    Ok(Json(detail))
+    .await
 }
 
 #[derive(Deserialize)]

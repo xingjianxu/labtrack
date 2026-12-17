@@ -31,7 +31,9 @@ import {
   uploadOwnedFile,
 } from "../../lib/api";
 import { useDetailBreadcrumb } from "../../layout/breadcrumbs";
+import { useSession } from "../auth/session";
 import { StudentProfileCard } from "../people/StudentDirectory";
+import { WorkRecap, canViewWorkRecap } from "./WorkRecap";
 import { PRESENTATION_KIND_LABELS } from "./presentation-kind";
 import {
   getPresentation,
@@ -110,6 +112,7 @@ function QaAttribution({ item }: { item: PresentationQa }) {
 
 export function PresentationDetailPage({ presentationId }: { presentationId: string }) {
   const toast = useToast();
+  const { session } = useSession();
   const [detail, setDetail] = React.useState<PresentationDetail | null>(null);
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
@@ -117,6 +120,7 @@ export function PresentationDetailPage({ presentationId }: { presentationId: str
 
   const [bodyDraft, setBodyDraft] = React.useState<BlockEditorBlock[] | null>(null);
   const [savingBody, setSavingBody] = React.useState(false);
+  const [publishingRecap, setPublishingRecap] = React.useState(false);
 
   // Score state
   const [scoreDraft, setScoreDraft] = React.useState<number>(3);
@@ -403,6 +407,15 @@ export function PresentationDetailPage({ presentationId }: { presentationId: str
       <div className="lt-stack">
         {actionError && <Alert tone="error" title={actionError} />}
 
+        {canViewWorkRecap(session, detail) && <WorkRecap
+          key={`${session?.real.accountId}:${session?.effective.accountId}:${detail.id}`}
+          detail={detail}
+          author={session?.effective.kind === "student" && session.effective.accountId === session.real.accountId}
+          blocked={bodyDraft !== null || savingBody}
+          onPublishing={setPublishingRecap}
+          onPublished={setDetail}
+        />}
+
         {detail.score !== undefined && (
           <Card title="组内评分">
             <div className="lt-row lt-row--between">
@@ -453,6 +466,7 @@ export function PresentationDetailPage({ presentationId }: { presentationId: str
                 variant="solid"
                 tone="accent"
                 loading={savingBody}
+                disabled={publishingRecap}
                 onClick={() => {
                   void handleSaveBody();
                 }}
@@ -465,7 +479,7 @@ export function PresentationDetailPage({ presentationId }: { presentationId: str
           <BlockEditor
             documentKey={`presentation-body-${detail.id}-${detail.version}`}
             initialContent={detail.bodyBlocks as unknown as BlockEditorInput[]}
-            readOnly={!canEdit}
+            readOnly={!canEdit || publishingRecap}
             locale="zh"
             label="汇报正文"
             onChange={setBodyDraft}
