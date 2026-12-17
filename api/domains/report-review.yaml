@@ -1,0 +1,352 @@
+readReport:
+  parameters: &reportPath
+    - {in: path, name: studentId, required: true, schema: &personId {$ref: '../openapi.yaml#/components/schemas/PersonId'}}
+    - {in: path, name: weekStart, required: true, schema: &week {$ref: './weekly-items.yaml#/schemas/WeekStart'}}
+  post:
+    operationId: markWeeklyReportRead
+    summary: 导师标记当前周报版本已阅
+    description: |
+      仅有效身份为在组导师时可记录。状态按导师和已提交修订分别保存，重复标记同一修订返回首次已阅时间。
+      学生提交新修订后，该导师对最新版本的已阅状态为空。旧页面不能标记更新的版本。
+    parameters: [&origin {$ref: '../openapi.yaml#/components/parameters/Origin'}]
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [version]
+            properties:
+              version: &version {$ref: '../openapi.yaml#/components/schemas/Revision'}
+          example: {version: 3}
+    responses:
+      '200':
+        description: 当前导师对本次周报修订的已阅记录。
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [version, readAt]
+              properties:
+                version: *version
+                readAt: &time {type: string, format: date-time}
+            example: {version: 3, readAt: '2026-12-23T03:20:00Z'}
+      '401': &unauthorized {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
+      '403': &forbidden
+        description: 当前有效身份无权执行该操作。
+        content:
+          application/json:
+            schema: &error {$ref: '../openapi.yaml#/components/schemas/ApiError'}
+            example: {code: FORBIDDEN, message: 无权执行此操作}
+      '404': &missing {$ref: '../openapi.yaml#/components/responses/NotFound'}
+      '409': &reportConflict {$ref: './weekly-reports.yaml#/responses/ReportConflict'}
+      '422': &invalid {$ref: '../openapi.yaml#/components/responses/InvalidFields'}
+
+reportFeedback:
+  parameters: *reportPath
+  post:
+    operationId: giveWeeklyReportFeedback
+    summary: 导师对已提交周报留言
+    description: |
+      留言关联导师所见的当前修订，对学生本人和在组导师可见。站内仅向当事学生发送通用通知。
+      留言独立于已阅、进展纠正和任务流转。
+    parameters: [*origin]
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [version, body]
+            properties:
+              version: *version
+              body: &text {type: string, minLength: 1, maxLength: 4000, pattern: '\S'}
+          example: {version: 3, body: 请在下次汇报前核对校准参数。}
+    responses:
+      '201':
+        description: 已保存的私密留言。
+        content:
+          application/json:
+            schema: {$ref: '#/schemas/ReportFeedback'}
+            example:
+              id: 743c3f37-241c-47eb-964a-245e18cee9aa
+              version: 3
+              body: 请在下次汇报前核对校准参数。
+              advisorId: &advisor 50156132-2448-428a-962d-ef74fad5b809
+              advisorName: 周敏
+              createdAt: '2026-12-23T03:25:00Z'
+      '401': *unauthorized
+      '403': *forbidden
+      '404': *missing
+      '409': *reportConflict
+      '422': *invalid
+
+progressCorrections:
+  parameters:
+    - {in: path, name: id, required: true, schema: &id {type: string, format: uuid}}
+  post:
+    operationId: correctWeeklyProgress
+    summary: 导师纠正具体进展的有效性及课题归属
+    description: |
+      对当前进展版本写入独立纠正记录，保留学生原文、实际发生周与此前提交的周报快照。
+      topicId 需为学生在实际发生周参加且当前仍参加的课题，显式 null 表示独立归属。
+      原课题可保持不变。已撤回的条目不可纠正。学生补充或重新引用同一条进展不能覆盖导师决定。
+      同事务记录受影响学生、发生周及前后课题的进展变化，并向当事学生发送通用通知。
+    parameters: [*origin]
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [version, reason, valid, topicId]
+            properties:
+              version: *version
+              reason: *text
+              valid: &valid {type: boolean}
+              topicId: &topicId {type: [string, 'null'], format: uuid}
+          example: {version: 1, reason: 这项结果已在上月记录。, valid: false, topicId: null}
+    responses:
+      '200':
+        description: 纠正后的当前进展状态，包含完整纠正历史。
+        content:
+          application/json:
+            schema: &progress {$ref: './weekly-reports.yaml#/schemas/WeeklyProgress'}
+            example:
+              id: &progressId 41eb08ee-e6f7-4adc-b164-a3bce6961285
+              weekStart: &occurrence '2026-12-14'
+              reportWeekStart: '2026-12-21'
+              topicId: null
+              attribution: &independent {kind: independent}
+              taskId: null
+              conclusion: 校准偏移导致重复实验误差。
+              sourceId: &journal 2955f039-2f90-48d4-906e-fa19802244ba
+              sourceKind: journal
+              valid: false
+              version: 2
+              corrections:
+                - id: 76ed4cd4-ddee-4af9-b090-438ea3003065
+                  version: 2
+                  weekStart: *occurrence
+                  reason: 这项结果已在上月记录。
+                  previousTopicId: &topic 49791858-58d3-463e-bcb3-e41ff2895679
+                  topicId: null
+                  previousAttribution: &visibleTopic {kind: topic, id: *topic, title: 仪器校准}
+                  attribution: *independent
+                  attributionChanged: true
+                  previousValid: true
+                  valid: false
+                  advisorId: *advisor
+                  advisorName: 周敏
+                  createdAt: '2026-12-23T03:25:00Z'
+              correctionTopics: [{id: *topic, title: 仪器校准}]
+      '401': *unauthorized
+      '403': *forbidden
+      '404': *missing
+      '409':
+        description: 该进展的版本已变更，或条目已被学生撤回。
+        content:
+          application/json:
+            schema: *error
+            examples:
+              stale: {value: {code: STALE_VERSION, message: 记录已更新，请刷新}}
+              withdrawn: {value: {code: PROGRESS_WITHDRAWN, message: 该进展已撤回}}
+      '422':
+        description: 理由或归属无效。周报、进展、纠正历史与通知保持原状。
+        content:
+          application/json:
+            schema: *error
+            examples:
+              fields: {value: {code: INVALID_FIELDS, message: 请核对填写的字段}}
+              topic: {value: {code: INVALID_FIELDS, message: 请选择学生在进展发生周参加且当前可用的课题}}
+
+personProgress:
+  parameters:
+    - {in: path, name: personId, required: true, schema: *personId}
+  get:
+    operationId: listPersonProgress
+    summary: 按实际发生周和课题查询学生的有效进展
+    description: |
+      学生只读本人，在组导师可读学生的有效进展。课题成员身份不授予个人进展读权。
+      from 和 to 为可选的北京时间日期。以两端日期所在周作包含式查询；省略一端时该侧不限。
+      可按当前有效课题归属筛选。省略 topicId 时返回个人各课题及独立的进展。
+      相同进展只返回一次。其 weekStart 按实际发生周，reportWeekStart 指向首次填报周。
+      进展按发生周及首次收录时间倒序排列。来源与历史字段按现行权限裁剪。
+    parameters:
+      - {in: query, name: from, schema: &date {type: string, format: date}}
+      - {in: query, name: to, schema: *date}
+      - {in: query, name: topicId, schema: *id}
+    responses:
+      '200':
+        description: 匹配的有效进展数组。
+        content:
+          application/json:
+            schema: {type: array, items: *progress}
+            example:
+              - id: *progressId
+                weekStart: *occurrence
+                reportWeekStart: '2026-12-21'
+                topicId: *topic
+                attribution: *visibleTopic
+                taskId: null
+                conclusion: 校准偏移导致重复实验误差。
+                sourceId: *journal
+                sourceKind: journal
+                valid: true
+                version: 1
+                corrections: []
+                correctionTopics: []
+      '401': *unauthorized
+      '403': *forbidden
+      '404': *missing
+      '422': *invalid
+
+reportTasks:
+  parameters: *reportPath
+  post:
+    operationId: createTaskFromWeeklyReport
+    summary: 导师查阅周报时为该学生交办任务
+    description: |
+      在当前已提交修订中记录后续任务，与标准任务创建使用相同的资格、课题、审计和通知规则。
+      执行人固定为周报学生。任务正文仅使用显式填写的内容。
+      周报来源关系只通过有权的周报详情查询，且仅显示当前可访问的任务。
+    parameters: [*origin]
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [version, title]
+            properties:
+              version: *version
+              title: {$ref: './tasks.yaml#/schemas/TaskTitle'}
+              description: {type: string, default: ''}
+              expectedOutcome: {type: string, default: ''}
+              priority:
+                $ref: './tasks.yaml#/schemas/TaskPriority'
+                default: medium
+              dueDate: {$ref: './tasks.yaml#/schemas/TaskDueDate'}
+              topicId: {$ref: './task-topics.yaml#/schemas/TaskTopicId'}
+          example: {version: 3, title: 复核校准参数}
+    responses:
+      '201':
+        description: 按标准 TaskDetail 返回任务和首条事件。周报来源关系在周报详情可见。
+        content:
+          application/json:
+            schema: {$ref: './tasks.yaml#/schemas/TaskDetail'}
+            example:
+              task:
+                id: &task 532b7e93-af36-48f3-b0be-397b2dbd514b
+                title: 复核校准参数
+                description: ''
+                expectedOutcome: ''
+                priority: medium
+                dueDate: null
+                originalDueDate: null
+                status: not_started
+                confirmation: confirmed
+                disposition: {state: active}
+                topicId: null
+                completedAt: null
+                dueToday: false
+                overdue: false
+                createdBy: &taskAdvisor {id: *advisor, name: 周敏}
+                assignee: &student {id: 7e20680e-e8f4-4a08-a3ba-f3c4d318f721, name: 林宁}
+                updatedAt: '2026-12-23T03:30:00Z'
+                version: 1
+                permissions: {edit: true, editDueDate: true, editTopic: true, confirm: false, confirmAndAccept: false, transitions: [in_progress, pending_review, returned, completed], dispositionActions: [pause, stop, merge, to_plan]}
+              timeline:
+                - id: a645f68f-3bb3-42d4-8026-60f34c252484
+                  kind: created
+                  actor: *taskAdvisor
+                  assignee: *student
+                  occurredAt: '2026-12-23T03:30:00Z'
+                  beforeStatus: null
+                  afterStatus: not_started
+                  changedFields: []
+                  note: null
+                  topicId: null
+              submissions: []
+              topicPeriods: []
+              mergeSources: []
+      '401': *unauthorized
+      '403': *forbidden
+      '404': *missing
+      '409': *reportConflict
+      '422':
+        description: 字段或课题无效，或周报学生目前不能接受任务。整笔操作保持原状。
+        content:
+          application/json:
+            schema: *error
+            examples:
+              fields: {value: {code: INVALID_FIELDS, message: 请核对填写的字段}}
+              candidate: {value: {code: ASSIGNEE_INELIGIBLE, message: 请选择已开户且账号启用的在组学生}}
+              topic: {value: {code: TASK_TOPIC_INELIGIBLE, message: 请选择已开展的课题}}
+
+schemas:
+  ReportFeedback:
+    type: object
+    additionalProperties: false
+    required: [id, version, body, advisorId, advisorName, createdAt]
+    properties:
+      id: *id
+      version: *version
+      body: *text
+      advisorId: *personId
+      advisorName: {type: string}
+      createdAt: *time
+  ReportFollowUpTask:
+    type: object
+    additionalProperties: false
+    required: [id, title]
+    properties:
+      id: *id
+      title: {$ref: './tasks.yaml#/schemas/TaskTitle'}
+  ProgressAttribution:
+    description: 明确区分独立进展、可读课题及已裁剪的归属。仅可读课题提供标识和标题。
+    oneOf:
+      - type: object
+        additionalProperties: false
+        required: [kind]
+        properties:
+          kind: {type: string, const: independent}
+      - type: object
+        additionalProperties: false
+        required: [kind, id, title]
+        properties:
+          kind: {type: string, const: topic}
+          id: *id
+          title: {type: string}
+      - type: object
+        additionalProperties: false
+        required: [kind]
+        properties:
+          kind: {type: string, const: unavailable}
+    examples: [*independent, *visibleTopic, {kind: unavailable}]
+  ProgressCorrection:
+    type: object
+    additionalProperties: false
+    required:
+      [id, version, weekStart, reason, previousTopicId, topicId, previousAttribution, attribution,
+       attributionChanged, previousValid, valid, advisorId, advisorName, createdAt]
+    properties:
+      id: *id
+      version: *version
+      weekStart: *week
+      reason: *text
+      previousTopicId: *topicId
+      topicId: *topicId
+      previousAttribution: {$ref: '#/schemas/ProgressAttribution'}
+      attribution: {$ref: '#/schemas/ProgressAttribution'}
+      attributionChanged: {type: boolean, description: 导师决策是否改变归属。归属已裁剪时仍保留此状态。}
+      previousValid: *valid
+      valid: *valid
+      advisorId: *personId
+      advisorName: {type: string}
+      createdAt: *time

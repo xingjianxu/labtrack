@@ -10,12 +10,13 @@ import { useRoute } from "../../lib/navigation";
 import { journalHref } from "../journals/queries";
 import { StudentProfileCard } from "../people/StudentDirectory";
 import { TaskConfirmation } from "./TaskConfirmation";
+import { dispositionActionLabels, TaskDisposition, TaskDispositionLinks } from "./TaskDisposition";
 import { TaskHandoff } from "./TaskHandoff";
 import { TaskDialog } from "./TaskDialog";
 import { TaskMaterialsPanel } from "./TaskMaterialsPanel";
 import { TopicTransfer, TopicTransferRequests } from "./TopicTransfer";
 import {
-  canManageTasks, confirmationLabels, priorityLabels, statusLabels, TaskFields, TaskState, TaskTopicField, useTaskTopics,
+  canManageTasks, canTransferTask, confirmationLabels, priorityLabels, statusLabels, TaskFields, TaskState, TaskTopicField, useTaskTopics,
   type Task, type TaskDetail, type TaskDraft, type TaskStatus,
 } from "./TaskFields";
 import { useDetailBreadcrumb } from "../../layout/breadcrumbs";
@@ -46,6 +47,8 @@ function eventTitle(event: TaskDetail["timeline"][number]) {
       return `更新${event.changedFields.map((field) => fieldLabels[field]).join("、")}`;
     case "status_changed":
       return `${event.beforeStatus ? statusLabels[event.beforeStatus] + " → " : ""}${statusLabels[event.afterStatus]}`;
+    case "disposition_changed":
+      return event.disposition ? dispositionActionLabels[event.disposition.action] : "任务处置";
     default: {
       const title = eventLabels[event.kind];
       return event.material && "version" in event.material ? `${title} v${event.material.version}` : title;
@@ -164,7 +167,8 @@ export function TaskDetailPage({ taskId }: { taskId: string }) {
   const task = detail?.task;
   const currentTopic = detail?.topicPeriods.find((period) => period.endedAt === null && period.topicId === task?.topicId);
   const canReadTopics = advisor || session?.effective.kind === "student";
-  const canRequestTransfer = advisor || session?.effective.kind === "student" && task?.assignee.id === personId;
+  const canRequestTransfer = task && canTransferTask(task)
+    && (advisor || session?.effective.kind === "student" && task.assignee.id === personId);
   const latestStatus = detail?.timeline.filter((event) => event.kind === "status_changed").at(-1);
   const latestSubmission = detail?.submissions.at(-1);
   const awaitingOnTime = task?.confirmation !== "declined" && task?.status === "pending_review"
@@ -181,6 +185,7 @@ export function TaskDetailPage({ taskId }: { taskId: string }) {
         {task && <TaskConfirmation task={task}
           onSaved={() => { refresh(); toast.success({ title: "任务确认已处理" }); }}
           onConflict={(message) => { refresh(); toast.error({ title: message }); }} />}
+        {task && <TaskDisposition key={task.id} task={task} onChanged={refresh} />}
         {manager && task && task.permissions.transitions.length > 0 && (
           <Button tone="accent" variant="solid" onClick={() => setDialog({ kind: "status" })}>更改状态</Button>
         )}
@@ -200,6 +205,9 @@ export function TaskDetailPage({ taskId }: { taskId: string }) {
               <PropertyItem label="状态">
                 <TaskState task={detail.task} showConfirmation={false} awaitingOnTime={awaitingOnTime} />
               </PropertyItem>
+              {detail.task.disposition.state !== "active" && <PropertyItem label="保留的执行状态">
+                {statusLabels[detail.task.status]}
+              </PropertyItem>}
               <PropertyItem label="确认状态">{confirmationLabels[detail.task.confirmation]}</PropertyItem>
               <PropertyItem label="执行人">
                 <StudentProfileCard personId={detail.task.assignee.id} name={detail.task.assignee.name} />
@@ -230,6 +238,7 @@ export function TaskDetailPage({ taskId }: { taskId: string }) {
                 <PropertyItem label="预期成果"><Text style={{ whiteSpace: "pre-wrap" }}>{detail.task.expectedOutcome}</Text></PropertyItem>
               )}
             </PropertyList>
+            <TaskDispositionLinks detail={detail} />
             <TaskHandoff detail={detail} manager={manager}
               isExecutingStudent={detail.task.confirmation !== "declined" && session?.effective.kind === "student"
                 && session.effective.personId === detail.task.assignee.id}
@@ -273,6 +282,7 @@ export function TaskDetailPage({ taskId }: { taskId: string }) {
                       )}
                     </Text>
                     {event.deadline && <Text>申请改至 {event.deadline.requestedDueDate} · 截止日期 {event.deadline.beforeDueDate ?? "未设置"} → {event.deadline.afterDueDate ?? "未设置"}</Text>}
+                    {event.disposition?.reviewOn && <Text>复查日期 {event.disposition.reviewOn}</Text>}
                     {event.reassignment && (
                       <Text>
                         <StudentProfileCard

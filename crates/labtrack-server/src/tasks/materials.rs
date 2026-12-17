@@ -59,7 +59,7 @@ async fn get_materials(
     let task = super::read_task(&mut tx, id, access).await?;
     let permissions = MaterialPermissions {
         write_student_materials: require_student_edit(&principal, &task).is_ok(),
-        add_advisor_reference: is_advisor(&principal),
+        add_advisor_reference: is_advisor(&principal) && task.is_active(),
     };
     let logs = logs::list(&mut tx, &principal, &task, access.manager).await?;
     let attachments = attachments::list(&mut tx, &principal, &task, &permissions).await?;
@@ -81,10 +81,21 @@ fn require_student_edit(principal: &Principal, task: &TaskRow) -> ApiResult<()> 
     if !super::Access::for_principal(principal)?.executes(task) {
         return Err(ApiError::forbidden());
     }
+    require_writable(task)?;
     if task.status != TaskStatus::InProgress {
         return Err(ApiError::conflict(
             "TASK_MATERIALS_LOCKED",
             "任务处于进行中时才能修改学生材料",
+        ));
+    }
+    Ok(())
+}
+
+fn require_writable(task: &TaskRow) -> ApiResult<()> {
+    if !task.is_active() {
+        return Err(ApiError::conflict(
+            "TASK_MATERIALS_LOCKED",
+            "当前任务处置状态不允许修改材料",
         ));
     }
     Ok(())

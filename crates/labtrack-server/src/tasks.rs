@@ -1,5 +1,6 @@
 mod access;
 mod confirmation;
+mod disposition;
 mod handoff;
 mod materials;
 mod scope;
@@ -33,6 +34,7 @@ pub fn routes(app: App) -> Router {
             .route("/tasks/{taskId}", get(get_task).patch(update_task))
             .route("/tasks/{taskId}/status", post(change_status))
             .merge(confirmation::routes())
+            .merge(disposition::routes())
             .merge(materials::routes())
             .merge(handoff::routes())
             .merge(topic::routes())
@@ -112,6 +114,15 @@ pub(crate) struct TaskRow {
     pub due_date: Option<NaiveDate>,
     original_due_date: Option<NaiveDate>,
     confirmation: Confirmation,
+    disposition_state: disposition::DispositionState,
+    disposition_review_on: Option<NaiveDate>,
+    disposition_target_id: Option<Uuid>,
+    disposition_target_title: Option<String>,
+    disposition_target_readable: bool,
+    disposition_item_id: Option<Uuid>,
+    disposition_item_student: Option<Uuid>,
+    disposition_week_start: Option<NaiveDate>,
+    disposition_request_version: Option<i64>,
     has_pending_submission: bool,
     pub status: TaskStatus,
     pub completed_at: Option<DateTime<Utc>>,
@@ -123,10 +134,16 @@ const TASK_COLUMNS: &str =
     "SELECT t.*, creator.name AS created_by_name, assignee.name AS assignee_name,
         ($1 OR labtrack.topic_has_member(t.topic_id, $2)) AS topic_readable,
         labtrack.task_student_can_read(t.topic_id, t.assignee_id, $2) AS student_readable,
+        COALESCE(labtrack.task_student_can_read(target.topic_id, target.assignee_id, $2), FALSE)
+            AS disposition_target_readable,
+        target.title AS disposition_target_title,
+        item.student_id AS disposition_item_student, item.week_start AS disposition_week_start,
         EXISTS (SELECT 1 FROM labtrack.task_submission s WHERE s.task_id = t.id AND s.closed_at IS NULL)
         AS has_pending_submission
      FROM labtrack.task t JOIN labtrack.person creator ON creator.id = t.created_by
-     JOIN labtrack.person assignee ON assignee.id = t.assignee_id";
+     JOIN labtrack.person assignee ON assignee.id = t.assignee_id
+     LEFT JOIN labtrack.task target ON target.id = t.disposition_target_id
+     LEFT JOIN labtrack.weekly_item item ON item.id = t.disposition_item_id";
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
@@ -137,6 +154,7 @@ struct TaskPermissions {
     confirm: bool,
     confirm_and_accept: bool,
     transitions: Vec<TaskStatus>,
+    disposition_actions: &'static [disposition::Action],
 }
 
 #[derive(Serialize)]
@@ -157,6 +175,7 @@ pub(crate) struct TaskView {
     original_due_date: Option<NaiveDate>,
     status: TaskStatus,
     confirmation: Confirmation,
+    disposition: disposition::View,
     topic_id: Option<Uuid>,
     completed_at: Option<DateTime<Utc>>,
     due_today: bool,
@@ -173,9 +192,14 @@ fn overdue(status: TaskStatus, due_date: Option<NaiveDate>, today: NaiveDate) ->
 }
 
 impl TaskRow {
+    pub(crate) fn is_active(&self) -> bool {
+        self.disposition_state == disposition::DispositionState::Active
+    }
+
     fn view(self, access: Access, today: NaiveDate) -> TaskView {
         let permissions = access.permissions(&self);
-        let adopted = self.confirmation != Confirmation::Declined;
+        let active = self.confirmation != Confirmation::Declined && self.is_active();
+        let disposition = self.disposition(access);
         TaskView {
             id: self.id,
             title: self.title,
@@ -186,12 +210,13 @@ impl TaskRow {
             original_due_date: self.original_due_date,
             status: self.status,
             confirmation: self.confirmation,
+            disposition,
             topic_id: self.topic_id.filter(|_| self.topic_readable),
             completed_at: self.completed_at,
-            due_today: adopted
+            due_today: active
                 && self.status != TaskStatus::Completed
                 && self.due_date == Some(today),
-            overdue: adopted && overdue(self.status, self.due_date, today),
+            overdue: active && overdue(self.status, self.due_date, today),
             created_by: PersonRef {
                 id: self.created_by,
                 name: self.created_by_name,
@@ -222,6 +247,8 @@ struct TaskEvent {
     changed_fields: Vec<String>,
     note: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
+    disposition: Option<disposition::Event>,
+    #[serde(skip_serializing_if = "Option::is_none")]
     material: Option<Value>,
     #[serde(flatten)]
     handoff: Option<Value>,
@@ -242,12 +269,21 @@ struct EventRow {
     after_status: TaskStatus,
     changed_fields: Vec<String>,
     note: Option<String>,
+    disposition: Option<sqlx::types::Json<disposition::Event>>,
     material: Option<Value>,
     handoff: Option<Value>,
 }
 
 impl TaskEvent {
-    fn from_row(row: EventRow) -> Self {
+    fn from_row(row: EventRow, current_disposition: &disposition::View) -> Self {
+        let mut note = row.note;
+        let disposition = row.disposition.map(|disposition| {
+            let mut event = disposition.0;
+            if event.redact(current_disposition) {
+                note = None;
+            }
+            event
+        });
         Self {
             id: row.id,
             kind: row.kind,
@@ -264,7 +300,8 @@ impl TaskEvent {
             before_status: row.before_status,
             after_status: row.after_status,
             changed_fields: row.changed_fields,
-            note: row.note,
+            note,
+            disposition,
             material: row.material,
             handoff: row.handoff,
         }
@@ -280,6 +317,7 @@ pub(crate) struct TaskDetail {
     timeline: Vec<TaskEvent>,
     submissions: Vec<confirmation::Submission>,
     topic_periods: Vec<Value>,
+    merge_sources: Vec<disposition::Source>,
 }
 
 pub(crate) fn business_time_zone() -> String {
@@ -358,7 +396,11 @@ async fn get_task(
     Ok(Json(detail(&mut tx, row, access).await?))
 }
 
-async fn read_task(db: &mut PgConnection, id: Uuid, access: Access) -> ApiResult<TaskRow> {
+pub(crate) async fn read_task(
+    db: &mut PgConnection,
+    id: Uuid,
+    access: Access,
+) -> ApiResult<TaskRow> {
     select_task(db, id, access, "FOR SHARE").await
 }
 
@@ -392,10 +434,11 @@ async fn select_task(
 }
 
 async fn detail(db: &mut PgConnection, mut row: TaskRow, access: Access) -> ApiResult<TaskDetail> {
+    let current_disposition = row.disposition(access);
     let timeline = sqlx::query_as::<_, EventRow>(
         "SELECT e.id, e.kind, e.actor_id, actor.name AS actor_name, e.assignee_id,
               assignee.name AS assignee_name, e.occurred_at, e.before_status, e.after_status, e.changed_fields, e.note,
-              e.material, e.handoff, e.topic_id,
+              e.material, e.handoff, e.disposition, e.topic_id,
               (e.topic_id IS NULL OR $2 OR labtrack.topic_has_member(e.topic_id, $3)) AS topic_readable
          FROM labtrack.task_event e JOIN labtrack.person actor ON actor.id = e.actor_id
          JOIN labtrack.person assignee ON assignee.id = e.assignee_id
@@ -407,7 +450,7 @@ async fn detail(db: &mut PgConnection, mut row: TaskRow, access: Access) -> ApiR
     .fetch_all(&mut *db)
     .await?
     .into_iter()
-    .map(TaskEvent::from_row)
+    .map(|event| TaskEvent::from_row(event, &current_disposition))
     .collect();
     let submissions = confirmation::submissions(db, row.id).await?;
     row.has_pending_submission = submissions
@@ -416,6 +459,7 @@ async fn detail(db: &mut PgConnection, mut row: TaskRow, access: Access) -> ApiR
     Ok(TaskDetail {
         pending_deadline_request: handoff::pending(db, row.id).await?,
         topic_periods: topic::periods(db, row.id, access).await?,
+        merge_sources: disposition::sources(db, row.id, access).await?,
         submissions,
         task: row.view(access, business_date(db).await?),
         timeline,
@@ -444,6 +488,7 @@ pub(crate) async fn record_event(
 enum EventTarget {
     Material(Value),
     Handoff(Value),
+    Disposition(disposition::Event),
 }
 
 async fn record_event_with_target(
@@ -464,15 +509,16 @@ async fn persist_event(
     change: EventChange<'_>,
     target: Option<EventTarget>,
 ) -> ApiResult<Uuid> {
-    let (material, handoff) = match target {
-        Some(EventTarget::Material(value)) => (Some(value), None),
-        Some(EventTarget::Handoff(value)) => (None, Some(value)),
-        None => (None, None),
+    let (material, handoff, disposition) = match target {
+        Some(EventTarget::Material(value)) => (Some(value), None, None),
+        Some(EventTarget::Handoff(value)) => (None, Some(value), None),
+        Some(EventTarget::Disposition(event)) => (None, None, Some(json!(event))),
+        None => (None, None, None),
     };
     let event_id: Uuid = sqlx::query_scalar(
         "INSERT INTO labtrack.task_event
-            (task_id, kind, actor_id, assignee_id, occurred_at, before_status, after_status, changed_fields, note, material, handoff, topic_id)
-         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12) RETURNING id",
+            (task_id, kind, actor_id, assignee_id, occurred_at, before_status, after_status, changed_fields, note, material, handoff, topic_id, disposition)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$8,$9,$10,$11,$12,$13) RETURNING id",
     )
     .bind(task.id)
     .bind(change.kind)
@@ -486,6 +532,7 @@ async fn persist_event(
     .bind(&material)
     .bind(&handoff)
     .bind(task.topic_id)
+    .bind(&disposition)
     .fetch_one(&mut *db)
     .await?;
     dispatch(
@@ -515,6 +562,9 @@ async fn persist_event(
     }
     if let Some(target) = handoff {
         details["handoff"] = target;
+    }
+    if let Some(event) = disposition {
+        details["disposition"] = event;
     }
     audit::record(
         db,
@@ -852,6 +902,7 @@ async fn change_status(
             ));
         }
         confirmation::require_adopted(&row)?;
+        disposition::require_active(&row)?;
         if input.status == TaskStatus::Completed && row.confirmation == Confirmation::Pending {
             return Err(ApiError::conflict(
                 "TASK_CONFIRMATION_REQUIRED",

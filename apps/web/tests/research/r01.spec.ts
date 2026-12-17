@@ -86,7 +86,7 @@ test("导师在同名学生中展开科研记录，打开档案和任务后保�
   await expand.click();
   const emptyDetailId = await unopened.getByRole("button", { name: `收起 ${data.name}` }).getAttribute("aria-controls");
   expect(emptyDetailId).toBeTruthy();
-  await expect(page.locator(`[id="${emptyDetailId}"]`).getByText("暂无未结任务", { exact: true })).toBeVisible();
+  await expect(page.locator(`[id="${emptyDetailId}"]`).getByText("暂无需推进的任务", { exact: true })).toBeVisible();
 
   await pagination.getByRole("button", { name: "下一页" }).click();
   await expect(active).toBeVisible();

@@ -1,0 +1,132 @@
+disposition:
+  parameters:
+    - {$ref: './tasks.yaml#/parameters/TaskId'}
+  post:
+    operationId: disposeTask
+    summary: 暂缓、恢复、终止、合并任务或转入周计划
+    description: |
+      仅在组导师可办理。以任务 version 校验并发修改，保留正式执行状态、截止日和历次提交。
+      活跃的未结任务可暂缓、终止、合并或转周计划。暂缓须填写复查日，可在保留待审改期的情况下恢复或进行其他处置。终止、合并和转周计划之前须先裁决源任务的待审改期。
+      合并仅可选择同一课题的另一项活跃未结任务，或同一执行学生的另一项活跃未结独立任务。合并不复制材料和讨论，也不改变任何任务的归属或读权。目标任务存在待审改期时须先裁决。
+      合并可提交查看时的目标版本 targetVersion。服务端在同一事务核对源与目标的版本、范围及待审改期。
+      转周计划在执行学生的个人计划中建立或复用指定周内唯一的开放关联事项。新建时以任务名称为目标，材料和原任务截止日不会写入计划。用同一版本和参数重试成功的转入时返回原事项。
+    parameters:
+      - {$ref: '../openapi.yaml#/components/parameters/Origin'}
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema: {$ref: '#/schemas/TaskDispositionRequest'}
+          examples:
+            pause: {value: {version: 5, action: pause, reviewOn: '2026-12-21', note: 等待数据验收}}
+            resume: {value: {version: 6, action: resume, note: 数据已到位}}
+            stop: {value: {version: 7, action: stop, note: 已确认停止该实验路线}}
+            merge: {value: {version: 7, action: merge, targetTaskId: &targetId 9cc947be-0220-4964-a0fc-847d1144a4a4, targetVersion: 3, note: 由同课题的综合任务继续跟进}}
+            plan: {value: {version: 7, action: to_plan, weekStart: '2026-12-21', note: 将数据核对列入个人周计划}}
+    responses:
+      '200':
+        description: 已记录任务处置结果。合并返回目标任务 ID，转周计划返回事项 ID。
+        content:
+          application/json:
+            schema: {$ref: '#/schemas/TaskDispositionResult'}
+            examples:
+              paused: {value: {state: paused}}
+              resumed: {value: {state: active}}
+              stopped: {value: {state: stopped}}
+              merged: {value: {state: merged, targetTaskId: *targetId}}
+              planned: {value: {state: planned, itemId: 8690e6e8-6e07-45d6-92d4-713d97b96e85}}
+      '401': {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
+      '403': {$ref: '../openapi.yaml#/components/responses/Forbidden'}
+      '404': {$ref: '../openapi.yaml#/components/responses/NotFound'}
+      '409':
+        description: 版本、任务当前状态、合并范围或未决改期与处置冲突。拒绝时不修改任务、改期或周计划。
+        content:
+          application/json:
+            schema: &error {$ref: '../openapi.yaml#/components/schemas/ApiError'}
+            examples:
+              stale:
+                summary: 源任务或已查看的合并目标版本已变化
+                value: {code: STALE_VERSION, message: 记录已更新，请刷新}
+              unavailable: {value: {code: TASK_DISPOSITION_UNAVAILABLE, message: 当前任务无法执行此处置}}
+              target: {value: {code: TASK_MERGE_TARGET_UNAVAILABLE, message: 请选择仍需推进的其他任务}}
+              scope: {value: {code: TASK_MERGE_SCOPE_MISMATCH, message: 只能合并同范围任务，请先办理课题归属调整}}
+              deadline: {value: {code: TASK_DEADLINE_REQUEST_PENDING, message: 请先处理待审改期申请}}
+              plan: {value: {code: TASK_PLAN_ITEMS_CONFLICT, message: 该周已有多个关联事项，请先处理重复安排}}
+      '422':
+        description: 字段无效，例如合并目标为源任务、计划周不是周一、暂停缺少复查日或终止缺少原因。
+        content:
+          application/json:
+            schema: *error
+            example: {code: INVALID_FIELDS, message: 请核对填写的字段}
+
+schemas:
+  TaskDispositionAction:
+    type: string
+    enum: [pause, resume, stop, merge, to_plan]
+  TaskDispositionState:
+    type: string
+    enum: [active, paused, stopped, merged, planned]
+  TaskDispositionRequest:
+    type: object
+    additionalProperties: false
+    required: [version, action, note]
+    properties:
+      version: {$ref: '../openapi.yaml#/components/schemas/Revision'}
+      action: {$ref: '#/schemas/TaskDispositionAction'}
+      targetTaskId:
+        type: string
+        format: uuid
+        description: 合并时必填，其他动作省略。
+      targetVersion:
+        $ref: '../openapi.yaml#/components/schemas/Revision'
+        description: 合并时可提交已查看的目标任务版本，其他动作省略。
+      weekStart:
+        $ref: './weekly-items.yaml#/schemas/WeekStart'
+        description: 转入周计划时必填，其他动作省略。
+      reviewOn:
+        type: string
+        format: date
+        description: 暂缓时必填，其他动作省略。
+      note:
+        type: string
+        maxLength: 4000
+        description: 处置备注。终止时去除首尾空白后须非空。
+  TaskDispositionResult:
+    type: object
+    additionalProperties: false
+    required: [state]
+    properties:
+      state: {$ref: '#/schemas/TaskDispositionState'}
+      targetTaskId: {type: string, format: uuid, description: 合并目标。}
+      itemId: {type: string, format: uuid, description: 转入的周计划事项。}
+  TaskDispositionView:
+    type: object
+    additionalProperties: false
+    required: [state]
+    properties:
+      state: &state {$ref: '#/schemas/TaskDispositionState'}
+      reviewOn: &reviewOn {type: string, format: date, description: 暂缓所用的复查日期。}
+      targetTaskId: &targetTaskId {type: string, format: uuid, description: 仅在当前可读取合并目标时返回。}
+      targetTitle:
+        $ref: './tasks.yaml#/schemas/TaskTitle'
+        description: 当前有权读取的合并目标标题。
+      itemId: &itemId {type: string, format: uuid, description: 仅在当前可读取计划事项时返回。}
+      weekStart: &weekStart {$ref: './weekly-items.yaml#/schemas/WeekStart'}
+  TaskDispositionEvent:
+    type: object
+    additionalProperties: false
+    required: [action, state]
+    properties:
+      action: {$ref: '#/schemas/TaskDispositionAction'}
+      state: *state
+      reviewOn: *reviewOn
+      targetTaskId: *targetTaskId
+      itemId: *itemId
+      weekStart: *weekStart
+  TaskMergeSource:
+    type: object
+    additionalProperties: false
+    required: [id, title]
+    properties:
+      id: {type: string, format: uuid}
+      title: {$ref: './tasks.yaml#/schemas/TaskTitle'}

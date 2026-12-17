@@ -10,6 +10,7 @@ mod meetings;
 mod notifications;
 mod people;
 mod planning;
+mod reports;
 mod research;
 mod results;
 mod tasks;
@@ -77,6 +78,7 @@ fn router(
         .merge(journals::routes(identity.clone()))
         .merge(guidance::routes(identity.clone()))
         .merge(planning::routes(identity.clone()))
+        .merge(reports::routes(identity.clone()))
         .merge(research::routes(identity.clone()))
         .merge(thesis::routes(identity.clone()))
         .merge(topics::routes(identity.clone()))

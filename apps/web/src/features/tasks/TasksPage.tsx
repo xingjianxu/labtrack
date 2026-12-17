@@ -20,10 +20,13 @@ import { StudentProfileCard } from "../people/StudentDirectory";
 import { listPeople } from "../people/queries";
 import { CreateTaskDialog } from "./CreateTaskDialog";
 import { TaskConfirmationDialog } from "./TaskConfirmation";
+import { TaskDisposition } from "./TaskDisposition";
 import { TopicTransfer, TopicTransferRequests } from "./TopicTransfer";
 import {
   canManageTasks,
+  canTransferTask,
   confirmationOptions,
+  dispositionLabels,
   independentTopicOption,
   priorityLabels,
   priorityOptions,
@@ -33,9 +36,13 @@ import {
   useTaskTopics,
   type Task,
   type TaskConfirmationState,
+  type TaskDispositionState,
   type TaskPriority,
   type TaskStatus,
 } from "./TaskFields";
+
+type TaskStateFilter = TaskStatus | Exclude<TaskDispositionState, "active">;
+const stateOptions = [...statusOptions, ...Object.entries(dispositionLabels).map(([value, label]) => ({ value, label }))];
 
 export function TasksPage() {
   const { session } = useSession();
@@ -49,7 +56,7 @@ export function TasksPage() {
   const [tasks, setTasks] = useState<Task[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
-  const [status, setStatus] = useState<TaskStatus | null>(null);
+  const [status, setStatus] = useState<TaskStateFilter | null>(null);
   const [priority, setPriority] = useState<TaskPriority | null>(null);
   const [confirmation, setConfirmation] = useState<TaskConfirmationState | null>(null);
   const [deadline, setDeadline] = useState<string | null>(null);
@@ -160,7 +167,7 @@ export function TasksPage() {
           match: (task, query) => task.title.toLocaleLowerCase().includes(query.toLocaleLowerCase()),
         }}
         filter={(task) =>
-          (!status || task.status === status) &&
+          (!status || (task.disposition.state === "active" ? task.status : task.disposition.state) === status) &&
           (!priority || task.priority === priority) &&
           (!confirmation || task.confirmation === confirmation) &&
           (!deadline || (deadline === "today" && task.dueToday) || (deadline === "overdue" && task.overdue)) &&
@@ -209,11 +216,11 @@ export function TasksPage() {
                     className="lt-task-status-filter"
                     label="状态"
                     placeholder="状态"
-                    options={statusOptions}
+                    options={stateOptions}
                     clearable
                     value={status}
                     onValueChange={(value) => {
-                      setStatus(value ? (value as TaskStatus) : null);
+                      setStatus(value as TaskStateFilter | null);
                       resetFilteredSelection();
                     }}
                   />
@@ -297,7 +304,8 @@ export function TasksPage() {
             trailing={
               <div className="lt-row">
                 <TaskState task={task} />
-                {(advisor || session?.effective.kind === "student" && task.assignee.id === personId) && <Checkbox aria-label={`选择${task.title}`}
+                <TaskDisposition task={task} onChanged={refresh} />
+                {canTransferTask(task) && (advisor || session?.effective.kind === "student" && task.assignee.id === personId) && <Checkbox aria-label={`选择${task.title}`}
                   checked={selectedIds.includes(task.id)} onCheckedChange={(checked) => {
                     setSelectedIds((ids) => checked ? [...ids, task.id] : ids.filter((id) => id !== task.id));
                   }} />}

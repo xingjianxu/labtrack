@@ -3,10 +3,11 @@ import { Alert, Button, Dialog, Form } from "@bixlab/mtone";
 import { errorMessage } from "../../lib/api";
 
 export function TaskDialog({
-  title, submitLabel, close, save, children,
+  title, submitLabel, submitDisabled, close, save, children,
 }: {
   title: string;
   submitLabel: string;
+  submitDisabled?: boolean;
   close: () => void;
   save: () => Promise<void>;
   children: ReactNode | ((saving: boolean) => ReactNode);
@@ -17,7 +18,7 @@ export function TaskDialog({
 
   async function submit(event: FormEvent) {
     event.preventDefault();
-    if (saving) return;
+    if (saving || submitDisabled) return;
     setSaving(true);
     setError("");
     try {
@@ -34,7 +35,7 @@ export function TaskDialog({
     <Dialog open title={title} onOpenChange={(open) => { if (!open && !saving) close(); }} footer={
       <div className="lt-row">
         <Button disabled={saving} variant="ghost" onClick={close}>取消</Button>
-        <Button form={formId} type="submit" tone="accent" variant="solid" loading={saving}>{submitLabel}</Button>
+        <Button form={formId} type="submit" tone="accent" variant="solid" loading={saving} disabled={submitDisabled}>{submitLabel}</Button>
       </div>
     }>
       <Form id={formId} className="lt-stack" onSubmit={submit}>
