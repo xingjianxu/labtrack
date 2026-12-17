@@ -69,7 +69,7 @@ test("导师从任务列表取消处置，从详情合并并回看来源，移�
   const merge = await selectAction(advisor, "合并");
   await expect(merge.getByText(data.file.filename, { exact: true })).toBeVisible();
   await merge.getByRole("combobox", { name: "合并目标", exact: true }).click();
-  await advisor.getByRole("option", { name: mergeOption(data.target, data.owner.name), exact: true }).click();
+  await advisor.getByRole("option", { name: data.target.title, exact: true }).click();
   const submitted = dispositionResponse(advisor, data.source);
   await merge.getByRole("button", { name: "确认合并", exact: true }).click();
   const merged = await submitted;
@@ -144,7 +144,7 @@ test("暂缓的待审改期单列在工作台，恢复后仍可裁决，过期�
   await expect(paused).toHaveCount(0);
   await expect(advisor.getByText("已暂缓", { exact: true }).first()).toBeVisible();
   await expect(advisor.getByText(review, { exact: false }).first()).toBeVisible();
-  await expect(advisor.getByText(pending.note, { exact: true })).toBeVisible();
+  await expect(advisor.getByRole("definition").filter({ hasText: pending.note })).toBeVisible();
 
   await advisor.goto(researchUrl(`/research?studentId=${owner.id}`));
   const pausedChanges = advisor.getByRole("region", { name: "暂缓任务的待审改期", exact: true });
@@ -179,7 +179,7 @@ test("暂缓的待审改期单列在工作台，恢复后仍可裁决，过期�
   expect(await conflict.json()).toMatchObject({ code: "STALE_VERSION" });
   await expect(stale).toHaveCount(0);
   await expect(peer.getByText(staleNotice, { exact: true })).toBeVisible();
-  await expect(advisor.getByText(pending.note, { exact: true })).toBeVisible();
+  await expect(advisor.getByRole("definition").filter({ hasText: pending.note })).toBeVisible();
   const current = await student.request.get(researchUrl(`/api${path}`));
   expect(await current.json()).toMatchObject({
     task: { dueDate: waiting.dueDate, status: "in_progress", disposition: { state: "active" } },
@@ -273,7 +273,9 @@ test("另一位导师转派后，旧弹窗清空给原执行人的转计划备�
   await newDialog.getByRole("combobox", { name: "处置方式", exact: true }).click();
   await advisor.getByRole("option", { name: "转周计划", exact: true }).click();
   await expect(newDialog.getByRole("textbox", { name: "备注", exact: true })).toHaveValue("");
-  await expect(newDialog.getByRole("button", { name: "确认转周计划", exact: true })).toBeDisabled();
+  await expect(newDialog.getByRole("combobox", { name: "计划周", exact: true })).toHaveValue("");
+  await newDialog.getByRole("button", { name: "确认转周计划", exact: true }).click();
+  await expect(newDialog.getByRole("alert").filter({ hasText: "请选择计划周" })).toBeVisible();
 });
 
 test("同名合并目标按执行人和日期区分，待审改期可定位，已变更目标拒绝旧预览", async ({ researchPage }) => {
@@ -329,6 +331,5 @@ test("同名合并目标按执行人和日期区分，待审改期可定位，�
   await expect(retried.getByRole("region", { name: "目标任务详情", exact: true })).toHaveCount(0);
   await expect(retried.getByRole("button", { name: "确认合并", exact: true })).toBeDisabled();
   await retried.getByRole("combobox", { name: "合并目标", exact: true }).click();
-  await expect(advisor.getByRole("option", { name: mergeOption({ ...editable, title: revisedTitle }, owner.name), exact: true }))
-    .toBeVisible();
+  await expect(advisor.getByRole("option", { name: revisedTitle, exact: true })).toBeVisible();
 });
