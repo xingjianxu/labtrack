@@ -273,23 +273,54 @@ async function expectPrivateSourcesDenied(reader: Page, data: Fixture, newTaskId
   }
 }
 
-async function switchAndCheck(admin: Page, data: Fixture, newTaskId: string, title: string) {
-  await admin.goto(researchUrl("/students"));
-  await impersonate(admin, data.student);
-  await enterMyResearch(admin, data.student);
-  await expect(admin.getByRole("region", { name: "到期任务", exact: true }).getByRole("link", { name: title, exact: true }))
-    .toHaveAttribute("href", taskPath(newTaskId));
-  await expect(admin.getByText(data.plan, { exact: true })).toBeVisible();
+async function readIdentity(page: Page) {
+  const response = await page.request.get(researchUrl("/api/session"));
+  expect(response.status()).toBe(200);
+  return await response.json() as {
+    real: { accountId: string; roles: string[] };
+    effective: { accountId: string; personId: string };
+  };
+}
+
+async function restoreAdmin(admin: Page, accountId: string) {
   await admin.getByRole("button", { name: "退出切换", exact: true }).click();
   await expect(admin).toHaveURL(researchUrl("/students"));
-  await impersonate(admin, data.other);
-  await enterMyResearch(admin, data.other);
-  const topic = data.discussionTask.topic;
-  await expect(admin.getByRole("link", { name: topic.title, exact: true })).toHaveAttribute("href", `/topics/${topic.id}`);
-  for (const stale of [data.privateTaskTitle, title, data.plan, data.progress, data.feedback, data.guidance]) {
-    await expect(admin.getByText(stale, { exact: true })).toHaveCount(0);
+  expect((await readIdentity(admin)).effective.accountId).toBe(accountId);
+}
+
+async function switchAndCheck(admin: Page, data: Fixture, newTaskId: string, title: string) {
+  await admin.goto(researchUrl("/students"));
+  const original = await readIdentity(admin);
+  expect(original.real.roles).toContain("admin");
+  expect(original.effective.accountId).toBe(original.real.accountId);
+  try {
+    await impersonate(admin, data.student);
+    expect((await readIdentity(admin)).effective.personId).toBe(data.student.id);
+    await enterMyResearch(admin, data.student);
+    await expect(admin.getByRole("region", { name: "到期任务", exact: true }).getByRole("link", { name: title, exact: true }))
+      .toHaveAttribute("href", taskPath(newTaskId));
+    await expect(admin.getByText(data.plan, { exact: true })).toBeVisible();
+    await restoreAdmin(admin, original.real.accountId);
+
+    await impersonate(admin, data.other);
+    expect((await readIdentity(admin)).effective.personId).toBe(data.other.id);
+    await enterMyResearch(admin, data.other);
+    const topic = data.discussionTask.topic;
+    await expect(admin.getByRole("link", { name: topic.title, exact: true })).toHaveAttribute("href", `/topics/${topic.id}`);
+    for (const stale of [data.privateTaskTitle, title, data.plan, data.progress, data.feedback, data.guidance]) {
+      await expect(admin.getByText(stale, { exact: true })).toHaveCount(0);
+    }
+    await expectPrivateSourcesDenied(admin, data, newTaskId, title);
+    await restoreAdmin(admin, original.real.accountId);
+  } finally {
+    // The fixture's account cookie is reused across browser scenarios.
+    if (!admin.isClosed() && (await readIdentity(admin)).effective.accountId !== original.real.accountId) {
+      const url = researchUrl("/api/session/impersonation");
+      const restored = await admin.request.delete(url, { headers: { Origin: new URL(url).origin } });
+      expect(restored.status()).toBe(200);
+      expect((await readIdentity(admin)).effective.accountId).toBe(original.real.accountId);
+    }
   }
-  await expectPrivateSourcesDenied(admin, data, newTaskId, title);
 }
 
 async function atViewport(
@@ -351,6 +382,7 @@ for (const [index, width] of (["桌面", "窄屏"] as const).entries()) {
         atViewport(browser, await researchPage(actor), width, contexts)));
       const pageErrors: string[] = [];
       for (const page of [advisor, student, admin]) {
+        page.setDefaultTimeout(12_000);
         page.on("pageerror", (error) => pageErrors.push(error.message));
       }
       await goToFilteredStudent(advisor, data);
@@ -420,6 +452,8 @@ test("匿名和纯管理员或导师打开我的科研时沿用相应的入口�
   await expect(page).toHaveURL(researchUrl("/login"));
   for (const actor of ["admin", "advisor"]) {
     const browserPage = await researchPage(actor);
+    const identity = await readIdentity(browserPage);
+    expect(identity.effective.accountId).toBe(identity.real.accountId);
     await browserPage.goto(researchUrl("/my-research"));
     await expect(browserPage).toHaveURL(researchUrl("/students"));
     await expect(nav(browserPage).getByRole("button", { name: "我的科研", exact: true })).toHaveCount(0);
