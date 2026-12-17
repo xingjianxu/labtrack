@@ -49,22 +49,56 @@ pub(super) async fn lock_for_scope_change(
     target: Option<Uuid>,
     access: Access,
 ) -> ApiResult<TaskRow> {
-    let current: Option<Uuid> =
-        sqlx::query_scalar("SELECT topic_id FROM labtrack.task WHERE id = $1")
-            .bind(id)
-            .fetch_optional(&mut *db)
-            .await?
-            .ok_or_else(ApiError::missing)?;
-    let topics: Vec<_> = [current, target].into_iter().flatten().collect();
+    lock_for_scope_changes(db, &[id], target, access)
+        .await?
+        .pop()
+        .ok_or_else(ApiError::missing)
+}
+
+pub(super) async fn lock_for_scope_changes(
+    db: &mut PgConnection,
+    ids: &[Uuid],
+    target: Option<Uuid>,
+    access: Access,
+) -> ApiResult<Vec<TaskRow>> {
+    let current: Vec<(Uuid, Option<Uuid>)> =
+        sqlx::query_as("SELECT id, topic_id FROM labtrack.task WHERE id = ANY($1) ORDER BY id")
+            .bind(ids)
+            .fetch_all(&mut *db)
+            .await?;
+    if current.len() != ids.len() {
+        return Err(ApiError::missing());
+    }
+    // Membership changes take the topic lock before task locks. Sorting both
+    // sets also serializes overlapping or opposite-direction batch transfers.
+    let topics: Vec<_> = current
+        .iter()
+        .filter_map(|(_, topic)| *topic)
+        .chain(target)
+        .collect();
     sqlx::query("SELECT id FROM labtrack.research_topic WHERE id = ANY($1) ORDER BY id FOR SHARE")
-        .bind(&topics)
+        .bind(topics)
         .fetch_all(&mut *db)
         .await?;
-    let row = lock_task(db, id, access).await?;
-    if row.topic_id != current {
-        return Err(ApiError::stale());
+    let mut tasks = Vec::with_capacity(ids.len());
+    for (id, source) in current {
+        let row = lock_task(db, id, access).await?;
+        if row.topic_id != source {
+            return Err(ApiError::stale());
+        }
+        tasks.push(row);
     }
-    Ok(row)
+    Ok(tasks)
+}
+
+pub(super) async fn require_source(db: &mut PgConnection, row: &TaskRow) -> ApiResult<()> {
+    if let Some(current) = row.topic_id
+        && crate::topics::members::is_collaborative(db, current).await?
+        && !crate::topics::members::has_membership(db, current, row.assignee_id).await?
+    {
+        return Err(scope_confirmation_required());
+    }
+    Ok(())
 }
 
 fn scope_confirmation_required() -> ApiError {
@@ -149,12 +183,7 @@ async fn set_topic(
                 return Err(scope_confirmation_required());
             }
         }
-        if let Some(current) = row.topic_id
-            && crate::topics::members::is_collaborative(&mut tx, current).await?
-            && !crate::topics::members::has_membership(&mut tx, current, row.assignee_id).await?
-        {
-            return Err(scope_confirmation_required());
-        }
+        require_source(&mut tx, &row).await?;
         change_in_tx(&mut tx, &principal, &mut row, input.topic_id).await?;
     }
     let response = detail(&mut tx, row, access).await?;
