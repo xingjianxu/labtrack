@@ -96,6 +96,7 @@ pub(crate) async fn sync(
             json!({"studentId": student, "previousTopicId": previous}),
         )
         .await?;
+        crate::research::alerts::refresh_student(db, student).await?;
     }
     Ok(())
 }

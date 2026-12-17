@@ -359,6 +359,7 @@ async fn correct_progress(
     .bind(input.topic_id)
     .fetch_one(&mut *tx)
     .await?;
+    crate::research::alerts::refresh_student(&mut tx, student).await?;
     audit::record(
         &mut tx,
         Some(principal.actors()),

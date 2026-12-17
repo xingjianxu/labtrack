@@ -110,6 +110,9 @@ async fn transition(
         .execute(&mut *tx)
         .await?;
     }
+    if kind == "student" {
+        crate::research::alerts::refresh_student(&mut tx, id).await?;
+    }
     audit::record(
         &mut tx,
         Some(p.actors()),

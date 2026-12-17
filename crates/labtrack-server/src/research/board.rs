@@ -1,12 +1,15 @@
+use std::collections::BTreeSet;
+
 use crate::{
     api::{ApiError, ApiResult, Params, Search},
     identity::{App, Principal},
     meetings::EFFECTIVE_PRESENTATION,
+    reports::progress,
     tasks::business_time_zone,
 };
 use axum::{Json, extract::State, http::HeaderMap};
 use serde::{Deserialize, Serialize};
-use serde_json::Value;
+use serde_json::{Value, json};
 use sqlx::{AssertSqlSafe, Postgres, Transaction};
 use uuid::Uuid;
 
@@ -38,14 +41,14 @@ pub(super) struct Page {
 async fn advisor(
     app: &App,
     headers: &HeaderMap,
-) -> ApiResult<(Transaction<'static, Postgres>, Uuid)> {
+) -> ApiResult<(Transaction<'static, Postgres>, Principal)> {
     let mut tx = app.pool.begin().await?;
     let principal = Principal::load(&mut tx, headers).await?;
     principal.full()?;
     if principal.effective.kind != "advisor" {
         return Err(ApiError::forbidden());
     }
-    Ok((tx, principal.effective.person_id))
+    Ok((tx, principal))
 }
 
 // Both endpoints use the same current task facts and the same task business date.
@@ -86,7 +89,7 @@ pub(super) async fn list(
     headers: HeaderMap,
     Search(filter): Search<Filter>,
 ) -> ApiResult<Json<Page>> {
-    let (mut tx, advisor_id) = advisor(&app, &headers).await?;
+    let (mut tx, principal) = advisor(&app, &headers).await?;
     let offset = filter.offset.unwrap_or(0);
     let limit = filter.limit.unwrap_or(20);
     if offset < 0
@@ -104,7 +107,10 @@ pub(super) async fn list(
         .as_deref()
         .map(str::trim)
         .filter(|name| !name.is_empty());
-    let mine = filter.mine.unwrap_or(false).then_some(advisor_id);
+    let mine = filter
+        .mine
+        .unwrap_or(false)
+        .then_some(principal.effective.person_id);
     let recent_sources = recent_sources();
     let (total, people, items, rows): (i64, i64, i64, Value) = sqlx::query_as(AssertSqlSafe(
         format!(
@@ -180,9 +186,9 @@ pub(super) async fn detail(
     headers: HeaderMap,
     Params(student_id): Params<Uuid>,
 ) -> ApiResult<Json<Value>> {
-    let (mut tx, _) = advisor(&app, &headers).await?;
+    let (mut tx, principal) = advisor(&app, &headers).await?;
     let recent_sources = recent_sources();
-    let student = sqlx::query_scalar(AssertSqlSafe(format!(
+    let mut student: Value = sqlx::query_scalar(AssertSqlSafe(format!(
         r#"WITH students AS (
             SELECT id FROM labtrack.person WHERE id = $2 AND kind = 'student' AND in_group
         ), task_facts AS ({TASK_FACTS})
@@ -216,6 +222,32 @@ pub(super) async fn detail(
     .fetch_optional(&mut *tx)
     .await?
     .ok_or_else(ApiError::missing)?;
+    progress::lock_student(&mut tx, student_id).await?;
+    let ids: Vec<Uuid> = sqlx::query_scalar(
+        "SELECT p.id FROM labtrack.weekly_report_effective_progress p
+         LEFT JOIN labtrack.research_topic_main m ON m.student_id = $1
+           AND m.ended_at IS NULL AND m.topic_id = p.effective_topic_id
+         WHERE p.student_id = $1 AND p.effective_topic_id IS NOT NULL AND m.id IS NULL
+         ORDER BY p.week_start DESC, p.created_at DESC, p.id",
+    )
+    .bind(student_id)
+    .fetch_all(&mut *tx)
+    .await?;
+    let mut shown = BTreeSet::new();
+    let other_topics: Vec<_> = progress::read_evidence(&mut tx, &principal, student_id, &ids)
+        .await?
+        .into_iter()
+        .filter_map(|item| {
+            let (topic, title) = item.visible_topic()?;
+            shown.insert(topic).then(|| {
+                json!({
+                    "topicId": topic, "title": title, "weekStart": item.week_start,
+                    "reportWeekStart": item.report_week_start, "conclusion": item.conclusion,
+                })
+            })
+        })
+        .collect();
+    student["otherTopicProgress"] = json!(other_topics);
     tx.commit().await?;
     Ok(Json(student))
 }
