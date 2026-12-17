@@ -52,7 +52,7 @@ test("导师在同名学生中展开科研记录，打开档案和任务后保�
   const other = personRow(board(page), page, data.otherStudentId);
   await expect(other).toContainText("改期待审");
   await other.getByRole("button", { name: "展开 科研其他学生" }).click();
-  await expect(page.getByText("已完成任务的待审改期", { exact: true })).toBeVisible();
+  await expect(page.getByText("已结任务的待审改期", { exact: true })).toBeVisible();
   await expect(page.getByRole("link", { name: data.completedTaskTitle, exact: true }))
     .toHaveAttribute("href", `/tasks/${data.completedTaskId}`);
 
