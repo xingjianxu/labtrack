@@ -121,6 +121,7 @@ struct Item {
     due_date: Option<NaiveDate>,
     task_id: Option<Uuid>,
     previous_id: Option<Uuid>,
+    carry_count: i32,
     result: Option<ResultState>,
     reason: Option<String>,
     deferred: bool,
@@ -144,7 +145,9 @@ struct WeekItem {
     item: Item,
     original_goal: String,
     original_due_date: Option<NaiveDate>,
+    previous_week_start: Option<NaiveDate>,
     next_id: Option<Uuid>,
+    next_week_start: Option<NaiveDate>,
     task_linked: bool,
     adjustments: SqlJson<Vec<Adjustment>>,
 }
@@ -157,11 +160,13 @@ async fn views(
     id: Option<Uuid>,
 ) -> ApiResult<Vec<WeekItem>> {
     let mut items: Vec<WeekItem> = sqlx::query_as(
-        "SELECT item.*, next.id AS next_id, (item.task_id IS NOT NULL) AS task_linked,
+        "SELECT item.*, prior.week_start AS previous_week_start, next.id AS next_id,
+                next.week_start AS next_week_start, (item.task_id IS NOT NULL) AS task_linked,
                 COALESCE((SELECT jsonb_agg(jsonb_build_object(
                     'version', a.version, 'goal', a.goal, 'dueDate', a.due_date, 'changedAt', a.changed_at
                 ) ORDER BY a.version) FROM labtrack.weekly_item_adjustment a WHERE a.item_id = item.id), '[]') AS adjustments
          FROM labtrack.weekly_item item
+         LEFT JOIN labtrack.weekly_item prior ON prior.id = item.previous_id
          LEFT JOIN labtrack.weekly_item next ON next.previous_id = item.id
          WHERE item.student_id = $1 AND ($2::date IS NULL OR item.week_start = $2)
              AND ($3::uuid IS NULL OR item.id = $3)
@@ -341,22 +346,27 @@ struct NewItem<'a> {
     goal: &'a str,
     due_date: Option<NaiveDate>,
     task_id: Option<Uuid>,
-    previous_id: Option<Uuid>,
+    previous: Option<&'a Item>,
     carry_reason: Option<&'a str>,
 }
 
 async fn insert(db: &mut PgConnection, item: NewItem<'_>) -> ApiResult<Uuid> {
     Ok(sqlx::query_scalar(
         "INSERT INTO labtrack.weekly_item
-             (student_id, week_start, goal, due_date, original_goal, original_due_date, task_id, previous_id, carry_reason)
-         VALUES ($1, $2, $3, $4, $3, $4, $5, $6, $7) RETURNING id",
+             (student_id, week_start, goal, due_date, original_goal, original_due_date, task_id, previous_id,
+              carry_count, carry_source_version, carry_source_goal, carry_source_reason, carry_reason)
+         VALUES ($1, $2, $3, $4, $3, $4, $5, $6, $7, $8, $9, $10, $11) RETURNING id",
     )
     .bind(item.student_id)
     .bind(item.week_start)
     .bind(item.goal)
     .bind(item.due_date)
     .bind(item.task_id)
-    .bind(item.previous_id)
+    .bind(item.previous.map(|previous| previous.id))
+    .bind(item.previous.map_or(0, |previous| previous.carry_count + 1))
+    .bind(item.previous.map(|previous| previous.version))
+    .bind(item.previous.map(|previous| previous.goal.as_str()))
+    .bind(item.previous.and_then(|previous| previous.reason.as_deref()))
     .bind(item.carry_reason)
     .fetch_one(db)
     .await?)
@@ -403,7 +413,7 @@ async fn create(
             goal,
             due_date,
             task_id,
-            previous_id: None,
+            previous: None,
             carry_reason: None,
         },
     )
@@ -562,12 +572,21 @@ struct Successor {
     week_start: NaiveDate,
     original_goal: String,
     original_due_date: Option<NaiveDate>,
+    carry_source_version: i64,
+    carry_source_goal: String,
+    carry_source_reason: Option<String>,
     carry_reason: Option<String>,
 }
 
 async fn successor(db: &mut PgConnection, id: Uuid) -> ApiResult<Option<Successor>> {
-    Ok(sqlx::query_as("SELECT id, week_start, original_goal, original_due_date, carry_reason FROM labtrack.weekly_item WHERE previous_id = $1")
-        .bind(id).fetch_optional(db).await?)
+    Ok(sqlx::query_as(
+        "SELECT id, week_start, original_goal, original_due_date, carry_source_version,
+                carry_source_goal, carry_source_reason, carry_reason
+         FROM labtrack.weekly_item WHERE previous_id = $1",
+    )
+    .bind(id)
+    .fetch_optional(db)
+    .await?)
 }
 
 async fn carry(
@@ -590,8 +609,23 @@ async fn carry(
     let reason = input.reason.as_ref().map(reason).transpose()?;
 
     if let Some(existing) = successor(&mut tx, id).await? {
+        let (default_goal, default_reason, expected_reason) =
+            if input.version == existing.carry_source_version {
+                (
+                    existing.carry_source_goal.as_str(),
+                    existing.carry_source_reason.as_deref(),
+                    existing.carry_reason.as_deref(),
+                )
+            } else {
+                check_version(input.version, item.version)?;
+                (
+                    item.goal.as_str(),
+                    item.reason.as_deref(),
+                    item.reason.as_deref(),
+                )
+            };
         if existing.week_start != week_start
-            || goal.is_some_and(|goal| goal != existing.original_goal)
+            || goal.unwrap_or(default_goal) != existing.original_goal
             || existing.original_due_date != due_date
         {
             return Err(ApiError::conflict(
@@ -599,7 +633,7 @@ async fn carry(
                 "事项已有跨周后继",
             ));
         }
-        if reason.is_some_and(|reason| reason != existing.carry_reason.as_deref()) {
+        if reason.unwrap_or(default_reason) != expected_reason {
             return Err(reason_conflict());
         }
         return Ok((
@@ -615,6 +649,7 @@ async fn carry(
         return Err(reason_conflict());
     }
     let reason = reason.unwrap_or(original_reason);
+    let task_id = associate_task(&mut tx, &principal, item.student_id, item.task_id, None).await?;
     let successor = insert(
         &mut tx,
         NewItem {
@@ -622,8 +657,8 @@ async fn carry(
             week_start,
             goal: goal.unwrap_or(&item.goal),
             due_date,
-            task_id: item.task_id,
-            previous_id: Some(id),
+            task_id,
+            previous: Some(&item),
             carry_reason: reason,
         },
     )

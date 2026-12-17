@@ -30,19 +30,28 @@ const createModes = [{ value: "independent", label: "独立事项" }, ...taskMod
 
 type Editor = { kind: "create" } | { kind: "edit" | "carry" | "link"; item: WeekItem };
 
-export function WeekPlan({ studentId, weekStart, readOnly = false }: WeekTarget & { readOnly?: boolean }) {
+export function WeekPlan({ studentId, weekStart, readOnly = false, focusItemId }: WeekTarget & {
+  readOnly?: boolean;
+  focusItemId?: string;
+}) {
   const { session } = useSession();
   return <WeekPlanItems key={`${session?.effective.accountId}:${studentId}:${weekStart}`}
-    studentId={studentId} weekStart={weekStart} readOnly={readOnly} />;
+    studentId={studentId} weekStart={weekStart} readOnly={readOnly} focusItemId={focusItemId} />;
 }
 
-function WeekPlanItems({ studentId, weekStart, readOnly }: WeekTarget & { readOnly: boolean }) {
+function WeekPlanItems({ studentId, weekStart, readOnly, focusItemId }: WeekTarget & {
+  readOnly: boolean;
+  focusItemId?: string;
+}) {
   const toast = useToast();
   const [items, setItems] = useState<WeekItem[]>();
   const [error, setError] = useState("");
   const [revision, setRevision] = useState(0);
   const [editing, setEditing] = useState<Editor>();
-  const refresh = () => setRevision((value) => value + 1);
+  const refresh = () => {
+    setItems(undefined);
+    setRevision((value) => value + 1);
+  };
 
   useEffect(() => {
     const controller = new AbortController();
@@ -61,6 +70,10 @@ function WeekPlanItems({ studentId, weekStart, readOnly }: WeekTarget & { readOn
     return () => controller.abort();
   }, [studentId, weekStart, revision]);
 
+  useEffect(() => {
+    if (items && focusItemId) document.getElementById(`weekly-item-${focusItemId}`)?.focus();
+  }, [items, focusItemId]);
+
   const canEdit = !readOnly && !!items;
   return <>
     <DataList items={items ?? []} getKey={(item) => item.id} getLabel={(item) => item.goal}
@@ -70,13 +83,19 @@ function WeekPlanItems({ studentId, weekStart, readOnly }: WeekTarget & { readOn
       } />}
       empty={error ? <Alert tone="error" title={error} action={<Button size="sm" onClick={refresh}>重试</Button>} />
         : <Empty title="本周暂无计划" />}
-      renderItem={(item) => <DataList.Item title={<Text strong>{item.goal}</Text>}
+      renderItem={(item) => <DataList.Item id={`weekly-item-${item.id}`} tabIndex={-1}
+        title={<Text strong>{item.goal}</Text>}
         description={<InlineList>
           {item.dueDate && <time dateTime={item.dueDate}>{item.dueDate}</time>}
           {item.taskId && <Link href={`/tasks/${item.taskId}`}>打开任务</Link>}
           {item.taskLinked && !item.taskId && <span>关联任务已不可读</span>}
-          {item.previousId && <span>由前一计划延续</span>}
-          {item.nextId && <span>已跨周延续</span>}
+          {item.carryCount > 0 && <span>已延续 {item.carryCount} 次</span>}
+          {item.previousId && item.previousWeekStart && <Link href={
+            planningHref(item.previousWeekStart, studentId, item.previousId)
+          }>前一项 · {item.previousWeekStart}</Link>}
+          {item.nextId && item.nextWeekStart && <Link href={
+            planningHref(item.nextWeekStart, studentId, item.nextId)
+          }>后一项 · {item.nextWeekStart}</Link>}
           {item.reason && <span>{item.reason}</span>}
         </InlineList>}
         trailing={<InlineList>
@@ -110,7 +129,8 @@ function WeekPlanItems({ studentId, weekStart, readOnly }: WeekTarget & { readOn
       }}
     />
     {editing && <WeekItemEditor editor={editing} target={{ studentId, weekStart }} close={() => setEditing(undefined)}
-      saved={(message) => { refresh(); toast.success({ title: message }); }} />}
+      saved={(message) => { refresh(); toast.success({ title: message }); }}
+      conflicted={(message) => { refresh(); toast.error({ title: message }); }} />}
   </>;
 }
 
@@ -118,11 +138,12 @@ const adjustmentTime = new Intl.DateTimeFormat("zh-CN", {
   timeZone: "Asia/Shanghai", dateStyle: "short", timeStyle: "short",
 });
 
-function WeekItemEditor({ editor, target, close, saved }: {
+function WeekItemEditor({ editor, target, close, saved, conflicted }: {
   editor: Editor;
   target: WeekTarget;
   close: () => void;
   saved: (message: string) => void;
+  conflicted: (message: string) => void;
 }) {
   const item = "item" in editor ? editor.item : undefined;
   const [goal, setGoal] = useState(item?.goal ?? "");
@@ -169,7 +190,14 @@ function WeekItemEditor({ editor, target, close, saved }: {
         });
         break;
     }
-    if (!response.data) throw new Error(errorMessage(response.error));
+    if (!response.data) {
+      const message = errorMessage(response.error);
+      if (response.response.status === 409) {
+        conflicted(message);
+        return;
+      }
+      throw new Error(message);
+    }
     saved(labels.success);
   }
 
@@ -238,9 +266,17 @@ function EligibleTaskSelect({ studentId, taskId, onChange, disabled }: {
   </Form.Item>;
 }
 
-export function PlanningPage({ studentId: requestedStudent, weekStart: requestedWeek }: {
+function planningHref(weekStart: string, studentId?: string, itemId?: string) {
+  const query = new URLSearchParams({ weekStart });
+  if (studentId) query.set("studentId", studentId);
+  if (itemId) query.set("itemId", itemId);
+  return `/planning?${query}`;
+}
+
+export function PlanningPage({ studentId: requestedStudent, weekStart: requestedWeek, itemId }: {
   studentId?: string;
   weekStart?: string;
+  itemId?: string;
 }) {
   const { session } = useSession();
   const advisor = session?.effective.kind === "advisor";
@@ -265,9 +301,7 @@ export function PlanningPage({ studentId: requestedStudent, weekStart: requested
   const earlier = shiftPlanDate(weekStart, -7);
   const later = shiftPlanDate(weekStart, 7);
   function openWeek(week: string, id = requestedStudent) {
-    const query = new URLSearchParams({ weekStart: week });
-    if (id) query.set("studentId", id);
-    navigate(`/planning?${query}`);
+    navigate(planningHref(week, id));
   }
 
   return <PageLayout title="周计划" bordered={false}>
@@ -291,7 +325,8 @@ export function PlanningPage({ studentId: requestedStudent, weekStart: requested
       </>} />
       {advisor && roster?.error && <Alert tone="error" title={roster.error} />}
       {students?.length === 0 && !studentId && <Empty title="暂无学生" />}
-      {studentId && <WeekPlan studentId={studentId} weekStart={weekStart} readOnly={student?.inGroup === false} />}
+      {studentId && <WeekPlan studentId={studentId} weekStart={weekStart}
+        readOnly={student?.inGroup === false} focusItemId={itemId} />}
     </div>
   </PageLayout>;
 }

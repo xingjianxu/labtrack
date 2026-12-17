@@ -2236,9 +2236,11 @@ export interface paths {
          * 将未结事项延续到后续周
          * @description 默认延续到下一周，使用当前目标，计划日期留空。可指定任一后续周的周一，或填写调整后的目标和日期。
          *     可用 reason 为原事项补充原因。已有原因时可省略或传相同值，修改或清除须单独编辑原事项，否则返回 409。
-         *     后继通过 previousId 关联原事项，继续使用同一任务。
+         *     后继通过 previousId 关联原事项。仅当任务仍由该学生执行，且尚未完成或被不采纳时可新建关联后继，否则返回 404。
          *     正式任务不会因此被验收、重新创建或延期。完成或取消的事项不能生成后继。
-         *     每项至多一个后继。重试同一安排时返回已创建的后继，要求另一个后继时返回 409。
+         *     每项至多一个后继。按首次延续的版本重试时，使用首次操作时的目标与原有原因作为默认值。
+         *     使用原事项的当前版本时，按当前目标及原因检查请求。相同的安排返回现有后继，不同的安排或其他过期版本返回 409。
+         *     重试不会改写原因，且保留首次延续成功时的任务关系。
          */
         post: operations["carryWeeklyItem"];
         delete?: never;
@@ -4085,8 +4087,20 @@ export interface components {
             taskLinked: boolean;
             /** Format: uuid */
             previousId: string | null;
+            /**
+             * Format: date
+             * @description 前一项所在周的周一。无前项时为空。
+             */
+            previousWeekStart: string | null;
             /** Format: uuid */
             nextId: string | null;
+            /**
+             * Format: date
+             * @description 后继所在周的周一。无后继时为空。
+             */
+            nextWeekStart: string | null;
+            /** @description 延续至当前事项的次数。起始事项为零，跳过的周不计。 */
+            carryCount: number;
             result: components["schemas"]["WeekItemResult"];
             reason: string | null;
             deferred: boolean;
@@ -5108,7 +5122,10 @@ export interface components {
                  *       "taskId": null,
                  *       "taskLinked": false,
                  *       "previousId": null,
+                 *       "previousWeekStart": null,
                  *       "nextId": null,
+                 *       "nextWeekStart": null,
+                 *       "carryCount": 0,
                  *       "result": null,
                  *       "reason": null,
                  *       "deferred": false,

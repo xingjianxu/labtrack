@@ -3,22 +3,24 @@ import { PlanningPage } from "../features/planning/WeekPlan";
 import { planWeek } from "../features/planning/queries";
 import { navigationRoutes } from "../layout/navigation-routes";
 
+function optionalId(value: unknown) {
+  if (typeof value === "string" && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value)) {
+    return value.toLowerCase();
+  }
+}
+
 export const Route = createFileRoute("/planning")({
   staticData: { access: "planning", title: navigationRoutes.planning },
-  validateSearch(search: Record<string, unknown>): { studentId?: string; weekStart?: string } {
-    const { studentId, weekStart } = search;
+  validateSearch(search: Record<string, unknown>) {
     return {
-      studentId: typeof studentId === "string" &&
-        /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(studentId)
-        ? studentId.toLowerCase()
-        : undefined,
-      weekStart: planWeek(weekStart),
+      studentId: optionalId(search.studentId),
+      weekStart: planWeek(search.weekStart),
+      itemId: optionalId(search.itemId),
     };
   },
   component: PlanningRoute,
 });
 
 function PlanningRoute() {
-  const { studentId, weekStart } = Route.useSearch();
-  return <PlanningPage studentId={studentId} weekStart={weekStart} />;
+  return <PlanningPage {...Route.useSearch()} />;
 }
