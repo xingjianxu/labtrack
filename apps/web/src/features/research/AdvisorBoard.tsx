@@ -137,6 +137,7 @@ function todoHref(item: BoardTodo, studentId: string) {
 }
 
 type AlertAction = FollowUpInput["action"];
+type OnFollowUpResult = (id: string, result: "saved" | "conflict") => void;
 
 const actionLabels: Record<AlertAction, string> = {
   snooze: "暂缓",
@@ -144,8 +145,8 @@ const actionLabels: Record<AlertAction, string> = {
   resolve: "解决",
 };
 
-function FollowUpDialog({ value, action, close, changed, conflict }: {
-  value: InboxAlert; action: AlertAction; close: () => void; changed: () => void;
+function FollowUpDialog({ value, action, close, saved, conflict }: {
+  value: InboxAlert; action: AlertAction; close: () => void; saved: () => void;
   conflict: (version: number) => void;
 }) {
   const [version] = useState(value.version);
@@ -161,7 +162,7 @@ function FollowUpDialog({ value, action, close, changed, conflict }: {
       return;
     }
     if (!response.data) throw new Error(errorMessage(response.error, "无法保存提醒跟进"));
-    changed();
+    saved();
   }
 
   return <TaskDialog title={`${actionLabels[action]}提醒`} submitLabel="保存" close={close} save={save}
@@ -177,8 +178,8 @@ function FollowUpDialog({ value, action, close, changed, conflict }: {
   </TaskDialog>;
 }
 
-function AlertItem({ value, changed, onConflict }: {
-  value: InboxAlert; changed: () => void; onConflict: (id: string) => void;
+function AlertItem({ value, changed, onResult }: {
+  value: InboxAlert; changed: () => void; onResult: OnFollowUpResult;
 }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
@@ -190,7 +191,7 @@ function AlertItem({ value, changed, onConflict }: {
     setAction(undefined);
     setConflictedVersion(version);
     setHistoryOpen(true);
-    onConflict(value.id);
+    onResult(value.id, "conflict");
   }
 
   async function markRead() {
@@ -238,12 +239,12 @@ function AlertItem({ value, changed, onConflict }: {
       </ul>
     </details>}
     {action && <FollowUpDialog value={value} action={action} close={() => setAction(undefined)}
-      changed={changed} conflict={handleConflict} />}
+      saved={() => onResult(value.id, "saved")} conflict={handleConflict} />}
   </article>;
 }
 
-function FollowUpLink({ id, revision, changed, onConflict, close, evidence = true }: {
-  id: string; revision: number; changed: () => void; onConflict: (id: string) => void;
+function FollowUpLink({ id, revision, changed, onResult, close, evidence = true }: {
+  id: string; revision: number; changed: () => void; onResult: OnFollowUpResult;
   close: () => void; evidence?: boolean;
 }) {
   const { data, error } = useAlertFollowUp(id, revision);
@@ -257,7 +258,7 @@ function FollowUpLink({ id, revision, changed, onConflict, close, evidence = tru
     {error && <Alert tone="error" title={error} />}
     {!data && !error && <Spinner label="加载提醒" />}
     {data && <>
-      <AlertItem value={data} changed={changed} onConflict={onConflict} />
+      <AlertItem value={data} changed={changed} onResult={onResult} />
       {evidence && <AlertEvidence studentId={data.studentId} onChange={changed} />}
     </>}
   </section>;
@@ -274,8 +275,8 @@ function ProgressFact({ value, studentId }: { value: StudentRow["progress"]; stu
   </div>;
 }
 
-function StudentDetails({ row, revision, changed, onConflict, next }: {
-  row: StudentRow; revision: number; changed: () => void; onConflict: (id: string) => void;
+function StudentDetails({ row, revision, changed, onResult, next }: {
+  row: StudentRow; revision: number; changed: () => void; onResult: OnFollowUpResult;
   next?: () => void;
 }) {
   const { studentId, report, weekPlan } = row;
@@ -336,10 +337,10 @@ function StudentDetails({ row, revision, changed, onConflict, next }: {
             </ul>
           </section>}
           {row.alerts.map((value) => <AlertItem key={value.id} value={value} changed={changed}
-            onConflict={onConflict} />)}
+            onResult={onResult} />)}
           <AlertEvidence studentId={studentId} onChange={changed} onFollowUp={setFollowUpId} />
           {followUpId && <FollowUpLink id={followUpId} revision={revision} changed={changed}
-            onConflict={onConflict} evidence={false} close={() => setFollowUpId(undefined)} />}
+            onResult={onResult} evidence={false} close={() => setFollowUpId(undefined)} />}
           {data.otherTopicProgress.length > 0 && (
             <section className="lt-stack lt-stack--sm" aria-label="其他课题最近结论">
               <Text strong>其他课题最近结论</Text>
@@ -462,10 +463,11 @@ export function AdvisorBoard({ search, changeSearch }: {
     }, true);
   }, [data, studentId, position, positionIndex, offset, limit, search, changeSearch]);
 
-  function handleFollowUpConflict(id: string) {
-    setConflictAlertId(id);
+  const handleFollowUpResult: OnFollowUpResult = (id, result) => {
+    if (result === "conflict") setConflictAlertId(id);
+    else setConflictAlertId((pending) => pending === id ? undefined : pending);
     changed();
-  }
+  };
 
   function filter(patch: BoardQuery) {
     moveFocus.current = false;
@@ -511,7 +513,7 @@ export function AdvisorBoard({ search, changeSearch }: {
             setConflictAlertId(undefined);
           }}>查看最新跟进</Button>} />}
         {alertId && <FollowUpLink id={alertId} revision={revision} changed={changed}
-          onConflict={handleFollowUpConflict} close={() => changeSearch({ ...search, alertId: undefined }, true)} />}
+          onResult={handleFollowUpResult} close={() => changeSearch({ ...search, alertId: undefined }, true)} />}
         <BoardFilters todo={todo} attention={attention} change={filter} />
         {data && (
           <div className="lt-row" aria-live="polite">
@@ -549,7 +551,7 @@ export function AdvisorBoard({ search, changeSearch }: {
           expandable={{
             expandedRowKeys: studentId ? [studentId] : [],
             expandedRowRender: (row, index, _indent, expanded) => expanded ? (
-              <StudentDetails row={row} revision={revision} changed={changed} onConflict={handleFollowUpConflict}
+              <StudentDetails row={row} revision={revision} changed={changed} onResult={handleFollowUpResult}
                 next={data && offset + index + 1 < data.total ? () => nextStudent(index) : undefined} />
             ) : null,
             onExpand: (expanded, row) => {
