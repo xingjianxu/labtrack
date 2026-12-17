@@ -42,7 +42,7 @@ export function TasksPage() {
   const manager = canManageTasks(session?.effective);
   const canCreate = manager || session?.effective.kind === "student";
   const canFilterTopic = session?.effective.kind === "advisor" || session?.effective.kind === "student";
-  const topicResult = useTaskTopics(canFilterTopic, session?.effective.kind === "student" ? session.effective.personId : undefined);
+  const topicResult = useTaskTopics(canFilterTopic);
   const [tasks, setTasks] = useState<Task[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
@@ -273,7 +273,7 @@ export function TasksPage() {
             }
             meta={
               <InlineList>
-                {manager && (
+                {(manager || task.assignee.id !== session?.effective.personId) && (
                   <span>
                     <StudentProfileCard personId={task.assignee.id} name={task.assignee.name} />
                   </span>

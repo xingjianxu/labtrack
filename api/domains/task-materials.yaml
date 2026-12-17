@@ -5,15 +5,20 @@ materials:
     operationId: getTaskMaterials
     summary: 读取任务当前日志和附件
     description: |
-      仅当前执行学生、在组导师或管理员可读取。其他学生请求返回 404。
+      独立任务的当前执行学生、课题任务的当前成员、在组导师或管理员可读取。无当前读取权限的学生请求返回 404。
       日志按创建时间从新到旧返回，历史快照通过版本接口读取。
-      附件包含当前学生材料和导师参考文件，均通过受保护的下载接口读取。
+      附件包含当前学生材料和导师参考文件，均通过受保护的下载接口读取。历史引用的附件也按当前任务读取权限下载。
     responses:
       '200':
         description: 任务当前版本、可用操作、现行日志与当前附件引用。
         content:
           application/json:
             schema: {$ref: '#/schemas/TaskMaterials'}
+            example:
+              taskVersion: 5
+              permissions: {writeStudentMaterials: false, addAdvisorReference: false}
+              logs: []
+              attachments: []
       '401': {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
       '403': {$ref: '../openapi.yaml#/components/responses/Forbidden'}
       '404': {$ref: '../openapi.yaml#/components/responses/NotFound'}
@@ -119,7 +124,7 @@ versions:
   get:
     operationId: listTaskLogVersions
     summary: 按任务当前权限查阅保存的快照
-    description: 按版本从小到大返回仍保留的快照。删除快照可能留下缺号，也可能没有快照。
+    description: 当前任务读者可查阅加入课题之前保存的版本。按版本从小到大返回仍保留的快照，删除快照可能留下缺号。
     responses:
       '200':
         description: 已保存且仍保留的日志历史，包含各版正文、作者和时间。

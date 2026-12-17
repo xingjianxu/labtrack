@@ -273,16 +273,20 @@ async fn associate_task(
 ) -> ApiResult<Option<Uuid>> {
     match (existing, new) {
         (Some(_), Some(_)) => Err(ApiError::invalid()),
-        (Some(id), None) => sqlx::query_scalar(
-            "SELECT id FROM labtrack.task WHERE id = $1 AND assignee_id = $2
-                 AND status <> 'completed' AND confirmation <> 'declined' FOR SHARE",
-        )
-        .bind(id)
-        .bind(student_id)
-        .fetch_optional(&mut **tx)
-        .await?
-        .map(Some)
-        .ok_or_else(ApiError::missing),
+        (Some(id), None) => {
+            if !tasks::can_execute_task(tx, student_id, id).await? {
+                return Err(ApiError::missing());
+            }
+            sqlx::query_scalar(
+                "SELECT id FROM labtrack.task WHERE id = $1
+                    AND status <> 'completed' AND confirmation <> 'declined'",
+            )
+            .bind(id)
+            .fetch_optional(&mut **tx)
+            .await?
+            .map(Some)
+            .ok_or_else(ApiError::missing)
+        }
         (None, Some(input)) => Ok(Some(
             tasks::create_in_tx(
                 tx,

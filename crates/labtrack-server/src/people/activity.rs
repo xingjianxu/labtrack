@@ -79,9 +79,9 @@ pub(super) async fn list(
 
     let tasks = Access::for_principal(&principal).ok();
     let manages_tasks = tasks.is_some_and(|access| access.manager);
-    let sees_own_tasks = tasks.is_some_and(|access| access.person_id == id);
+    let student_reader = tasks.and_then(|access| access.student_id);
     // The author / event assignee establishes whose history this is. The joined
-    // task supplies current ownership for readers who are not task managers.
+    // task supplies current access for readers who are not task managers.
     let sql = format!(
         "WITH activity AS (
             SELECT 'task_log'::text AS kind, l.id, (l.created_at AT TIME ZONE $4)::date AS date,
@@ -90,14 +90,16 @@ pub(super) async fn list(
                    NULL::uuid AS meeting_id, NULL::text AS presentation_kind, NULL::smallint AS score
             FROM labtrack.task_log l
             JOIN labtrack.task t ON t.id = l.task_id
-            WHERE l.author_id = $1 AND ($5 OR ($6 AND t.assignee_id = $1))
+            WHERE l.author_id = $1 AND ($5 OR (($1 = $6 OR t.topic_id IS NOT NULL)
+                  AND labtrack.task_student_can_read(t.topic_id, t.assignee_id, $6)))
             UNION ALL
             SELECT 'task_status', e.id, (e.occurred_at AT TIME ZONE $4)::date,
                    t.title, t.id, e.occurred_at, e.before_status, e.after_status, NULL, NULL, NULL
             FROM labtrack.task_event e
             JOIN labtrack.task t ON t.id = e.task_id
             WHERE e.assignee_id = $1 AND e.kind = 'status_changed'
-              AND ($5 OR ($6 AND t.assignee_id = $1))
+              AND ($5 OR (($1 = $6 OR t.topic_id IS NOT NULL)
+                  AND labtrack.task_student_can_read(t.topic_id, t.assignee_id, $6)))
             UNION ALL
             SELECT 'presentation', pr.id, m.held_date, m.title, NULL, NULL, NULL, NULL,
                    m.id, pr.kind, CASE WHEN $7 THEN pr.score END
@@ -116,7 +118,7 @@ pub(super) async fn list(
         .bind(to)
         .bind(business_time_zone())
         .bind(manages_tasks)
-        .bind(sees_own_tasks)
+        .bind(student_reader)
         .bind(can_view_score(&principal, id))
         .bind(limit + 1)
         .bind(offset)

@@ -78,7 +78,7 @@ fn is_advisor(principal: &Principal) -> bool {
 
 fn require_student_edit(principal: &Principal, task: &TaskRow) -> ApiResult<()> {
     principal.own_student()?;
-    if principal.effective.person_id != task.assignee_id {
+    if !super::Access::for_principal(principal)?.executes(task) {
         return Err(ApiError::forbidden());
     }
     if task.status != TaskStatus::InProgress {

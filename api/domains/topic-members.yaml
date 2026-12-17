@@ -1,0 +1,243 @@
+members:
+  parameters:
+    - &topicId {in: path, name: topicId, required: true, schema: {type: string, format: uuid}}
+  get:
+    operationId: listTopicMembers
+    summary: 查看课题当前成员
+    description: 在组导师及当前课题成员可读取。负责人在具备在组学生和账号资格时包含在当前成员中。
+    responses:
+      '200': &members
+        description: 按人员 ID 排序的当前成员名单。
+        content:
+          application/json:
+            schema: {type: array, items: {$ref: './people.yaml#/schemas/PersonRef'}}
+            example:
+              - {id: 7e20680e-e8f4-4a08-a3ba-f3c4d318f721, name: 林宁}
+              - {id: cd880242-29c4-4009-a835-e0854ceef612, name: 陈晨}
+      '401': &unauthorized {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
+      '403': &forbidden {$ref: '../openapi.yaml#/components/responses/Forbidden'}
+      '404': &missing {$ref: '../openapi.yaml#/components/responses/NotFound'}
+      '422': &invalid {$ref: '../openapi.yaml#/components/responses/InvalidFields'}
+  post:
+    operationId: changeTopicMembers
+    summary: 导师确认新增或移出课题成员
+    description: |
+      仅在组导师可按有效身份确认。新增成员随即可以查看全部现有及后续课题任务和材料，包含已完成任务。
+      移出学生前须处理该生所有仍未结的课题任务。每项转派到另一位当前合格成员，或解除课题归属并保留现执行人。
+      暂时无法登录的协作者仍可移出，其未结任务同样需要交接。已结任务保留历史执行人与材料作者。移出后旧地址按当前权限校验。
+      提交时锁定并重新核对预览，预览过期或成员、任务及材料版本与预览不符时返回 409，须重新查看预览。
+      成员变更、任务交接及相应记录在同一事务提交。个人实验日志和个人计划沿用各自权限。
+    parameters:
+      - &origin {$ref: '../openapi.yaml#/components/parameters/Origin'}
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [action, studentId, scopeVersion, handoffs]
+            properties:
+              action: &action {$ref: '#/schemas/TopicMembershipAction'}
+              studentId: &student {$ref: '../openapi.yaml#/components/schemas/PersonId'}
+              scopeVersion: &scopeVersion {$ref: '#/schemas/TopicScopeVersion'}
+              handoffs:
+                type: array
+                items: {$ref: '#/schemas/TopicMembershipHandoff'}
+                description: 新增成员时提交空数组。移出时逐项交接，任务 ID 不得重复。
+          examples:
+            add:
+              value:
+                action: add
+                studentId: cd880242-29c4-4009-a835-e0854ceef612
+                scopeVersion: &exampleScope 0dee92cb00bc19c8c2e48ed100ca0db87c3338ffe22147d2080e3f1820493252
+                handoffs: []
+            remove:
+              value:
+                action: remove
+                studentId: cd880242-29c4-4009-a835-e0854ceef612
+                scopeVersion: adab3b0762a32c6e8c4f275fd74921b8d04488c204f42be8dbaa98ee4af46dbd
+                handoffs:
+                  - {taskId: 532b7e93-af36-48f3-b0be-397b2dbd514b, assigneeId: 7e20680e-e8f4-4a08-a3ba-f3c4d318f721}
+                  - {taskId: 55f20b9c-ece4-4d77-b2e8-8e757112b76c, assigneeId: null}
+    responses:
+      '200': *members
+      '401': *unauthorized
+      '403': &mentorOnly
+        description: 仅有效人员类别为在组导师的身份可操作。
+        content:
+          application/json:
+            schema: &error {$ref: '../openapi.yaml#/components/schemas/ApiError'}
+            example: {code: FORBIDDEN, message: 无权执行此操作}
+      '404': *missing
+      '409':
+        description: 预览范围已变更、当前成员状态无法执行该操作，或未处理全部待交接任务。整批保持原状。
+        content:
+          application/json:
+            schema: *error
+            examples:
+              stale: {value: {code: STALE_VERSION, message: 记录已更新，请刷新}}
+              membership: &membership {value: {code: TOPIC_INVALID_MEMBERSHIP, message: 当前课题成员无法执行该操作}}
+              handoffs: {value: {code: TOPIC_HANDOFF_REQUIRED, message: 请处理该学生在课题中的全部未结任务}}
+      '422': &invalidMember
+        description: 学生未具备入选资格、交接目标不是合格课题成员或请求字段无效。
+        content:
+          application/json:
+            schema: *error
+            examples:
+              member: {value: {code: ASSIGNEE_INELIGIBLE, message: 请选择已开户且账号启用的在组学生}}
+              handoffMember: {value: {code: TASK_TOPIC_MEMBER_REQUIRED, message: 请选择该课题的当前成员}}
+              fields: {value: {code: INVALID_FIELDS, message: 请核对填写的字段}}
+
+management:
+  parameters:
+    - *topicId
+  get:
+    operationId: getTopicMemberManagement
+    summary: 导师查看课题成员管理名单
+    description: 仅在组导师可读取。名单包括当前可读取课题的成员及保有课题关系但尚未具备访问资格的成员。
+    responses:
+      '200':
+        description: 当前成员、暂不可访问的成员及协作记录。
+        content:
+          application/json:
+            schema: {$ref: '#/schemas/TopicMemberManagement'}
+            example:
+              members:
+                - {id: 7e20680e-e8f4-4a08-a3ba-f3c4d318f721, name: 林宁}
+              inactiveMembers:
+                - {id: cd880242-29c4-4009-a835-e0854ceef612, name: 陈晨}
+              collaborative: true
+      '401': *unauthorized
+      '403': *mentorOnly
+      '404': *missing
+      '422': *invalid
+
+preview:
+  parameters:
+    - *topicId
+  post:
+    operationId: previewTopicMembers
+    summary: 预览成员变更涉及的任务与材料
+    description: 在组导师按有效身份读取当前范围。预览范围版本绑定课题、本次动作、目标学生以及当前成员、任务和材料版本。
+    parameters:
+      - *origin
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [action, studentId]
+            properties:
+              action: *action
+              studentId: *student
+          example: {action: add, studentId: cd880242-29c4-4009-a835-e0854ceef612}
+    responses:
+      '200':
+        description: 确认前供导师查看的范围和范围版本。
+        content:
+          application/json:
+            schema: {$ref: '#/schemas/ScopePreview'}
+            example:
+              scopeVersion: *exampleScope
+              memberIds: [7e20680e-e8f4-4a08-a3ba-f3c4d318f721, cd880242-29c4-4009-a835-e0854ceef612]
+              members:
+                - {id: 7e20680e-e8f4-4a08-a3ba-f3c4d318f721, name: 林宁}
+                - {id: cd880242-29c4-4009-a835-e0854ceef612, name: 陈晨}
+              inactiveMembers:
+                - {id: f8b95039-d259-4f1e-acdd-892e23eefa08, name: 吴晓}
+              taskIds: [532b7e93-af36-48f3-b0be-397b2dbd514b]
+              tasks:
+                - {id: 532b7e93-af36-48f3-b0be-397b2dbd514b, title: 整理实验记录, version: 5}
+              handoffTaskIds: []
+              logCount: 1
+              logVersionCount: 2
+              attachmentCount: 2
+      '401': *unauthorized
+      '403': *mentorOnly
+      '404': *missing
+      '409':
+        description: 当前课题状态或成员关系不允许该操作。
+        content:
+          application/json:
+            schema: *error
+            examples:
+              membership: *membership
+      '422': *invalidMember
+
+schemas:
+  TopicMembershipAction:
+    type: string
+    enum: [add, remove]
+  TopicScopeVersion:
+    type: string
+    pattern: '^[0-9a-f]{64}$'
+    description: 预览返回的范围版本，确认时原样提交。
+  TopicMembershipHandoff:
+    type: object
+    additionalProperties: false
+    required: [taskId, assigneeId]
+    properties:
+      taskId: &taskId {type: string, format: uuid}
+      assigneeId:
+        type: [string, 'null']
+        format: uuid
+        description: 转派后的课题成员 ID。填写 null 则解除归属，保留原执行人。
+  TopicMemberManagement:
+    type: object
+    additionalProperties: false
+    required: [members, inactiveMembers, collaborative]
+    properties:
+      members:
+        type: array
+        items: {$ref: './people.yaml#/schemas/PersonRef'}
+        description: 按人员 ID 排序的合格成员，可作为课题任务执行人。
+      inactiveMembers:
+        type: array
+        items: {$ref: './people.yaml#/schemas/PersonRef'}
+        description: 当前没有访问资格但仍保有课题关系的成员，包含符合该条件的负责人。资格恢复后可重新读取课题材料。
+      collaborative:
+        type: boolean
+        description: 课题是否保有协作者的加入记录。
+  ScopePreview:
+    type: object
+    additionalProperties: false
+    required: [scopeVersion, memberIds, members, inactiveMembers, taskIds, tasks, handoffTaskIds, logCount, logVersionCount, attachmentCount]
+    properties:
+      scopeVersion: *scopeVersion
+      memberIds:
+        type: array
+        items: *student
+        description: 应用本次变更后的成员 ID，按 ID 排序。
+      members:
+        type: array
+        items: {$ref: './people.yaml#/schemas/PersonRef'}
+        description: 与 memberIds 对应的成员和姓名。
+      inactiveMembers:
+        type: array
+        items: {$ref: './people.yaml#/schemas/PersonRef'}
+        description: 变更后仍保有课题关系但当前无权访问的成员，资格恢复后可读取该范围。
+      taskIds:
+        type: array
+        items: *taskId
+        description: 当前课题归属下全部任务的 ID，含已结任务，按 ID 排序。
+      tasks:
+        type: array
+        description: 与 taskIds 对应的任务名称与版本。
+        items:
+          type: object
+          additionalProperties: false
+          required: [id, title, version]
+          properties:
+            id: *taskId
+            title: {$ref: './tasks.yaml#/schemas/TaskTitle'}
+            version: {$ref: '../openapi.yaml#/components/schemas/Revision'}
+      handoffTaskIds:
+        type: array
+        items: *taskId
+        description: 移出前须完成转派或解除课题归属的未结任务 ID。
+      logCount: {type: integer, minimum: 0, description: 当前任务日志条数。}
+      logVersionCount: {type: integer, minimum: 0, description: 当前保留的任务日志历史版本总数。}
+      attachmentCount: {type: integer, minimum: 0, description: 当前及历史保留引用中不同附件的数量。}

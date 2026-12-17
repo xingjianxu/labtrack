@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
-  Alert, Button, Form, Input, Link, PageLayout, PropertyItem, PropertyList,
+  Alert, Button, Form, InlineList, Input, Link, PageLayout, PropertyItem, PropertyList,
   Select, Spinner, Text, Timeline, Title, useToast,
 } from "@bixlab/mtone";
+import type { components } from "@labtrack/api-client";
 import { api, errorMessage, originHeader } from "../../lib/api";
 import { useSession } from "../auth/session";
 import { useRoute } from "../../lib/navigation";
+import { journalHref } from "../journals/queries";
 import { StudentProfileCard } from "../people/StudentDirectory";
 import { TaskConfirmation } from "./TaskConfirmation";
 import { TaskHandoff } from "./TaskHandoff";
@@ -67,6 +69,7 @@ export function TaskDetailPage({ taskId }: { taskId: string }) {
   const manager = canManageTasks(session?.effective);
   const toast = useToast();
   const [detail, setDetail] = useState<TaskDetail>();
+  const [journalLinks, setJournalLinks] = useState<components["schemas"]["TaskJournalLink"][]>([]);
   const [error, setError] = useState("");
   const [dialog, setDialog] = useState<DetailDialog>();
   const [saving, setSaving] = useState(false);
@@ -114,13 +117,28 @@ export function TaskDetailPage({ taskId }: { taskId: string }) {
     return () => controller.abort();
   }, [taskId, reload]);
 
+  const loadedTaskId = detail?.task.id;
+  useEffect(() => {
+    setJournalLinks([]);
+    if (loadedTaskId !== taskId.toLowerCase()) return;
+    const controller = new AbortController();
+    void api.GET("/api/tasks/{taskId}/journal-links", {
+      params: { path: { taskId } }, signal: controller.signal,
+    }).then(({ data }) => {
+      if (!controller.signal.aborted) setJournalLinks(data ?? []);
+    }).catch(() => {
+      if (!controller.signal.aborted) setJournalLinks([]);
+    });
+    return () => controller.abort();
+  }, [loadedTaskId, reload, taskId]);
+
   async function changeStatus(task: Task, status: TaskStatus, note?: string) {
     const result = await api.POST("/api/tasks/{taskId}/status", {
       params: { path: { taskId }, header: originHeader() },
       body: { version: task.version, status, ...(note?.trim() && { note }) },
     });
     if (!result.data) {
-      if (result.response.status === 409) refresh();
+      if ([403, 404, 409].includes(result.response.status)) refresh();
       throw new Error(errorMessage(result.error, "无法更新状态"));
     }
     setDetail(result.data);
@@ -185,6 +203,13 @@ export function TaskDetailPage({ taskId }: { taskId: string }) {
               <PropertyItem label="创建人">
                 <StudentProfileCard personId={detail.task.createdBy.id} name={detail.task.createdBy.name} />
               </PropertyItem>
+              {journalLinks.length > 0 && <PropertyItem label="关联实验日志">
+                <InlineList>
+                  {journalLinks.map(({ studentId, date }) => <Link key={studentId + date} href={journalHref(studentId, date)}>
+                    实验日志 {date}
+                  </Link>)}
+                </InlineList>
+              </PropertyItem>}
               <PropertyItem label="优先级">{priorityLabels[detail.task.priority]}</PropertyItem>
               <PropertyItem label="原定截止日期">{detail.task.originalDueDate ?? "—"}</PropertyItem>
               <PropertyItem label="截止日期">{detail.task.dueDate ?? "—"}</PropertyItem>
@@ -268,7 +293,7 @@ export function TaskDetailPage({ taskId }: { taskId: string }) {
           body: { ...editable, version: task.version, ...(task.permissions.editDueDate && { dueDate }) },
         });
         if (!result.data) {
-          if (result.response.status === 409) refresh();
+          if ([403, 404, 409].includes(result.response.status)) refresh();
           throw new Error(errorMessage(result.error, "无法保存任务"));
         }
         setDetail(result.data);
@@ -284,7 +309,7 @@ export function TaskDetailPage({ taskId }: { taskId: string }) {
               params: { path: { taskId: dialog.task.id }, header: originHeader() },
               body: { version: dialog.task.version, topicId },
             });
-            if (result.response.status === 409) {
+            if (result.response.status === 409 && result.error?.code === "STALE_VERSION") {
               setDialog(undefined);
               setDetail(undefined);
               toast.error({ title: "任务已更新，请重新选择课题归属" });

@@ -91,16 +91,10 @@ pub(super) async fn put(
     body.task_ids.dedup();
 
     if !body.task_ids.is_empty() {
-        let assigned: Vec<Uuid> = sqlx::query_scalar(
-            "SELECT id FROM labtrack.task WHERE assignee_id=$1 AND id=ANY($2)
-             ORDER BY id FOR SHARE",
-        )
-        .bind(day.student_id)
-        .bind(&body.task_ids)
-        .fetch_all(&mut *day.tx)
-        .await?;
-        if assigned != body.task_ids {
-            return Err(ApiError::invalid());
+        for &id in &body.task_ids {
+            if !tasks::can_execute_task(&mut day.tx, day.student_id, id).await? {
+                return Err(ApiError::invalid());
+            }
         }
         day.recheck_editable().await?;
     }

@@ -4,14 +4,15 @@ import type { components } from "@labtrack/api-client";
 import { api, errorMessage, originHeader } from "../../lib/api";
 import { useSession } from "../auth/session";
 import { listStudentCandidates } from "../people/queries";
+import type { Topic } from "../topics/queries";
 import { TaskDialog } from "./TaskDialog";
 import { canManageTasks, emptyTask, TaskFields, TaskTopicField, useTaskTopics, type TaskDetail } from "./TaskFields";
 
 type Candidate = components["schemas"]["PersonRef"];
 
-export function CreateTaskDialog({ assigneeId, topicId, preferMainTopic = false, onSaved, onClose }: {
+export function CreateTaskDialog({ assigneeId, topicContext, preferMainTopic = false, onSaved, onClose }: {
   assigneeId?: string;
-  topicId?: string;
+  topicContext?: { topic: Topic; members: Candidate[] };
   preferMainTopic?: boolean;
   onSaved: (detail: TaskDetail) => void;
   onClose: () => void;
@@ -22,18 +23,19 @@ export function CreateTaskDialog({ assigneeId, topicId, preferMainTopic = false,
   const [candidates, setCandidates] = useState<Candidate[]>([]);
   const [selectedAssignee, setSelectedAssignee] = useState<string | null>(assigneeId ?? null);
   const [candidateError, setCandidateError] = useState("");
-  const [topicChoice, setTopicChoice] = useState<string | null | undefined>(topicId);
+  const [topicChoice, setTopicChoice] = useState<string | null | undefined>(topicContext?.topic.id);
   const ownerId = (manager ? selectedAssignee : session?.effective.personId) ?? undefined;
   const canChooseTopic = Boolean(ownerId) && (session?.effective.kind === "advisor" || session?.effective.kind === "student");
-  const topicResult = useTaskTopics(canChooseTopic, ownerId);
-  const topics = topicResult?.topics?.filter((topic) => topic.state === "active") ?? [];
+  const topicResult = useTaskTopics(canChooseTopic && !topicContext, manager ? ownerId : undefined);
+  const topics = topicContext ? [topicContext.topic] : topicResult?.topics?.filter((topic) => topic.state === "active") ?? [];
+  const assignable = topicContext?.members ?? candidates;
   const defaultMainTopic = preferMainTopic && ownerId === assigneeId;
   const selectedTopic = topicChoice === undefined
     ? (defaultMainTopic ? topics.find((topic) => topic.mainFor === ownerId)?.id ?? null : null)
     : topicChoice;
 
   useEffect(() => {
-    if (!manager) return;
+    if (!manager || topicContext) return;
     const controller = new AbortController();
     async function loadCandidates() {
       try {
@@ -47,12 +49,12 @@ export function CreateTaskDialog({ assigneeId, topicId, preferMainTopic = false,
     }
     void loadCandidates();
     return () => controller.abort();
-  }, [manager]);
+  }, [manager, topicContext]);
 
   async function save() {
     if (!draft.title.trim()) throw new Error("请填写任务标题");
     if (manager && !selectedAssignee) throw new Error("请选择执行人");
-    if (canChooseTopic && !topicResult && (defaultMainTopic || selectedTopic)) throw new Error("正在加载课题，请稍候");
+    if (canChooseTopic && !topicContext && !topicResult && (defaultMainTopic || selectedTopic)) throw new Error("正在加载课题，请稍候");
     const result = await api.POST("/api/tasks", {
       params: { header: originHeader() },
       body: { ...draft, ...(manager && selectedAssignee && { assigneeId: selectedAssignee }), topicId: selectedTopic },
@@ -73,11 +75,11 @@ export function CreateTaskDialog({ assigneeId, topicId, preferMainTopic = false,
             value={selectedAssignee}
             onValueChange={(id) => {
               setSelectedAssignee(id);
-              setTopicChoice(null);
+              if (!topicContext) setTopicChoice(null);
             }}
-            options={candidates.map((person) => ({
+            options={assignable.map((person) => ({
               value: person.id,
-              label: candidates.some((other) => other.id !== person.id && other.name === person.name)
+              label: assignable.some((other) => other.id !== person.id && other.name === person.name)
                 ? `${person.name}（${person.id.slice(0, 6)}）`
                 : person.name,
             }))}
@@ -86,7 +88,7 @@ export function CreateTaskDialog({ assigneeId, topicId, preferMainTopic = false,
       )}
       {canChooseTopic && <>
         {topicResult?.error && <Alert tone="error" title={topicResult.error} />}
-        <TaskTopicField topics={topics} value={selectedTopic} onChange={setTopicChoice} loading={!topicResult} />
+        <TaskTopicField topics={topics} value={selectedTopic} onChange={setTopicChoice} loading={!topicContext && !topicResult} />
       </>}
       <TaskFields value={draft} onChange={setDraft} showDueDate />
     </TaskDialog>

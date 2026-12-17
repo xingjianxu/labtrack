@@ -69,7 +69,7 @@ export function TopicsPage() {
         title={<Link href={`/topics/${topic.id}`}><Text strong>{topic.title}</Text></Link>}
         description={
           <InlineList>
-            {advisor && <StudentProfileCard personId={topic.ownerId} name={topic.ownerName} />}
+            {(advisor || topic.ownerId !== session?.effective.personId) && <StudentProfileCard personId={topic.ownerId} name={topic.ownerName} />}
             {topic.mainFor && <span>主课题</span>}
             {topic.dueDate && <time dateTime={topic.dueDate}>{topic.dueDate}</time>}
           </InlineList>

@@ -1,3 +1,5 @@
+pub(crate) mod members;
+mod scope;
 pub(crate) mod thesis;
 
 use crate::{
@@ -23,6 +25,7 @@ pub fn routes(app: App) -> Router {
             .route("/topics", get(list).post(create))
             .route("/topics/{topicId}", get(get_topic).patch(update))
             .route("/topics/{topicId}/decision", post(decide))
+            .merge(members::routes())
             .with_state(app.clone()),
         app,
     )
@@ -104,7 +107,14 @@ impl Viewer {
         }
     }
 
-    fn restrict(self, owner: Option<Uuid>) -> ApiResult<Option<Uuid>> {
+    fn student_id(self) -> Option<Uuid> {
+        match self {
+            Self::Advisor => None,
+            Self::Student(id) => Some(id),
+        }
+    }
+
+    fn restrict_owner(self, owner: Option<Uuid>) -> ApiResult<Option<Uuid>> {
         match self {
             Self::Advisor => Ok(owner),
             Self::Student(id) if owner.is_none_or(|owner| owner == id) => Ok(Some(id)),
@@ -124,6 +134,25 @@ pub(crate) fn can_read(p: &Principal, owner_id: Uuid) -> bool {
         Ok(Viewer::Student(id)) => id == owner_id,
         Err(_) => false,
     }
+}
+
+pub(crate) async fn require_readable(
+    db: &mut PgConnection,
+    principal: &Principal,
+    id: Uuid,
+) -> ApiResult<()> {
+    let viewer = Viewer::load(principal)?;
+    sqlx::query_scalar::<_, Uuid>("SELECT id FROM labtrack.research_topic WHERE id = $1 FOR SHARE")
+        .bind(id)
+        .fetch_optional(&mut *db)
+        .await?
+        .ok_or_else(ApiError::missing)?;
+    if let Some(student) = viewer.student_id()
+        && !members::has_member(db, id, student).await?
+    {
+        return Err(ApiError::missing());
+    }
+    Ok(())
 }
 
 #[derive(Serialize, sqlx::FromRow)]
@@ -173,12 +202,14 @@ const SELECT_TOPICS: &str = "
     LEFT JOIN labtrack.research_topic_main m ON m.topic_id = t.id AND m.ended_at IS NULL
     LEFT JOIN labtrack.thesis_record r ON r.student_id = m.student_id
     WHERE ($1::uuid IS NULL OR t.owner_id = $1) AND ($2::uuid IS NULL OR t.id = $2)
+      AND ($3::uuid IS NULL OR labtrack.topic_has_member(t.id, $3))
     ORDER BY (m.student_id IS NULL), t.title, t.id";
 
 async fn load_topic(db: &mut PgConnection, viewer: Viewer, id: Uuid) -> ApiResult<Topic> {
     sqlx::query_as(SELECT_TOPICS)
-        .bind(viewer.restrict(None)?)
+        .bind(None::<Uuid>)
         .bind(id)
+        .bind(viewer.student_id())
         .fetch_optional(db)
         .await?
         .ok_or_else(ApiError::missing)
@@ -186,7 +217,8 @@ async fn load_topic(db: &mut PgConnection, viewer: Viewer, id: Uuid) -> ApiResul
 
 async fn detail(db: &mut PgConnection, viewer: Viewer, topic: Topic) -> ApiResult<Detail> {
     let permissions = Permissions {
-        edit: viewer.can_edit(topic.state),
+        edit: viewer.can_edit(topic.state)
+            && viewer.student_id().is_none_or(|id| id == topic.owner_id),
         decisions: DECISIONS
             .into_iter()
             .filter(|action| action.allowed(viewer) && action.next(topic.state).is_some())
@@ -220,10 +252,14 @@ async fn list(
     let mut tx = app.pool.begin().await?;
     let p = Principal::load(&mut tx, &headers).await?;
     let Query(filters) = query.map_err(|_| ApiError::invalid())?;
-    let owner_id = Viewer::load(&p)?.restrict(filters.owner_id)?;
+    let viewer = Viewer::load(&p)?;
+    if let Some(owner) = filters.owner_id {
+        viewer.restrict_owner(Some(owner))?;
+    }
     let rows = sqlx::query_as(SELECT_TOPICS)
-        .bind(owner_id)
+        .bind(filters.owner_id)
         .bind(None::<Uuid>)
+        .bind(viewer.student_id())
         .fetch_all(&mut *tx)
         .await?;
     Ok(Json(rows))
@@ -237,6 +273,7 @@ async fn get_topic(
     let mut tx = app.pool.begin().await?;
     let p = Principal::load(&mut tx, &headers).await?;
     let viewer = Viewer::load(&p)?;
+    require_readable(&mut tx, &p, id).await?;
     let topic = load_topic(&mut tx, viewer, id).await?;
     Ok(Json(detail(&mut tx, viewer, topic).await?))
 }
@@ -352,7 +389,7 @@ async fn create(
     let p = Principal::load(&mut tx, &headers).await?;
     let viewer = Viewer::load(&p)?;
     let owner = viewer
-        .restrict(input.owner_id)?
+        .restrict_owner(input.owner_id)?
         .ok_or_else(ApiError::invalid)?;
     let state = match viewer {
         Viewer::Student(_) => TopicState::Proposed,
@@ -408,7 +445,7 @@ async fn update(
     let viewer = Viewer::load(&p)?;
     let mut topic = load_topic(&mut tx, viewer, id).await?;
     check_version(topic.version, input.version)?;
-    if !viewer.can_edit(topic.state) {
+    if !viewer.can_edit(topic.state) || viewer.student_id().is_some_and(|id| id != topic.owner_id) {
         return Err(ApiError::forbidden());
     }
     let title = input
@@ -477,7 +514,7 @@ async fn decide(
     let p = Principal::load(&mut tx, &headers).await?;
     let viewer = Viewer::load(&p)?;
     let topic = load_topic(&mut tx, viewer, id).await?;
-    if !input.action.allowed(viewer) {
+    if !input.action.allowed(viewer) || viewer.student_id().is_some_and(|id| id != topic.owner_id) {
         return Err(ApiError::forbidden());
     }
     check_version(topic.version, input.version)?;
