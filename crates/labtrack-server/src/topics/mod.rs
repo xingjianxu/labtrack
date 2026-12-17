@@ -535,6 +535,9 @@ async fn decide(
     .execute(&mut *tx)
     .await?;
     insert_period(&mut tx, id, next, p.effective.person_id, note).await?;
+    if topic.main_for.is_some() {
+        crate::research::alerts::refresh_student(&mut tx, topic.owner_id).await?;
+    }
     audit::record(
         &mut tx,
         Some(p.actors()),

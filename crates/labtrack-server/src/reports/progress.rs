@@ -413,7 +413,7 @@ pub(super) async fn validate(
     Ok(())
 }
 
-pub(super) async fn lock_student(db: &mut PgConnection, student: Uuid) -> ApiResult<()> {
+pub(crate) async fn lock_student(db: &mut PgConnection, student: Uuid) -> ApiResult<()> {
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1::uuid::text, 280))")
         .bind(student)
         .execute(db)
@@ -552,6 +552,43 @@ pub(super) async fn read(
     .await?)
 }
 
+pub(crate) async fn read_evidence(
+    db: &mut PgConnection,
+    principal: &Principal,
+    student: Uuid,
+    ids: &[Uuid],
+) -> ApiResult<Vec<Progress>> {
+    principal.full()?;
+    if principal.effective.kind != "advisor" {
+        principal.own_student()?;
+        super::student_scope(principal, Some(student))?;
+    }
+    let mut items = read(db, student, ids).await?;
+    if items.is_empty() {
+        return Ok(items);
+    }
+    let mut tasks = BTreeSet::new();
+    let mut topics = BTreeSet::new();
+    let mut logs = BTreeSet::new();
+    for item in &items {
+        item.references(&mut tasks, &mut topics, &mut logs);
+    }
+    let visible = Visible::load(db, principal, &tasks, &topics, &logs).await?;
+    items.retain_mut(|item| {
+        if item.task_id.is_some_and(|id| !visible.task(id))
+            || item.topic_id.is_some_and(|id| !visible.topic(id))
+            || item
+                .log_version()
+                .is_some_and(|version| !visible.log(version))
+        {
+            return false;
+        }
+        item.trim(&visible);
+        true
+    });
+    Ok(items)
+}
+
 pub(super) async fn capture_at_submission(
     db: &mut PgConnection,
     student: Uuid,
@@ -680,6 +717,13 @@ pub(super) async fn trim_progress(
 }
 
 impl Progress {
+    pub(crate) fn visible_topic(&self) -> Option<(Uuid, &str)> {
+        match &self.attribution {
+            Attribution::Topic { id, title } => Some((*id, title)),
+            _ => None,
+        }
+    }
+
     pub(super) fn restore_snapshot(&mut self, snapshot: &AtSubmission) {
         self.topic_id = snapshot.topic_id;
         self.historical_topic_title

@@ -21,6 +21,7 @@ use crate::{
     audit,
     identity::{App, Principal, protected},
     planning::{self, PlanInput, week_start},
+    research::alerts,
 };
 
 use aggregate::{Aggregate, Visible};
@@ -61,7 +62,7 @@ fn student_scope(principal: &Principal, requested: Option<Uuid>) -> ApiResult<Op
     Ok(Some(id))
 }
 
-fn date(input: &str) -> ApiResult<NaiveDate> {
+pub(crate) fn date(input: &str) -> ApiResult<NaiveDate> {
     let date: NaiveDate = input.parse().map_err(|_| ApiError::invalid())?;
     if input.len() != 10 || date.year() < 1 || date.to_string() != input {
         return Err(ApiError::invalid());
@@ -207,7 +208,7 @@ async fn list(
     Ok(Json(List { calendar, items }))
 }
 
-async fn require_student(db: &mut PgConnection, student: Uuid) -> ApiResult<()> {
+pub(crate) async fn require_student(db: &mut PgConnection, student: Uuid) -> ApiResult<()> {
     let exists: bool = sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM labtrack.person WHERE id = $1 AND kind = 'student')",
     )
@@ -238,6 +239,42 @@ struct Notes {
     difficulties: String,
     no_progress_reason: String,
     next_plan_reason: String,
+}
+
+#[derive(sqlx::FromRow)]
+pub(crate) struct EvidenceNotes {
+    week_start: NaiveDate,
+    version: i64,
+    pub(crate) difficulties: Option<String>,
+    pub(crate) no_progress_reason: Option<String>,
+}
+
+pub(crate) async fn evidence_notes(
+    db: &mut PgConnection,
+    student: Uuid,
+    revisions: BTreeSet<(NaiveDate, i64)>,
+) -> ApiResult<BTreeMap<(NaiveDate, i64), EvidenceNotes>> {
+    if revisions.is_empty() {
+        return Ok(BTreeMap::new());
+    }
+    let (weeks, versions): (Vec<_>, Vec<_>) = revisions.into_iter().unzip();
+    let notes: Vec<EvidenceNotes> = sqlx::query_as(
+        "SELECT r.week_start, s.version,
+                NULLIF(s.snapshot #>> '{content,difficulties}', '') AS difficulties,
+                NULLIF(s.snapshot #>> '{content,noProgressReason}', '') AS no_progress_reason
+         FROM unnest($2::date[], $3::bigint[]) requested(week_start, version)
+         JOIN labtrack.weekly_report r ON r.student_id = $1 AND r.week_start = requested.week_start
+         JOIN labtrack.weekly_report_revision s ON s.report_id = r.id AND s.version = requested.version",
+    )
+    .bind(student)
+    .bind(weeks)
+    .bind(versions)
+    .fetch_all(db)
+    .await?;
+    Ok(notes
+        .into_iter()
+        .map(|note| ((note.week_start, note.version), note))
+        .collect())
 }
 
 #[derive(Default, Deserialize, Serialize)]
@@ -746,6 +783,7 @@ async fn write(
         }
         Action::Submit | Action::Revise => {
             submit_content(&mut tx, &principal, week, stored, input, action, request).await?;
+            alerts::refresh_student(&mut tx, student).await?;
             let name = if action == Action::Revise {
                 "weekly_report_revise"
             } else {
