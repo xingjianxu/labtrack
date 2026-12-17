@@ -1,7 +1,7 @@
 import { useEffect, useState, type MouseEvent } from "react";
 import {
   Alert, Button, Checkbox, DataTable, Empty, Icon, Input, Link, PageLayout,
-  Pagination, Select, Spinner, Tag, Text, Toolbar, type DataTableColumn,
+  Select, Spinner, Tag, Text, Toolbar, type DataTableColumn,
 } from "@bixlab/mtone";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { navigate } from "../../lib/navigation";
@@ -43,7 +43,10 @@ const columns: DataTableColumn<StudentRow>[] = [
     render: (_, { nextTask }) => nextTask ? (
       <div>
         <Link href={taskHref(nextTask)}>{nextTask.title}</Link>
-        <div><Text muted>{nextTask.dueDate ?? "未设截止日"}</Text></div>
+        <div className="lt-row">
+          <Text muted>{nextTask.dueDate ?? "未设截止日"}</Text>
+          <Tag>{statusLabels[nextTask.status]}</Tag>
+        </div>
       </div>
     ) : <Text muted>暂无未结任务</Text>,
   },
@@ -192,7 +195,7 @@ export function AdvisorBoard({ search, changeSearch }: {
         {data && (
           <div className="lt-row" aria-live="polite">
             <Text strong>{data.total} 名在读学生</Text>
-            <Text muted>{data.counts.people} 人 · {data.counts.items} 项任务事项</Text>
+            <Text muted><span aria-hidden="true">· </span>{data.counts.people} 人有待办或超期事项，共 {data.counts.items} 项</Text>
           </div>
         )}
         <DataTable
@@ -203,7 +206,21 @@ export function AdvisorBoard({ search, changeSearch }: {
           loading={{ spinning: !data && !error, tip: "加载科研工作台", delay: 150 }}
           empty={data ? <Empty title={filtered ? "没有符合筛选条件的学生" : "暂无在读学生"} /> : ""}
           onRow={(row) => ({ id: rowId(row.studentId), "data-board-student": row.studentId })}
-          pagination={false}
+          pagination={data && data.total > 0 ? {
+            total: data.total,
+            current: page,
+            pageSize: limit,
+            size: "sm",
+            showSizeChanger: true,
+            pageSizeOptions: pageSizes,
+            onChange: (nextPage, nextLimit) => {
+              if (nextLimit !== limit) {
+                filter({ limit: nextLimit });
+                return;
+              }
+              changeSearch({ ...search, offset: (nextPage - 1) * limit || undefined, studentId: undefined, position: undefined });
+            },
+          } : false}
           expandable={{
             expandedRowKeys: studentId ? [studentId] : [],
             expandedRowRender: (row, _index, _indent, expanded) => expanded ? <StudentDetails row={row} /> : null,
@@ -253,17 +270,6 @@ export function AdvisorBoard({ search, changeSearch }: {
             />
           )}
         />
-        {data && data.total > 0 && (
-          <div className="lt-row lt-row--between">
-            <Pagination total={data.total} page={page} pageSize={limit} size="sm" onPageChange={(nextPage) => {
-              changeSearch({ ...search, offset: (nextPage - 1) * limit || undefined, studentId: undefined, position: undefined });
-            }} />
-            <Select label="每页条数" value={String(limit)}
-              options={[...new Set([...pageSizes, limit])].sort((left, right) => left - right)
-                .map((value) => ({ value: String(value), label: `${value} 条/页` }))}
-              onValueChange={(value) => filter({ limit: Number(value ?? 20) })} />
-          </div>
-        )}
       </div>
     </PageLayout>
   );
