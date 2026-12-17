@@ -3,6 +3,8 @@ import { Alert, Button, ButtonGroup, Dialog, Input, Spinner, Tag } from "@bixlab
 import type { BlockEditorInput } from "@bixlab/mtone-blockeditor";
 import { ChevronLeft, ChevronRight, Clock3, History, LockKeyhole, MessageSquareText } from "lucide-react";
 import { api } from "../../lib/api";
+import { navigate } from "../../lib/navigation";
+import { JournalExcerpt } from "../guidance/TaskDiscussion";
 import { StudentProfileCard } from "../people/StudentDirectory";
 import { JournalComments } from "./JournalComments";
 import { JournalEntry } from "./JournalEntry";
@@ -78,6 +80,9 @@ function LoadedJournalDocument({
 }: DocumentProps & { initial: JournalDetail }) {
   const { studentId, date } = target;
   const commentsId = useId();
+  const entry = useRef<HTMLDivElement>(null);
+  const selected = useRef("");
+  const [excerpt, setExcerpt] = useState<{ body: string }>();
   const [panel, setPanel] = useState<"request" | "finish" | "history" | "discard" | "server">();
   const [reason, setReason] = useState("");
   const [finishRequestId, setFinishRequestId] = useState<string>();
@@ -98,6 +103,12 @@ function LoadedJournalDocument({
   const lastVersion = detail.versions.at(-1);
   const saved = detail.updatedAt ? journalTime.format(new Date(detail.updatedAt)) : null;
   const documentKey = `${studentId}:${date}:${writable}:${editing.editorGeneration}`;
+
+  function selectedJournalText() {
+    const selection = window.getSelection();
+    const range = selection?.rangeCount ? selection.getRangeAt(0) : undefined;
+    return range && entry.current?.contains(range.commonAncestorContainer) ? selection?.toString() ?? "" : "";
+  }
 
   function open(value: typeof panel) {
     setActionError(undefined);
@@ -178,6 +189,16 @@ function LoadedJournalDocument({
             aria-label="查看留言" onClick={() => document.getElementById(commentsId)?.scrollIntoView({ block: "start" })}>
             {detail.commentCount || "留言"}
           </Button>
+          {(own || advisor) && <Button size="sm" variant="outline" onClick={() => {
+            const query = new URLSearchParams({ journalDate: date, ...(advisor ? { studentId } : { compose: "1" }) });
+            navigate(`/guidance?${query}`);
+          }}>{advisor ? "查看私密指导" : "请求导师帮助"}</Button>}
+          {own && detail.filled && <Button size="sm" variant="outline" disabled={Boolean(dirty) || saveBusy}
+            onPointerDown={() => { selected.current = selectedJournalText(); }}
+            onClick={() => {
+              setExcerpt({ body: selected.current || selectedJournalText() });
+              selected.current = "";
+            }}>分享摘录</Button>}
           {own && detail.state === "locked" && <Button size="sm" variant="outline" onClick={() => open("request")}>
             申请修改
           </Button>}
@@ -221,7 +242,7 @@ function LoadedJournalDocument({
         save={(taskIds, basedOnRevision) => editing.perform("无法保存关联任务", ({ revision }) => api.PUT(journalTasksResource, {
           params: journalWriteParams(target), body: { revision, taskIds },
         }), { basedOnRevision })} />
-      <div inert={actionBusy} aria-busy={actionBusy}>
+      <div ref={entry} inert={actionBusy} aria-busy={actionBusy}>
         <JournalEntry
           blocks={(dirty?.blocks ?? detail.blocks) as BlockEditorInput[]}
           filled={Boolean(dirty) || detail.filled} editable={writable}
@@ -238,6 +259,8 @@ function LoadedJournalDocument({
         ))}
       />
 
+      {excerpt && <JournalExcerpt date={date} studentId={studentId} initialBody={excerpt.body}
+        close={() => setExcerpt(undefined)} />}
       {panel === "history" && <JournalHistory detail={detail} onClose={() => setPanel(undefined)} />}
       {panel === "server" && (
         <Dialog open title="服务器正文" className="journal-dialog" onOpenChange={(value) => { if (!value) setPanel(undefined); }}>
