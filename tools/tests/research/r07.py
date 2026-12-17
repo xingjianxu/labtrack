@@ -84,7 +84,9 @@ def prepare_previous(_db, _origin, accounts):
     advisor = accounts.advisor.client
     today = date.fromisoformat(student.client.request("GET", "journals")["today"])
     path = journal_path(student, today - timedelta(days=8))
-    task = create_task(advisor, student, "R07 升级前已存在的任务")
+    created = create_task(advisor, student, "R07 升级前已存在的任务")
+    task_path = f"tasks/{created['id']}"
+    task = student.client.request("GET", task_path)["task"]
     request_id, _ = request_window(student.client, path)
     revision = approve_window(advisor, path, request_id)
     written = save(student.client, path, revision, paragraph("R07 升级前的已锁定正文"))
@@ -98,7 +100,7 @@ def prepare_previous(_db, _origin, accounts):
         [version] = current["versions"]
         assert version.pop("taskIds") == []
         assert current == previous, "upgrade changed the legacy journal, version, request or comment"
-        assert student.client.request("GET", f"tasks/{task['id']}")["task"] == task
+        assert student.client.request("GET", task_path)["task"] == task, "upgrade changed the student's task view"
         assert get_links(student.client, path) == []
         assert reverse_links(student.client, task["id"]) == []
 
