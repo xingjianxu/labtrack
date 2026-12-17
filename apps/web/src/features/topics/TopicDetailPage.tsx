@@ -12,6 +12,7 @@ import { TaskDialog } from "../tasks/TaskDialog";
 import { TopicEditor, TopicState } from "./TopicsPage";
 import { TopicTasks } from "./TopicTasks";
 import { TopicMembers } from "./TopicMembers";
+import { TopicResults } from "./TopicResults";
 import { decideTopic, getTopic, updateTopic, type TopicDecision, type TopicDetail } from "./queries";
 
 const decisionLabels: Record<TopicDecision, string> = {
@@ -103,6 +104,7 @@ export function TopicDetailPage({ topicId }: { topicId: string }) {
       <TopicMembers key={topic.id} topic={topic} advisor={advisor} members={members} setMembers={setMembers}
         onChanged={() => setRevision((current) => current + 1)} />
       <TopicTasks key={topic.id} topic={topic} members={members ?? []} />
+      {topic.id === topicId && <TopicResults key={topicId} topicId={topicId} advisor={advisor} />}
       <Card title="状态历史">
         <Timeline items={topic.periods.slice().reverse().map((period) => ({
           time: timeFormat.format(new Date(period.startedAt)),

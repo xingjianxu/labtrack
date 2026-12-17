@@ -932,6 +932,27 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/research/result-topics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 从论文或项目查看可读课题
+         * @description 按原成果详情的读取权限校验来源，并按当前课题读取权限筛选关联。
+         *     来源无权读取时沿用成果详情的拒绝。已获权读取来源且没有可读课题时返回空数组。
+         */
+        get: operations["listResultTopics"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/topics": {
         parameters: {
             query?: never;
@@ -1078,6 +1099,59 @@ export interface paths {
          */
         post: operations["previewTopicMembers"];
         delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/topics/{topicId}/results": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                topicId: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * 从课题查看可读论文与项目
+         * @description 校验当前课题读取权限，再按原成果详情的读取权限筛选关联。
+         *     只返回双方均可读的标题和标识，不提供总数、未授权条目或材料。没有可读关联时返回空数组。
+         */
+        get: operations["listTopicResults"];
+        put?: never;
+        /**
+         * 导师为课题关联一篇论文或一个项目
+         * @description 在组导师可为有权管理的课题关联当前可读的成果，含有权读取的论文草稿。
+         *     同一课题、成果种类和成果 ID 只保留一条关联。重复请求返回已有的关联 ID。
+         *     写入只建立关联。署名、项目参与关系和材料权限沿用原成果模块。
+         */
+        post: operations["linkTopicResult"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/topics/{topicId}/results/{linkId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                topicId: string;
+                linkId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * 导师解除课题与论文或项目的关联
+         * @description 在组导师须能管理课题并读取关联的成果。关联须属于路径指定的课题。
+         *     解绑只删除此关联，原成果继续按各自规则访问。成果被原流程删除时自动清理关联。
+         */
+        delete: operations["unlinkTopicResult"];
         options?: never;
         head?: never;
         patch?: never;
@@ -4103,6 +4177,13 @@ export interface components {
             };
         };
         /** @enum {string} */
+        ResultKind: "publication" | "project";
+        ResultTopic: {
+            /** Format: uuid */
+            id: string;
+            title: string;
+        };
+        /** @enum {string} */
         TopicState: "proposed" | "revision" | "active" | "paused" | "completed" | "terminated" | "rejected";
         Topic: {
             /** Format: uuid */
@@ -4193,6 +4274,14 @@ export interface components {
             attachmentCount: number;
             /** @description 已发布的任务讨论条数，含已确认发布的摘录。 */
             discussionCount: number;
+        };
+        ResultLink: {
+            /** Format: uuid */
+            id: string;
+            kind: components["schemas"]["ResultKind"];
+            /** Format: uuid */
+            recordId: string;
+            title: string;
         };
         ContributorCandidate: {
             id: components["schemas"]["PersonId"];
@@ -8857,6 +8946,41 @@ export interface operations {
             422: components["responses"]["InvalidFields"];
         };
     };
+    listResultTopics: {
+        parameters: {
+            query: {
+                kind: components["schemas"]["ResultKind"];
+                recordId: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 按当前课题标题和 ID 排序的可读课题。主课题返回当前已生效题目。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResultTopic"][];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description 对象不存在，或当前身份无权读取指定的课题、成果或关联。 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: components["responses"]["InvalidFields"];
+        };
+    };
     listTopics: {
         parameters: {
             query?: {
@@ -9316,6 +9440,152 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
+        };
+    };
+    listTopicResults: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                topicId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 可读关联，按成果种类、标题和关联 ID 排序。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResultLink"][];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description 对象不存在，或当前身份无权读取指定的课题、成果或关联。 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    linkTopicResult: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path: {
+                topicId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    kind: components["schemas"]["ResultKind"];
+                    /** Format: uuid */
+                    recordId: string;
+                };
+            };
+        };
+        responses: {
+            /** @description 同一课题已关联此成果，返回原关联 ID 和当前成果标题。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "id": "d99ca366-a97f-4958-ba9e-f8251549bdda",
+                     *       "kind": "publication",
+                     *       "recordId": "d021a181-19b8-44d8-939c-132f12676403",
+                     *       "title": "多语言文本检索"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ResultLink"];
+                };
+            };
+            /** @description 新建的关联。 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "id": "d99ca366-a97f-4958-ba9e-f8251549bdda",
+                     *       "kind": "publication",
+                     *       "recordId": "d021a181-19b8-44d8-939c-132f12676403",
+                     *       "title": "多语言文本检索"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ResultLink"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description 对象不存在，或当前身份无权读取指定的课题、成果或关联。 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    unlinkTopicResult: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path: {
+                topicId: string;
+                linkId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 已解除关联。 */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description 对象不存在，或当前身份无权读取指定的课题、成果或关联。 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: components["responses"]["InvalidFields"];
         };
     };
     listStudentCandidates: {

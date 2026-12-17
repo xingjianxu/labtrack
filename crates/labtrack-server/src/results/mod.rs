@@ -2,8 +2,8 @@ mod achievements;
 mod books;
 pub(crate) mod evidence;
 mod materials;
-mod projects;
-mod publications;
+pub(crate) mod projects;
+pub(crate) mod publications;
 mod venues;
 
 use crate::{
