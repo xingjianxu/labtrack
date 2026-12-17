@@ -3747,6 +3747,7 @@ export interface components {
             sourceKind: "report" | "journal" | "task_event" | "task_log" | null;
             /** @description 当前有效性。查阅旧修订时保留该次提交时的有效性。 */
             valid: boolean;
+            /** @description 进展本身的版本。旧周报快照保留当时的版本，纠正历史单独查询。 */
             version: components["schemas"]["Revision"];
             /** @description 按版本正序排列并按当前来源权限裁剪的导师纠正历史。 */
             corrections: components["schemas"]["ProgressCorrection"][];
@@ -5155,6 +5156,12 @@ export interface components {
             progress: components["schemas"]["WeeklyProgress"][];
             /** @description 周报作者在本周参与且当前可访问的课题。引用任务或较早周的依据时使用来源的发生周及归属。 */
             eligibleTopics: {
+                /** Format: uuid */
+                id: string;
+                title: string;
+            }[];
+            /** @description 当前可从周报交办时，列出该生当前负责或参与且已开展的课题。关联课题的任务对其当前成员可读。 */
+            taskTopics: {
                 /** Format: uuid */
                 id: string;
                 title: string;
@@ -13301,6 +13308,7 @@ export interface operations {
                      *       "readAt": null,
                      *       "canReview": false,
                      *       "canCreateTask": false,
+                     *       "taskTopics": [],
                      *       "feedback": [],
                      *       "followUpTasks": [],
                      *       "summary": "已复现第二组实验。",
@@ -13404,6 +13412,7 @@ export interface operations {
                      *       "readAt": null,
                      *       "canReview": false,
                      *       "canCreateTask": false,
+                     *       "taskTopics": [],
                      *       "feedback": [],
                      *       "followUpTasks": [],
                      *       "summary": "已复现第二组实验。",
@@ -13497,6 +13506,7 @@ export interface operations {
                      *       "readAt": null,
                      *       "canReview": false,
                      *       "canCreateTask": false,
+                     *       "taskTopics": [],
                      *       "feedback": [],
                      *       "followUpTasks": [],
                      *       "summary": "已复现第二组实验。",
@@ -13600,6 +13610,7 @@ export interface operations {
                      *       "readAt": null,
                      *       "canReview": false,
                      *       "canCreateTask": false,
+                     *       "taskTopics": [],
                      *       "feedback": [],
                      *       "followUpTasks": [],
                      *       "summary": "已复现第二组实验，并复核了校准记录。",

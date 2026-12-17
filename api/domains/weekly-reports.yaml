@@ -70,6 +70,7 @@ report:
                 readAt: null
                 canReview: false
                 canCreateTask: false
+                taskTopics: []
                 feedback: []
                 followUpTasks: []
                 summary: 已复现第二组实验。
@@ -250,7 +251,7 @@ schemas:
     additionalProperties: false
     required:
       [studentId, studentName, weekStart, version, state, required, missing, canEdit, readAt,
-       canReview, canCreateTask, feedback, followUpTasks, summary, difficulties,
+       canReview, canCreateTask, taskTopics, feedback, followUpTasks, summary, difficulties,
        noProgressReason, nextPlanReason, progressDraft, nextPlans, items, journals, tasks, requests,
        progress, eligibleTopics, nextItems, submittedAt, history]
     properties:
@@ -292,6 +293,10 @@ schemas:
           properties:
             id: {type: string, format: uuid}
             title: {type: string}
+      taskTopics:
+        type: array
+        description: 当前可从周报交办时，列出该生当前负责或参与且已开展的课题。关联课题的任务对其当前成员可读。
+        items: *topicOption
       nextItems: *items
       submittedAt: {type: [string, 'null'], format: date-time}
       history:
@@ -381,7 +386,9 @@ schemas:
         type: [string, 'null']
         enum: [report, journal, task_event, task_log, null]
       valid: {type: boolean, description: 当前有效性。查阅旧修订时保留该次提交时的有效性。}
-      version: *version
+      version:
+        $ref: '../openapi.yaml#/components/schemas/Revision'
+        description: 进展本身的版本。旧周报快照保留当时的版本，纠正历史单独查询。
       corrections:
         type: array
         description: 按版本正序排列并按当前来源权限裁剪的导师纠正历史。
