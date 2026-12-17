@@ -200,7 +200,9 @@ async fn read_guidance(
             || tasks::can_access_task(db, principal, task_id).await?
         {
             readable.push(task_id);
-            if principal.own_student().is_ok() && student_executes(db, person_id, task_id).await? {
+            if principal.own_student().is_ok()
+                && tasks::can_execute_task(db, person_id, task_id).await?
+            {
                 shareable.push(task_id);
             }
         }
@@ -213,21 +215,6 @@ async fn read_guidance(
                 .is_some_and(|id| shareable.binary_search(&id).is_ok());
     }
     Ok(threads)
-}
-
-async fn student_executes(
-    db: &mut PgConnection,
-    student_id: Uuid,
-    task_id: Uuid,
-) -> ApiResult<bool> {
-    Ok(
-        sqlx::query_scalar("SELECT assignee_id = $2 FROM labtrack.task WHERE id = $1")
-            .bind(task_id)
-            .bind(student_id)
-            .fetch_optional(db)
-            .await?
-            .unwrap_or_default(),
-    )
 }
 
 async fn by_id(db: &mut PgConnection, principal: &Principal, id: Uuid) -> ApiResult<Guidance> {
@@ -344,7 +331,7 @@ async fn create(
     }
     if let Some(task_id) = input.task_id {
         tasks::lock_task(&mut tx, task_id, Access::for_principal(&principal)?).await?;
-        if !student_executes(&mut tx, student_id, task_id).await? {
+        if !tasks::can_execute_task(&mut tx, student_id, task_id).await? {
             return Err(ApiError::missing());
         }
     }
@@ -652,7 +639,7 @@ async fn may_post(db: &mut PgConnection, principal: &Principal, task_id: Uuid) -
     if principal.own_student().is_err() {
         return Ok(false);
     }
-    student_executes(db, principal.effective.person_id, task_id).await
+    tasks::can_execute_task(db, principal.effective.person_id, task_id).await
 }
 
 async fn lock_discussion_task(
