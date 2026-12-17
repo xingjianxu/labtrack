@@ -1,3 +1,4 @@
+use super::inbox::{ALERT_VIEW, advisor};
 use std::collections::BTreeSet;
 
 use crate::{
@@ -10,7 +11,7 @@ use crate::{
 use axum::{Json, extract::State, http::HeaderMap};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
-use sqlx::{AssertSqlSafe, Postgres, Transaction};
+use sqlx::{AssertSqlSafe, PgConnection};
 use uuid::Uuid;
 
 #[derive(Deserialize)]
@@ -23,6 +24,8 @@ pub(super) struct Filter {
     direction_id: Option<Uuid>,
     year: Option<i32>,
     mine: Option<bool>,
+    todo: Option<TodoFilter>,
+    attention: Option<AttentionFilter>,
 }
 
 #[derive(Serialize)]
@@ -38,22 +41,38 @@ pub(super) struct Page {
     counts: Counts,
 }
 
-async fn advisor(
-    app: &App,
-    headers: &HeaderMap,
-) -> ApiResult<(Transaction<'static, Postgres>, Principal)> {
-    let mut tx = app.pool.begin().await?;
-    let principal = Principal::load(&mut tx, headers).await?;
-    principal.full()?;
-    if principal.effective.kind != "advisor" {
-        return Err(ApiError::forbidden());
-    }
-    Ok((tx, principal))
+#[derive(Deserialize, sqlx::Type)]
+#[serde(rename_all = "snake_case")]
+#[sqlx(type_name = "text", rename_all = "snake_case")]
+enum TodoFilter {
+    All,
+    Guidance,
+    TopicConfirmation,
+    TaskConfirmation,
+    TaskTopicRequest,
+    PendingReview,
+    DeadlineChange,
+    ReportReview,
+    ThesisRequest,
+    JournalEdit,
+}
+
+#[derive(Deserialize, sqlx::Type)]
+#[serde(rename_all = "snake_case")]
+#[sqlx(type_name = "text", rename_all = "snake_case")]
+enum AttentionFilter {
+    All,
+    Overdue,
+    NoProgress,
+    MissingReport,
+    VerifyProgress,
+    RepeatedPlan,
+    NoArrangement,
 }
 
 // Both endpoints use the same current task facts and the same task business date.
 const TASK_FACTS: &str = r#"
-    SELECT t.assignee_id, t.id AS "taskId", t.title, t.due_date AS "dueDate", t.status,
+    SELECT t.assignee_id, t.id AS "taskId", t.title, t.due_date AS "dueDate", t.status, t.confirmation, r.id AS request_id,
            fact.closed, t.disposition_state = 'paused' AS paused, work.active,
            work.active
                AND COALESCE(t.due_date < (transaction_timestamp() AT TIME ZONE $1)::date, false) AS overdue,
@@ -112,14 +131,15 @@ pub(super) async fn list(
         .unwrap_or(false)
         .then_some(principal.effective.person_id);
     let recent_sources = recent_sources();
-    let (total, people, items, rows): (i64, i64, i64, Value) = sqlx::query_as(AssertSqlSafe(
-        format!(
+    let (total, people, items, mut rows): (i64, i64, i64, Value) =
+        sqlx::query_as(AssertSqlSafe(format!(
             r#"WITH students AS (
                 SELECT p.id, p.name, p.advisor_id, p.degree,
+                       (assignment.advisor_id IS NULL OR assignment.advisor_id = $9) AS assigned,
                        NULLIF(left(p.enrollment_month, 4), '0000')::integer AS enrollment_year
                 FROM labtrack.person p
-                WHERE p.kind = 'student' AND p.in_group
-                  AND ($2::text IS NULL OR strpos(p.name, $2) > 0)
+                JOIN labtrack.research_advising assignment ON assignment.student_id = p.id
+                WHERE ($2::text IS NULL OR strpos(p.name, $2) > 0)
                   AND ($3::uuid IS NULL OR p.advisor_id = $3)
                   AND ($4::uuid IS NULL OR p.direction_id = $4)
                   AND ($5::integer IS NULL OR left(p.enrollment_month, 4) = lpad($5::text, 4, '0'))
@@ -128,57 +148,225 @@ pub(super) async fn list(
                 SELECT assignee_id,
                        count(*) FILTER (WHERE active AND status = 'pending_review') AS pending_review,
                        count(*) FILTER (WHERE "deadlineChangePending") AS deadline_change,
-                       count(*) FILTER (WHERE overdue) AS overdue
+                       count(*) FILTER (WHERE overdue) AS overdue,
+                       bool_or(active) AS has_active
                 FROM task_facts GROUP BY assignee_id
+            ), calendar AS (
+                SELECT date_trunc('week', transaction_timestamp() AT TIME ZONE 'Asia/Shanghai')::date AS week,
+                       (transaction_timestamp() AT TIME ZONE 'Asia/Shanghai')::date AS today
+            ), reports AS (
+                SELECT DISTINCT ON (r.student_id) r.*
+                FROM labtrack.research_required_report r
+                JOIN students s ON s.id = r.student_id CROSS JOIN calendar c
+                WHERE r.week_start < c.week
+                ORDER BY r.student_id, r.week_start DESC
+            ), plans AS (
+                SELECT w.student_id, count(DISTINCT COALESCE(w.task_id, w.id)) AS planned,
+                       count(DISTINCT COALESCE(w.task_id, w.id)) FILTER (WHERE w.carry_count > 0) AS repeated
+                FROM labtrack.weekly_item w JOIN students s ON s.id = w.student_id CROSS JOIN calendar c
+                WHERE w.week_start = c.week AND w.result IS DISTINCT FROM 'cancelled' AND NOT w.deferred
+                GROUP BY w.student_id
+            ), visible_alerts AS (
+                SELECT a.* FROM labtrack.research_inbox_alert a
+                JOIN students s ON s.id = a.student_id AND s.assigned
+                WHERE a.assessment = 'active' OR a.sequence > 0
+            ), todos (student_id, kind, id, title, owner, task_id, date) AS (
+                SELECT g.student_id, 'guidance', g.id, '请求指导', 'advisor', NULL::uuid, g.journal_date
+                FROM labtrack.guidance g JOIN students s ON s.id = g.student_id CROSS JOIN calendar c
+                WHERE s.assigned AND ((g.state = 'open' AND g.created_by = g.student_id)
+                                      OR (g.state = 'following' AND g.review_on <= c.today))
+                UNION ALL
+                SELECT t.owner_id, 'topic_confirmation', t.id, t.title, 'advisor', NULL, NULL
+                FROM labtrack.research_topic t JOIN students s ON s.id = t.owner_id WHERE t.state = 'proposed'
+                UNION ALL
+                SELECT t.assignee_id, item.kind, COALESCE(item.id, t."taskId"), t.title, item.owner,
+                       t."taskId", t."dueDate"
+                FROM task_facts t
+                CROSS JOIN LATERAL (VALUES
+                    ('task_confirmation', NULL::uuid, 'advisor', t.active AND t.confirmation = 'pending'),
+                    ('pending_review', NULL, 'advisor', t.active AND t.status = 'pending_review'),
+                    ('deadline_change', t.request_id, 'advisor', t."deadlineChangePending"),
+                    ('overdue', NULL, 'student', t.overdue)
+                ) AS item(kind, id, owner, applies)
+                WHERE item.applies
+                UNION
+                SELECT t.assignee_id, 'task_topic_request', r.id, topic.title, 'advisor', NULL, NULL
+                FROM labtrack.task_topic_request r JOIN labtrack.research_topic topic ON topic.id = r.topic_id
+                JOIN labtrack.task_topic_request_item item ON item.request_id = r.id
+                JOIN labtrack.task t ON t.id = item.task_id JOIN students s ON s.id = t.assignee_id
+                WHERE r.state = 'pending'
+                UNION ALL
+                SELECT r.student_id, 'report_review', r.id, '待阅周报', 'advisor', NULL, r.week_start
+                FROM labtrack.weekly_report r JOIN students s ON s.id = r.student_id
+                WHERE s.assigned AND r.submitted AND NOT EXISTS (
+                    SELECT FROM labtrack.weekly_report_read seen
+                    WHERE seen.report_id = r.id AND seen.version = r.version AND seen.advisor_account_id = $10
+                )
+                UNION ALL
+                SELECT r.student_id, 'missing_report', COALESCE(r.id, r.student_id), '缺周报', 'student', NULL, r.week_start
+                FROM reports r JOIN students s ON s.id = r.student_id
+                WHERE s.assigned AND NOT r.submitted AND NOT EXISTS (
+                    SELECT FROM visible_alerts a WHERE a.student_id = r.student_id
+                    AND a.reason = 'missing_report' AND a.assessment = 'active'
+                )
+                UNION ALL
+                SELECT c.student_id, 'thesis_request', c.id, c.proposed_title, 'advisor', NULL, NULL
+                FROM labtrack.thesis_change c JOIN students s ON s.id = c.student_id
+                WHERE c.outcome = 'pending' AND (s.advisor_id = $9 OR $13)
+                UNION ALL
+                SELECT j.student_id, 'journal_edit', r.id, '待审日志修改', 'advisor', NULL, j.journal_date
+                FROM labtrack.journal_request r JOIN labtrack.journal j ON j.id = r.journal_id
+                JOIN students s ON s.id = j.student_id WHERE r.status = 'pending'
+            ), todo_counts AS (
+                SELECT student_id, count(*) AS amount, array_agg(kind) AS kinds,
+                       bool_or(owner = 'advisor') AS has_advisor,
+                       bool_or(owner = 'student') AS has_attention
+                FROM todos GROUP BY student_id
+            ), alert_counts AS (
+                SELECT student_id, count(*) AS amount, array_agg(reason) AS reasons
+                FROM visible_alerts WHERE state = 'active' GROUP BY student_id
+            ), matched AS (
+                SELECT s.*, COALESCE(t.amount, 0) + COALESCE(a.amount, 0) AS amount,
+                       COALESCE(p.planned, 0) AS planned, COALESCE(p.repeated, 0) AS repeated
+                FROM students s LEFT JOIN todo_counts t ON t.student_id = s.id
+                LEFT JOIN alert_counts a ON a.student_id = s.id
+                LEFT JOIN plans p ON p.student_id = s.id
+                LEFT JOIN task_counts tc ON tc.assignee_id = s.id
+                WHERE ($11::text IS NULL OR ($11 = 'all' AND t.has_advisor)
+                       OR ($11 <> 'all' AND $11 = ANY(t.kinds)))
+                  AND ($12::text IS NULL
+                       OR ($12 = 'all' AND (t.has_attention OR a.amount > 0))
+                       OR ($12 = 'repeated_plan' AND p.repeated > 0)
+                       OR ($12 = 'no_arrangement' AND COALESCE(p.planned, 0) = 0 AND NOT COALESCE(tc.has_active, false))
+                       OR ($12 = ANY(a.reasons))
+                       OR ($12 IN ('overdue', 'missing_report') AND $12 = ANY(t.kinds)))
             ), page AS (
                 SELECT s.*, row_number() OVER (ORDER BY s.enrollment_year DESC NULLS LAST,
                     a.name COLLATE pg_catalog."zh-x-icu" NULLS LAST,
                     CASE s.degree WHEN 'bachelor' THEN 1 WHEN 'academic_master' THEN 2
                                   WHEN 'professional_master' THEN 3 WHEN 'phd' THEN 4 ELSE 5 END,
                     s.name COLLATE pg_catalog."zh-x-icu", s.id) AS roster_position
-                FROM students s LEFT JOIN labtrack.person a ON a.id = s.advisor_id
+                FROM matched s LEFT JOIN labtrack.person a ON a.id = s.advisor_id
                 ORDER BY roster_position OFFSET $7 LIMIT $8
             )
-            SELECT (SELECT count(*) FROM students),
-                   count(*) FILTER (WHERE pending_review + deadline_change + overdue > 0),
-                   COALESCE(sum(pending_review + deadline_change + overdue), 0)::bigint,
+            SELECT count(*), count(*) FILTER (WHERE amount > 0), COALESCE(sum(amount), 0)::bigint,
                    COALESCE((
                        SELECT jsonb_agg(jsonb_build_object(
                            'studentId', s.id, 'name', s.name, 'enrollmentYear', s.enrollment_year,
                            'thesisTitle', thesis.current_title, 'nextTask', next_task.item,
                            'lastJournalDate', journal.date, 'lastWorkDate', work.date,
+                           'progress', NULL, 'mainProgress', NULL,
+                           'progressId', progress.id, 'mainProgressId', main_progress.id,
+                           'report', CASE WHEN report.week_start IS NOT NULL THEN jsonb_build_object(
+                               'weekStart', report.week_start, 'state', CASE WHEN report.submitted THEN 'submitted' ELSE 'missing' END,
+                               'version', CASE WHEN report.submitted THEN report.version END, 'readAt', report_seen.read_at
+                           ) END,
+                           'weekPlan', jsonb_build_object('weekStart', calendar.week,
+                               'plannedCount', s.planned, 'repeatedCount', s.repeated),
+                           'todos', COALESCE(todo.items, '[]'::jsonb),
+                           'alerts', COALESCE(alert.items, '[]'::jsonb),
                            'taskCounts', jsonb_build_object('pendingReview', COALESCE(c.pending_review, 0),
                                'deadlineChange', COALESCE(c.deadline_change, 0), 'overdue', COALESCE(c.overdue, 0))
                        ) ORDER BY s.roster_position)
-                       FROM page s
+                       FROM page s CROSS JOIN calendar
                        LEFT JOIN labtrack.thesis_record thesis ON thesis.student_id = s.id
                        LEFT JOIN task_counts c ON c.assignee_id = s.id
+                       LEFT JOIN reports report ON report.student_id = s.id
+                       LEFT JOIN labtrack.weekly_report_read report_seen ON report_seen.report_id = report.id
+                           AND report_seen.version = report.version AND report_seen.advisor_account_id = $10
+                       LEFT JOIN labtrack.research_topic_main main ON main.student_id = s.id AND main.ended_at IS NULL
                        LEFT JOIN LATERAL (
-                           SELECT to_jsonb(t) - ARRAY['assignee_id', 'closed', 'paused', 'active'] AS item
+                           SELECT p.id FROM labtrack.weekly_report_effective_progress p WHERE p.student_id = s.id
+                           ORDER BY p.week_start DESC, p.created_at DESC, p.id LIMIT 1
+                       ) progress ON true
+                       LEFT JOIN LATERAL (
+                           SELECT p.id FROM labtrack.weekly_report_effective_progress p
+                           WHERE p.student_id = s.id AND p.effective_topic_id = main.topic_id
+                           ORDER BY p.week_start DESC, p.created_at DESC, p.id LIMIT 1
+                       ) main_progress ON true
+                       LEFT JOIN LATERAL (
+                           SELECT to_jsonb(t) - ARRAY['assignee_id', 'closed', 'paused', 'active', 'confirmation', 'request_id'] AS item
                            FROM task_facts t WHERE t.assignee_id = s.id AND t.active
                            ORDER BY t."dueDate" NULLS LAST, t."taskId" LIMIT 1
                        ) next_task ON true
+                       LEFT JOIN LATERAL (
+                           SELECT jsonb_agg(jsonb_strip_nulls(jsonb_build_object(
+                               'kind', t.kind, 'id', t.id, 'title', t.title, 'owner', t.owner,
+                               'taskId', t.task_id, 'date', t.date
+                           )) ORDER BY (t.kind <> 'guidance'), t.kind, t.date, t.id) AS items
+                           FROM todos t WHERE t.student_id = s.id
+                       ) todo ON true
+                       LEFT JOIN LATERAL (
+                           SELECT jsonb_agg({ALERT_VIEW} ORDER BY a.state, a.reason, a.id) AS items
+                           FROM visible_alerts a
+                           LEFT JOIN labtrack.research_alert_read seen ON seen.alert_id = a.id AND seen.account_id = $10
+                           WHERE a.student_id = s.id
+                       ) alert ON true
                        {recent_sources}
                    ), '[]'::jsonb)
-            FROM task_counts"#
-        ),
-    ))
-    .bind(business_time_zone())
-    .bind(name)
-    .bind(filter.advisor_id)
-    .bind(filter.direction_id)
-    .bind(filter.year)
-    .bind(mine)
-    .bind(offset)
-    .bind(limit)
-    .fetch_one(&mut *tx)
-    .await?;
+            FROM matched"#,
+        )))
+        .bind(business_time_zone())
+        .bind(name)
+        .bind(filter.advisor_id)
+        .bind(filter.direction_id)
+        .bind(filter.year)
+        .bind(mine)
+        .bind(offset)
+        .bind(limit)
+        .bind(principal.effective.person_id)
+        .bind(principal.effective.account_id)
+        .bind(filter.todo)
+        .bind(filter.attention)
+        .bind(principal.is_admin())
+        .fetch_one(&mut *tx)
+        .await?;
+    for row in rows.as_array_mut().ok_or_else(ApiError::internal)? {
+        project_progress(&mut tx, &principal, row).await?;
+    }
     tx.commit().await?;
     Ok(Json(Page {
         rows,
         total,
         counts: Counts { people, items },
     }))
+}
+
+async fn project_progress(
+    db: &mut PgConnection,
+    principal: &Principal,
+    row: &mut Value,
+) -> ApiResult<()> {
+    let row = row.as_object_mut().ok_or_else(ApiError::internal)?;
+    let latest = row
+        .remove("progressId")
+        .and_then(|v| serde_json::from_value::<Uuid>(v).ok());
+    let main = row
+        .remove("mainProgressId")
+        .and_then(|v| serde_json::from_value::<Uuid>(v).ok());
+    let ids: BTreeSet<_> = latest.into_iter().chain(main).collect();
+    if ids.is_empty() {
+        return Ok(());
+    }
+    let student =
+        serde_json::from_value(row["studentId"].clone()).map_err(|_| ApiError::internal())?;
+    for item in
+        progress::read_evidence(db, principal, student, &ids.into_iter().collect::<Vec<_>>())
+            .await?
+    {
+        let (topic, title) = item.visible_topic().unzip();
+        let value = json!({
+            "id": item.id, "weekStart": item.week_start, "reportWeekStart": item.report_week_start,
+            "conclusion": item.conclusion, "topicId": topic, "title": title,
+        });
+        if Some(item.id) == latest {
+            row.insert("progress".into(), value.clone());
+        }
+        if Some(item.id) == main && topic.is_some() {
+            row.insert("mainProgress".into(), value);
+        }
+    }
+    Ok(())
 }
 
 pub(super) async fn detail(
@@ -194,11 +382,11 @@ pub(super) async fn detail(
         ), task_facts AS ({TASK_FACTS})
         SELECT jsonb_build_object(
             'studentId', s.id,
-            'tasks', COALESCE((SELECT jsonb_agg(to_jsonb(t) - ARRAY['assignee_id', 'closed', 'paused', 'active']
+            'tasks', COALESCE((SELECT jsonb_agg(to_jsonb(t) - ARRAY['assignee_id', 'closed', 'paused', 'active', 'confirmation', 'request_id']
                                               ORDER BY t."dueDate" NULLS LAST, t."taskId")
                                FROM task_facts t WHERE t.active), '[]'::jsonb),
             'completedDeadlineChanges', COALESCE((
-                SELECT jsonb_agg(to_jsonb(t) - ARRAY['assignee_id', 'closed', 'paused', 'active']
+                SELECT jsonb_agg(to_jsonb(t) - ARRAY['assignee_id', 'closed', 'paused', 'active', 'confirmation', 'request_id']
                                  ORDER BY t."dueDate" NULLS LAST, t."taskId")
                 FROM task_facts t WHERE t.closed
             ), '[]'::jsonb),
@@ -210,7 +398,7 @@ pub(super) async fn detail(
             )
         ) || COALESCE((
             SELECT jsonb_build_object('pausedDeadlineChanges',
-                jsonb_agg(to_jsonb(t) - ARRAY['assignee_id', 'closed', 'paused', 'active']
+                jsonb_agg(to_jsonb(t) - ARRAY['assignee_id', 'closed', 'paused', 'active', 'confirmation', 'request_id']
                           ORDER BY t."dueDate" NULLS LAST, t."taskId"))
             FROM task_facts t WHERE t.paused AND NOT t.closed AND t."deadlineChangePending"
             HAVING count(*) > 0

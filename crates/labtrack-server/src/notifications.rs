@@ -19,6 +19,7 @@ pub fn routes(app: App) -> Router {
     protected(
         Router::new()
             .route("/notifications", get(list))
+            .route("/notifications/{notificationId}/source", get(source))
             .route("/notifications/{notificationId}/read", put(read_one))
             .route("/notifications/read-all", put(read_all))
             .with_state(app.clone()),
@@ -81,6 +82,9 @@ struct Receipt {
     thesis_advisor: Option<Uuid>,
     journal_student: Option<Uuid>,
     journal_date: Option<NaiveDate>,
+    research_student: Option<Uuid>,
+    research_date: Option<NaiveDate>,
+    research_visible: bool,
 }
 
 #[derive(Serialize)]
@@ -105,7 +109,7 @@ struct Notification {
 }
 
 impl Receipt {
-    fn view(self, p: &Principal) -> Notification {
+    fn source(&self, p: &Principal) -> Option<Source> {
         let visible = match self.source_kind.as_str() {
             "task" => self.task_visible,
             "thesis_request" | "thesis_record" => self.thesis_student.is_some_and(|student| {
@@ -117,19 +121,32 @@ impl Receipt {
             "journal" => self
                 .journal_student
                 .is_some_and(|student| journals::can_read(p, student)),
+            "guidance"
+            | "weekly_report"
+            | "weekly_report_reminder"
+            | "weekly_report_missing"
+            | "research_alert" => self.research_visible,
             _ => false,
         };
+        visible.then(|| Source {
+            person_id: self
+                .thesis_student
+                .or(self.journal_student)
+                .or(self.research_student),
+            date: self.journal_date.or(self.research_date),
+            kind: self.source_kind.clone(),
+            id: self.source_id,
+        })
+    }
+
+    fn view(self, p: &Principal) -> Notification {
+        let source = self.source(p);
         Notification {
             id: self.id,
             message: self.message,
             created_at: self.created_at,
             read_at: self.read_at,
-            source: visible.then_some(Source {
-                person_id: self.thesis_student.or(self.journal_student),
-                date: self.journal_date,
-                kind: self.source_kind,
-                id: self.source_id,
-            }),
+            source,
         }
     }
 }
@@ -151,32 +168,82 @@ async fn principal_in<'a>(
     Ok((tx, principal))
 }
 
-async fn list(State(app): State<App>, headers: HeaderMap) -> ApiResult<Json<Inbox>> {
-    let (mut tx, principal) = principal_in(&app, &headers).await?;
-    let access = Access::for_principal(&principal).ok();
-    let rows = sqlx::query_as::<_, Receipt>(
+async fn receipts(
+    db: &mut PgConnection,
+    principal: &Principal,
+    notification: Option<Uuid>,
+) -> ApiResult<Vec<Receipt>> {
+    let access = Access::for_principal(principal).ok();
+    Ok(sqlx::query_as::<_, Receipt>(
         "SELECT n.*, (t.id IS NOT NULL AND
                 ($2 OR labtrack.task_student_can_read(t.topic_id, t.assignee_id, $3))) AS task_visible,
-                c.student_id AS thesis_student,
-                s.advisor_id AS thesis_advisor, jp.id AS journal_student, j.journal_date
+                c.student_id AS thesis_student, s.advisor_id AS thesis_advisor,
+                jp.id AS journal_student, j.journal_date,
+                COALESCE(r.student_id, event.student_id, alert.student_id) AS research_student,
+                COALESCE(r.week_start, event.week_start) AS research_date,
+                COALESCE(CASE n.source_kind
+                    WHEN 'guidance' THEN g.student_id = $3
+                        OR ($5 AND assignment.student_id IS NOT NULL
+                              AND (assignment.advisor_id IS NULL OR assignment.advisor_id = $4))
+                    WHEN 'weekly_report' THEN r.student_id = $3 OR ($5 AND r.id IS NOT NULL)
+                    WHEN 'weekly_report_reminder' THEN event.student_id = $3
+                    WHEN 'weekly_report_missing' THEN $5 AND EXISTS (
+                        SELECT FROM labtrack.research_required_report required
+                        JOIN labtrack.research_advising current_advising ON current_advising.student_id = required.student_id
+                        WHERE required.week_start = event.week_start AND NOT required.submitted
+                          AND (current_advising.advisor_id IS NULL OR current_advising.advisor_id = $4)
+                    )
+                    WHEN 'research_alert' THEN $5 AND assignment.student_id IS NOT NULL
+                        AND (assignment.advisor_id IS NULL OR assignment.advisor_id = $4)
+                END, false) AS research_visible
          FROM labtrack.notification n
          LEFT JOIN labtrack.task t ON n.source_kind = 'task' AND t.id = n.source_id
          LEFT JOIN labtrack.thesis_change c ON n.source_kind IN ('thesis_request','thesis_record') AND c.id=n.source_id
          LEFT JOIN labtrack.person s ON s.id=c.student_id
          LEFT JOIN labtrack.journal j ON n.source_kind='journal' AND j.id=n.source_id
          LEFT JOIN labtrack.person jp ON jp.id=j.student_id AND jp.kind='student'
-         WHERE n.recipient_account_id = $1 ORDER BY n.created_at DESC, n.id",
+         LEFT JOIN labtrack.guidance g ON n.source_kind = 'guidance' AND g.id = n.source_id
+         LEFT JOIN labtrack.weekly_report r ON n.source_kind = 'weekly_report' AND r.id = n.source_id
+         LEFT JOIN labtrack.research_schedule_event event
+             ON n.source_kind IN ('weekly_report_reminder', 'weekly_report_missing') AND event.id = n.source_id
+         LEFT JOIN labtrack.research_progress_alert alert ON n.source_kind = 'research_alert' AND alert.id = n.source_id
+         LEFT JOIN labtrack.research_advising assignment
+             ON assignment.student_id = COALESCE(g.student_id, alert.student_id)
+         WHERE n.recipient_account_id = $1 AND ($6::uuid IS NULL OR n.id = $6)
+         ORDER BY n.created_at DESC, n.id",
     )
     .bind(principal.effective.account_id)
     .bind(access.is_some_and(|access| access.manager))
     .bind(access.and_then(|access| access.student_id))
-    .fetch_all(&mut *tx)
-    .await?;
+    .bind(principal.effective.person_id)
+    .bind(principal.effective.kind == "advisor")
+    .bind(notification)
+    .fetch_all(db)
+    .await?)
+}
+
+async fn list(State(app): State<App>, headers: HeaderMap) -> ApiResult<Json<Inbox>> {
+    let (mut tx, principal) = principal_in(&app, &headers).await?;
+    let rows = receipts(&mut tx, &principal, None).await?;
     let unread_count = rows.iter().filter(|row| row.read_at.is_none()).count();
     Ok(Json(Inbox {
         items: rows.into_iter().map(|row| row.view(&principal)).collect(),
         unread_count,
     }))
+}
+
+async fn source(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Params(id): Params<Uuid>,
+) -> ApiResult<Json<Source>> {
+    let (mut tx, principal) = principal_in(&app, &headers).await?;
+    let source = receipts(&mut tx, &principal, Some(id))
+        .await?
+        .first()
+        .and_then(|row| row.source(&principal))
+        .ok_or_else(ApiError::missing)?;
+    Ok(Json(source))
 }
 
 #[derive(Serialize)]
