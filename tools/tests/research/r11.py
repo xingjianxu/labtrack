@@ -8,6 +8,7 @@ from random import Random
 from pathlib import Path
 import runpy
 from threading import Barrier
+from time import monotonic, sleep
 from urllib.parse import urlencode
 from uuid import UUID
 from zoneinfo import ZoneInfo
@@ -31,6 +32,8 @@ PLAN_RESULT = "R11 原周计划结果：已记录全部初始读数"
 NEXT_GOAL = "R11 提交时的结构化计划：更换探头再验证"
 LOG_VERSION_ONE = "R11 上周取样日志第一版：暂未确认曲线可用"
 LOG_VERSION_TWO = "R11 本周取样日志第二版：复核确认曲线可用"
+BOUNDARY_LOG = "R11 周日晚已保存的实验日志第二版：采样确认"
+BOUNDARY_CONCLUSION = "R11 周末的试验数据确认可以用于后续分析"
 BROWSER_REVOKED_TASK = "R11 转派前仅原作者可读的任务标题"
 BROWSER_REVOKED_LOG = "R11 转派后不能从周报看到的任务日志摘要"
 BROWSER_REVOKED_CONCLUSION = "R11 已草写的个人实验结论"
@@ -157,6 +160,12 @@ def backdate_task(db, task, instant):
     """)
 
 
+def backdate_topic(db, topic, day):
+    key = UUID(topic["id"])
+    query(db, f"UPDATE labtrack.research_topic_period SET started_at = '{day} 12:00:00+08'::timestamptz "
+              f"WHERE topic_id = '{key}' AND ended_at IS NULL")
+
+
 def earlier_membership(db, student, day):
     student_id = UUID(student.id)
     query(db, f"""
@@ -212,6 +221,14 @@ def write_race(origin, actor, method, path, bodies, statuses):
     with ThreadPoolExecutor(max_workers=2) as pool:
         futures = [pool.submit(attempt, client, body) for client, body in zip((actor, alternate), bodies)]
         return [future.result() for future in futures]
+
+
+def check_unused_student_deletion(accounts):
+    admin = accounts.admin
+    person = admin.request("POST", "people", {"name": "R11 验收后可删除的未开户学生", "kind": "student"}, status=201)
+    path = f"people/{person['id']}"
+    admin.request("DELETE", f"{path}?version={person['version']}", status=204)
+    admin.request("GET", path, **MISSING)
 
 
 def initialize_weeks(db, accounts):
@@ -276,6 +293,8 @@ def check_first_submission(db, origin, accounts, old, middle):
     student, advisor = member.client, accounts.advisor.client
     topic_a = create_topic(advisor, member, "R11 甲课题：第一条曲线")
     topic_b = create_topic(advisor, member, "R11 乙课题：第二套设备")
+    for topic in (topic_a, topic_b):
+        backdate_topic(db, topic, old - timedelta(days=14))
     old_due = old + timedelta(days=3)
     task_a = create_task(advisor, member, TASK_A_TITLE, topicId=topic_a["id"], dueDate=str(old_due))
     task_b = create_task(advisor, member, TASK_B_TITLE, topicId=topic_b["id"], dueDate=str(old_due))
@@ -446,7 +465,7 @@ def check_first_submission(db, origin, accounts, old, middle):
     }
 
 
-def check_old_reference(accounts, old, middle, evidence):
+def check_old_reference(accounts, old, middle, evidence, boundary_evidence):
     member = accounts.student
     student = member.client
     path = report_path(member, middle)
@@ -460,22 +479,26 @@ def check_old_reference(accounts, old, middle, evidence):
     }
     saved = student.request("POST", path + "/submit", {
         "version": draft["version"], "summary": "R11 次周引用以前的成果，核对延续计划",
-        "progress": [{"id": old_progress["id"]}, evidence["inputs"][1], first_published_in_b],
+        "progress": [{"id": old_progress["id"]}, evidence["inputs"][1], first_published_in_b, boundary_evidence],
         "nextPlanReason": NO_NEXT_PLAN,
     })
-    assert saved["state"] == "submitted" and len(saved["progress"]) == 3
-    new, = [item for item in saved["progress"] if item["id"] not in mentioned_in_a]
+    assert saved["state"] == "submitted" and len(saved["progress"]) == 4
+    boundary, = [item for item in saved["progress"] if item["conclusion"] == BOUNDARY_CONCLUSION]
+    assert boundary["sourceId"] == boundary_evidence["sourceId"] and boundary["weekStart"] == str(middle) and boundary["valid"]
+    new, = [item for item in saved["progress"] if item["id"] not in mentioned_in_a | {boundary["id"]}]
     assert new["sourceId"] == first_published_in_b["sourceId"] and new["sourceKind"] == "journal"
     assert new["conclusion"] == first_published_in_b["conclusion"]
-    assert all(item["weekStart"] == str(old) and item["valid"] for item in saved["progress"])
-    carried = [{"id": old_progress["id"]}, {"id": other_progress["id"]}]
+    assert all(item["weekStart"] == str(old) and item["valid"]
+               for item in saved["progress"] if item["id"] != boundary["id"])
+    carried = [{"id": old_progress["id"]}, {"id": other_progress["id"]}, {"id": boundary["id"]}]
     withdrawn = student.request("POST", path + "/revisions", {"version": saved["version"], "progress": carried})
-    assert {item["id"] for item in withdrawn["progress"]} == mentioned_in_a
+    assert {item["id"] for item in withdrawn["progress"]} == mentioned_in_a | {boundary["id"]}
     restored = student.request("POST", path + "/revisions", {
         "version": withdrawn["version"], "progress": [*carried, first_published_in_b],
     })
-    assert len(restored["progress"]) == 3 and new in restored["progress"]
-    assert all(item["weekStart"] == str(old) and item["valid"] for item in restored["progress"])
+    assert len(restored["progress"]) == 4 and new in restored["progress"] and boundary in restored["progress"]
+    assert all(item["weekStart"] == str(old) and item["valid"]
+               for item in restored["progress"] if item["id"] != boundary["id"])
     assert restored["tasks"] == saved["tasks"] and restored["weekStart"] == str(middle)
     assert {item["goal"] for item in saved["items"]} == {"R11 已有次周周计划", NEXT_GOAL}
     assert student.request("GET", report_path(member, old))["progress"] == evidence["revised"]["progress"]
@@ -630,6 +653,7 @@ def prepare_revised_log(db, accounts, middle, current, topic):
     member = accounts.student
     student, advisor = member.client, accounts.advisor.client
     old_topic = create_topic(advisor, member, "R11 取样日志第一版时的原课题")
+    backdate_topic(db, old_topic, middle - timedelta(days=1))
     task = create_task(advisor, member, "R11 跨周更新同一份任务日志", topicId=old_topic["id"])
     log = add_log(student, task, LOG_VERSION_ONE)
     backdate_task(db, task, f"{middle + timedelta(days=2)} 12:00:00+08")
@@ -657,6 +681,54 @@ def prepare_revised_log(db, accounts, middle, current, topic):
     local_time = datetime.fromisoformat(fact["occurredAt"]).astimezone(ZoneInfo("Asia/Shanghai"))
     assert week_of(local_time.date()) == current
     return past_path, log_path, log["version"]
+
+
+def prepare_log_save_boundary(db, accounts, middle, current, topic):
+    member = accounts.student
+    advisor, student = accounts.advisor.client, member.client
+    task = create_task(advisor, member, "R11 服务器周切换时保存的第二版日志", topicId=topic["id"])
+    log = add_log(student, task, "R11 周中记录过仪器状态")
+    backdate_task(db, task, f"{middle + timedelta(days=2)} 19:00:00+08")
+    endpoint = task_path(task)
+    saved = student.request("PATCH", endpoint + f"/logs/{log['id']}", {
+        "version": log["version"], "blocks": document(BOUNDARY_LOG),
+    })
+    assert saved["version"] == 2
+    event, = [entry for entry in student.request("GET", endpoint)["timeline"] if entry["kind"] == "log_updated"]
+    log_id, event_id = UUID(log["id"]), UUID(event["id"])
+    sunday = middle + timedelta(days=6)
+    query(db, f"""
+        BEGIN;
+        UPDATE labtrack.task_log_version SET saved_at = '{sunday} 23:59:59+08'::timestamptz
+             WHERE log_id = '{log_id}' AND version = 2;
+        UPDATE labtrack.task_event SET occurred_at = '{current} 00:00:00+08'::timestamptz WHERE id = '{event_id}';
+        COMMIT;
+    """)
+    old_report = student.request("GET", report_path(member, middle))
+    fact, = [row for row in task_records(old_report, task) if row["summary"] == BOUNDARY_LOG]
+    local = datetime.fromisoformat(fact["occurredAt"]).astimezone(ZoneInfo("Asia/Shanghai"))
+    assert local.date() == sunday and fact["topicId"] == topic["id"]
+    assert fact["id"] == event["id"] and fact["canCite"]
+    assert_absent(student.request("GET", report_path(member, current)), BOUNDARY_LOG)
+    return {"conclusion": BOUNDARY_CONCLUSION, "sourceId": event["id"]}
+
+
+def check_later_topic(accounts, middle, current):
+    member = accounts.student
+    student, advisor = member.client, accounts.advisor.client
+    topic = create_topic(advisor, member, "R11 本周才建立的个人课题")
+    old = student.request("GET", report_path(member, middle))
+    journal, = old["journals"]
+    endpoint = report_path(member, current)
+    draft = student.request("GET", endpoint)
+    assert {"id": topic["id"], "title": topic["title"]} in draft["eligibleTopics"]
+    assert topic["id"] not in {option["id"] for option in old["eligibleTopics"]}
+    student.request("POST", endpoint + "/submit", {
+        "version": draft["version"], "summary": "R11 不得把上周成果归入当时尚未建立的课题",
+        "progress": [{"conclusion": "R11 旧实验依据不能晚归新课题", "sourceId": journal["id"], "topicId": topic["id"]}],
+        "nextPlanReason": NO_NEXT_PLAN,
+    }, **MISSING)
+    assert student.request("GET", endpoint) == draft
 
 
 def check_deleted_log_snapshot(accounts, fixture):
@@ -742,6 +814,79 @@ def check_long_conclusion(accounts, current, evidence):
     assert {item["topicId"] for item in first["progress"] if item["conclusion"] == same_text} == set(topics)
 
 
+def await_activity(db, condition, message):
+    deadline = monotonic() + 2.5
+    while monotonic() < deadline:
+        if query(db, condition) == "t":
+            return
+        sleep(0.04)
+    raise AssertionError(message)
+
+
+def check_scope_and_report_concurrently(db, accounts, old, topic):
+    member = accounts.student
+    student, advisor = member.client, accounts.advisor.client
+    week = old - timedelta(days=7)
+    next_week = week + timedelta(days=7)
+    invented = [create_task(advisor, member, f"R11 并发确认已有独立任务 {number}") for number in (1, 2)]
+    first, second = sorted(invented, key=lambda item: item["id"])
+    batch = [first["id"], second["id"]]
+    request = student.request("POST", "task-topic-requests", {"taskIds": batch, "topicId": topic["id"]}, status=201)
+    scope = f"task-topic-requests/{request['id']}"
+    preview = advisor.request("POST", scope + "/preview")
+    assert preview["taskIds"] == batch
+    report = report_path(member, week)
+    draft = student.request("GET", report)
+    marker = "R11 周报与转入交错计划"
+    selected = [{"goal": f"{marker} {index}", "taskId": task["id"]}
+                for index, task in enumerate((second, first), start=1)]
+    payload = {"version": draft["version"], "summary": "R11 并发提交时逆序选择任务",
+               "noProgressReason": "R11 本周按原安排执行，暂无新增结论", "nextPlans": selected}
+    decision = {"decision": "approve", "scopeVersion": preview["scopeVersion"]}
+    first_id = UUID(first["id"])
+    blocker = f"""
+        BEGIN;
+        SELECT id FROM labtrack.task WHERE id = '{first_id}' FOR UPDATE;
+        SELECT pg_sleep(4) /* r11_scope_interleave */;
+        COMMIT;
+    """
+    holding = """
+        SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname = current_database()
+                      AND wait_event = 'PgSleep' AND query LIKE '%r11_scope_interleave%')
+    """
+    waiting = """
+        SELECT count(*) >= {count} FROM pg_stat_activity WHERE datname = current_database()
+                   AND wait_event_type = 'Lock' AND pid <> pg_backend_pid()
+    """
+    with ThreadPoolExecutor(max_workers=3) as pool:
+        hold = pool.submit(query, db, blocker)
+        await_activity(db, holding, "test connection could not lock first task")
+        approve = pool.submit(advisor.request, "POST", scope + "/decision", decision, status=(200, 409))
+        await_activity(db, waiting.format(count=1), "advisor approval did not wait on the first task")
+        submit = pool.submit(student.request, "POST", report + "/submit", payload, status=(200, 409))
+        await_activity(db, waiting.format(count=2), "report submission did not overlap the waiting approval")
+        hold.result(timeout=7)
+        decision_result, report_result = approve.result(timeout=8), submit.result(timeout=8)
+
+    if advisor.status == 409:
+        assert decision_result["code"] == "STALE_VERSION"
+        for task in (first, second):
+            assert advisor.request("GET", task_path(task))["task"]["topicId"] is None
+        refreshed = advisor.request("POST", scope + "/preview")
+        decision_result = advisor.request("POST", scope + "/decision", {**decision, "scopeVersion": refreshed["scopeVersion"]})
+    if student.status == 409:
+        assert report_result["code"] == "STALE_VERSION"
+        assert student.request("GET", report)["state"] == "draft"
+        assert not [item for item in plan_list(student, next_week) if item["goal"].startswith(marker)]
+        current = student.request("GET", report)
+        report_result = student.request("POST", report + "/submit", {**payload, "version": current["version"]})
+    assert decision_result["state"] == "approved" and report_result["state"] == "submitted"
+    assert {advisor.request("GET", task_path(task))["task"]["topicId"] for task in (first, second)} == {topic["id"]}
+    inserted = [item for item in plan_list(student, next_week) if item["goal"].startswith(marker)]
+    assert len(inserted) == 2 and {item["taskId"] for item in inserted} == set(batch)
+    assert {item["id"] for item in inserted} <= {item["id"] for item in report_result["nextItems"]}
+
+
 def prepare_browser(db, accounts, weeks, evidence):
     old, middle, current = weeks
     member = accounts.other
@@ -754,10 +899,15 @@ def prepare_browser(db, accounts, weeks, evidence):
     log = add_log(student, hidden, BROWSER_REVOKED_LOG)
     path = report_path(member, current)
     before = student.request("GET", path)
+    before_joining = student.request("GET", report_path(member, old))
+    shared_id = evidence["topic"]["id"]
+    assert shared_id in {option["id"] for option in before["eligibleTopics"]}
+    assert shared_id not in {option["id"] for option in before_joining["eligibleTopics"]}
+    plan_due = str(current + timedelta(days=10))
     report = student.request("PUT", path, {
         "version": before["version"], "summary": "R11 转派前浏览器作者已保存的个人总结",
         "progress": [{"conclusion": BROWSER_REVOKED_CONCLUSION, "taskId": hidden["id"], "sourceId": log["id"]}],
-        "nextPlans": [{"goal": BROWSER_REVOKED_PLAN, "taskId": hidden["id"]}],
+        "nextPlans": [{"goal": BROWSER_REVOKED_PLAN, "taskId": hidden["id"], "dueDate": plan_due}],
     })
     assert report["progressDraft"][0]["sourceId"] == log["id"]
     assert report["nextPlans"][0]["taskId"] == hidden["id"]
@@ -768,7 +918,7 @@ def prepare_browser(db, accounts, weeks, evidence):
     reopened = student.request("GET", path)
     assert reopened["summary"] == report["summary"] and reopened["version"] == report["version"]
     assert reopened["progressDraft"] == [{"unavailable": True, "conclusion": BROWSER_REVOKED_CONCLUSION}]
-    assert reopened["nextPlans"] == [{"unavailable": True, "goal": BROWSER_REVOKED_PLAN}]
+    assert reopened["nextPlans"] == [{"unavailable": True, "goal": BROWSER_REVOKED_PLAN, "dueDate": plan_due}]
     assert_absent(reopened, hidden["id"], log["id"], BROWSER_REVOKED_TASK, BROWSER_REVOKED_LOG)
     assert any(record["kind"] == "attachment_added" and not record["canCite"]
                for record in task_records(reopened, visible))
@@ -792,16 +942,20 @@ def prepare_browser(db, accounts, weeks, evidence):
 
 
 def test_r11(db, origin, accounts):
+    check_unused_student_deletion(accounts)
     old, middle, current = initialize_weeks(db, accounts)
     evidence = check_first_submission(db, origin, accounts, old, middle)
     changed_log = prepare_revised_log(db, accounts, middle, current, evidence["other_topic"])
     check_historical_task_facts(db, accounts, middle, current, evidence["topic"])
     transfer = prepare_transfer(db, accounts, middle, evidence["topic"])
-    check_old_reference(accounts, old, middle, evidence)
+    boundary = prepare_log_save_boundary(db, accounts, middle, current, evidence["other_topic"])
+    check_old_reference(accounts, old, middle, evidence, boundary)
+    check_later_topic(accounts, middle, current)
     finish_transfer(db, accounts, middle, current, transfer)
     check_deleted_log_snapshot(accounts, changed_log)
     check_private_access(accounts, old, current, evidence)
     check_long_conclusion(accounts, current, evidence)
+    check_scope_and_report_concurrently(db, accounts, old, evidence["topic"])
     print("R11 HTTP: three weeks without meetings, concurrent edits and submits, historical attribution, private sources,"
           " and 3998-character progress", flush=True)
 
