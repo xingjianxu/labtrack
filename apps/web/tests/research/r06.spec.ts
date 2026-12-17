@@ -7,12 +7,14 @@ type Fixture = {
   taskTitle: string;
   weeks: [string, string, string];
   oldLink: { path: string; file: string; title: string };
+  unavailable: { week: string; following: string; items: { id: string; goal: string }[] };
 };
 
 type WeekItem = {
   id: string;
   taskId: string | null;
   previousId: string | null;
+  carryCount: number;
   weekStart: string;
 };
 
@@ -130,7 +132,7 @@ test("学生跨年延续同一任务时，第二个页面重试仍指向同一�
   const firstResult = await firstResponse;
   expect(firstResult.status()).toBe(201);
   const second = await firstResult.json() as WeekItem;
-  expect(second).toMatchObject({ previousId: first.id, taskId: data.taskId, weekStart: secondWeek });
+  expect(second).toMatchObject({ previousId: first.id, taskId: data.taskId, weekStart: secondWeek, carryCount: 1 });
   await expect(firstCarry).toBeHidden();
   await nextWeek(student, secondWeek);
   await duplicate.goto(researchUrl(planning(secondWeek)));
@@ -142,7 +144,7 @@ test("学生跨年延续同一任务时，第二个页面重试仍指向同一�
   const nextResult = await nextResponse;
   expect(nextResult.status()).toBe(201);
   const third = await nextResult.json() as WeekItem;
-  expect(third).toMatchObject({ previousId: second.id, taskId: data.taskId, weekStart: thirdWeek });
+  expect(third).toMatchObject({ previousId: second.id, taskId: data.taskId, weekStart: thirdWeek, carryCount: 2 });
   const repeatResponse = watchWrite(duplicate, `${api}/${second.id}/carry`);
   await repeatCarry.getByRole("button", { name: "保存延续", exact: true }).click();
   const repeatResult = await repeatResponse;
@@ -151,11 +153,91 @@ test("学生跨年延续同一任务时，第二个页面重试仍指向同一�
   await expect(nextCarry).toBeHidden();
   await expect(repeatCarry).toBeHidden();
   await nextWeek(student, thirdWeek);
-  await expect(itemRow(student, continuedGoal)).toHaveCount(1);
-  await expect(itemRow(student, continuedGoal).locator(`a[href="/tasks/${data.taskId}"]`)).toBeVisible();
-  await student.getByRole("button", { name: "上一周", exact: true }).click();
-  await expect(student).toHaveURL(url => url.searchParams.get("weekStart") === secondWeek);
-  await expect(itemRow(student, continuedGoal).getByRole("button", { name: "延续到下周", exact: true })).toHaveCount(0);
+  const continued = itemRow(student, continuedGoal);
+  await expect(continued).toHaveCount(1);
+  await expect(continued.getByText("已延续 2 次", { exact: true })).toBeVisible();
+  await expect(continued.locator(`a[href="/tasks/${data.taskId}"]`)).toBeVisible();
+  await continued.getByRole("link", { name: `前一项 · ${secondWeek}`, exact: true }).click();
+  await expect(student).toHaveURL(url => url.searchParams.get("weekStart") === secondWeek
+    && url.searchParams.get("itemId") === second.id);
+  await expect(student.locator(`#weekly-item-${second.id}`)).toBeFocused();
+  await expect(continued.getByText("已延续 1 次", { exact: true })).toBeVisible();
+  await expect(continued.getByRole("button", { name: "延续到下周", exact: true })).toHaveCount(0);
+
+  await continued.getByRole("link", { name: `前一项 · ${firstWeek}`, exact: true }).click();
+  await expect(student).toHaveURL(url => url.searchParams.get("weekStart") === firstWeek
+    && url.searchParams.get("itemId") === first.id);
+  await itemRow(student, initialGoal).getByRole("link", { name: `后一项 · ${secondWeek}`, exact: true }).click();
+  await expect(student).toHaveURL(url => url.searchParams.get("weekStart") === secondWeek
+    && url.searchParams.get("itemId") === second.id);
+  await continued.getByRole("link", { name: `后一项 · ${thirdWeek}`, exact: true }).click();
+  await expect(student).toHaveURL(url => url.searchParams.get("weekStart") === thirdWeek
+    && url.searchParams.get("itemId") === third.id);
+  await expect(student.locator(`#weekly-item-${third.id}`)).toBeFocused();
+  await expect(continued.getByText("已延续 2 次", { exact: true })).toBeVisible();
+});
+
+test("过期编辑被拒绝后关闭对话框，刷新列表并可继续调整", async ({ researchPage }) => {
+  const owner = await researchPage("student");
+  const advisor = await researchPage("advisor");
+  const data = researchData<Fixture>();
+  const initial = "R06 双会话的原周目标";
+  const corrected = "R06 导师已经调整的目标";
+  const final = "R06 学生刷新后保留的修订";
+  const stale = "R06 过期内容不得保存";
+  const url = researchUrl(planning(data.weeks[0], data.studentId));
+  await owner.goto(url);
+  const item = await createItem(owner, await createDialog(owner, initial));
+  await advisor.goto(url);
+
+  async function edit(page: Page, goal: string) {
+    await itemRow(page, goal).getByRole("button", { name: "调整事项", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "调整事项", exact: true });
+    await expect(dialog.getByRole("textbox", { name: "本周目标", exact: true })).toHaveValue(goal);
+    return dialog;
+  }
+
+  async function save(page: Page, dialog: Locator, goal: string) {
+    await dialog.getByRole("textbox", { name: "本周目标", exact: true }).fill(goal);
+    const written = watchWrite(page, `${api}/${item.id}`, "PATCH");
+    await dialog.getByRole("button", { name: "保存调整", exact: true }).click();
+    return written;
+  }
+
+  const staleDialog = await edit(owner, initial);
+  const advisorDialog = await edit(advisor, initial);
+  expect((await save(advisor, advisorDialog, corrected)).status()).toBe(200);
+  const denied = await save(owner, staleDialog, stale);
+  expect(denied.status()).toBe(409);
+  expect(await denied.json()).toMatchObject({ code: "STALE_VERSION" });
+  await expect(staleDialog).toBeHidden();
+  await expect(owner.getByText("记录已更新，请刷新", { exact: true })).toBeVisible();
+  await expect(itemRow(owner, corrected)).toBeVisible();
+  await expect(itemRow(owner, stale)).toHaveCount(0);
+  const currentDialog = await edit(owner, corrected);
+  expect((await save(owner, currentDialog, final)).status()).toBe(200);
+  await expect(currentDialog).toBeHidden();
+  await expect(itemRow(owner, final)).toBeVisible();
+});
+
+test("任务转派、验收或不采纳后，原周事项无法再生成关联后继", async ({ researchPage }) => {
+  const { unavailable } = researchData<Fixture>();
+  const owner = await researchPage("student");
+  await owner.goto(researchUrl(planning(unavailable.week)));
+  for (const item of unavailable.items) {
+    const dialog = await carryDialog(owner, item.goal);
+    const saved = watchWrite(owner, `${api}/${item.id}/carry`);
+    await dialog.getByRole("button", { name: "保存延续", exact: true }).click();
+    const response = await saved;
+    expect(response.status()).toBe(404);
+    expect(await response.json()).toMatchObject({ code: "NOT_FOUND" });
+    await expect(dialog.getByRole("alert")).toBeVisible();
+    await dialog.getByRole("button", { name: "取消", exact: true }).click();
+    await expect(dialog).toBeHidden();
+    await expect(itemRow(owner, item.goal).getByText("已跨周延续", { exact: true })).toHaveCount(0);
+  }
+  await nextWeek(owner, unavailable.following);
+  await expect(owner.getByText("本周暂无计划", { exact: true })).toBeVisible();
 });
 
 test("他人周计划链接和改派后的旧任务材料按当前授权拒绝", async ({ researchPage }) => {

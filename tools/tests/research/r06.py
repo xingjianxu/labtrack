@@ -178,6 +178,8 @@ def check_carry(accounts, first, task_before):
     assert second["weekStart"] == WEEKS[1] and second["previousId"] == first["id"]
     assert second["goal"] == second["originalGoal"] == "R06 假期前复核"
     assert second["dueDate"] is None and second["result"] is None
+    carry(student, first, status=409, code="WEEK_ITEM_ALREADY_CARRIED")
+    assert carry(student, first, goal=second["goal"], status=200) == second
     second = patch_item(student, second, result="incomplete", reason="R06 假期前设备不可用")
 
     payload = {"weekStart": WEEKS[2], "reason": second["reason"]}
@@ -208,6 +210,9 @@ def check_carry(accounts, first, task_before):
     assert [(item["previousId"], item["nextId"]) for item in chain] == [
         (None, second["id"]), (first["id"], third["id"]), (second["id"], None),
     ]
+    assert [(item["previousWeekStart"], item["nextWeekStart"], item["carryCount"]) for item in chain] == [
+        (None, WEEKS[1], 0), (WEEKS[0], WEEKS[2], 1), (WEEKS[1], None, 2),
+    ]
     assert [item["result"] for item in chain] == ["partial", "incomplete", "completed"]
     assert [item["reason"] for item in chain] == [PRIVATE_REASON, payload["reason"], "R06 完成复测并记录观察"]
     assert chain[0]["originalGoal"] == PRIVATE_GOAL and chain[0]["adjustments"] == adjusted["adjustments"]
@@ -224,6 +229,45 @@ def check_carry_adds_missing_reason(student):
     assert retained["reason"] == reason and retained["nextId"] == continued["id"]
     assert continued["reason"] is None
     assert carry(student, original, reason=reason, status=200) == continued
+    revised = patch_item(student, retained, reason="R06 样品已到，正在等待使用权限")
+    carry(student, revised, reason=reason, status=409, code="WEEK_ITEM_REASON_CONFLICT")
+    assert revised in items(student, "2027-02-01")
+    assert carry(student, revised, status=200) == continued
+    assert carry(student, original, reason=reason, status=200) == continued
+
+
+def check_unavailable_task_links(accounts):
+    student, advisor = accounts.student.client, accounts.advisor.client
+    week, following = "2027-02-15", "2027-02-22"
+    reassigned = create_task(student, "R06 后续转派的任务")
+    transferred_plan = create_item(student, "R06 转派前关联", week, taskId=reassigned["id"])
+    advisor.request("POST", task_path(reassigned["id"]) + "/reassign", {
+        "version": reassigned["version"], "assigneeId": accounts.other.id,
+    })
+
+    reviewed = create_task(advisor, "R06 后续验收的任务", assigneeId=accounts.student.id)
+    reviewed_plan = create_item(student, "R06 验收前关联", week, taskId=reviewed["id"])
+    review_status = task_path(reviewed["id"]) + "/status"
+    submission = student.request("POST", review_status, {"version": reviewed["version"], "status": "pending_review"})
+    accepted = advisor.request("POST", review_status, {"version": submission["task"]["version"], "status": "completed"})
+    assert accepted["task"]["status"] == "completed"
+
+    declined = create_task(student, "R06 后续被不采纳的任务")
+    declined_plan = create_item(student, "R06 不采纳前关联", week, taskId=declined["id"])
+    [rejected] = advisor.request("POST", "tasks/confirmations", {"items": [{
+        "taskId": declined["id"], "version": declined["version"], "decision": "decline", "note": "重复研究",
+    }]})
+    assert rejected["task"]["confirmation"] == "declined"
+
+    before = items(student, week)
+    unavailable = (transferred_plan, reviewed_plan, declined_plan)
+    for item in unavailable:
+        for actor in (student, advisor):
+            carry(actor, item, status=404, code="NOT_FOUND")
+    assert items(student, week) == before
+    assert items(student, following) == []
+    return {"week": week, "following": following,
+            "items": [{"id": item["id"], "goal": item["goal"]} for item in unavailable]}
 
 
 def check_deferral_and_conversion(accounts, independent):
@@ -274,8 +318,12 @@ def check_privacy(origin, accounts, private_item, task):
         items(actor, WEEKS[0], student.id, status=403, code="FORBIDDEN")
 
     peer = accounts.peer.client
+    accounts.admin.request("PUT", f"admin/accounts/{accounts.peer.account_id}/roles/admin?version=1")
     peer.request("POST", "session/impersonation", {"targetAccountId": other.account_id})
     try:
+        session = peer.request("GET", "session")
+        assert session["real"]["personId"] == accounts.peer.id and session["effective"]["personId"] == other.id
+        assert items(peer, WEEKS[0]) == own_plans
         items(peer, WEEKS[0], student.id, status=404, code="NOT_FOUND")
         patch_item(peer, private_item, goal="模拟身份也不能覆盖", status=404, code="NOT_FOUND")
     finally:
@@ -294,6 +342,9 @@ def check_privacy(origin, accounts, private_item, task):
     raw_request(student.client, "GET", file_path, 404, code="NOT_FOUND")
     [retained] = [item for item in items(student.client, WEEKS[0]) if item["id"] == private_item["id"]]
     assert retained == {**private_item, "taskId": None, "taskLinked": True}
+    retry = carry(student.client, {**retained, "version": retained["version"] - 1},
+                  goal="R06 假期前复核", status=200)
+    assert retry["id"] == retained["nextId"] and retry["taskId"] is None and retry["taskLinked"]
     assert raw_request(other.client, "GET", file_path, 200)[0] == content
     items(other.client, WEEKS[0], student.id, status=404, code="NOT_FOUND")
     return {"path": "/" + task_path(task_id), "file": file_path, "title": PRIVATE_TASK_TITLE}
@@ -310,9 +361,10 @@ def test_r06(db, origin, accounts):
     check_calendar(student)
     private_item = check_carry(accounts, linked, task_before)
     check_carry_adds_missing_reason(student)
+    unavailable = check_unavailable_task_links(accounts)
     check_deferral_and_conversion(accounts, independent)
     old_link = check_privacy(origin, accounts, private_item, task)
     browser_task = create_task(student, BROWSER_TASK_TITLE, dueDate="2027-01-23")
     print("R06 HTTP: creation paths, transactional rollback, private planning, task reassignment, and a unique three-week chain", flush=True)
     return {"studentId": accounts.student.id, "taskId": browser_task["id"], "taskTitle": BROWSER_TASK_TITLE,
-            "weeks": WEEKS, "oldLink": old_link}
+            "weeks": WEEKS, "oldLink": old_link, "unavailable": unavailable}
