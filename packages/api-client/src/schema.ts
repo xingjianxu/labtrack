@@ -865,6 +865,7 @@ export interface paths {
         /**
          * 查看一名在读学生的未结任务及最近记录来源
          * @description 仅在组导师可按有效身份访问。任务按截止日升序排列，无截止日排在末尾，同日按任务 ID 排列。
+         *     已完成任务仍有待审改期时，也计入改期事项，详情在 completedDeadlineChanges 提供其任务来源。
          *     来源提供现有日志和汇报的定位信息，源页面与接口继续鉴权。
          */
         get: operations["getResearchBoardStudent"];
@@ -3052,7 +3053,7 @@ export interface components {
             title: components["schemas"]["TaskTitle"];
             dueDate: components["schemas"]["TaskDueDate"];
             status: components["schemas"]["TaskStatus"];
-            /** @description 有截止日且按任务时区已超过截止日。 */
+            /** @description 任务未完成且按任务时区已超过截止日。 */
             overdue: boolean;
             /** @description 当前有待审改期申请。 */
             deadlineChangePending: boolean;
@@ -3108,6 +3109,8 @@ export interface components {
         BoardStudent: {
             studentId: components["schemas"]["PersonId"];
             tasks: components["schemas"]["BoardTask"][];
+            /** @description 仍有待审改期的已完成任务。 */
+            completedDeadlineChanges: components["schemas"]["BoardTask"][];
             sources: {
                 journal: components["schemas"]["BoardJournalSource"] | null;
                 workPresentation: components["schemas"]["BoardPresentationSource"] | null;
@@ -6952,6 +6955,7 @@ export interface operations {
                      *           "deadlineChangePending": false
                      *         }
                      *       ],
+                     *       "completedDeadlineChanges": [],
                      *       "sources": {
                      *         "journal": {
                      *           "date": "2026-12-16"

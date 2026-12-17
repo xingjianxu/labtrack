@@ -39,6 +39,7 @@ import { Route as ProjectsIndexRouteImport } from './routes/projects.index'
 import { Route as ProjectsProjectIdRouteImport } from './routes/projects.$projectId'
 import { Route as PublicationsIndexRouteImport } from './routes/publications.index'
 import { Route as PublicationsPublicationIdRouteImport } from './routes/publications.$publicationId'
+import { Route as ResearchIndexRouteImport } from './routes/research.index'
 import { Route as StudentsIndexRouteImport } from './routes/students.index'
 import { Route as TasksIndexRouteImport } from './routes/tasks.index'
 import { Route as TasksTaskIdRouteImport } from './routes/tasks.$taskId'
@@ -205,6 +206,11 @@ const PublicationsPublicationIdRoute =
     path: '/publications/$publicationId',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ResearchIndexRoute = ResearchIndexRouteImport.update({
+  id: '/research/',
+  path: '/research/',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const StudentsIndexRoute = StudentsIndexRouteImport.update({
   id: '/students/',
   path: '/students/',
@@ -305,6 +311,7 @@ export interface FileRoutesByFullPath {
   '/people/': typeof PeopleIndexRoute
   '/projects/': typeof ProjectsIndexRoute
   '/publications/': typeof PublicationsIndexRoute
+  '/research/': typeof ResearchIndexRoute
   '/students/': typeof StudentsIndexRoute
   '/tasks/': typeof TasksIndexRoute
   '/venues/': typeof VenuesIndexRoute
@@ -349,6 +356,7 @@ export interface FileRoutesByTo {
   '/people': typeof PeopleIndexRoute
   '/projects': typeof ProjectsIndexRoute
   '/publications': typeof PublicationsIndexRoute
+  '/research': typeof ResearchIndexRoute
   '/students': typeof StudentsIndexRoute
   '/tasks': typeof TasksIndexRoute
   '/venues': typeof VenuesIndexRoute
@@ -395,6 +403,7 @@ export interface FileRoutesById {
   '/people/': typeof PeopleIndexRoute
   '/projects/': typeof ProjectsIndexRoute
   '/publications/': typeof PublicationsIndexRoute
+  '/research/': typeof ResearchIndexRoute
   '/students/': typeof StudentsIndexRoute
   '/tasks/': typeof TasksIndexRoute
   '/venues/': typeof VenuesIndexRoute
@@ -442,6 +451,7 @@ export interface FileRouteTypes {
     | '/people/'
     | '/projects/'
     | '/publications/'
+    | '/research/'
     | '/students/'
     | '/tasks/'
     | '/venues/'
@@ -486,6 +496,7 @@ export interface FileRouteTypes {
     | '/people'
     | '/projects'
     | '/publications'
+    | '/research'
     | '/students'
     | '/tasks'
     | '/venues'
@@ -531,6 +542,7 @@ export interface FileRouteTypes {
     | '/people/'
     | '/projects/'
     | '/publications/'
+    | '/research/'
     | '/students/'
     | '/tasks/'
     | '/venues/'
@@ -577,6 +589,7 @@ export interface RootRouteChildren {
   PeopleIndexRoute: typeof PeopleIndexRoute
   ProjectsIndexRoute: typeof ProjectsIndexRoute
   PublicationsIndexRoute: typeof PublicationsIndexRoute
+  ResearchIndexRoute: typeof ResearchIndexRoute
   StudentsIndexRoute: typeof StudentsIndexRoute
   TasksIndexRoute: typeof TasksIndexRoute
   VenuesIndexRoute: typeof VenuesIndexRoute
@@ -798,6 +811,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PublicationsPublicationIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/research/': {
+      id: '/research/'
+      path: '/research'
+      fullPath: '/research/'
+      preLoaderRoute: typeof ResearchIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/students/': {
       id: '/students/'
       path: '/students'
@@ -941,6 +961,7 @@ const rootRouteChildren: RootRouteChildren = {
   PeopleIndexRoute: PeopleIndexRoute,
   ProjectsIndexRoute: ProjectsIndexRoute,
   PublicationsIndexRoute: PublicationsIndexRoute,
+  ResearchIndexRoute: ResearchIndexRoute,
   StudentsIndexRoute: StudentsIndexRoute,
   TasksIndexRoute: TasksIndexRoute,
   VenuesIndexRoute: VenuesIndexRoute,
