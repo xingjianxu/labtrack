@@ -82,6 +82,7 @@ boardStudent:
       已完成或不采纳的任务仍有待审改期时，也计入改期事项，详情在 completedDeadlineChanges 提供其任务来源。
       暂缓的未结任务仍有待审改期时，详情在 pausedDeadlineChanges 提供其来源。计入改期事项，暂缓期间暂停验收和超期提醒。
       来源提供现有日志和汇报的定位信息，源页面与接口继续鉴权。
+      主课题以外的每个可读课题提供该生最近一条有效结论。
     responses:
       '200':
         description: 学生的当前任务事实与来源。没有记录时任务为空数组，对应来源为 null。
@@ -94,6 +95,12 @@ boardStudent:
                   studentId: &exampleStudent 7e20680e-e8f4-4a08-a3ba-f3c4d318f721
                   tasks: [*exampleTask]
                   completedDeadlineChanges: []
+                  otherTopicProgress:
+                    - topicId: 532b7e93-af36-48f3-b0be-397b2dbd514b
+                      title: 多语言文本检索
+                      weekStart: '2026-12-07'
+                      reportWeekStart: '2026-12-14'
+                      conclusion: 补测表明扩大语料规模可提高召回率。
                   sources:
                     journal: {date: '2026-12-16'}
                     workPresentation:
@@ -105,6 +112,7 @@ boardStudent:
                   studentId: *exampleStudent
                   tasks: []
                   completedDeadlineChanges: []
+                  otherTopicProgress: []
                   pausedDeadlineChanges:
                     - taskId: 80ec9581-1670-49c7-abd7-d01072f4ff9a
                       title: 测试语料检索
@@ -183,10 +191,13 @@ schemas:
   BoardStudent:
     type: object
     additionalProperties: false
-    required: [studentId, tasks, completedDeadlineChanges, sources]
+    required: [studentId, tasks, completedDeadlineChanges, sources, otherTopicProgress]
     properties:
       studentId: {$ref: '../openapi.yaml#/components/schemas/PersonId'}
       tasks: {type: array, description: 仍需推进的任务。, items: {$ref: '#/schemas/BoardTask'}}
+      otherTopicProgress:
+        type: array
+        items: {$ref: '#/schemas/BoardTopicProgress'}
       completedDeadlineChanges:
         type: array
         description: 仍有待审改期的已完成或不采纳任务。
@@ -209,6 +220,16 @@ schemas:
             oneOf:
               - {$ref: '#/schemas/BoardPresentationSource'}
               - {type: 'null'}
+  BoardTopicProgress:
+    type: object
+    additionalProperties: false
+    required: [topicId, title, weekStart, reportWeekStart, conclusion]
+    properties:
+      topicId: {type: string, format: uuid}
+      title: {type: string}
+      weekStart: {type: string, format: date}
+      reportWeekStart: {type: string, format: date}
+      conclusion: {type: string}
   BoardJournalSource:
     type: object
     additionalProperties: false

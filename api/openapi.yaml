@@ -85,6 +85,10 @@ paths:
     $ref: './domains/research-board.yaml#/board'
   /api/research/board/{studentId}:
     $ref: './domains/research-board.yaml#/boardStudent'
+  /api/research/alerts:
+    $ref: './domains/research-alerts.yaml#/alerts'
+  /api/research/alerts/exemptions:
+    $ref: './domains/research-alerts.yaml#/exemptions'
   /api/research/result-topics:
     $ref: './domains/topic-results.yaml#/resultTopics'
   /api/topics:

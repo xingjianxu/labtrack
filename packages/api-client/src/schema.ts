@@ -922,10 +922,56 @@ export interface paths {
          *     已完成或不采纳的任务仍有待审改期时，也计入改期事项，详情在 completedDeadlineChanges 提供其任务来源。
          *     暂缓的未结任务仍有待审改期时，详情在 pausedDeadlineChanges 提供其来源。计入改期事项，暂缓期间暂停验收和超期提醒。
          *     来源提供现有日志和汇报的定位信息，源页面与接口继续鉴权。
+         *     主课题以外的每个可读课题提供该生最近一条有效结论。
          */
         get: operations["getResearchBoardStudent"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/research/alerts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 查看学生的两周进展提醒和历史
+         * @description 仅在组导师可以按有效身份查看。使用服务端当前时刻，取最近已截止的两个相邻应报周。
+         *     每周截至北京时间下一周周一零点。个人与在研主课题分别判断。
+         *     缺报作为个人提醒。当相应对象两周均无有效结论时，缺报提示核实，已交齐提示暂无关键进展。
+         *     当前提醒优先，已解除的提醒保留。相同对象和原因连续成立时沿用原记录，解除后再次发生时建立新记录。
+         *     周报来源及进展内容按当前权限提供。
+         */
+        get: operations["listResearchAlerts"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/research/alerts/exemptions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 登记进展提醒豁免
+         * @description 仅在组导师可以按有效身份登记。课题留空时登记学生个人豁免，指定课题时登记该生的主课题豁免。
+         *     北京日期区间含起止日，与区间重叠的应报周切断连续性。保存后立即重算。
+         */
+        post: operations["createResearchAlertExemption"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4151,6 +4197,16 @@ export interface components {
             total: number;
             counts: components["schemas"]["BoardCounts"];
         };
+        BoardTopicProgress: {
+            /** Format: uuid */
+            topicId: string;
+            title: string;
+            /** Format: date */
+            weekStart: string;
+            /** Format: date */
+            reportWeekStart: string;
+            conclusion: string;
+        };
         BoardJournalSource: {
             /** Format: date */
             date: string;
@@ -4167,6 +4223,7 @@ export interface components {
             studentId: components["schemas"]["PersonId"];
             /** @description 仍需推进的任务。 */
             tasks: components["schemas"]["BoardTask"][];
+            otherTopicProgress: components["schemas"]["BoardTopicProgress"][];
             /** @description 仍有待审改期的已完成或不采纳任务。 */
             completedDeadlineChanges: components["schemas"]["BoardTask"][];
             /** @description 暂缓后仍有待审改期的未结任务。无此类事项时省略。 */
@@ -4175,6 +4232,83 @@ export interface components {
                 journal: components["schemas"]["BoardJournalSource"] | null;
                 workPresentation: components["schemas"]["BoardPresentationSource"] | null;
             };
+        };
+        /** @enum {string} */
+        AlertScope: "student" | "main";
+        /** @enum {string} */
+        AlertReason: "no_progress" | "missing_report" | "verify_progress";
+        AlertProgressEvidence: {
+            /** Format: uuid */
+            id: string;
+            /**
+             * Format: date
+             * @description 首次填报该结论的周报。此日期可以晚于进展发生周。
+             */
+            reportWeekStart: string;
+            conclusion: string;
+        };
+        AlertWeekEvidence: {
+            /** Format: date */
+            weekStart: string;
+            /** Format: date-time */
+            dueAt: string;
+            required: boolean;
+            exempt: boolean;
+            submitted: boolean;
+            /** @description 当次判断所依据的周报修订。周报未提交时为空。 */
+            reportVersion: number | null;
+            noProgressReason: string | null;
+            difficulties: string | null;
+            progress: components["schemas"]["AlertProgressEvidence"][];
+        };
+        /** @enum {string} */
+        AlertState: "active" | "resolved";
+        AlertEvent: {
+            version: components["schemas"]["Revision"];
+            state: components["schemas"]["AlertState"];
+            /** Format: date-time */
+            occurredAt: string;
+            /** @description 从早到晚的两个北京时间周一日期。 */
+            weeks: string[];
+            evidence: components["schemas"]["AlertWeekEvidence"][];
+        };
+        Alert: {
+            /** Format: uuid */
+            id: string;
+            studentId: components["schemas"]["PersonId"];
+            scope: components["schemas"]["AlertScope"];
+            /** Format: uuid */
+            topicId: string | null;
+            reason: components["schemas"]["AlertReason"];
+            /** @description 从早到晚的两个北京时间周一日期。 */
+            weeks: string[];
+            evidence: components["schemas"]["AlertWeekEvidence"][];
+            state: components["schemas"]["AlertState"];
+            version: components["schemas"]["Revision"];
+            /** @description 从触发开始的判断版本，包括证据变化和解除。 */
+            history: components["schemas"]["AlertEvent"][];
+        };
+        AlertExemptionInput: {
+            studentId: components["schemas"]["PersonId"];
+            /** Format: uuid */
+            topicId?: string | null;
+            /** Format: date */
+            from: string;
+            /** Format: date */
+            to: string;
+            reason: string;
+        };
+        AlertExemption: {
+            /** Format: uuid */
+            id: string;
+            studentId: components["schemas"]["PersonId"];
+            /** Format: uuid */
+            topicId: string | null;
+            /** Format: date */
+            from: string;
+            /** Format: date */
+            to: string;
+            reason: string;
         };
         /** @enum {string} */
         ResultKind: "publication" | "project";
@@ -8944,6 +9078,245 @@ export interface operations {
                 };
             };
             422: components["responses"]["InvalidFields"];
+        };
+    };
+    listResearchAlerts: {
+        parameters: {
+            query: {
+                studentId: components["schemas"]["PersonId"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 当前及已解除的提醒。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example [
+                     *       {
+                     *         "id": "9600545d-0bd5-47fd-9d67-a464655f180a",
+                     *         "studentId": "7e20680e-e8f4-4a08-a3ba-f3c4d318f721",
+                     *         "scope": "main",
+                     *         "topicId": "532b7e93-af36-48f3-b0be-397b2dbd514b",
+                     *         "reason": "no_progress",
+                     *         "weeks": [
+                     *           "2026-12-21",
+                     *           "2026-12-28"
+                     *         ],
+                     *         "evidence": [
+                     *           {
+                     *             "weekStart": "2026-12-21",
+                     *             "dueAt": "2026-12-27T16:00:00Z",
+                     *             "required": true,
+                     *             "exempt": false,
+                     *             "submitted": true,
+                     *             "reportVersion": 3,
+                     *             "noProgressReason": "等候仪器时段",
+                     *             "difficulties": "样本尚待复核",
+                     *             "progress": []
+                     *           },
+                     *           {
+                     *             "weekStart": "2026-12-28",
+                     *             "dueAt": "2027-01-03T16:00:00Z",
+                     *             "required": true,
+                     *             "exempt": false,
+                     *             "submitted": true,
+                     *             "reportVersion": 2,
+                     *             "noProgressReason": "仍在补充样本",
+                     *             "difficulties": null,
+                     *             "progress": []
+                     *           }
+                     *         ],
+                     *         "state": "active",
+                     *         "version": 1,
+                     *         "history": [
+                     *           {
+                     *             "version": 1,
+                     *             "state": "active",
+                     *             "occurredAt": "2027-01-04T01:00:00Z",
+                     *             "weeks": [
+                     *               "2026-12-21",
+                     *               "2026-12-28"
+                     *             ],
+                     *             "evidence": [
+                     *               {
+                     *                 "weekStart": "2026-12-21",
+                     *                 "dueAt": "2026-12-27T16:00:00Z",
+                     *                 "required": true,
+                     *                 "exempt": false,
+                     *                 "submitted": true,
+                     *                 "reportVersion": 3,
+                     *                 "noProgressReason": "等候仪器时段",
+                     *                 "difficulties": "样本尚待复核",
+                     *                 "progress": []
+                     *               },
+                     *               {
+                     *                 "weekStart": "2026-12-28",
+                     *                 "dueAt": "2027-01-03T16:00:00Z",
+                     *                 "required": true,
+                     *                 "exempt": false,
+                     *                 "submitted": true,
+                     *                 "reportVersion": 2,
+                     *                 "noProgressReason": "仍在补充样本",
+                     *                 "difficulties": null,
+                     *                 "progress": []
+                     *               }
+                     *             ]
+                     *           }
+                     *         ]
+                     *       }
+                     *     ]
+                     */
+                    "application/json": components["schemas"]["Alert"][];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description 当前身份无权查看或维护导师提醒。 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "FORBIDDEN",
+                     *       "message": "无权执行此操作"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description 学生不存在，或课题不属于请求所指期间内该生的主课题。 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "NOT_FOUND",
+                     *       "message": "记录不存在"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description 参数不合法，或豁免结束日期早于开始日期。 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "INVALID_FIELDS",
+                     *       "message": "请核对填写的字段"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    createResearchAlertExemption: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "studentId": "7e20680e-e8f4-4a08-a3ba-f3c4d318f721",
+                 *       "topicId": "532b7e93-af36-48f3-b0be-397b2dbd514b",
+                 *       "from": "2026-12-25",
+                 *       "to": "2026-12-30",
+                 *       "reason": "等待设备检修"
+                 *     }
+                 */
+                "application/json": components["schemas"]["AlertExemptionInput"];
+            };
+        };
+        responses: {
+            /** @description 已登记的豁免。 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "id": "44538a68-087a-4cf2-a4ca-112bef7ac388",
+                     *       "studentId": "7e20680e-e8f4-4a08-a3ba-f3c4d318f721",
+                     *       "topicId": "532b7e93-af36-48f3-b0be-397b2dbd514b",
+                     *       "from": "2026-12-25",
+                     *       "to": "2026-12-30",
+                     *       "reason": "等待设备检修"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["AlertExemption"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description 当前身份无权查看或维护导师提醒。 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "FORBIDDEN",
+                     *       "message": "无权执行此操作"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description 学生不存在，或课题不属于请求所指期间内该生的主课题。 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "NOT_FOUND",
+                     *       "message": "记录不存在"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description 参数不合法，或豁免结束日期早于开始日期。 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "INVALID_FIELDS",
+                     *       "message": "请核对填写的字段"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
         };
     };
     listResultTopics: {
