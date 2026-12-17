@@ -9,8 +9,10 @@ import os
 from pathlib import Path
 import re
 import runpy
+from secrets import token_urlsafe
 from threading import Barrier
 from urllib.parse import urlencode
+from uuid import uuid4
 
 
 TOOLS = Path(__file__).resolve().parents[2]
@@ -51,13 +53,20 @@ class Attachment:
 
 def seed(binary, origin):
     accounts = JOURNALS["seed"](binary, origin)
+    identity = JOURNALS["identity"]
     for actor, name in (("third", "学生丙"), ("fourth", "学生丁"), ("browser_reader", "浏览器协作学生")):
-        person = accounts.admin.request("POST", "people", {"name": name, "kind": "student"}, status=201)
-        client, account_id = JOURNALS["fixtures"]["setup_account"](
-            accounts.admin, origin, person["id"], person["version"], f"r08-{actor}@example.test",
-            complete_student=True,
+        person = identity["create"](
+            accounts.admin, name, "student", studentNumber=f"R08-{actor}", degree="academic_master",
+            enrollmentMonth="2026-09", phone="13800001234", homeAddress="测试街道",
         )
-        setattr(accounts, actor, JOURNALS["Member"](client, person, account_id))
+        email, password = f"r08-{actor}@example.test", token_urlsafe(18)
+        opened = identity["open_account"](accounts.admin, person, email)
+        client = identity["Client"](origin)
+        client.request("POST", "password-setup", identity["setup_payload"](opened, password, origin), status=204)
+        identity["login"](client, email, password, person["id"], "full")
+        setattr(accounts, actor, JOURNALS["Member"](client, person, opened["account"]["id"]))
+        if actor == "fourth":
+            accounts.fourth_login = email, password
     return accounts
 
 
@@ -289,6 +298,7 @@ def check_initial_read(origin, accounts, topic, completed):
     preview(anonymous, topic, "add", member, status=401, code="UNAUTHENTICATED")
     for unauthorized in (accounts.admin, owner.client, actor, accounts.secretary.client):
         preview(unauthorized, topic, "add", member, **FORBIDDEN)
+        unauthorized.request("GET", members_path(topic) + "/management", **FORBIDDEN)
 
     first_preview = preview(advisor, topic, "add", member)
     assert re.fullmatch(r"[0-9a-f]{64}", first_preview["scopeVersion"])
@@ -296,7 +306,7 @@ def check_initial_read(origin, accounts, topic, completed):
                               key=lambda student: student["id"])
     assert first_preview == {
         "scopeVersion": first_preview["scopeVersion"], "memberIds": sorted([owner.id, member.id]),
-        "members": expected_members, "taskIds": [task["id"]],
+        "members": expected_members, "inactiveMembers": [], "taskIds": [task["id"]],
         "tasks": [{field: task[field] for field in ("id", "title", "version")}], "handoffTaskIds": [],
         "logCount": 1, "logVersionCount": 2, "attachmentCount": 3,
     }
@@ -514,7 +524,7 @@ def check_transfer_and_removal(accounts, topic, original_finished, original_file
     moved = task_details(successor.client, to_reassign)
     assert moved["task"]["assignee"]["id"] == successor.id and moved["task"]["topicId"] == topic["id"]
     assert moved["task"]["status"] == original[0]["task"]["status"]
-    assert moved["pendingDeadlineRequest"] is None
+    assert "pendingDeadlineRequest" not in moved
     handoff_event = next(event for event in moved["timeline"] if event["kind"] == "reassigned")
     assert handoff_event["reassignment"]["closedRequestId"] == deadline["id"]
     detached = task_details(actor, to_detach)
@@ -598,8 +608,23 @@ def check_last_collaborator_removal(accounts):
     print("R08 HTTP: 移出最后一人后，负责人可补选归属，禁止解除旧署名任务而恢复权限", flush=True)
 
 
-def check_member_account_access(accounts, topic):
+def set_account_enabled(admin, member, enabled):
+    account = admin.request("GET", f"people/{member.id}")["account"]
+    admin.request("PUT", f"admin/accounts/{member.account_id}/status", {
+        "enabled": enabled, "version": account["version"],
+    })
+
+
+def check_member_account_access(origin, accounts, topic):
     advisor, student, disabled = accounts.advisor.client, accounts.third, accounts.fourth
+    owner, candidate = accounts.student, accounts.browser_reader
+    owner_ref = {"id": owner.id, "name": owner.person["name"]}
+    inactive_ref = {"id": disabled.id, "name": disabled.person["name"]}
+    disabled_task = create_task(advisor, disabled, "R08 停用执行人保留的协作任务", topic)["task"]
+    transition(disabled.client, disabled_task, "in_progress")
+    disabled_log = add_log(disabled.client, disabled_task, document("R08 停用前已保存的进度"))
+    disabled_file = upload(disabled.client, disabled_task, "student_material", "r08-disabled-assignee")
+    assert_download(disabled.client, disabled_file)
     task = create_task(advisor, student, "R08 离组后留待导师交接", topic)["task"]
     transition(student.client, task, "in_progress")
     log = add_log(student.client, task, document("R08 离组前的任务材料"))
@@ -618,13 +643,61 @@ def check_member_account_access(accounts, topic):
     todo = advisor.request("GET", "todos")
     assert task["id"] in json.dumps(todo), todo
 
-    account = accounts.admin.request("GET", f"people/{disabled.id}")["account"]
-    accounts.admin.request("PUT", f"admin/accounts/{disabled.account_id}/status", {
-        "enabled": False, "version": account["version"],
-    })
+    active_preview = preview(advisor, topic, "add", candidate)
+    assert active_preview["inactiveMembers"] == [] and disabled.id in active_preview["memberIds"]
+    set_account_enabled(accounts.admin, disabled, False)
     assert_task_hidden(disabled.client, task, log, status=401, code="UNAUTHENTICATED")
     raw_request(disabled.client, "GET", file.url, 401, code="UNAUTHENTICATED")
-    print("R08 HTTP: 毕业与停用即时撤权，导师仍可回查材料并看到待交接任务", flush=True)
+    assert_task_hidden(disabled.client, disabled_task, disabled_log, status=401, code="UNAUTHENTICATED")
+    raw_request(disabled.client, "GET", disabled_file.url, 401, code="UNAUTHENTICATED")
+    confirm(advisor, topic, "add", candidate, active_preview, **STALE)
+    assert advisor.request("GET", members_path(topic)) == [owner_ref]
+    assert advisor.request("GET", members_path(topic) + "/management") == {
+        "members": [owner_ref], "inactiveMembers": [inactive_ref], "collaborative": True,
+    }
+
+    rejection = {}
+    for condition, student_id in (("已毕业", student.id), ("不存在", str(uuid4())), ("已停用", disabled.id)):
+        error = advisor.request("POST", "tasks", {
+            "title": "R08 不得给失去资格的学生交办课题任务", "topicId": topic["id"], "assigneeId": student_id,
+        }, status=(403, 422))
+        rejection[condition] = (advisor.status, error["code"])
+    assert rejection == dict.fromkeys(rejection, (422, "ASSIGNEE_INELIGIBLE")), rejection
+
+    suspended_preview = preview(advisor, topic, "add", candidate)
+    assert suspended_preview["inactiveMembers"] == [inactive_ref]
+    assert disabled.id not in suspended_preview["memberIds"]
+    identity = JOURNALS["identity"]
+    set_account_enabled(accounts.admin, disabled, True)
+    confirm(advisor, topic, "add", candidate, suspended_preview, **STALE)
+    disabled.client.request("GET", "session", status=401, code="UNAUTHENTICATED")
+    restored = identity["Client"](origin)
+    identity["login"](restored, *accounts.fourth_login, disabled.id, "full")
+    assert disabled.id in ids(restored.request("GET", members_path(topic)))
+    assert "pending_review" in task_details(restored, disabled_task)["task"]["permissions"]["transitions"]
+    assert_download(restored, disabled_file)
+
+    set_account_enabled(accounts.admin, disabled, False)
+    raw_request(restored, "GET", disabled_file.url, 401, code="UNAUTHENTICATED")
+    scope = preview(advisor, topic, "remove", disabled)
+    assert scope["handoffTaskIds"] == [disabled_task["id"]] and scope["inactiveMembers"] == []
+    remaining = confirm(advisor, topic, "remove", disabled, scope, handoffs=((disabled_task, owner.id),))
+    assert remaining == [owner_ref]
+    moved = task_details(owner.client, disabled_task)
+    assert moved["task"]["assignee"]["id"] == owner.id and moved["task"]["status"] == "in_progress"
+    assert moved["task"]["topicId"] == topic["id"]
+    assert_download(owner.client, disabled_file)
+
+    set_account_enabled(accounts.admin, disabled, True)
+    removed = identity["Client"](origin)
+    identity["login"](removed, *accounts.fourth_login, disabled.id, "full")
+    removed.request("GET", members_path(topic), **MISSING)
+    assert_task_hidden(removed, disabled_task, disabled_log, (disabled_file,))
+    assert_task_hidden(removed, task, log, (file,))
+    assert advisor.request("GET", members_path(topic) + "/management") == {
+        "members": [owner_ref], "inactiveMembers": [], "collaborative": True,
+    }
+    print("R08 HTTP: 毕业与停用即时撤权，恢复账号遵守现有关系，显式移出后保留转派且不恢复读权", flush=True)
 
 
 def prepare_browser(accounts):
@@ -634,12 +707,18 @@ def prepare_browser(accounts):
         advisor, owner, topic, "R08 浏览器已验收任务", "r08-browser", retain_retired=False,
     )
     ongoing = create_task(advisor, owner, "R08 浏览器待转派任务", topic)["task"]
+    _, journal_day, _, _ = seed_private_sources(accounts, owner, ongoing)
+    former = accounts.fourth
+    change_members(advisor, topic, "add", former)
+    set_account_enabled(accounts.admin, former, False)
     return {
         "topic": {"id": topic["id"], "title": topic["title"]},
         "task": {"id": task["id"], "title": task["title"], "version": task["version"]},
         "ongoing": {"id": ongoing["id"], "title": ongoing["title"], "version": ongoing["version"]},
         "reader": {"id": reader.id, "name": reader.person["name"]},
         "owner": {"id": owner.id, "name": owner.person["name"]},
+        "inactive": {"id": former.id, "name": former.person["name"]},
+        "journalDay": str(journal_day),
         "logId": log["id"],
         "versions": [FIRST_LOG, SECOND_LOG],
         "files": [{"url": file.url, "filename": file.filename, "sha256": sha256(file.payload).hexdigest()}
@@ -658,5 +737,5 @@ def test_r08(_db, origin, accounts):
     check_attribution_and_independent(accounts, topic)
     check_transfer_and_removal(accounts, topic, completed, files)
     check_last_collaborator_removal(accounts)
-    check_member_account_access(accounts, topic)
+    check_member_account_access(origin, accounts, topic)
     return prepare_browser(accounts)

@@ -13,6 +13,8 @@ type Fixture = {
   ongoing: Task;
   reader: Person;
   owner: Person;
+  inactive: Person;
+  journalDay: string;
   logId: string;
   versions: [string, string];
   files: FileLink[];
@@ -46,6 +48,7 @@ test("成员读取历史和附件，转派、移出和毕业即时重算旧标�
   const advisor = await researchPage("advisor");
   const reader = await researchPage("browser_reader");
   const owner = await researchPage("student");
+  for (const page of [advisor, reader, owner]) page.setDefaultTimeout(12_000);
   const topicPath = `/topics/${data.topic.id}`;
   const members = `/api${topicPath}/members`;
   const taskPath = `/tasks/${data.task.id}`;
@@ -58,23 +61,26 @@ test("成员读取历史和附件，转派、移出和毕业即时重算旧标�
 
   await advisor.goto(researchUrl(topicPath));
   await advisor.getByRole("button", { name: "新增成员", exact: true }).click();
-  const addDialog = advisor.getByRole("dialog");
+  const addDialog = advisor.getByRole("dialog", { name: "新增成员", exact: true });
   await addDialog.getByRole("combobox").click();
   await advisor.getByRole("option", { name: data.reader.name, exact: true }).click();
   const addedPreview = responseFor(advisor, `${members}/preview`, "POST");
   await addDialog.getByRole("button", { name: "预览", exact: true }).click();
   const preview = await addedPreview;
   expect(preview.status()).toBe(200);
-  const { memberIds, taskIds, logCount, logVersionCount, attachmentCount } = await preview.json();
-  expect({ memberIds, taskIds, logCount, logVersionCount, attachmentCount }).toEqual({
+  const { memberIds, inactiveMembers, taskIds, logCount, logVersionCount, attachmentCount } = await preview.json();
+  expect({ memberIds, inactiveMembers, taskIds, logCount, logVersionCount, attachmentCount }).toEqual({
     memberIds: [data.owner.id, data.reader.id].sort(),
+    inactiveMembers: [data.inactive],
     taskIds: [data.task.id, data.ongoing.id].sort(),
     logCount: 1,
     logVersionCount: 2,
     attachmentCount: 2,
   });
-  await expect(addDialog.getByText(data.task.title, { exact: true })).toBeVisible();
-  await expect(addDialog.getByText(data.ongoing.title, { exact: true })).toBeVisible();
+  const affected = addDialog.getByRole("list", { name: "涉及任务", exact: true });
+  await expect(affected.getByText(`${data.task.title} · v${data.task.version}`, { exact: true })).toBeVisible();
+  await expect(affected.getByText(`${data.ongoing.title} · v${data.ongoing.version}`, { exact: true })).toBeVisible();
+  await expect(addDialog.getByRole("link", { name: data.inactive.name, exact: true })).toBeVisible();
   const addConfirmed = responseFor(advisor, members, "POST");
   await addDialog.getByRole("button", { name: "确认加入", exact: true }).click();
   const confirmation = await addConfirmed;
@@ -86,6 +92,14 @@ test("成员读取历史和附件，转派、移出和毕业即时重算旧标�
   await reader.getByRole("link", { name: data.topic.title, exact: true }).click();
   await expect(reader.getByRole("heading", { name: data.topic.title, exact: true })).toBeVisible();
   await expect(reader.getByRole("button", { name: "新增成员", exact: true })).toHaveCount(0);
+  const privateLookup = responseFor(reader, `/api${ongoing}/journal-links`);
+  await reader.getByRole("link", { name: data.ongoing.title, exact: true }).click();
+  const privateLookupResponse = await privateLookup;
+  expect(privateLookupResponse.status()).toBe(200);
+  expect(await privateLookupResponse.json()).toEqual([]);
+  const journalLabel = `实验日志 ${data.journalDay}`;
+  await expect(reader.getByRole("link", { name: journalLabel, exact: true })).toHaveCount(0);
+  await reader.goto(researchUrl(topicPath));
   await reader.getByRole("link", { name: data.task.title, exact: true }).click();
   await expect(reader.getByRole("heading", { name: data.task.title, exact: true })).toBeVisible();
   await expect(reader.getByText(data.versions[1], { exact: true })).toBeVisible();
@@ -93,11 +107,11 @@ test("成员读取历史和附件，转派、移出和毕业即时重算旧标�
   await reader.getByRole("button", { name: "历史版本", exact: true }).click();
   const history = reader.getByRole("dialog", { name: "日志历史版本", exact: true });
   await expect(history.getByText(data.versions[1], { exact: true })).toBeVisible();
-  await history.getByRole("combobox", { name: "日志版本", exact: true }).click();
+  await history.getByRole("combobox").click();
   await reader.getByRole("option", { name: /^v1 · / }).click();
   await expect(history.getByText(data.versions[0], { exact: true })).toBeVisible();
   await expect(history.getByRole("button", { name: "删除此版本", exact: true })).toHaveCount(0);
-  await history.getByRole("button", { name: "关闭", exact: true }).click();
+  await history.getByText("关闭", { exact: true }).click();
   for (const file of data.files) await downloadFrom(reader, file);
   await expectNoWriteControls(reader);
 
@@ -109,6 +123,8 @@ test("成员读取历史和附件，转派、移出和毕业即时重算旧标�
 
   // Keep the original execution page open as the advisor changes its assignee.
   await owner.goto(researchUrl(ongoing));
+  const ownerJournal = `/journals?${new URLSearchParams({ studentId: data.owner.id, date: data.journalDay })}`;
+  await expect(owner.getByRole("link", { name: journalLabel, exact: true })).toHaveAttribute("href", ownerJournal);
   await expect(owner.getByRole("button", { name: "开始任务", exact: true })).toBeVisible();
   await advisor.goto(researchUrl(ongoing));
   await advisor.getByRole("button", { name: "转派任务", exact: true }).click();
@@ -128,6 +144,7 @@ test("成员读取历史和附件，转派、移出和毕业即时重算旧标�
   expect(await deniedWrite.json()).toMatchObject({ code: "FORBIDDEN" });
   await owner.reload();
   await expect(owner.getByRole("heading", { name: data.ongoing.title, exact: true })).toBeVisible();
+  await expect(owner.getByRole("link", { name: journalLabel, exact: true })).toHaveAttribute("href", ownerJournal);
   await expectNoWriteControls(owner);
 
   // Hand back the open task so the membership removal itself needs no handoff.
@@ -138,8 +155,8 @@ test("成员读取历史和附件，转派、移出和毕业即时重算旧标�
   await transfer.getByRole("button", { name: "转派任务", exact: true }).click();
   expect((await handedBack).status()).toBe(200);
   await advisor.goto(researchUrl(topicPath));
-  await advisor.getByRole("button", { name: /^移出(?:$|.*浏览器协作学生)/ }).click();
-  const removeDialog = advisor.getByRole("dialog");
+  await advisor.getByRole("button", { name: `移出 ${data.reader.name}`, exact: true }).click();
+  const removeDialog = advisor.getByRole("dialog", { name: "移出成员", exact: true });
   const removePreview = responseFor(advisor, `${members}/preview`, "POST");
   await removeDialog.getByRole("button", { name: "预览", exact: true }).click();
   expect((await removePreview).status()).toBe(200);
@@ -178,7 +195,7 @@ test("成员读取历史和附件，转派、移出和毕业即时重算旧标�
   await advisor.goto(researchUrl(`/people/${data.owner.id}`));
   await advisor.getByRole("button", { name: "办理离组", exact: true }).click();
   const departure = advisor.getByRole("dialog", { name: `办理离组 · ${data.owner.name}`, exact: true });
-  await departure.getByRole("combobox", { name: "办理类型", exact: true }).click();
+  await departure.getByRole("combobox").click();
   await advisor.getByRole("option", { name: "毕业", exact: true }).click();
   const graduated = responseFor(advisor, `/api/people/${data.owner.id}/departure`, "POST");
   await departure.getByRole("button", { name: "办理离组", exact: true }).click();
