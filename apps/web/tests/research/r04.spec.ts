@@ -105,13 +105,15 @@ test("导师从工作台按日期回顾来源并返回原学生，转派后原�
   await expect(historyLink(advisor, logPath(data))).toBeVisible();
   await historyLink(advisor, journalPath(data)).click();
   await expect(advisor).toHaveURL(researchUrl(journalPath(data)));
-  await expect(advisor.getByText(data.journalBody, { exact: true })).toBeVisible();
+  await expect(advisor.getByRole("textbox", { name: "实验日志正文", exact: true })
+    .getByText(data.journalBody, { exact: true })).toBeVisible();
   await advisor.goBack();
   const meeting = historyLink(advisor, `/presentations/${data.presentationId}`);
   await expect(meeting).toContainText(data.meetingTitle);
   await meeting.click();
   await expect(advisor).toHaveURL(researchUrl(`/presentations/${data.presentationId}`));
-  await expect(advisor.getByText("组会中已保存的工作汇报", { exact: true })).toBeVisible();
+  await expect(advisor.getByRole("textbox", { name: "汇报正文", exact: true })
+    .getByText("组会中已保存的工作汇报", { exact: true })).toBeVisible();
   await advisor.goBack();
   const eventPath = `/tasks/${data.taskId}#event-${data.eventId}`;
   await historyLink(advisor, eventPath).click();
