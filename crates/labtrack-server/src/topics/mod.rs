@@ -1,4 +1,5 @@
 pub(crate) mod members;
+mod results;
 pub(crate) mod scope;
 pub(crate) mod thesis;
 
@@ -26,6 +27,7 @@ pub fn routes(app: App) -> Router {
             .route("/topics/{topicId}", get(get_topic).patch(update))
             .route("/topics/{topicId}/decision", post(decide))
             .merge(members::routes())
+            .merge(results::routes())
             .with_state(app.clone()),
         app,
     )

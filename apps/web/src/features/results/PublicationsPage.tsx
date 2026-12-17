@@ -26,6 +26,7 @@ import { api, errorCode, errorMessage, originHeader } from "../../lib/api";
 import { useSession } from "../auth/session";
 import { AdvisorStudentSelect } from "../people/AdvisorStudentSelect";
 import { StudentProfileCard } from "../people/StudentDirectory";
+import { ResultTopics } from "../topics/TopicResults";
 import { navigate } from "../../lib/navigation";
 import { canManageResults } from "./access";
 import { PUBLICATION_LANGUAGE_LABELS, PublicationDialog, type Paper } from "./PublicationDialog";
@@ -426,6 +427,7 @@ export function PublicationDetailPage({ publicationId }: { publicationId: string
                 )}
               </PropertyList>
             </Card>
+            {paper.id === publicationId && <ResultTopics key={publicationId} kind="publication" recordId={publicationId} />}
             {paper.actions.length > 0 && (
               <div className="lt-row">
                 {allowed("accept") && (

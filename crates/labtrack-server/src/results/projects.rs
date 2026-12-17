@@ -221,18 +221,58 @@ async fn list(
     Ok(Json(projects))
 }
 
+async fn lock_project(db: &mut PgConnection, id: Uuid) -> ApiResult<()> {
+    // Lock the project before checking memberships or reading its current attachments.
+    sqlx::query_scalar::<_, Uuid>("SELECT id FROM labtrack.project WHERE id=$1 FOR SHARE")
+        .bind(id)
+        .fetch_optional(db)
+        .await?
+        .ok_or_else(ApiError::missing)?;
+    Ok(())
+}
+
+pub(crate) async fn readable_title(
+    db: &mut PgConnection,
+    id: Uuid,
+    principal: &Principal,
+) -> ApiResult<String> {
+    principal.full()?;
+    lock_project(db, id).await?;
+    sqlx::query_scalar(AssertSqlSafe(format!(
+        "SELECT project.title FROM labtrack.project WHERE project.id=$3 AND {PROJECT_VISIBLE}"
+    )))
+    .bind(can_manage(principal))
+    .bind(principal.effective.person_id)
+    .bind(id)
+    .fetch_optional(db)
+    .await?
+    .ok_or_else(ApiError::missing)
+}
+
+pub(crate) async fn readable_titles(
+    db: &mut PgConnection,
+    ids: &[Uuid],
+    principal: &Principal,
+) -> ApiResult<Vec<(Uuid, String)>> {
+    principal.full()?;
+    Ok(sqlx::query_as(AssertSqlSafe(format!(
+        "SELECT project.id,project.title FROM labtrack.project
+         WHERE project.id=ANY($3) AND {PROJECT_VISIBLE}"
+    )))
+    .bind(can_manage(principal))
+    .bind(principal.effective.person_id)
+    .bind(ids)
+    .fetch_all(db)
+    .await?)
+}
+
 async fn detail(
     db: &mut PgConnection,
     id: Uuid,
     principal: &Principal,
 ) -> ApiResult<ProjectDetail> {
     let can_manage = can_manage(principal);
-    // Lock the project before checking memberships or reading its current attachments.
-    sqlx::query_scalar::<_, Uuid>("SELECT id FROM labtrack.project WHERE id=$1 FOR SHARE")
-        .bind(id)
-        .fetch_optional(&mut *db)
-        .await?
-        .ok_or_else(ApiError::missing)?;
+    lock_project(db, id).await?;
     let project: Project = sqlx::query_as(AssertSqlSafe(format!(
         "SELECT {PROJECT_FIELDS} WHERE project.id=$3 AND {PROJECT_VISIBLE}",
     )))
