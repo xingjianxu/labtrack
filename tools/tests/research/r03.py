@@ -17,6 +17,11 @@ EXPECTED_MIGRATION = 31
 TASK_ZONE = ZoneInfo(os.environ.get("LABTRACK_TASK_TIME_ZONE", "Asia/Shanghai"))
 MATERIALS = runpy.run_path(str(Path(__file__).resolve().parents[2] / "test-task-materials"))
 
+# The research runner loads this module before starting the isolated server.
+os.environ["LABTRACK_FILE_POLICIES"] = json.dumps({
+    "task.student_material": {"maxBytes": 1024 * 1024, "mediaTypes": ["application/pdf"]},
+})
+
 
 def create(actor, title, **fields):
     return actor.request("POST", "tasks", {"title": title, **fields}, status=201)
@@ -301,39 +306,71 @@ def check_decline(accounts, today):
 def prepare_previous(_db, _origin, accounts):
     student = accounts.student.client
     advisor = accounts.advisor.client
+
+    def request_deadline(task, requested_due):
+        return student.request("POST", path(task) + "/deadline-requests", {
+            "version": task["task"]["version"], "requestedDueDate": requested_due,
+            "note": "旧版改期记录",
+        }, status=201)
+
+    def edit_deadline(task, due_date):
+        return advisor.request("PATCH", path(task), {
+            "version": task["task"]["version"], "dueDate": due_date,
+        })
+
     old = create(student, "旧版已验收的学生自建任务", dueDate="2020-03-01")
     submitted = status(student, old, "pending_review")
     requests = path(old) + "/deadline-requests"
-    requested = student.request("POST", requests, {
-        "version": submitted["task"]["version"], "requestedDueDate": "2020-03-08",
-        "note": "旧版改期记录",
-    }, status=201)
+    requested = request_deadline(submitted, "2020-03-08")
     request_id = requested["pendingDeadlineRequest"]["id"]
     rescheduled = advisor.request("POST", f"{requests}/{request_id}/decision", {
         "version": requested["task"]["version"], "outcome": "approved",
     })
     completed = status(advisor, rescheduled, "completed")
+
+    unchanged = create(student, "旧版截止日从未更改", dueDate="2020-04-01")
+    unchanged = status(student, unchanged, "pending_review")
+
+    known = create(student, "旧版先申请再直接改期", dueDate="2020-05-01")
+    requested_before_edit = request_deadline(known, "2020-05-08")
+    known_submission = status(student, requested_before_edit, "pending_review")
+    edited_known = edit_deadline(known_submission, "2020-05-15")
+
+    uncertain = create(student, "旧版两次直接改期中途提交", dueDate="2020-06-01")
+    uncertain = edit_deadline(uncertain, "2020-06-08")
+    uncertain_submission = status(student, uncertain, "pending_review")
+    edited_uncertain = edit_deadline(uncertain_submission, "2020-06-15")
+
     assigned = create(advisor, "旧版无学生提交证据的任务", assigneeId=accounts.student.id)
-    edited = advisor.request("PATCH", path(assigned), {"version": assigned["task"]["version"], "dueDate": "2020-03-08"})
+    edited = edit_deadline(assigned, "2020-07-08")
     manager_submitted = status(advisor, edited, "pending_review")
     manager_completed = status(advisor, manager_submitted, "completed")
     before = receipts(accounts)
 
     def verify():
         assert receipts(accounts) == before, "upgrading existing tasks must not send notifications"
-        for record, original_due in ((completed, "2020-03-01"), (manager_completed, None)):
+        for record, original_due, submit_action, submission_due in (
+            (completed, "2020-03-01", submitted, "2020-03-01"),
+            (unchanged, "2020-04-01", unchanged, "2020-04-01"),
+            (edited_known, "2020-05-01", known_submission, "2020-05-01"),
+            (edited_uncertain, None, uncertain_submission, None),
+            (manager_completed, None, None, None),
+        ):
             current = detail(student, record)
             for field in ("id", "status", "dueDate", "version", "completedAt", "title", "assignee"):
                 assert current["task"][field] == record["task"][field], field
             assert current["task"]["confirmation"] == "confirmed"
-            assert current["task"]["originalDueDate"] == original_due
+            assert current["task"]["originalDueDate"] == original_due, record["task"]["title"]
             assert current["timeline"] == record["timeline"]
             accounts.other.client.request("GET", path(record), status=404, code="NOT_FOUND")
-        [legacy] = detail(student, completed)["submissions"]
-        assert legacy["submittedAt"] == submitted["timeline"][-1]["occurredAt"]
-        assert legacy["acceptedAt"] == completed["task"]["completedAt"]
-        assert legacy["dueAtSubmission"] is None and legacy["onTime"] is None
-        assert detail(student, manager_completed)["submissions"] == []
+            if submit_action is None:
+                assert current["submissions"] == []
+                continue
+            [legacy] = current["submissions"]
+            assert legacy["submittedAt"] == submit_action["timeline"][-1]["occurredAt"]
+            assert legacy["acceptedAt"] == record["task"]["completedAt"]
+            assert legacy["dueAtSubmission"] == submission_due, record["task"]["title"]
+            assert legacy["onTime"] is None, record["task"]["title"]
 
     return verify
 

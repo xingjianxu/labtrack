@@ -34,7 +34,7 @@ test("学生完成待确认任务，导师看到按期提交并确认验收，�
   const create = student.getByRole("dialog", { name: "新建任务" });
   await create.getByRole("textbox", { name: "标题" }).fill(title);
   await create.getByRole("textbox", { name: "预期成果" }).fill("包含对照的实验报告");
-  await create.getByRole("textbox", { name: "截止日期" }).fill(today);
+  await create.getByRole("combobox", { name: "截止日期", exact: true }).fill(today);
   await create.getByRole("button", { name: "创建任务", exact: true }).click();
   await expect(student).toHaveURL(/\/tasks\/[\w-]+$/);
   await expect(student.getByRole("heading", { name: title, exact: true })).toBeVisible();
@@ -92,21 +92,31 @@ test("导师通过到期和确认筛选选择任务并批量确认", async ({ re
   await expect(links).toHaveCount(2);
 
   const deadline = list.getByRole("combobox", { name: "截止日期", exact: true });
+  const batch = list.getByRole("button", { name: /^批量确认/ });
+  const dueSelection = list.getByRole("checkbox", { name: `选择${due}`, exact: true });
+  const overdueSelection = list.getByRole("checkbox", { name: `选择${overdue}`, exact: true });
   await deadline.click();
   await advisor.getByRole("option", { name: "今日到期", exact: true }).click();
   await expect(links).toHaveText([due]);
+  await dueSelection.check();
+  await expect(batch).toBeVisible();
   await deadline.click();
   await advisor.getByRole("option", { name: "已超期", exact: true }).click();
   await expect(links).toHaveText([overdue]);
+  await expect(batch).toHaveCount(0);
+  await overdueSelection.check();
   await deadline.hover();
   await deadline.locator("..").getByRole("button", { name: "清除选择" }).click();
+  await expect(batch).toHaveCount(0);
+  await expect(dueSelection).not.toBeChecked();
+  await expect(overdueSelection).not.toBeChecked();
 
   await list.getByRole("combobox", { name: "确认状态", exact: true }).click();
   await advisor.getByRole("option", { name: "待确认", exact: true }).click();
   await expect(links).toHaveCount(2);
-  await list.getByRole("checkbox", { name: `选择${due}`, exact: true }).check();
-  await list.getByRole("checkbox", { name: `选择${overdue}`, exact: true }).check();
-  await list.getByRole("button", { name: "批量确认", exact: true }).click();
+  await dueSelection.check();
+  await overdueSelection.check();
+  await batch.click();
   const accepted = confirmationResponse(advisor);
   await advisor.getByRole("dialog").getByRole("button", { name: "确认", exact: true }).click();
   expect((await accepted).status()).toBe(200);
@@ -114,7 +124,7 @@ test("导师通过到期和确认筛选选择任务并批量确认", async ({ re
 });
 
 test("旧任务和附件链接在无权限身份下仍被拒绝", async ({ researchPage }) => {
-  const { declined } = researchData<Fixture>();
+  const { declined, today } = researchData<Fixture>();
   const advisor = await researchPage("advisor");
   const owner = await researchPage("other");
   const outsider = await researchPage("student");
@@ -124,9 +134,21 @@ test("旧任务和附件链接在无权限身份下仍被拒绝", async ({ resea
   const changes = advisor.getByRole("region", { name: "已结任务的待审改期", exact: true });
   await changes.getByRole("link", { name: title, exact: true }).click();
   await expect(advisor).toHaveURL(researchUrl(declined.path));
+  await advisor.getByRole("button", { name: "批准改期", exact: true }).click();
+  const approved = advisor.waitForResponse(response => response.request().method() === "POST"
+    && response.url().startsWith(researchUrl(`/api${declined.path}/deadline-requests/`))
+    && response.url().endsWith("/decision"));
+  await advisor.getByRole("dialog", { name: "批准改期" }).getByRole("button", { name: "批准改期", exact: true }).click();
+  const result = await approved;
+  expect(result.status()).toBe(200);
+  const approvedDetail = await result.json();
+  expect(approvedDetail.task).toMatchObject({ confirmation: "declined", status: "pending_review", dueDate: today });
+  expect(approvedDetail.pendingDeadlineRequest).toBeUndefined();
+  expect(approvedDetail.submissions[0].dueAtSubmission).toBe(approvedDetail.task.originalDueDate);
 
   await owner.goto(advisor.url());
   await expect(owner.getByRole("heading", { name: title, exact: true })).toBeVisible();
+  await expect(owner.getByText("未采纳", { exact: true })).toBeVisible();
   await expect(owner.getByText("受限的进度正文", { exact: true })).toBeVisible();
   await expect(owner.getByText("与既有对照重复", { exact: true })).toBeVisible();
   const attachment = owner.getByRole("link", { name: "declined.pdf", exact: true });
