@@ -1,7 +1,8 @@
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { DatePicker, Form, Input, Select, Tag } from "@bixlab/mtone";
 import type { components } from "@labtrack/api-client";
 import { errorMessage, type ActorInfo } from "../../lib/api";
+import { listResearchHistory } from "../people/queries";
 import { listTopics, type Topic } from "../topics/queries";
 
 export type Task = components["schemas"]["TaskView"];
@@ -78,6 +79,36 @@ export function useTaskTopics(enabled: boolean, ownerId?: string) {
   return enabled && result?.ownerId === ownerId ? result : undefined;
 }
 
+type AssignableTopic = Pick<components["schemas"]["ResearchOverviewTopic"], "id" | "title" | "role">;
+
+export function useAssignableTaskTopics(assigneeId?: string) {
+  const request = useMemo(() => assigneeId ? { assigneeId } : undefined, [assigneeId]);
+  const [result, setResult] = useState<{
+    request: NonNullable<typeof request>; topics?: AssignableTopic[]; error?: string;
+  }>();
+
+  useEffect(() => {
+    if (!request) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    void listResearchHistory(request.assigneeId, { limit: 1 }, signal).then(({ data, error }) => {
+      if (signal.aborted) return;
+      if (data) {
+        const topics = data.overview.topics.filter((topic) => topic.state === "active")
+          .map(({ id, title, role }) => ({ id, title, role }));
+        setResult({ request, topics });
+      } else {
+        setResult({ request, error: errorMessage(error, "无法读取课题") });
+      }
+    }).catch(() => {
+      if (!signal.aborted) setResult({ request, error: "无法读取课题" });
+    });
+    return () => controller.abort();
+  }, [request]);
+
+  return result?.request === request ? result : undefined;
+}
+
 export const independentTopicOption = { value: "independent", label: "独立任务" };
 
 export function taskTopicOptions(topics: Array<Pick<Topic, "id" | "title">>) {
@@ -91,14 +122,14 @@ export function taskTopicOptions(topics: Array<Pick<Topic, "id" | "title">>) {
 
 export function TaskTopicField({ topics, value, onChange, loading }: {
   topics: Array<Pick<Topic, "id" | "title">>;
-  value: string | null;
+  value: string | null | undefined;
   onChange: (topicId: string | null) => void;
   loading: boolean;
 }) {
   return <Form.Item label="课题">
-    <Select label="课题" searchable disabled={loading} aria-busy={loading}
+    <Select label="课题" placeholder="选择课题" searchable disabled={loading} aria-busy={loading}
       options={[independentTopicOption, ...taskTopicOptions(topics)]}
-      value={value ?? independentTopicOption.value}
+      value={value === null ? independentTopicOption.value : value ?? null}
       onValueChange={(selected) => onChange(selected === independentTopicOption.value ? null : selected)} />
   </Form.Item>;
 }

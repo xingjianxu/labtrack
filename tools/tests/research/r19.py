@@ -434,6 +434,47 @@ def check_report_feedback_scope(db, accounts, week):
     }
 
 
+def prepare_collaborator_assignment(accounts):
+    advisor = accounts.advisor.client
+    owner, collaborator, nonmember = accounts.student, accounts.browser_reader, accounts.third
+    main_title = "R19 协作者本人主课题"
+    R02["assign"](accounts.admin, collaborator, accounts.advisor)
+    R02["set_title"](advisor, collaborator, main_title)
+    main = R02["main_topic"](collaborator, main_title)
+    owned = R08["create_topic"](advisor, collaborator, "R19 协作者另一个负责的课题")
+    shared = R08["create_topic"](advisor, owner, "R19 可交办的在研协作课题")
+    paused = R08["create_topic"](advisor, owner, "R19 已暂停的协作课题")
+    for topic in (shared, paused):
+        assert collaborator.id in ids(R08["change_members"](advisor, topic, "add", collaborator))
+    paused = advisor.request("GET", f"topics/{paused['id']}")
+    assert R02["decide"](advisor, paused, "pause")["state"] == "paused"
+    successor_topic = R08["create_topic"](advisor, nonmember, "R19 换人后可选的个人课题")
+
+    assert collaborator.client.request("GET", "tasks") == []
+    before = profile(advisor, collaborator)["overview"]
+    assert before["upcoming"] == []
+    assert {(row["id"], row["role"], row["state"]) for row in before["topics"]} == {
+        (main["id"], "main", "active"), (owned["id"], "owner", "active"),
+        (shared["id"], "collaborator", "active"), (paused["id"], "collaborator", "paused"),
+    }
+    advisor.request("POST", "tasks", {
+        "assigneeId": nonmember.id, "title": "R19 非成员不得接收共享任务", "topicId": shared["id"],
+    }, **FORBIDDEN)
+    advisor.request("POST", "tasks", {
+        "assigneeId": collaborator.id, "title": "R19 暂停的课题不得新交办任务", "topicId": paused["id"],
+    }, status=422, code="TASK_TOPIC_INELIGIBLE")
+    for topic in (shared, paused):
+        assert advisor.request("GET", "tasks?" + urlencode({"topicId": topic["id"]})) == []
+    print("R19 HTTP: 无任务学生在研与暂停协作关系有效，非成员 403、暂停课题 422", flush=True)
+    return {
+        "student": {"id": collaborator.id, "name": collaborator.person["name"]},
+        "nonmember": {"id": nonmember.id, "name": nonmember.person["name"]},
+        "main": main_title, "owned": owned["title"], "paused": paused["title"],
+        "shared": {"id": shared["id"], "title": shared["title"]},
+        "successorTopic": successor_topic["title"],
+    }
+
+
 def test_r19(db, origin, accounts):
     advisor, student = accounts.advisor.client, accounts.student
     today = date.fromisoformat(student.client.request("GET", "journals")["today"])
@@ -488,6 +529,7 @@ def test_r19(db, origin, accounts):
             "heldDate": day, "title": f"R19 {name}科研复核组会", "attendeeIds": [accounts.advisor.id],
         }, status=201)
         future.append({"id": meeting["id"], "title": meeting["title"], "date": day})
+    collaborator_assignment = prepare_collaborator_assignment(accounts)
     board = advisor.request("GET", "research/board?" + urlencode({"name": "学生"}))
     board_index = next(index for index, row in enumerate(board["rows"]) if row["studentId"] == student.id)
     return {
@@ -501,4 +543,5 @@ def test_r19(db, origin, accounts):
         "report": report, "oldDue": due, "newDue": current["dueDate"], "meetings": future, "declined": declined,
         "discussionTask": collaboration,
         "boardIndex": board_index,
+        "collaboratorAssignment": collaborator_assignment,
     }

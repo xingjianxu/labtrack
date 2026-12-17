@@ -32,4 +32,5 @@
 | 工作台待办与提醒 | [#286](https://github.com/xingjianxu/labtrack/issues/286) | [#273](https://github.com/xingjianxu/labtrack/issues/273)、[#281](https://github.com/xingjianxu/labtrack/issues/281)、[#284](https://github.com/xingjianxu/labtrack/issues/284) |
 | 组会决定与跟进 | [#287](https://github.com/xingjianxu/labtrack/issues/287) | [#279](https://github.com/xingjianxu/labtrack/issues/279)、[#281](https://github.com/xingjianxu/labtrack/issues/281)、[#285](https://github.com/xingjianxu/labtrack/issues/285) |
 | 我的科研与跨模块联查 | [#288](https://github.com/xingjianxu/labtrack/issues/288) | [#283](https://github.com/xingjianxu/labtrack/issues/283)、[#286](https://github.com/xingjianxu/labtrack/issues/286)、[#287](https://github.com/xingjianxu/labtrack/issues/287) |
-| 空库与全流程验收 | [#289](https://github.com/xingjianxu/labtrack/issues/289) | [#288](https://github.com/xingjianxu/labtrack/issues/288) |
+| 空库与全流程验收 | [#289](https://github.com/xingjianxu/labtrack/issues/289) | [#288](https://github.com/xingjianxu/labtrack/issues/288)、[#309](https://github.com/xingjianxu/labtrack/issues/309) |
+| 交办时可选执行人参与的协作课题 | [#309](https://github.com/xingjianxu/labtrack/issues/309) | [#288](https://github.com/xingjianxu/labtrack/issues/288) |

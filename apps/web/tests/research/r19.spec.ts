@@ -460,3 +460,80 @@ test("匿名和纯管理员或导师打开我的科研时沿用相应的入口�
     await expect(browserPage.getByRole("heading", { name: "我的科研", exact: true })).toHaveCount(0);
   }
 });
+
+test("档案可为无任务协作者交办在研共享课题，任务列表换人时清除原选择", async ({ researchPage }) => {
+  const { collaboratorAssignment: data } = researchData<{
+    collaboratorAssignment: {
+      student: Person;
+      nonmember: Person;
+      main: string;
+      owned: string;
+      paused: string;
+      shared: Titled;
+      successorTopic: string;
+    };
+  }>();
+  const advisor = await researchPage("advisor");
+  const student = await researchPage("browser_reader");
+  const sharedTitle = "R19 从档案交办给协作者的任务";
+
+  await advisor.goto(researchUrl(profilePath(data.student)));
+  await expect(advisor.getByRole("region", { name: "协作课题", exact: true })
+    .getByRole("link", { name: data.shared.title, exact: true })).toHaveAttribute("href", `/topics/${data.shared.id}`);
+  await expect(advisor.getByRole("region", { name: "到期任务", exact: true })).toContainText("暂无未结任务");
+  await advisor.getByRole("button", { name: "交办任务", exact: true }).click();
+  const dialog = advisor.getByRole("dialog", { name: "交办任务", exact: true });
+  const topic = dialog.getByRole("combobox", { name: "课题", exact: true });
+  const shared = advisor.getByRole("option", { name: data.shared.title, exact: true });
+  await expect(topic).toHaveValue(data.main);
+  await topic.click();
+  await expect(advisor.getByRole("option", { name: "独立任务", exact: true })).toBeVisible();
+  await expect(advisor.getByRole("option", { name: data.owned, exact: true })).toBeVisible();
+  await expect(advisor.getByRole("option", { name: data.paused, exact: true })).toHaveCount(0);
+  await expect(shared).toBeVisible();
+  await shared.click();
+  await dialog.getByRole("textbox", { name: "标题", exact: true }).fill(sharedTitle);
+  const posted = responseFor(advisor, "/api/tasks", "POST");
+  await dialog.getByRole("button", { name: "创建任务", exact: true }).click();
+  const response = await posted;
+  expect(response.status()).toBe(201);
+  const { task } = await response.json();
+  expect(task).toMatchObject({
+    title: sharedTitle, assignee: { id: data.student.id }, topicId: data.shared.id, confirmation: "confirmed",
+  });
+
+  await student.goto(researchUrl("/students"));
+  await enterMyResearch(student, data.student);
+  const received = student.getByRole("region", { name: "到期任务", exact: true })
+    .getByRole("link", { name: sharedTitle, exact: true });
+  await expect(received).toHaveAttribute("href", taskPath(task.id));
+  await received.click();
+  await expect(student.getByRole("heading", { name: sharedTitle, exact: true })).toBeVisible();
+  await expect(student.locator("dl").getByRole("link", { name: data.shared.title, exact: true }))
+    .toHaveAttribute("href", `/topics/${data.shared.id}`);
+
+  await advisor.goto(researchUrl("/tasks"));
+  await advisor.getByRole("button", { name: "交办任务", exact: true }).click();
+  const assignee = dialog.getByRole("combobox", { name: "执行人", exact: true });
+  await assignee.click();
+  await advisor.getByRole("option", { name: data.student.name, exact: true }).click();
+  await topic.click();
+  await shared.click();
+  await expect(topic).toHaveValue(data.shared.title);
+
+  await assignee.click();
+  await advisor.getByRole("option", { name: data.nonmember.name, exact: true }).click();
+  await expect(topic).toHaveValue("独立任务");
+  await topic.click();
+  await expect(advisor.getByRole("option", { name: data.successorTopic, exact: true })).toBeVisible();
+  for (const title of [data.shared.title, data.main, data.owned, data.paused]) {
+    await expect(advisor.getByRole("option", { name: title, exact: true })).toHaveCount(0);
+  }
+  await advisor.keyboard.press("Escape");
+  await dialog.getByRole("textbox", { name: "标题", exact: true }).fill("R19 换执行人后保存的独立任务");
+  const nextPost = responseFor(advisor, "/api/tasks", "POST");
+  await dialog.getByRole("button", { name: "创建任务", exact: true }).click();
+  const next = await nextPost;
+  expect(next.status()).toBe(201);
+  expect((await next.json()).task).toMatchObject({ topicId: null, assignee: { id: data.nonmember.id } });
+});
