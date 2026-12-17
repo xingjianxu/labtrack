@@ -252,9 +252,20 @@ test("退出协作课题后，周报纠正记录仍可查且不显示独立进�
   expect(await getProgress(author, historical)).toMatchObject({
     conclusion, topicId: original.id, valid: true, attribution: originalAttribution,
   });
-  await author.goto(researchUrl(reportPath));
-  await expect(author.getByRole("link", { name: target.title, exact: true }).first()).toBeVisible();
-  await expect(author.getByText(reason, { exact: true })).toBeVisible();
+  const viewedProgress = author.getByRole("listitem").filter({
+    has: author.getByText(conclusion, { exact: true }),
+  });
+  const attributionRow = viewedProgress.locator(":scope > div").first();
+  const corrections = viewedProgress.getByRole("list", { name: "纠正记录" });
+  for (const { path, title } of [
+    { path: reportPath, title: target.title },
+    { path: historical, title: original.title },
+  ]) {
+    await author.goto(researchUrl(path));
+    await expect(attributionRow.getByRole("link", { name: title, exact: true })).toBeVisible();
+    await expect(corrections.getByRole("link", { name: target.title, exact: true })).toBeVisible();
+    await expect(corrections.getByText(reason, { exact: true })).toBeVisible();
+  }
 
   const members = `/api/topics/${target.id}/members`;
   const removal = { action: "remove", studentId };
@@ -287,8 +298,13 @@ test("退出协作课题后，周报纠正记录仍可查且不显示独立进�
     await author.goto(researchUrl(path));
     await expect(author.getByText(conclusion, { exact: true })).toBeVisible();
     await expect(author.getByText(reason, { exact: true })).toBeVisible();
-    await expect(author.getByText("归属课题不可查看", { exact: true }).first()).toBeVisible();
-    await expect(author.getByText(/^(归为)?独立进展$/)).toHaveCount(0);
+    await expect(corrections.getByText("归属课题不可查看", { exact: true })).toBeVisible();
+    if (topicId) {
+      await expect(attributionRow.getByRole("link", { name: original.title, exact: true })).toBeVisible();
+    } else {
+      await expect(attributionRow.getByText("归属课题不可查看", { exact: true })).toBeVisible();
+    }
+    await expect(viewedProgress.getByText(/^(归为)?独立进展$/)).toHaveCount(0);
     await expect(author.locator(`a[href="${targetTopicHref}"]`)).toHaveCount(0);
     await expect(author.getByText(target.title, { exact: true })).toHaveCount(0);
   }
