@@ -509,7 +509,7 @@ test("档案可为无任务协作者交办在研共享课题，任务列表换�
   await expect(received).toHaveAttribute("href", taskPath(task.id));
   await received.click();
   await expect(student.getByRole("heading", { name: sharedTitle, exact: true })).toBeVisible();
-  await expect(student.getByRole("link", { name: data.shared.title, exact: true }))
+  await expect(student.locator("dl").getByRole("link", { name: data.shared.title, exact: true }))
     .toHaveAttribute("href", `/topics/${data.shared.id}`);
 
   await advisor.goto(researchUrl("/tasks"));
