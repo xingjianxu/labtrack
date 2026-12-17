@@ -37,15 +37,23 @@ async function submitThesis(page: Page, studentId: string, title: string) {
 async function decideThesis(page: Page, studentId: string, title: string, outcome: "批准题目" | "驳回题目", adoption?: string) {
   await page.goto(researchUrl(`/people/${studentId}`));
   await expect(page.getByText(title, { exact: true }).first()).toBeVisible();
-  if (adoption) {
-    await page.getByRole("combobox", { name: "承接主课题", exact: true }).click();
-    await page.getByRole("option", { name: adoption, exact: true }).click();
-  }
+  if (adoption) await selectMainTopic(page, adoption);
+  expect((await sendThesisDecision(page, studentId, outcome)).status()).toBe(200);
+  await expect(page.getByRole("button", { name: outcome, exact: true })).toHaveCount(0);
+}
+
+const mainTopicChoice = (page: Page) => page.getByRole("combobox", { name: "承接主课题", exact: true });
+
+async function selectMainTopic(page: Page, title: string) {
+  await mainTopicChoice(page).click();
+  await page.getByRole("option", { name: title, exact: true }).click();
+}
+
+async function sendThesisDecision(page: Page, studentId: string, outcome: "批准题目" | "驳回题目") {
   const sent = page.waitForResponse((response) => response.request().method() === "POST"
     && response.url().includes(`/api/people/${studentId}/thesis-requests/`) && response.url().endsWith("/decision"));
   await page.getByRole("button", { name: outcome, exact: true }).click();
-  expect((await sent).status()).toBe(200);
-  await expect(page.getByRole("button", { name: outcome, exact: true })).toHaveCount(0);
+  return sent;
 }
 
 async function createTopic(page: Page, title: string, owner?: string): Promise<Topic> {
@@ -67,7 +75,7 @@ async function createTopic(page: Page, title: string, owner?: string): Promise<T
   return response.json();
 }
 
-async function decideTopic(page: Page, topic: Topic, action: "确认开展" | "不采纳", note: string) {
+async function decideTopic(page: Page, topic: Topic, action: "确认开展" | "不采纳" | "终止课题", note: string) {
   await page.goto(researchUrl(`/topics/${topic.id}`));
   await topicTitle(page, topic.title);
   await page.getByRole("button", { name: action, exact: true }).click();
@@ -168,4 +176,58 @@ test("未定题学生可提出课题，导师从详情确认或拒绝，学生�
 
   const rejected = await createTopic(student, "条件不足的样品成像课题");
   expect((await decideTopic(advisor, rejected, "不采纳", "需要更合适的仪器")).state).toBe("rejected");
+});
+
+test("导师可从题目卡中的可见标签区分同名承接课题", async ({ researchPage }) => {
+  const data = researchData<TopicFixture>();
+  const advisor = await researchPage("advisor");
+  const title = "两条同名的光谱处理课题";
+  const first = await createTopic(advisor, title, data.studentName);
+  const second = await createTopic(advisor, title, data.studentName);
+  expect(first.id).not.toBe(second.id);
+
+  await advisor.goto(researchUrl(`/people/${data.studentId}`));
+  await mainTopicChoice(advisor).click();
+  const matching = advisor.getByRole("option", { name: new RegExp(title) });
+  await expect(matching).toHaveCount(2);
+  const labels = (await matching.allTextContents()).map((label) => label.trim());
+  expect(new Set(labels).size).toBe(2);
+});
+
+test("另一导师终止已选承接课题后，题目卡刷新选项并保留待审批请求", async ({ researchPage }) => {
+  test.setTimeout(45_000);
+  const data = researchData<TopicFixture>();
+  const advisor = await researchPage("advisor");
+  const peer = await researchPage("peer");
+  const student = await researchPage("browser_student");
+  const stale = await createTopic(advisor, "即将终止的承接课题", data.studentName);
+  const eligible = await createTopic(advisor, "仍可承接的备用课题", data.studentName);
+  const pending = "重新选定承接课题的论文题目";
+  await submitThesis(student, data.studentId, pending);
+  await advisor.goto(researchUrl(`/people/${data.studentId}`));
+  await selectMainTopic(advisor, stale.title);
+
+  const recordUrl = researchUrl(`/api/people/${data.studentId}/thesis`);
+  const before = await (await advisor.request.get(recordUrl)).json();
+  expect(before.history[0]).toMatchObject({ proposedTitle: pending, outcome: "pending" });
+  expect((await decideTopic(peer, stale, "终止课题", "其他导师确认该方向不再开展")).state).toBe("terminated");
+
+  const rejection = await sendThesisDecision(advisor, data.studentId, "批准题目");
+  expect(rejection.status()).toBe(422);
+  const error = await rejection.json();
+  expect(error.code).toBe("TOPIC_MAIN_INELIGIBLE");
+  await expect(advisor.getByRole("alert")).toContainText(error.message);
+  const after = await (await advisor.request.get(recordUrl)).json();
+  expect(after).toMatchObject({ currentTitle: before.currentTitle, version: before.version });
+  expect(after.history[0]).toMatchObject({ id: before.history[0].id, outcome: "pending" });
+
+  await mainTopicChoice(advisor).click();
+  const eligibleOption = advisor.getByRole("option", { name: eligible.title, exact: true });
+  await expect(eligibleOption).toBeVisible();
+  await expect(advisor.getByRole("option", { name: stale.title, exact: true })).toHaveCount(0);
+  await eligibleOption.click();
+  const success = await sendThesisDecision(advisor, data.studentId, "批准题目");
+  expect(success.status()).toBe(200);
+  expect(await success.json()).toMatchObject({ currentTitle: pending, mainTopicId: eligible.id });
+  await expect(mainLink(advisor)).toHaveAttribute("href", `/topics/${eligible.id}`);
 });

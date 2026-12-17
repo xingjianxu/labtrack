@@ -146,6 +146,8 @@ def exercise_proposals(accounts):
         "title": "未定论文题目的样品提议", "goal": "私有提议目标：比较两批样品",
         "expected": "样品比较表", "dueDate": "2027-03-15",
     }
+    other.client.request("POST", "topics", {**details, "ownerId": None}, status=422, code="INVALID_FIELDS")
+    assert other.client.request("GET", "topics") == []
     other.client.request("POST", "topics", {**details, "ownerId": accounts.student.id}, status=403)
     proposal = other.client.request("POST", "topics", details, status=201)
     assert proposal["state"] == "proposed" and proposal["mainFor"] is None
@@ -186,7 +188,12 @@ def exercise_proposals(accounts):
     assert approved["version"] == resubmitted["version"] + 1
     assert approved["mainFor"] is None and thesis(other)["currentTitle"] is None
     assert approved["permissions"]["edit"] is True
-    other.client.request("PATCH", topic_path(approved), {"version": approved["version"], "goal": "越权"}, status=403)
+    edit = {"version": resubmitted["version"], "goal": "已过时的课题修改"}
+    other.client.request("PATCH", topic_path(approved), edit, status=409, code="STALE_VERSION")
+    other.client.request("PATCH", topic_path(approved), {**edit, "version": approved["version"]},
+                         status=403, code="FORBIDDEN")
+    outsider.request("PATCH", topic_path(approved), edit, status=404, code="NOT_FOUND")
+    assert other.client.request("GET", topic_path(approved))["goal"] == amended["goal"]
     paused = decide(advisor, approved, "pause", "等待设备")
     resumed = decide(advisor, paused, "resume", "设备已到")
     completed = decide(advisor, resumed, "complete", "已收齐比较表")
