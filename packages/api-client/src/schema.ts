@@ -2512,12 +2512,14 @@ export interface paths {
          * @description 未保存的草稿返回版本 1。草稿自动区实时计算本人当周的计划、任务事实、实验日志与私密指导。
          *     任务按事实发生时的执行人或作者及课题归属汇总。单篇日志只出现一次。
          *     提交后按版本读取快照。自动来源和保留的历史版本都按当前来源权限裁剪。
+         *     草稿中失去来源权限的条目以 unavailable 标记，保留该草稿手填文字。
          */
         get: operations["getWeeklyReport"];
         /**
          * 用修订号保护并保存周报手填内容
          * @description 仅在组学生可保存本人草稿。省略的字段沿用当前手填内容，空字符串或空数组清除对应字段。
          *     自动区域由服务端读取。保存时不生效关键进展，也不创建下周计划。
+         *     保存无关字段时可以暂时保留失权条目。修改对应数组时以有效来源替换或移除失权条目。
          */
         put: operations["saveWeeklyReportDraft"];
         post?: never;
@@ -2544,6 +2546,7 @@ export interface paths {
          * @description 仅在组学生可提交本人草稿。可同时填写手动内容。总结、关键进展或暂无原因以及下周计划或暂无安排的原因须齐全。
          *     在同一事务固定周报快照，创建选填的下周计划并生效属于本人的新进展。
          *     已存在的下周事项直接纳入快照。按相同版本和内容重试返回原提交结果，且按当前授权裁剪。
+         *     草稿若仍含失权的进展或下周计划，须先替换或移除相应条目。
          */
         post: operations["submitWeeklyReport"];
         delete?: never;
@@ -4789,6 +4792,20 @@ export interface components {
              */
             sourceId?: string;
         };
+        /**
+         * @example {
+         *       "unavailable": true,
+         *       "conclusion": "已确认样本偏移。"
+         *     }
+         * @example {
+         *       "unavailable": true
+         *     }
+         */
+        WeeklyReportUnavailableProgress: {
+            /** @constant */
+            unavailable: true;
+            conclusion?: string;
+        };
         WeekItemNewTask: {
             title: components["schemas"]["TaskTitle"];
             /** @default  */
@@ -4806,6 +4823,19 @@ export interface components {
             /** Format: uuid */
             taskId?: string;
             newTask?: components["schemas"]["WeekItemNewTask"];
+        };
+        /**
+         * @example {
+         *       "unavailable": true,
+         *       "goal": "复核下一批样本"
+         *     }
+         */
+        WeeklyReportUnavailablePlan: {
+            /** @constant */
+            unavailable: true;
+            goal: string;
+            /** Format: date */
+            dueDate?: string | null;
         };
         /**
          * @description 完成、部分完成、未完成、取消或尚未记录。
@@ -4884,6 +4914,8 @@ export interface components {
             /** Format: date */
             dueDate: string | null;
             summary: string | null;
+            /** @description 此事实可作为周报作者本人进展的来源。 */
+            canCite: boolean;
         };
         WeeklyReportRequest: {
             /** Format: uuid */
@@ -4928,8 +4960,8 @@ export interface components {
             difficulties: string;
             noProgressReason: string;
             nextPlanReason: string;
-            progressDraft: components["schemas"]["WeeklyProgressInput"][];
-            nextPlans: components["schemas"]["WeeklyReportPlanInput"][];
+            progressDraft: (components["schemas"]["WeeklyProgressInput"] | components["schemas"]["WeeklyReportUnavailableProgress"])[];
+            nextPlans: (components["schemas"]["WeeklyReportPlanInput"] | components["schemas"]["WeeklyReportUnavailablePlan"])[];
             items: components["schemas"]["WeekItem"][];
             journals: components["schemas"]["WeeklyReportJournal"][];
             tasks: components["schemas"]["WeeklyReportTask"][];
@@ -5947,6 +5979,15 @@ export interface components {
         };
         /** @description 手填内容的版本已改变，或操作与当前周报的提交状态冲突。拒绝时周报、进展与计划保持原状。 */
         ReportConflict: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["ApiError"];
+            };
+        };
+        /** @description 字段无效，或草稿中仍有需处理的失权来源。 */
+        InvalidSubmission: {
             headers: {
                 [name: string]: unknown;
             };
@@ -13232,7 +13273,7 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["ReportConflict"];
-            422: components["responses"]["InvalidFields"];
+            422: components["responses"]["InvalidSubmission"];
         };
     };
     reviseWeeklyReport: {
