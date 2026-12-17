@@ -6,7 +6,6 @@ type AttentionFilter = NonNullable<BoardQuery["attention"]>;
 
 const todoLabels: Record<TodoFilter, string> = {
   all: "全部待办",
-  guidance: "请求指导",
   topic_confirmation: "待确认课题",
   task_confirmation: "待确认任务",
   task_topic_request: "待审任务转入",

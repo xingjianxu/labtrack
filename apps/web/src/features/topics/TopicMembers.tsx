@@ -170,7 +170,7 @@ function MembershipDialog({ topic, change, members, close, onSaved }: {
             {scope.inactiveMembers.map((member) => <StudentProfileCard key={member.id} personId={member.id} name={member.name} />)}
           </InlineList>
         </>}
-        <Text>{scope.tasks.length} 项任务 · {scope.logCount} 条日志 · {scope.logVersionCount} 份日志版本 · {scope.attachmentCount} 份附件 · {scope.discussionCount} 条讨论</Text>
+        <Text>{scope.tasks.length} 项任务 · {scope.logCount} 条日志 · {scope.logVersionCount} 份日志版本 · {scope.attachmentCount} 份附件</Text>
         {scope.tasks.length > 0 && <ul aria-label="涉及任务" className="lt-stack">
           {scope.tasks.map((task) => <li key={task.id}>
             <Text>{task.title} · v{task.version}</Text>

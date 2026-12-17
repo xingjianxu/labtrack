@@ -126,7 +126,6 @@ function TaskItems({ tasks, todos, showStatus = true }: { tasks: BoardTask[]; to
 
 function todoHref(item: BoardTodo, studentId: string) {
   switch (item.kind) {
-    case "guidance": return `/guidance?id=${item.id}`;
     case "topic_confirmation": return `/topics/${item.id}`;
     case "task_topic_request": return "/tasks";
     case "thesis_request": return `/people/${studentId}`;

@@ -899,7 +899,7 @@ export interface paths {
          * @description 仅在组导师可按有效身份访问。先按人筛选、汇总并按名册默认顺序排列，再分页。
          *     未开户学生同样列出。姓名为子串匹配，省略或仅含空白时不筛选。所有筛选条件同时成立才能入选。
          *     counts 和 total 针对筛选后的所有学生，页面以外的记录同样计入。
-         *     每行保留所有可见事项。导师待办和学生超期分别标记处理方。求助、待阅及进展提醒按当前导师分派。
+         *     每行保留所有可见事项。导师待办和学生超期分别标记处理方。待阅及进展提醒按当前导师分派。
          *     今日或更早到期且仍未解决的复查为待关注，尚未到期的暂缓和已解决提醒留在跟进历史。
          */
         get: operations["listResearchBoard"];
@@ -1152,7 +1152,7 @@ export interface paths {
          * @description 仅在组导师可按有效身份确认。新增成员随即可以查看全部现有及后续课题任务和材料，包含已完成任务。
          *     移出学生前须处理该生所有仍未结的课题任务。每项转派到另一位当前合格成员，或解除课题归属并保留现执行人。
          *     暂时无法登录的协作者仍可移出，其未结任务同样需要交接。已结任务保留历史执行人与材料作者。移出后旧地址按当前权限校验。
-         *     提交时锁定并重新核对预览，预览过期或成员、任务、材料版本及已发布的任务讨论与预览不符时返回 409，须重新查看预览。
+         *     提交时锁定并重新核对预览，预览过期或成员、任务或材料版本与预览不符时返回 409，须重新查看预览。
          *     成员变更、任务交接及相应记录在同一事务提交。个人实验日志和个人计划沿用各自权限。
          */
         post: operations["changeTopicMembers"];
@@ -1697,8 +1697,7 @@ export interface paths {
          *     汇报学生须仍符合任务执行资格。选择关联该生当前执行的任务或新建任务，二者只能选一。
          *     assign 新建独立任务或在该生参与的已开展课题内建单。link 只关联已有任务，不改变课题归属或读权。
          *     confirm 和 confirm_and_accept 沿用任务确认；accept 和 return 沿用验收与退回；adjust_due_date 沿用导师编辑截止日期。
-         *     follow_up 记录私人谈话或复查安排；所有决定可留私人说明和复查日期，也可引用同一学生有权查看的既有指导。
-         *     私人说明和指导来源不写入公共纪要、汇报正文或共享任务讨论。
+         *     follow_up 记录私人谈话或复查安排。所有决定均可记录私人说明和复查日期。私人说明仅在受限的决定入口可见。
          *     任务写入、决定证据和收件记录在同一事务内提交。同一有效导师在同一汇报使用同一 requestId 和相同内容重试，
          *     返回原决定及按当前权限读取的现状；不会重新办理任务、写事件或发通知。
          */
@@ -2354,7 +2353,7 @@ export interface paths {
         put?: never;
         /**
          * 导师预览转入课题后将开放的范围
-         * @description 仅在组导师可预览待处理申请。返回目标课题当前名称、接收人、仍有关系但暂不可访问的成员、选定任务及其版本、任务日志、保留版本、附件和已发布讨论的数量。
+         * @description 仅在组导师可预览待处理申请。返回目标课题当前名称、接收人、仍有关系但暂不可访问的成员、选定任务及其版本、任务日志、保留版本和附件的数量。
          *     预览版本绑定本次申请、当前有效和实际操作身份及接收人、任务与材料。预览期间原归属和读权保持原状。
          */
         post: operations["previewTaskTopicRequest"];
@@ -2443,7 +2442,7 @@ export interface paths {
          * 暂缓、恢复、终止、合并任务或转入周计划
          * @description 仅在组导师可办理。以任务 version 校验并发修改，保留正式执行状态、截止日和历次提交。
          *     活跃的未结任务可暂缓、终止、合并或转周计划。暂缓须填写复查日，可在保留待审改期的情况下恢复或进行其他处置。终止、合并和转周计划之前须先裁决源任务的待审改期。
-         *     合并仅可选择同一课题的另一项活跃未结任务，或同一执行学生的另一项活跃未结独立任务。合并不复制材料和讨论，也不改变任何任务的归属或读权。目标任务存在待审改期时须先裁决。
+         *     合并仅可选择同一课题的另一项活跃未结任务，或同一执行学生的另一项活跃未结独立任务。材料和读权仍按原任务归属管理。目标任务存在待审改期时须先裁决。
          *     合并可提交查看时的目标版本 targetVersion。服务端在同一事务核对源与目标的版本、范围及待审改期。
          *     转周计划在执行学生的个人计划中建立或复用指定周内唯一的开放关联事项。新建时以任务名称为目标，材料和原任务截止日不会写入计划。用同一版本和参数重试成功的转入时返回原事项。
          */
@@ -2691,116 +2690,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/api/tasks/{taskId}/discussion": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                taskId: string;
-            };
-            cookie?: never;
-        };
-        /**
-         * 查阅当前任务内的协作讨论
-         * @description 按任务当前读权查阅讨论。发布资格单独计算，仅限在组导师及当前执行人。
-         *     暂缓、终止、已合并或已转周计划的任务保留讨论历史，canPost 为 false。
-         *     返回的讨论不含私密指导、日志定位或预览标识。历史发言随任务当前读权保留。
-         */
-        get: operations["listTaskDiscussion"];
-        put?: never;
-        /**
-         * 发言、预览本人主动选择的摘录，或确认发布同一摘录
-         * @description 发言仅限在组导师和当前执行人。摘录操作仅限当前执行学生。
-         *     暂缓、终止、已合并或已转周计划的任务拒绝发布和摘录操作。
-         *     预览只接收学生从本人当前实验日志正文选中的文本，或从本人指导的提问、已尝试方法、期望帮助字段选中的文本。
-         *     指导摘录须用于其关联任务。日志正文和摘录均不从富文本链接、附件或导师回复提取内容。选区包含链接时拒绝。
-         *     预览不产生发言。确认仅提交预览标识，服务端复核当前任务发言权、身份、任务与来源快照并发布预览的纯文本。
-         *     过期、已使用或源发生变化时需重新预览。绑定的任务或身份不符时返回 404。确认的公开结果不含私密来源。
-         */
-        post: operations["postTaskDiscussion"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/guidance": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        /**
-         * 查阅有权访问的私密指导
-         * @description 在组学生仅能读取本人记录，在组导师可读取学生记录。课题成员、秘书和纯管理员身份不授予他人的指导读权。
-         *     id 用于打开来源链接，无权限与不存在统一返回 404。其余筛选参数可组合使用。
-         *     任务来源失去当前读权时，记录仍供私人回顾，taskId 返回 null。不能用不可读任务 ID 搜索指导记录。
-         */
-        get: operations["listGuidance"];
-        put?: never;
-        /**
-         * 发起私人求助或记录一次单独指导
-         * @description 学生为本人发起，导师可指定一名在组学生直接记录单独指导。可独立记录或选择日志日期、当前由该生执行的任务，也可同时指定两个来源。
-         *     日志日期按北京时间，允许尚无保存正文的日期，不允许未来日期。指定任务须对提交者可读，且当前由该学生执行。
-         *     学生发起时进入待回复，优先通知可接收消息的当前指导导师，无可用指导导师时通知全体在组导师。通知只含通用提示。
-         *     导师记录时可一并保存处理决定和复查日；提供复查日时进入跟进中。
-         */
-        post: operations["createGuidance"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
-    "/api/guidance/{id}": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        post?: never;
-        delete?: never;
-        options?: never;
-        head?: never;
-        /**
-         * 导师约定复查，或师生记录处理结果并解决指导
-         * @description 导师可安排或调整复查日。师生均可用当前版本解决尚未解决的指导，并须提供处理结果。
-         *     安排复查时省略 decision 保留当前决定。解决时以独立的 result 保存处理结果，保留先前的决定、复查日和回复。
-         *     每次处理按新版本保存时间、操作者、状态、决定、复查日和结果。并发操作以首个匹配当前版本的写入为准。
-         *     陈旧版本需要重新读取当前安排，再按当前版本发起新操作。
-         */
-        patch: operations["updateGuidance"];
-        trace?: never;
-    };
-    "/api/guidance/{id}/replies": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /**
-         * 学生或导师在尚未解决的私密指导中回复
-         * @description 写入回复并递增请求版本。导师回复向当事学生发送通用通知。
-         *     学生回复优先通知当前可接收提醒的指导导师，无可用指导导师时通知全体在组导师。
-         */
-        post: operations["replyToGuidance"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/api/reports": {
         parameters: {
             query?: never;
@@ -2837,7 +2726,7 @@ export interface paths {
         };
         /**
          * 查阅当周周报或一份已提交的历史版本
-         * @description 未保存的草稿返回版本 1。草稿自动区实时计算本人当周的计划、任务事实、实验日志与私密指导。
+         * @description 未保存的草稿返回版本 1。草稿自动区实时计算本人当周的计划、任务事实和实验日志。
          *     任务按事实发生时的执行人或作者及课题归属汇总。单篇日志只出现一次。
          *     提交后按版本读取快照。自动来源和保留的历史版本都按当前来源权限裁剪。
          *     草稿中失去来源权限的条目以 unavailable 标记，保留该草稿手填文字。
@@ -3287,7 +3176,7 @@ export interface paths {
          *     通过历史链接打开来源时，来源接口仍按当前权限鉴权。
          *     题目申请来源按该申请及其历史权限授权。失去指导关系而无其他历史权限的原导师，其旧通知来源为 null。
          *     实验日志通知仅包含操作提示，来源按当前实验日志访问权限授权。
-         *     求助通知对学生本人开放，对导师按该生目前的待办分派授权。进展提醒也按当前分派授权。
+         *     进展提醒按学生目前的待办分派授权。
          *     周报反馈按周报权限授权。学生的到期与补交通知按学生本人授权。未交汇总按当前导师分派及未交状态授权。
          */
         get: operations["listMyNotifications"];
@@ -4029,7 +3918,7 @@ export interface components {
             nextOffset: number | null;
         };
         /** @enum {string} */
-        ResearchHistoryKind: "task_event" | "task_log" | "journal" | "presentation" | "progress" | "guidance";
+        ResearchHistoryKind: "task_event" | "task_log" | "journal" | "presentation" | "progress";
         ResearchTaskEvent: {
             /** @constant */
             kind: "task_event";
@@ -4101,19 +3990,6 @@ export interface components {
                 weekStart: components["schemas"]["WeekStart"];
             };
         };
-        ResearchGuidance: {
-            /** @constant */
-            kind: "guidance";
-            /** Format: uuid */
-            id: string;
-            /** Format: date */
-            date: string;
-            title: string;
-            source: {
-                /** Format: uuid */
-                guidanceId: string;
-            };
-        };
         /** @enum {string} */
         TopicState: "proposed" | "revision" | "active" | "paused" | "completed" | "terminated" | "rejected";
         ResearchOverviewTopic: {
@@ -4155,8 +4031,8 @@ export interface components {
             confirmation: components["schemas"]["TaskConfirmation"];
         };
         ResearchOverviewFeedback: {
-            /** @enum {string} */
-            kind: "guidance" | "weekly_report";
+            /** @constant */
+            kind: "weekly_report";
             /** Format: uuid */
             id: string;
             /** Format: date */
@@ -4164,9 +4040,9 @@ export interface components {
             title: string;
             /**
              * Format: date
-             * @description 周报所属周的周一，指导为 null。
+             * @description 周报所属周的周一。
              */
-            weekStart: string | null;
+            weekStart: string;
         };
         /** @enum {string} */
         MeetingDecisionAction: "assign" | "link" | "confirm" | "confirm_and_accept" | "accept" | "return" | "adjust_due_date" | "follow_up";
@@ -4198,13 +4074,13 @@ export interface components {
             weekItems: components["schemas"]["ResearchOverviewWeekItem"][];
             /** @description 该生当前执行的活跃未结任务，包含待确认的自建任务。按截止日期升序，无期限项排在后面。 */
             upcoming: components["schemas"]["ResearchOverviewTask"][];
-            /** @description 最近十项导师指导或周报留言，提供授权来源入口。 */
+            /** @description 最近十项导师周报留言，提供授权来源入口。 */
             feedback: components["schemas"]["ResearchOverviewFeedback"][];
             /** @description 最近十项受权的已举行工作汇报决定，按记录时间降序，同时显示当前任务状态、确认状态、处置和期限。 */
             lastDecisions: components["schemas"]["ResearchOverviewDecision"][];
         };
         ResearchHistory: {
-            entries: (components["schemas"]["ResearchTaskEvent"] | components["schemas"]["ResearchTaskLog"] | components["schemas"]["ResearchJournal"] | components["schemas"]["ResearchPresentation"] | components["schemas"]["ResearchProgress"] | components["schemas"]["ResearchGuidance"])[];
+            entries: (components["schemas"]["ResearchTaskEvent"] | components["schemas"]["ResearchTaskLog"] | components["schemas"]["ResearchJournal"] | components["schemas"]["ResearchPresentation"] | components["schemas"]["ResearchProgress"])[];
             nextOffset: number | null;
             overview: components["schemas"]["ResearchOverview"];
         };
@@ -4435,7 +4311,7 @@ export interface components {
             createdAt: string;
         };
         /** @enum {string} */
-        BoardTodoFilter: "all" | "guidance" | "topic_confirmation" | "task_confirmation" | "task_topic_request" | "pending_review" | "deadline_change" | "report_review" | "thesis_request" | "journal_edit";
+        BoardTodoFilter: "all" | "topic_confirmation" | "task_confirmation" | "task_topic_request" | "pending_review" | "deadline_change" | "report_review" | "thesis_request" | "journal_edit";
         /** @enum {string} */
         BoardAttentionFilter: "all" | "overdue" | "no_progress" | "missing_report" | "verify_progress" | "repeated_plan" | "no_arrangement";
         BoardTask: {
@@ -4494,7 +4370,7 @@ export interface components {
             repeatedCount: number;
         };
         /** @enum {string} */
-        BoardTodoKind: "guidance" | "topic_confirmation" | "task_confirmation" | "task_topic_request" | "pending_review" | "deadline_change" | "report_review" | "thesis_request" | "journal_edit" | "overdue" | "missing_report";
+        BoardTodoKind: "topic_confirmation" | "task_confirmation" | "task_topic_request" | "pending_review" | "deadline_change" | "report_review" | "thesis_request" | "journal_edit" | "overdue" | "missing_report";
         BoardTodo: {
             kind: components["schemas"]["BoardTodoKind"];
             /**
@@ -4807,8 +4683,6 @@ export interface components {
             logVersionCount: number;
             /** @description 当前及历史保留引用中不同附件的数量。 */
             attachmentCount: number;
-            /** @description 已发布的任务讨论条数，含已确认发布的摘录。 */
-            discussionCount: number;
         };
         ResultLink: {
             /** Format: uuid */
@@ -4990,8 +4864,6 @@ export interface components {
             note: string | null;
             /** Format: date */
             reviewOn: string | null;
-            /** Format: uuid */
-            guidanceId: string | null;
             then: components["schemas"]["MeetingDecisionSnapshot"];
             current: components["schemas"]["MeetingDecisionCurrent"];
         };
@@ -5012,7 +4884,7 @@ export interface components {
         };
         /**
          * @description assign 必须提供 newTask；其他操作必须提供 taskId。任务修改须携带 version。
-         *     adjust_due_date 必须提供 dueDate，null 表示清除截止日期。follow_up 至少提供说明、复查日期或指导来源。
+         *     adjust_due_date 必须提供 dueDate，null 表示清除截止日期。follow_up 至少提供说明或复查日期。
          */
         MeetingDecisionInput: {
             /** Format: uuid */
@@ -5026,8 +4898,6 @@ export interface components {
             note?: string;
             /** Format: date */
             reviewOn?: string;
-            /** Format: uuid */
-            guidanceId?: string;
         };
         RecapTask: {
             /** Format: uuid */
@@ -5063,18 +4933,6 @@ export interface components {
             result: components["schemas"]["WeekItemResult"];
             deferred: boolean;
         };
-        /** @enum {string} */
-        GuidanceState: "open" | "following" | "resolved";
-        RecapRequest: {
-            /** Format: uuid */
-            id: string;
-            question: string;
-            state: components["schemas"]["GuidanceState"];
-            /** Format: date-time */
-            createdAt: string;
-            /** Format: date */
-            reviewOn: string | null;
-        };
         MeetingResearchRecap: {
             /** Format: uuid */
             previousWorkId: string | null;
@@ -5086,7 +4944,6 @@ export interface components {
             openTasks: components["schemas"]["RecapTask"][];
             progress: components["schemas"]["RecapProgress"][];
             plans: components["schemas"]["RecapPlan"][];
-            requests: components["schemas"]["RecapRequest"][];
         };
         RecapExcerptInput: {
             /** @constant */
@@ -5737,140 +5594,6 @@ export interface components {
             /** Format: date */
             date: string;
         };
-        TaskDiscussionPost: {
-            /** Format: uuid */
-            id: string;
-            author: {
-                id: components["schemas"]["PersonId"];
-                name: string;
-                /** @enum {string} */
-                kind: "student" | "advisor";
-            };
-            body: string;
-            /** Format: date-time */
-            createdAt: string;
-        };
-        TaskDiscussion: {
-            canPost: boolean;
-            items: components["schemas"]["TaskDiscussionPost"][];
-        };
-        TaskDiscussionInput: {
-            /** @constant */
-            kind: "comment";
-            body: string;
-        } | {
-            /** @constant */
-            kind: "excerpt_preview";
-            source: {
-                /** @constant */
-                kind: "journal";
-                /** Format: date */
-                date: string;
-            } | {
-                /** @constant */
-                kind: "guidance";
-                /** Format: uuid */
-                id: string;
-                /** @enum {string} */
-                field: "question" | "attempts" | "need";
-            };
-            body: string;
-        } | {
-            /** @constant */
-            kind: "excerpt_confirm";
-            /** Format: uuid */
-            previewId: string;
-        };
-        TaskDiscussionPreview: {
-            /** Format: uuid */
-            previewId: string;
-            body: string;
-            /** Format: date-time */
-            expiresAt: string;
-        };
-        GuidanceReply: {
-            /** Format: uuid */
-            id: string;
-            author: {
-                id: components["schemas"]["PersonId"];
-                name: string;
-                /** @enum {string} */
-                kind: "student" | "advisor";
-            };
-            body: string;
-            /** Format: date-time */
-            createdAt: string;
-        };
-        GuidanceHistoryEntry: {
-            version: components["schemas"]["Revision"];
-            actor: {
-                id: components["schemas"]["PersonId"];
-                name: string;
-                /** @enum {string} */
-                kind: "student" | "advisor";
-            };
-            /** Format: date-time */
-            occurredAt: string;
-            state: components["schemas"]["GuidanceState"];
-            /** Format: date */
-            reviewOn: string | null;
-            decision: string | null;
-            result: string | null;
-        };
-        Guidance: {
-            /** Format: uuid */
-            id: string;
-            studentId: components["schemas"]["PersonId"];
-            studentName: string;
-            /** Format: uuid */
-            taskId: string | null;
-            /** Format: date */
-            journalDate: string | null;
-            question: string;
-            attempts: string;
-            need: string;
-            state: components["schemas"]["GuidanceState"];
-            /** Format: date */
-            reviewOn: string | null;
-            decision: string | null;
-            result: string | null;
-            /** @description 当前身份为这条指导提问的学生作者，有关联任务的执行权限，且任务处于活跃处置状态。 */
-            canShareExcerpt: boolean;
-            version: components["schemas"]["Revision"];
-            /** Format: date-time */
-            createdAt: string;
-            /** Format: date-time */
-            updatedAt: string;
-            replies: components["schemas"]["GuidanceReply"][];
-            /** @description 含建立记录和处理操作的快照。单独回复另存，处理记录的版本可以间隔。 */
-            history: components["schemas"]["GuidanceHistoryEntry"][];
-        };
-        GuidanceCreate: {
-            studentId?: components["schemas"]["PersonId"];
-            /** Format: uuid */
-            taskId?: string;
-            /** Format: date */
-            journalDate?: string;
-            question: string;
-            attempts?: string;
-            need?: string;
-            decision?: string;
-            /** Format: date */
-            reviewOn?: string;
-        };
-        GuidanceUpdate: {
-            version: components["schemas"]["Revision"];
-            /** @constant */
-            state: "following";
-            /** Format: date */
-            reviewOn: string;
-            decision?: string;
-        } | {
-            version: components["schemas"]["Revision"];
-            /** @constant */
-            state: "resolved";
-            result: string;
-        };
         WeeklyReportRow: {
             studentId: components["schemas"]["PersonId"];
             studentName: string;
@@ -6033,16 +5756,6 @@ export interface components {
             /** @description 此事实可作为周报作者本人进展的来源。 */
             canCite: boolean;
         };
-        WeeklyReportRequest: {
-            /** Format: uuid */
-            id: string;
-            /** Format: uuid */
-            taskId: string | null;
-            /** Format: date */
-            journalDate: string | null;
-            question: string | null;
-            state: components["schemas"]["GuidanceState"];
-        };
         WeeklyReport: {
             studentId: components["schemas"]["PersonId"];
             studentName: string;
@@ -6076,7 +5789,6 @@ export interface components {
             items: components["schemas"]["WeekItem"][];
             journals: components["schemas"]["WeeklyReportJournal"][];
             tasks: components["schemas"]["WeeklyReportTask"][];
-            requests: components["schemas"]["WeeklyReportRequest"][];
             progress: components["schemas"]["WeeklyProgress"][];
             /** @description 周报作者在本周参与且当前可访问的课题。引用任务或较早周的依据时使用来源的发生周及归属。 */
             eligibleTopics: {
@@ -6240,11 +5952,6 @@ export interface components {
             personId: components["schemas"]["PersonId"];
             /** Format: date */
             date: string;
-        } | {
-            /** @constant */
-            kind: "guidance";
-            /** Format: uuid */
-            id: string;
         } | {
             /** @enum {string} */
             kind: "weekly_report" | "weekly_report_reminder";
@@ -9153,7 +8860,7 @@ export interface operations {
                 to?: string;
                 /**
                  * @description 筛选一个当前有效身份可读的课题。任务事件和日志按发生时的归属筛选，有效关键进展按当前有效归属筛选。
-                 *     实验日志按当前可读的关联任务筛选；汇报和指导按当前可读的相关任务筛选。
+                 *     实验日志按当前可读的关联任务筛选，汇报按当前可读的相关任务筛选。
                  *     同时筛选概览的计划、任务、反馈及决定，课题列表保留全部当前相关的可读课题。
                  * @example 5642d201-0853-472d-8955-5564f24b8052
                  */
@@ -9570,7 +9277,7 @@ export interface operations {
                 mine?: boolean;
                 /**
                  * @description 只列有匹配导师待办的学生。all 匹配任何一项导师待办。
-                 * @example guidance
+                 * @example pending_review
                  */
                 todo?: components["schemas"]["BoardTodoFilter"];
                 /**
@@ -10726,8 +10433,7 @@ export interface operations {
                      *       "handoffTaskIds": [],
                      *       "logCount": 1,
                      *       "logVersionCount": 2,
-                     *       "attachmentCount": 2,
-                     *       "discussionCount": 3
+                     *       "attachmentCount": 2
                      *     }
                      */
                     "application/json": components["schemas"]["ScopePreview"];
@@ -11943,7 +11649,6 @@ export interface operations {
                      *         "decision": "assign",
                      *         "note": null,
                      *         "reviewOn": null,
-                     *         "guidanceId": null,
                      *         "then": {
                      *           "title": "核对校准参数",
                      *           "description": "补做一组采用原仪器设置的实验。",
@@ -11989,7 +11694,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description 工作汇报、可读的任务或关联指导不存在。 */
+            /** @description 工作汇报或可读的任务不存在。 */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -12041,7 +11746,6 @@ export interface operations {
                      *       "decision": "assign",
                      *       "note": null,
                      *       "reviewOn": null,
-                     *       "guidanceId": null,
                      *       "then": {
                      *         "title": "核对校准参数",
                      *         "description": "补做一组采用原仪器设置的实验。",
@@ -12084,7 +11788,6 @@ export interface operations {
                      *       "decision": "assign",
                      *       "note": null,
                      *       "reviewOn": null,
-                     *       "guidanceId": null,
                      *       "then": {
                      *         "title": "核对校准参数",
                      *         "description": "补做一组采用原仪器设置的实验。",
@@ -12129,7 +11832,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description 工作汇报、可读的任务或关联指导不存在。 */
+            /** @description 工作汇报或可读的任务不存在。 */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -12180,7 +11883,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 当前身份有权回顾的任务、有效进展、周计划及求助。 */
+            /** @description 当前身份有权回顾的任务、有效进展和周计划。 */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -12199,7 +11902,6 @@ export interface operations {
                      *           "decision": "link",
                      *           "note": null,
                      *           "reviewOn": null,
-                     *           "guidanceId": null,
                      *           "then": {
                      *             "title": "核对校准参数",
                      *             "description": "补做一组采用原仪器设置的实验。",
@@ -12253,15 +11955,6 @@ export interface operations {
                      *           "dueDate": "2026-12-16",
                      *           "result": "completed",
                      *           "deferred": false
-                     *         }
-                     *       ],
-                     *       "requests": [
-                     *         {
-                     *           "id": "74b91a21-6e3a-44b5-92cb-6e4012749a44",
-                     *           "question": "如何验证下一批样本的重复性？",
-                     *           "state": "following",
-                     *           "createdAt": "2026-12-16T08:00:00Z",
-                     *           "reviewOn": "2026-12-23"
                      *         }
                      *       ]
                      *     }
@@ -14335,8 +14028,7 @@ export interface operations {
                      *       "handoffTaskIds": [],
                      *       "logCount": 1,
                      *       "logVersionCount": 2,
-                     *       "attachmentCount": 2,
-                     *       "discussionCount": 3
+                     *       "attachmentCount": 2
                      *     }
                      */
                     "application/json": components["schemas"]["ScopePreview"];
@@ -15061,429 +14753,6 @@ export interface operations {
             422: components["responses"]["InvalidFields"];
         };
     };
-    listTaskDiscussion: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path: {
-                taskId: string;
-            };
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description 按发言时间正序返回任务讨论和当前身份的发言资格。 */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["TaskDiscussion"];
-                };
-            };
-            401: components["responses"]["Unauthorized"];
-            403: components["responses"]["Forbidden"];
-            404: components["responses"]["NotFound"];
-            422: components["responses"]["InvalidFields"];
-        };
-    };
-    postTaskDiscussion: {
-        parameters: {
-            query?: never;
-            header: {
-                /**
-                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
-                 * @example https://wlab.132140.xyz:15101
-                 */
-                Origin: components["parameters"]["Origin"];
-            };
-            path: {
-                taskId: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["TaskDiscussionInput"];
-            };
-        };
-        responses: {
-            /** @description 仅本人可确认的精确摘录预览。 */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    /**
-                     * @example {
-                     *       "previewId": "526b2f03-14b0-4870-b1fd-97e3ecb746cc",
-                     *       "body": "重复实验的误差差异较大",
-                     *       "expiresAt": "2026-12-17T04:20:00Z"
-                     *     }
-                     */
-                    "application/json": components["schemas"]["TaskDiscussionPreview"];
-                };
-            };
-            /** @description 已发布的任务发言。 */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["TaskDiscussionPost"];
-                };
-            };
-            401: components["responses"]["Unauthorized"];
-            /** @description 当前身份没有此写入权限，例如只读课题成员试图发言。 */
-            403: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    /**
-                     * @example {
-                     *       "code": "FORBIDDEN",
-                     *       "message": "无权执行此操作"
-                     *     }
-                     */
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-            404: components["responses"]["NotFound"];
-            /** @description 摘录预览已失效，或任务处置状态已经锁定发言。 */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-            /** @description 包含无效字段，或请求预览的内容不在所选来源的可分享正文中。 */
-            422: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    /**
-                     * @example {
-                     *       "code": "INVALID_FIELDS",
-                     *       "message": "请核对填写的字段"
-                     *     }
-                     */
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-        };
-    };
-    listGuidance: {
-        parameters: {
-            query?: {
-                id?: string;
-                studentId?: components["schemas"]["PersonId"];
-                taskId?: string;
-                journalDate?: string;
-                state?: components["schemas"]["GuidanceState"];
-            };
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description 按最近更新倒序返回独立指导记录、各自回复，以及按版本正序排列的私密处理记录。无匹配记录时返回空数组。 */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    /**
-                     * @example [
-                     *       {
-                     *         "id": "74b91a21-6e3a-44b5-92cb-6e4012749a44",
-                     *         "studentId": "7e20680e-e8f4-4a08-a3ba-f3c4d318f721",
-                     *         "studentName": "林宁",
-                     *         "taskId": "4282bd59-f7c9-4af2-b1c5-c4fa936f939e",
-                     *         "journalDate": "2026-12-16",
-                     *         "question": "两组重复实验的误差差异较大，如何核验？",
-                     *         "attempts": "已核对原始读数和样本编号。",
-                     *         "need": "希望确定补测的条件。",
-                     *         "state": "following",
-                     *         "reviewOn": "2026-12-23",
-                     *         "decision": "按相同仪器设置独立补测一组。",
-                     *         "result": null,
-                     *         "canShareExcerpt": true,
-                     *         "version": 3,
-                     *         "createdAt": "2026-12-16T08:00:00Z",
-                     *         "updatedAt": "2026-12-17T04:00:00Z",
-                     *         "replies": [
-                     *           {
-                     *             "id": "b9ec0669-99fe-4b90-9121-f7263ef08a54",
-                     *             "author": {
-                     *               "id": "50156132-2448-428a-962d-ef74fad5b809",
-                     *               "name": "周敏",
-                     *               "kind": "advisor"
-                     *             },
-                     *             "body": "先比较仪器设置和校准记录。",
-                     *             "createdAt": "2026-12-17T03:50:00Z"
-                     *           }
-                     *         ],
-                     *         "history": [
-                     *           {
-                     *             "version": 1,
-                     *             "actor": {
-                     *               "id": "7e20680e-e8f4-4a08-a3ba-f3c4d318f721",
-                     *               "name": "林宁",
-                     *               "kind": "student"
-                     *             },
-                     *             "occurredAt": "2026-12-16T08:00:00Z",
-                     *             "state": "open",
-                     *             "reviewOn": null,
-                     *             "decision": null,
-                     *             "result": null
-                     *           },
-                     *           {
-                     *             "version": 3,
-                     *             "actor": {
-                     *               "id": "50156132-2448-428a-962d-ef74fad5b809",
-                     *               "name": "周敏",
-                     *               "kind": "advisor"
-                     *             },
-                     *             "occurredAt": "2026-12-17T04:00:00Z",
-                     *             "state": "following",
-                     *             "reviewOn": "2026-12-23",
-                     *             "decision": "按相同仪器设置独立补测一组。",
-                     *             "result": null
-                     *           }
-                     *         ]
-                     *       }
-                     *     ]
-                     */
-                    "application/json": components["schemas"]["Guidance"][];
-                };
-            };
-            401: components["responses"]["Unauthorized"];
-            403: components["responses"]["Forbidden"];
-            404: components["responses"]["NotFound"];
-            422: components["responses"]["InvalidFields"];
-        };
-    };
-    createGuidance: {
-        parameters: {
-            query?: never;
-            header: {
-                /**
-                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
-                 * @example https://wlab.132140.xyz:15101
-                 */
-                Origin: components["parameters"]["Origin"];
-            };
-            path?: never;
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["GuidanceCreate"];
-            };
-        };
-        responses: {
-            /** @description 已创建的私人指导。 */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    /**
-                     * @example {
-                     *       "id": "74b91a21-6e3a-44b5-92cb-6e4012749a44",
-                     *       "studentId": "7e20680e-e8f4-4a08-a3ba-f3c4d318f721",
-                     *       "studentName": "林宁",
-                     *       "taskId": "4282bd59-f7c9-4af2-b1c5-c4fa936f939e",
-                     *       "journalDate": "2026-12-16",
-                     *       "question": "两组重复实验的误差差异较大，如何核验？",
-                     *       "attempts": "已核对原始读数和样本编号。",
-                     *       "need": "希望确定补测的条件。",
-                     *       "state": "open",
-                     *       "reviewOn": null,
-                     *       "decision": null,
-                     *       "result": null,
-                     *       "canShareExcerpt": true,
-                     *       "version": 1,
-                     *       "createdAt": "2026-12-16T08:00:00Z",
-                     *       "updatedAt": "2026-12-16T08:00:00Z",
-                     *       "replies": [],
-                     *       "history": [
-                     *         {
-                     *           "version": 1,
-                     *           "actor": {
-                     *             "id": "7e20680e-e8f4-4a08-a3ba-f3c4d318f721",
-                     *             "name": "林宁",
-                     *             "kind": "student"
-                     *           },
-                     *           "occurredAt": "2026-12-16T08:00:00Z",
-                     *           "state": "open",
-                     *           "reviewOn": null,
-                     *           "decision": null,
-                     *           "result": null
-                     *         }
-                     *       ]
-                     *     }
-                     */
-                    "application/json": components["schemas"]["Guidance"];
-                };
-            };
-            401: components["responses"]["Unauthorized"];
-            403: components["responses"]["Forbidden"];
-            404: components["responses"]["NotFound"];
-            422: components["responses"]["InvalidFields"];
-        };
-    };
-    updateGuidance: {
-        parameters: {
-            query?: never;
-            header: {
-                /**
-                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
-                 * @example https://wlab.132140.xyz:15101
-                 */
-                Origin: components["parameters"]["Origin"];
-            };
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                "application/json": components["schemas"]["GuidanceUpdate"];
-            };
-        };
-        responses: {
-            /** @description 处理后的指导及其新版本。 */
-            200: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["Guidance"];
-                };
-            };
-            401: components["responses"]["Unauthorized"];
-            403: components["responses"]["Forbidden"];
-            404: components["responses"]["NotFound"];
-            /** @description 版本已过期，或指导已解决。 */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-            422: components["responses"]["InvalidFields"];
-        };
-    };
-    replyToGuidance: {
-        parameters: {
-            query?: never;
-            header: {
-                /**
-                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
-                 * @example https://wlab.132140.xyz:15101
-                 */
-                Origin: components["parameters"]["Origin"];
-            };
-            path: {
-                id: string;
-            };
-            cookie?: never;
-        };
-        requestBody: {
-            content: {
-                /**
-                 * @example {
-                 *       "version": 1,
-                 *       "body": "先比较仪器设置和校准记录。"
-                 *     }
-                 */
-                "application/json": {
-                    version: components["schemas"]["Revision"];
-                    body: string;
-                };
-            };
-        };
-        responses: {
-            /** @description 含新增回复的指导及其新版本。 */
-            201: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    /**
-                     * @example {
-                     *       "id": "74b91a21-6e3a-44b5-92cb-6e4012749a44",
-                     *       "studentId": "7e20680e-e8f4-4a08-a3ba-f3c4d318f721",
-                     *       "studentName": "林宁",
-                     *       "taskId": "4282bd59-f7c9-4af2-b1c5-c4fa936f939e",
-                     *       "journalDate": "2026-12-16",
-                     *       "question": "两组重复实验的误差差异较大，如何核验？",
-                     *       "attempts": "已核对原始读数和样本编号。",
-                     *       "need": "希望确定补测的条件。",
-                     *       "state": "open",
-                     *       "reviewOn": null,
-                     *       "decision": null,
-                     *       "result": null,
-                     *       "canShareExcerpt": false,
-                     *       "version": 2,
-                     *       "createdAt": "2026-12-16T08:00:00Z",
-                     *       "updatedAt": "2026-12-17T03:50:00Z",
-                     *       "replies": [
-                     *         {
-                     *           "id": "b9ec0669-99fe-4b90-9121-f7263ef08a54",
-                     *           "author": {
-                     *             "id": "50156132-2448-428a-962d-ef74fad5b809",
-                     *             "name": "周敏",
-                     *             "kind": "advisor"
-                     *           },
-                     *           "body": "先比较仪器设置和校准记录。",
-                     *           "createdAt": "2026-12-17T03:50:00Z"
-                     *         }
-                     *       ],
-                     *       "history": [
-                     *         {
-                     *           "version": 1,
-                     *           "actor": {
-                     *             "id": "7e20680e-e8f4-4a08-a3ba-f3c4d318f721",
-                     *             "name": "林宁",
-                     *             "kind": "student"
-                     *           },
-                     *           "occurredAt": "2026-12-16T08:00:00Z",
-                     *           "state": "open",
-                     *           "reviewOn": null,
-                     *           "decision": null,
-                     *           "result": null
-                     *         }
-                     *       ]
-                     *     }
-                     */
-                    "application/json": components["schemas"]["Guidance"];
-                };
-            };
-            401: components["responses"]["Unauthorized"];
-            403: components["responses"]["Forbidden"];
-            404: components["responses"]["NotFound"];
-            /** @description 版本已过期，或指导已解决。 */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ApiError"];
-                };
-            };
-            422: components["responses"]["InvalidFields"];
-        };
-    };
     listWeeklyReports: {
         parameters: {
             query?: {
@@ -15596,7 +14865,6 @@ export interface operations {
                      *         }
                      *       ],
                      *       "tasks": [],
-                     *       "requests": [],
                      *       "progress": [],
                      *       "eligibleTopics": [],
                      *       "nextItems": [],
@@ -15700,7 +14968,6 @@ export interface operations {
                      *         }
                      *       ],
                      *       "tasks": [],
-                     *       "requests": [],
                      *       "progress": [],
                      *       "eligibleTopics": [],
                      *       "nextItems": [],
@@ -15785,7 +15052,6 @@ export interface operations {
                      *         }
                      *       ],
                      *       "tasks": [],
-                     *       "requests": [],
                      *       "progress": [
                      *         {
                      *           "id": "41eb08ee-e6f7-4adc-b164-a3bce6961285",
@@ -15892,7 +15158,6 @@ export interface operations {
                      *         }
                      *       ],
                      *       "tasks": [],
-                     *       "requests": [],
                      *       "progress": [
                      *         {
                      *           "id": "41eb08ee-e6f7-4adc-b164-a3bce6961285",

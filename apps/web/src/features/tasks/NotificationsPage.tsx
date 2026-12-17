@@ -18,7 +18,6 @@ const sourceLabels: Record<Source["kind"], string> = {
   thesis_request: "查看学位论文",
   thesis_record: "查看学位论文",
   journal: "查看实验日志",
-  guidance: "查看指导",
   weekly_report: "查看周报",
   weekly_report_reminder: "查看周报",
   weekly_report_missing: "查看缺报汇总",
@@ -31,7 +30,6 @@ function sourceHref(source: Source) {
     case "thesis_request":
     case "thesis_record": return `/people/${source.personId}`;
     case "journal": return journalHref(source.personId, source.date);
-    case "guidance": return `/guidance?id=${source.id}`;
     case "weekly_report":
     case "weekly_report_reminder": return reportHref(source.personId, source.date);
     case "weekly_report_missing": return reportListHref(source.date, "missing");

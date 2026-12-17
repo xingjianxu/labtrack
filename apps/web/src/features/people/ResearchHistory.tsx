@@ -21,7 +21,6 @@ const kindOptions: Array<{ value: Entry["kind"]; label: string }> = [
   { value: "journal", label: "实验日志" },
   { value: "presentation", label: "组会汇报" },
   { value: "progress", label: "关键进展" },
-  { value: "guidance", label: "指导记录" },
 ];
 
 const eventLabels: Record<string, string> = {
@@ -53,8 +52,6 @@ function source(entry: Entry, personId: string): { href: string; label?: string 
       return { href: `/presentations/${entry.id}`, label: PRESENTATION_KIND_LABELS[entry.source.presentationKind] };
     case "progress":
       return { href: reportHref(personId, entry.source.weekStart), label: "关键进展" };
-    case "guidance":
-      return { href: `/guidance?id=${entry.source.guidanceId}` };
   }
 }
 

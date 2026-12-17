@@ -84,7 +84,7 @@ preview:
     operationId: previewTaskTopicRequest
     summary: 导师预览转入课题后将开放的范围
     description: |
-      仅在组导师可预览待处理申请。返回目标课题当前名称、接收人、仍有关系但暂不可访问的成员、选定任务及其版本、任务日志、保留版本、附件和已发布讨论的数量。
+      仅在组导师可预览待处理申请。返回目标课题当前名称、接收人、仍有关系但暂不可访问的成员、选定任务及其版本、任务日志、保留版本和附件的数量。
       预览版本绑定本次申请、当前有效和实际操作身份及接收人、任务与材料。预览期间原归属和读权保持原状。
     parameters:
       - *origin
@@ -109,7 +109,6 @@ preview:
               logCount: 1
               logVersionCount: 2
               attachmentCount: 2
-              discussionCount: 3
       '401': *unauthorized
       '403': *forbidden
       '404': *missing

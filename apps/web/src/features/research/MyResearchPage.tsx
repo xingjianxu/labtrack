@@ -14,7 +14,6 @@ export function MyResearchPage() {
     <PageLayout title="我的科研" bordered={false} actions={
       <div className="lt-row">
         <Link href="/journals">写实验日志</Link>
-        <Link href="/guidance?compose=1">请求导师帮助</Link>
         <Link href={reportHref(personId, thisPlanWeek())}>填写周报</Link>
       </div>
     }>

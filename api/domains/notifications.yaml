@@ -8,7 +8,7 @@ notifications:
       通过历史链接打开来源时，来源接口仍按当前权限鉴权。
       题目申请来源按该申请及其历史权限授权。失去指导关系而无其他历史权限的原导师，其旧通知来源为 null。
       实验日志通知仅包含操作提示，来源按当前实验日志访问权限授权。
-      求助通知对学生本人开放，对导师按该生目前的待办分派授权。进展提醒也按当前分派授权。
+      进展提醒按学生目前的待办分派授权。
       周报反馈按周报权限授权。学生的到期与补交通知按学生本人授权。未交汇总按当前导师分派及未交状态授权。
     responses:
       '200':
@@ -57,8 +57,6 @@ source:
           application/json:
             schema: {$ref: '#/schemas/NotificationSource'}
             examples:
-              guidance:
-                value: {kind: guidance, id: 34c191b2-9546-4be5-a046-2060433584fa}
               reportReminder:
                 value: {kind: weekly_report_reminder, id: fb6ad68f-5633-4bb5-9e9c-132325245680, personId: 7e20680e-e8f4-4a08-a3ba-f3c4d318f721, date: '2026-12-14'}
               reportMissing:
@@ -139,12 +137,6 @@ schemas:
           id: {type: string, format: uuid, description: 实验日志 ID。}
           personId: {$ref: '../openapi.yaml#/components/schemas/PersonId'}
           date: {type: string, format: date}
-      - type: object
-        additionalProperties: false
-        required: [kind, id]
-        properties:
-          kind: {type: string, const: guidance}
-          id: {type: string, format: uuid}
       - type: object
         additionalProperties: false
         required: [kind, id, personId, date]

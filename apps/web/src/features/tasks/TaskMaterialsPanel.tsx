@@ -5,7 +5,6 @@ import {
 import { BlockEditor, type BlockEditorInput } from "@bixlab/mtone-blockeditor";
 import type { components } from "@labtrack/api-client";
 import { api, errorMessage, originHeader, uploadOwnedFile } from "../../lib/api";
-import { TaskDiscussion } from "../guidance/TaskDiscussion";
 import { StudentProfileCard } from "../people/StudentDirectory";
 import { TaskAttachments } from "./TaskAttachments";
 import { TaskDialog } from "./TaskDialog";
@@ -131,7 +130,6 @@ export function TaskMaterialsPanel({ taskId, taskVersion, refreshTask }: {
         attachments={materials.attachments}
         refreshTask={refreshTask}
       />
-      <TaskDiscussion taskId={taskId} taskVersion={taskVersion} />
       {editing !== undefined && (
         <EditLog taskId={taskId} log={editing} close={() => setEditing(undefined)} refreshTask={refreshTask} />
       )}

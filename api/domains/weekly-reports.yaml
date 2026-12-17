@@ -48,7 +48,7 @@ report:
     operationId: getWeeklyReport
     summary: 查阅当周周报或一份已提交的历史版本
     description: |
-      未保存的草稿返回版本 1。草稿自动区实时计算本人当周的计划、任务事实、实验日志与私密指导。
+      未保存的草稿返回版本 1。草稿自动区实时计算本人当周的计划、任务事实和实验日志。
       任务按事实发生时的执行人或作者及课题归属汇总。单篇日志只出现一次。
       提交后按版本读取快照。自动来源和保留的历史版本都按当前来源权限裁剪。
       草稿中失去来源权限的条目以 unavailable 标记，保留该草稿手填文字。
@@ -95,7 +95,6 @@ report:
                     summary: 已复现第二组实验。
                     taskIds: []
                 tasks: []
-                requests: []
                 progress: []
                 eligibleTopics: []
                 nextItems: []
@@ -261,7 +260,7 @@ schemas:
     required:
       [studentId, studentName, weekStart, version, state, required, missing, canEdit, readAt,
        canReview, canCreateTask, taskTopics, feedback, followUpTasks, summary, difficulties,
-       noProgressReason, nextPlanReason, progressDraft, nextPlans, items, journals, tasks, requests,
+       noProgressReason, nextPlanReason, progressDraft, nextPlans, items, journals, tasks,
        progress, eligibleTopics, nextItems, submittedAt, history]
     properties:
       <<: *row
@@ -290,7 +289,6 @@ schemas:
       items: &items {type: array, items: {$ref: './weekly-items.yaml#/schemas/WeekItem'}}
       journals: {type: array, items: {$ref: '#/schemas/WeeklyReportJournal'}}
       tasks: {type: array, items: {$ref: '#/schemas/WeeklyReportTask'}}
-      requests: {type: array, items: {$ref: '#/schemas/WeeklyReportRequest'}}
       progress: {type: array, items: {$ref: '#/schemas/WeeklyProgress'}}
       eligibleTopics:
         type: array
@@ -436,16 +434,6 @@ schemas:
       dueDate: *dateOrNull
       summary: *textOrNull
       canCite: {type: boolean, description: 此事实可作为周报作者本人进展的来源。}
-  WeeklyReportRequest:
-    type: object
-    additionalProperties: false
-    required: [id, taskId, journalDate, question, state]
-    properties:
-      id: *uuid
-      taskId: *uuidOrNull
-      journalDate: *dateOrNull
-      question: *textOrNull
-      state: {$ref: './guidance.yaml#/schemas/GuidanceState'}
 
 responses:
   InvalidSubmission:

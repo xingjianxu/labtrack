@@ -24,14 +24,14 @@ import {
   type MenuEntry,
 } from "@bixlab/mtone";
 import { KIND_LABELS, ROLE_LABELS } from "../lib/api";
-import { canUseGuidance, canUseJournals, canUseMyResearch, canUsePlanning, canUseReports, canUseResearchBoard, canUseTopics } from "../lib/route-access";
+import { canUseJournals, canUseMyResearch, canUsePlanning, canUseReports, canUseResearchBoard, canUseTopics } from "../lib/route-access";
 import { useSession } from "../features/auth/session";
 import { canBrowseTasks } from "../features/tasks/TaskFields";
 import { WikiBreadcrumb } from "./breadcrumbs";
 import { navigationRoutes, personalHomeRoute } from "./navigation-routes";
 import { navigate, useRoute } from "../lib/navigation";
 
-const { audit, backups, books, directions, evidence, guidance, journals, meetings, meetingStats, myResearch, people, planning, projects, publications, reports, research, students, tasks, topics, venues, wiki } = navigationRoutes;
+const { audit, backups, books, directions, evidence, journals, meetings, meetingStats, myResearch, people, planning, projects, publications, reports, research, students, tasks, topics, venues, wiki } = navigationRoutes;
 
 function useAutoExpand(active: boolean, defaultOpen = true) {
   const [expanded, setExpanded] = useState(defaultOpen || active);
@@ -252,14 +252,6 @@ export function AppShell({
                     onClick={() => navigate(reports.href)}
                   >
                     {reports.label}
-                  </NavItem>
-                )}
-                {canUseGuidance(session) && (
-                  <NavItem
-                    icon={guidance.icon} active={normalizedPath === guidance.href}
-                    onClick={() => navigate(guidance.href)}
-                  >
-                    {guidance.label}
                   </NavItem>
                 )}
                 <NavSubmenu

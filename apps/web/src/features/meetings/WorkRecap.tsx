@@ -14,7 +14,6 @@ type Preview = components["schemas"]["RecapExcerptPreview"];
 type Dates = Pick<Recap, "from" | "to">;
 
 const resultLabels = { completed: "完成", partial: "部分完成", incomplete: "未完成", cancelled: "取消" };
-const requestLabels = { open: "待回复", following: "跟进中", resolved: "已解决" };
 
 export function canViewWorkRecap(session: SessionInfo | null, presentation: Pick<PresentationDetail, "kind" | "presenterId">) {
   const actor = session?.effective;
@@ -211,16 +210,6 @@ export function WorkRecap({ detail, author, blocked, onPublishing, onPublished, 
                 {item.result && <Tag size="sm">{resultLabels[item.result]}</Tag>}
                 {item.deferred && <Tag size="sm">已暂缓</Tag>}
                 <Text muted>{item.dueDate ? `计划于 ${item.dueDate}` : `${item.weekStart} 当周`}</Text>
-              </div>
-            ))}
-          </div>
-          <div className="lt-stack">
-            <Text strong>未处理求助</Text>
-            {recap.requests.length === 0 ? <Empty title="暂无未处理求助" /> : recap.requests.map((item) => (
-              <div className="lt-row" key={item.id}>
-                <Link href={`/guidance?id=${item.id}`}>{item.question}</Link>
-                <Tag size="sm">{requestLabels[item.state]}</Tag>
-                {item.reviewOn && <Text muted>复查 {item.reviewOn}</Text>}
               </div>
             ))}
           </div>
