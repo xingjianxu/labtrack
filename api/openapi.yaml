@@ -338,6 +338,8 @@ components:
       $ref: './domains/report-review.yaml#/schemas/ReportFeedback'
     ReportFollowUpTask:
       $ref: './domains/report-review.yaml#/schemas/ReportFollowUpTask'
+    ProgressAttribution:
+      $ref: './domains/report-review.yaml#/schemas/ProgressAttribution'
     ProgressCorrection:
       $ref: './domains/report-review.yaml#/schemas/ProgressCorrection'
     PersonId:

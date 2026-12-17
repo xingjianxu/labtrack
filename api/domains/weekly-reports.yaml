@@ -171,6 +171,7 @@ submitReport:
                   weekStart: '2026-12-21'
                   reportWeekStart: '2026-12-21'
                   topicId: null
+                  attribution: {kind: independent}
                   taskId: null
                   conclusion: 校准偏移导致重复实验误差。
                   sourceId: *journal
@@ -364,7 +365,9 @@ schemas:
         properties:
           conclusion: *nonempty
           topicId: *uuid
-          taskId: *uuid
+          taskId:
+            <<: *uuid
+            description: 未指定 sourceId 时，同一份周报内相同任务及结论复用首次填报的进展和归属。
           sourceId:
             <<: *uuid
             description: 可选的本人实验日志、任务事实或任务日志标识，按来源日期记发生周。
@@ -372,7 +375,7 @@ schemas:
     type: object
     additionalProperties: false
     required:
-      [id, weekStart, reportWeekStart, topicId, taskId, conclusion, sourceId, sourceKind, valid,
+      [id, weekStart, reportWeekStart, topicId, attribution, taskId, conclusion, sourceId, sourceKind, valid,
        version, corrections, correctionTopics]
     properties:
       id: *uuid
@@ -381,6 +384,9 @@ schemas:
         $ref: './weekly-items.yaml#/schemas/WeekStart'
         description: 首次填报此进展的周报所属周，与实际发生周可以不同。
       topicId: &uuidOrNull {type: [string, 'null'], format: uuid}
+      attribution:
+        $ref: './report-review.yaml#/schemas/ProgressAttribution'
+        description: 当前有效归属或历史修订固定的归属及标题。名称与链接按当前课题权限裁剪。
       taskId: *uuidOrNull
       conclusion: *nonempty
       sourceId: *uuidOrNull

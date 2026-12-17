@@ -3429,6 +3429,33 @@ export interface components {
             id: string;
             title: components["schemas"]["TaskTitle"];
         };
+        /**
+         * @description 明确区分独立进展、可读课题及已裁剪的归属。仅可读课题提供标识和标题。
+         * @example {
+         *       "kind": "independent"
+         *     }
+         * @example {
+         *       "kind": "topic",
+         *       "id": "49791858-58d3-463e-bcb3-e41ff2895679",
+         *       "title": "仪器校准"
+         *     }
+         * @example {
+         *       "kind": "unavailable"
+         *     }
+         */
+        ProgressAttribution: {
+            /** @constant */
+            kind: "independent";
+        } | {
+            /** @constant */
+            kind: "topic";
+            /** Format: uuid */
+            id: string;
+            title: string;
+        } | {
+            /** @constant */
+            kind: "unavailable";
+        };
         ProgressCorrection: {
             /** Format: uuid */
             id: string;
@@ -3439,6 +3466,10 @@ export interface components {
             previousTopicId: string | null;
             /** Format: uuid */
             topicId: string | null;
+            previousAttribution: components["schemas"]["ProgressAttribution"];
+            attribution: components["schemas"]["ProgressAttribution"];
+            /** @description 导师决策是否改变归属。归属已裁剪时仍保留此状态。 */
+            attributionChanged: boolean;
             previousValid: boolean;
             valid: boolean;
             advisorId: components["schemas"]["PersonId"];
@@ -3779,6 +3810,8 @@ export interface components {
             reportWeekStart: components["schemas"]["WeekStart"];
             /** Format: uuid */
             topicId: string | null;
+            /** @description 当前有效归属或历史修订固定的归属及标题。名称与链接按当前课题权限裁剪。 */
+            attribution: components["schemas"]["ProgressAttribution"];
             /** Format: uuid */
             taskId: string | null;
             conclusion: string;
@@ -5110,7 +5143,10 @@ export interface components {
             conclusion: string;
             /** Format: uuid */
             topicId?: string;
-            /** Format: uuid */
+            /**
+             * Format: uuid
+             * @description 未指定 sourceId 时，同一份周报内相同任务及结论复用首次填报的进展和归属。
+             */
             taskId?: string;
             /**
              * Format: uuid
@@ -8406,6 +8442,11 @@ export interface operations {
                      *         "weekStart": "2026-12-14",
                      *         "reportWeekStart": "2026-12-21",
                      *         "topicId": "49791858-58d3-463e-bcb3-e41ff2895679",
+                     *         "attribution": {
+                     *           "kind": "topic",
+                     *           "id": "49791858-58d3-463e-bcb3-e41ff2895679",
+                     *           "title": "仪器校准"
+                     *         },
                      *         "taskId": null,
                      *         "conclusion": "校准偏移导致重复实验误差。",
                      *         "sourceId": "2955f039-2f90-48d4-906e-fa19802244ba",
@@ -13713,6 +13754,9 @@ export interface operations {
                      *           "weekStart": "2026-12-21",
                      *           "reportWeekStart": "2026-12-21",
                      *           "topicId": null,
+                     *           "attribution": {
+                     *             "kind": "independent"
+                     *           },
                      *           "taskId": null,
                      *           "conclusion": "校准偏移导致重复实验误差。",
                      *           "sourceId": "2955f039-2f90-48d4-906e-fa19802244ba",
@@ -13817,6 +13861,9 @@ export interface operations {
                      *           "weekStart": "2026-12-21",
                      *           "reportWeekStart": "2026-12-21",
                      *           "topicId": null,
+                     *           "attribution": {
+                     *             "kind": "independent"
+                     *           },
                      *           "taskId": null,
                      *           "conclusion": "校准偏移导致重复实验误差。",
                      *           "sourceId": "2955f039-2f90-48d4-906e-fa19802244ba",
@@ -14190,6 +14237,9 @@ export interface operations {
                      *       "weekStart": "2026-12-14",
                      *       "reportWeekStart": "2026-12-21",
                      *       "topicId": null,
+                     *       "attribution": {
+                     *         "kind": "independent"
+                     *       },
                      *       "taskId": null,
                      *       "conclusion": "校准偏移导致重复实验误差。",
                      *       "sourceId": "2955f039-2f90-48d4-906e-fa19802244ba",
@@ -14204,6 +14254,15 @@ export interface operations {
                      *           "reason": "这项结果已在上月记录。",
                      *           "previousTopicId": "49791858-58d3-463e-bcb3-e41ff2895679",
                      *           "topicId": null,
+                     *           "previousAttribution": {
+                     *             "kind": "topic",
+                     *             "id": "49791858-58d3-463e-bcb3-e41ff2895679",
+                     *             "title": "仪器校准"
+                     *           },
+                     *           "attribution": {
+                     *             "kind": "independent"
+                     *           },
+                     *           "attributionChanged": true,
                      *           "previousValid": true,
                      *           "valid": false,
                      *           "advisorId": "50156132-2448-428a-962d-ef74fad5b809",

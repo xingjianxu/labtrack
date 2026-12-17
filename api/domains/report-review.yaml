@@ -121,6 +121,7 @@ progressCorrections:
               weekStart: &occurrence '2026-12-14'
               reportWeekStart: '2026-12-21'
               topicId: null
+              attribution: &independent {kind: independent}
               taskId: null
               conclusion: 校准偏移导致重复实验误差。
               sourceId: &journal 2955f039-2f90-48d4-906e-fa19802244ba
@@ -134,6 +135,9 @@ progressCorrections:
                   reason: 这项结果已在上月记录。
                   previousTopicId: &topic 49791858-58d3-463e-bcb3-e41ff2895679
                   topicId: null
+                  previousAttribution: &visibleTopic {kind: topic, id: *topic, title: 仪器校准}
+                  attribution: *independent
+                  attributionChanged: true
                   previousValid: true
                   valid: false
                   advisorId: *advisor
@@ -187,6 +191,7 @@ personProgress:
                 weekStart: *occurrence
                 reportWeekStart: '2026-12-21'
                 topicId: *topic
+                attribution: *visibleTopic
                 taskId: null
                 conclusion: 校准偏移导致重复实验误差。
                 sourceId: *journal
@@ -303,10 +308,33 @@ schemas:
     properties:
       id: *id
       title: {$ref: './tasks.yaml#/schemas/TaskTitle'}
+  ProgressAttribution:
+    description: 明确区分独立进展、可读课题及已裁剪的归属。仅可读课题提供标识和标题。
+    oneOf:
+      - type: object
+        additionalProperties: false
+        required: [kind]
+        properties:
+          kind: {type: string, const: independent}
+      - type: object
+        additionalProperties: false
+        required: [kind, id, title]
+        properties:
+          kind: {type: string, const: topic}
+          id: *id
+          title: {type: string}
+      - type: object
+        additionalProperties: false
+        required: [kind]
+        properties:
+          kind: {type: string, const: unavailable}
+    examples: [*independent, *visibleTopic, {kind: unavailable}]
   ProgressCorrection:
     type: object
     additionalProperties: false
-    required: [id, version, weekStart, reason, previousTopicId, topicId, previousValid, valid, advisorId, advisorName, createdAt]
+    required:
+      [id, version, weekStart, reason, previousTopicId, topicId, previousAttribution, attribution,
+       attributionChanged, previousValid, valid, advisorId, advisorName, createdAt]
     properties:
       id: *id
       version: *version
@@ -314,6 +342,9 @@ schemas:
       reason: *text
       previousTopicId: *topicId
       topicId: *topicId
+      previousAttribution: {$ref: '#/schemas/ProgressAttribution'}
+      attribution: {$ref: '#/schemas/ProgressAttribution'}
+      attributionChanged: {type: boolean, description: 导师决策是否改变归属。归属已裁剪时仍保留此状态。}
       previousValid: *valid
       valid: *valid
       advisorId: *personId
