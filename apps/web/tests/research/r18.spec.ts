@@ -123,7 +123,9 @@ test("导师从议程确认和交办，学生打开通知并在下次回顾对�
   const followUp = await chooseDecision(advisor, assignedTitle, "继续跟进");
   const followUpNote = "R18 浏览器会后核对记录";
   await followUp.getByRole("textbox", { name: "私人说明", exact: true }).fill(followUpNote);
-  await followUp.getByRole("combobox", { name: "复查日期", exact: true }).fill(newDue);
+  const reviewDate = followUp.getByRole("combobox", { name: "复查日期", exact: true });
+  await reviewDate.fill(newDue);
+  await reviewDate.press("Tab");
   const followUpSaved = decisionResponse(advisor, report);
   await followUp.getByRole("button", { name: "保存决定", exact: true }).click();
   const followed = await followUpSaved;

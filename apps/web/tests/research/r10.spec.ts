@@ -147,11 +147,12 @@ test("审批前保持原课题读权，重看变化后开放历史并撤销旧�
     await expectTaskDenied(newReader, taskPath);
 
     await applicant.goto(researchUrl(taskPath));
-    const savedLog = await applicant.request.post(researchUrl(`/api${taskPath}/logs`), {
-      data: { blocks: [{ type: "paragraph", content: [{ type: "text", text: data.newLog }] }] },
-    });
-    expect(savedLog.status()).toBe(201);
-    await applicant.reload();
+    await applicant.getByRole("button", { name: "新增日志", exact: true }).click();
+    const log = applicant.getByRole("dialog", { name: "新增日志", exact: true });
+    await log.locator("[contenteditable=true]").fill(data.newLog);
+    const savedLog = apiResponse(applicant, `/api${taskPath}/logs`, "POST");
+    await log.getByRole("button", { name: "保存日志", exact: true }).click();
+    expect((await savedLog).status()).toBe(201);
     await expect(applicant.getByText(data.newLog, { exact: true })).toBeVisible();
 
     const editor = await researchPage("advisor");
