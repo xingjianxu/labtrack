@@ -1,0 +1,412 @@
+reports:
+  get:
+    operationId: listWeeklyReports
+    summary: 查阅某周的个人周报名册
+    description: |
+      北京时间周一至周日计为一周。省略 weekStart 时查询本周。
+      学生只能查阅本人。导师可查阅该周在组学生及指定学生的历史。纯管理员、秘书和其他学生无权查阅。
+      启用周或入组周与在组期间相交即可填写。从启用后且全周在组的首周起计应报，整周到期后才标记缺报。
+      上线前、未来周和在组期间之外的日期不生成草稿。既有提交保留供导师回顾。
+    parameters:
+      - {in: query, name: weekStart, schema: &week {$ref: './weekly-items.yaml#/schemas/WeekStart'}}
+      - {in: query, name: studentId, schema: &person {$ref: '../openapi.yaml#/components/schemas/PersonId'}}
+    responses:
+      '200':
+        description: 按名册顺序返回当前可阅读的周报状态。未保存的草稿也会列出。
+        content:
+          application/json:
+            schema: {$ref: '#/schemas/WeeklyReportList'}
+            example:
+              currentWeek: '2027-01-04'
+              enabledWeek: '2026-12-14'
+              items:
+                - studentId: &student 7e20680e-e8f4-4a08-a3ba-f3c4d318f721
+                  studentName: 林宁
+                  weekStart: '2026-12-28'
+                  version: 1
+                  state: draft
+                  required: true
+                  missing: true
+                  canEdit: true
+      '401': &unauthorized {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
+      '403': &forbidden {$ref: '../openapi.yaml#/components/responses/Forbidden'}
+      '404': &missing {$ref: '../openapi.yaml#/components/responses/NotFound'}
+      '422': &invalid {$ref: '../openapi.yaml#/components/responses/InvalidFields'}
+
+report:
+  parameters:
+    - &studentPath {in: path, name: studentId, required: true, schema: *person}
+    - &weekPath {in: path, name: weekStart, required: true, schema: *week}
+  get:
+    operationId: getWeeklyReport
+    summary: 查阅当周周报或一份已提交的历史版本
+    description: |
+      未保存的草稿返回版本 1。草稿自动区实时计算本人当周的计划、任务事实、实验日志与私密指导。
+      任务按事实发生时的执行人或作者及课题归属汇总。单篇日志只出现一次。
+      提交后按版本读取快照。自动来源和保留的历史版本都按当前来源权限裁剪。
+      草稿中失去来源权限的条目以 unavailable 标记，保留该草稿手填文字。
+      eligibleTopics 仅在本人可编辑的当前版本提供当周可选的进展归属课题。
+    parameters:
+      - {in: query, name: version, schema: &version {$ref: '../openapi.yaml#/components/schemas/Revision'}}
+    responses:
+      '200':
+        description: 当前周报或指定的已提交快照。
+        content:
+          application/json:
+            schema: &report {$ref: '#/schemas/WeeklyReport'}
+            example:
+              <<: &draft
+                studentId: *student
+                studentName: 林宁
+                weekStart: '2026-12-21'
+                version: 2
+                state: draft
+                required: true
+                missing: false
+                canEdit: true
+                summary: 已复现第二组实验。
+                difficulties: 仪器背景噪声较高。
+                noProgressReason: ''
+                nextPlanReason: ''
+                progressDraft:
+                  - {conclusion: 校准偏移导致重复实验误差。, sourceId: &journal 2955f039-2f90-48d4-906e-fa19802244ba}
+                nextPlans:
+                  - {goal: 复核下一批样本}
+                items: []
+                journals:
+                  - id: *journal
+                    date: '2026-12-22'
+                    summary: 已复现第二组实验。
+                    taskIds: []
+                tasks: []
+                requests: []
+                progress: []
+                eligibleTopics: []
+                nextItems: []
+                submittedAt: null
+                history: []
+      '401': *unauthorized
+      '403': *forbidden
+      '404': *missing
+      '422': *invalid
+  put:
+    operationId: saveWeeklyReportDraft
+    summary: 用修订号保护并保存周报手填内容
+    description: |
+      仅在组学生可保存本人草稿。省略的字段沿用当前手填内容，空字符串或空数组清除对应字段。
+      自动区域由服务端读取。保存时不生效关键进展，也不创建下周计划。
+      保存无关字段时可以暂时保留失权条目。修改对应数组时以有效来源替换或移除失权条目。
+    parameters:
+      - &origin {$ref: '../openapi.yaml#/components/parameters/Origin'}
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema: &write {$ref: '#/schemas/WeeklyReportWrite'}
+          example:
+            version: 1
+            summary: 已复现第二组实验。
+            difficulties: 仪器背景噪声较高。
+            progress: [{conclusion: 校准偏移导致重复实验误差。, sourceId: *journal}]
+            nextPlans: [{goal: 复核下一批样本}]
+    responses:
+      '200':
+        description: 已保存的草稿与新版本。
+        content:
+          application/json:
+            schema: *report
+            example: *draft
+      '401': *unauthorized
+      '403': *forbidden
+      '404': *missing
+      '409': &conflict {$ref: '#/responses/ReportConflict'}
+      '422': *invalid
+
+submitReport:
+  parameters: [*studentPath, *weekPath]
+  post:
+    operationId: submitWeeklyReport
+    summary: 提交当周周报、确认关键进展并保存下周计划
+    description: |
+      仅在组学生可提交本人草稿。可同时填写手动内容。总结、关键进展或暂无原因以及下周计划或暂无安排的原因须齐全。
+      在同一事务固定周报快照，创建选填的下周计划并生效属于本人的新进展。
+      已存在的下周事项直接纳入快照。按相同版本和内容重试返回原提交结果，且按当前授权裁剪。
+      草稿若仍含失权的进展或下周计划，须先替换或移除相应条目。
+    parameters: [*origin]
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema: *write
+          example:
+            version: 2
+            nextPlanReason: 下周仪器维护，恢复后再安排。
+            nextPlans: []
+    responses:
+      '200':
+        description: 已提交的快照。关键进展立即生效。
+        content:
+          application/json:
+            schema: *report
+            example: &submitted
+              <<: *draft
+              version: 3
+              state: submitted
+              nextPlanReason: 下周仪器维护，恢复后再安排。
+              progressDraft: []
+              nextPlans: []
+              progress:
+                - id: &progress 41eb08ee-e6f7-4adc-b164-a3bce6961285
+                  weekStart: '2026-12-21'
+                  topicId: null
+                  taskId: null
+                  conclusion: 校准偏移导致重复实验误差。
+                  sourceId: *journal
+                  sourceKind: journal
+                  valid: true
+              submittedAt: '2026-12-23T02:00:00Z'
+              history: [{version: 3, submittedAt: '2026-12-23T02:00:00Z'}]
+      '401': *unauthorized
+      '403': *forbidden
+      '404': *missing
+      '409': *conflict
+      '422': {$ref: '#/responses/InvalidSubmission'}
+
+reportRevisions:
+  parameters: [*studentPath, *weekPath]
+  post:
+    operationId: reviseWeeklyReport
+    summary: 补充已提交周报并保留此前快照
+    description: |
+      仅在组学生可修订本人周报。要求当前提交版本。省略字段保留原有内容，补充的下周安排沿用周计划。
+      修订保留首次提交时的自动汇总。保留或引用已有进展使用原进展 id 和原发生周。
+      按相同版本和内容重试返回原修订结果。历史周报可通过详情的 version 参数读取。
+    parameters: [*origin]
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema: *write
+          example: {version: 3, summary: 已复现第二组实验，并复核了校准记录。}
+    responses:
+      '200':
+        description: 修订后的快照及各提交版本的时间。
+        content:
+          application/json:
+            schema: *report
+            example:
+              <<: *submitted
+              version: 4
+              summary: 已复现第二组实验，并复核了校准记录。
+              submittedAt: '2026-12-24T02:00:00Z'
+              history:
+                - {version: 3, submittedAt: '2026-12-23T02:00:00Z'}
+                - {version: 4, submittedAt: '2026-12-24T02:00:00Z'}
+      '401': *unauthorized
+      '403': *forbidden
+      '404': *missing
+      '409': *conflict
+      '422': *invalid
+
+schemas:
+  WeeklyReportList:
+    type: object
+    additionalProperties: false
+    required: [currentWeek, enabledWeek, items]
+    properties:
+      currentWeek: *week
+      enabledWeek: *week
+      items: {type: array, items: {$ref: '#/schemas/WeeklyReportRow'}}
+  WeeklyReportRow:
+    type: object
+    required: [studentId, studentName, weekStart, version, state, required, missing, canEdit]
+    properties: &row
+      studentId: *person
+      studentName: {type: string}
+      weekStart: *week
+      version: *version
+      state: {type: string, enum: [draft, submitted]}
+      required: {type: boolean, description: 启用且整周均在组的应报周。}
+      missing: {type: boolean, description: 已到期的应报周仍未提交。}
+      canEdit: {type: boolean, description: 访问者可保存或修订当前周报。查询旧版本时为 false。}
+  WeeklyReport:
+    type: object
+    additionalProperties: false
+    required:
+      [studentId, studentName, weekStart, version, state, required, missing, canEdit, summary, difficulties,
+       noProgressReason, nextPlanReason, progressDraft, nextPlans, items, journals, tasks, requests,
+       progress, eligibleTopics, nextItems, submittedAt, history]
+    properties:
+      <<: *row
+      summary: &text {type: string, maxLength: 4000}
+      difficulties: *text
+      noProgressReason: *text
+      nextPlanReason: *text
+      progressDraft:
+        type: array
+        maxItems: 50
+        items:
+          oneOf:
+            - {$ref: '#/schemas/WeeklyProgressInput'}
+            - {$ref: '#/schemas/WeeklyReportUnavailableProgress'}
+      nextPlans:
+        type: array
+        maxItems: 50
+        items:
+          oneOf:
+            - {$ref: '#/schemas/WeeklyReportPlanInput'}
+            - {$ref: '#/schemas/WeeklyReportUnavailablePlan'}
+      items: &items {type: array, items: {$ref: './weekly-items.yaml#/schemas/WeekItem'}}
+      journals: {type: array, items: {$ref: '#/schemas/WeeklyReportJournal'}}
+      tasks: {type: array, items: {$ref: '#/schemas/WeeklyReportTask'}}
+      requests: {type: array, items: {$ref: '#/schemas/WeeklyReportRequest'}}
+      progress: {type: array, items: {$ref: '#/schemas/WeeklyProgress'}}
+      eligibleTopics:
+        type: array
+        description: 周报作者在本周参与且当前可访问的课题。引用任务或较早周的依据时使用来源的发生周及归属。
+        items:
+          type: object
+          additionalProperties: false
+          required: [id, title]
+          properties:
+            id: {type: string, format: uuid}
+            title: {type: string}
+      nextItems: *items
+      submittedAt: {type: [string, 'null'], format: date-time}
+      history:
+        type: array
+        items:
+          type: object
+          additionalProperties: false
+          required: [version, submittedAt]
+          properties:
+            version: *version
+            submittedAt: &time {type: string, format: date-time}
+  WeeklyReportWrite:
+    type: object
+    additionalProperties: false
+    required: [version]
+    properties:
+      version: *version
+      summary: *text
+      difficulties: *text
+      noProgressReason: *text
+      nextPlanReason: *text
+      progress: {type: array, maxItems: 50, items: {$ref: '#/schemas/WeeklyProgressInput'}}
+      nextPlans: {type: array, maxItems: 50, items: {$ref: '#/schemas/WeeklyReportPlanInput'}}
+  WeeklyReportUnavailableProgress:
+    type: object
+    additionalProperties: false
+    required: [unavailable]
+    properties:
+      unavailable: &unavailable {type: boolean, const: true}
+      conclusion: *text
+    examples: [{unavailable: true, conclusion: 已确认样本偏移。}, {unavailable: true}]
+  WeeklyReportUnavailablePlan:
+    type: object
+    additionalProperties: false
+    required: [unavailable, goal]
+    properties:
+      unavailable: *unavailable
+      goal: &nonempty {type: string, minLength: 1, maxLength: 4000, pattern: '\S'}
+      dueDate: &dateOrNull {type: [string, 'null'], format: date}
+    examples: [{unavailable: true, goal: 复核下一批样本}]
+  WeeklyReportPlanInput:
+    type: object
+    additionalProperties: false
+    required: [goal]
+    properties:
+      goal: *nonempty
+      dueDate: *dateOrNull
+      taskId: &uuid {type: string, format: uuid}
+      newTask: &newTask {$ref: './weekly-items.yaml#/schemas/WeekItemNewTask'}
+    not:
+      required: [taskId, newTask]
+      properties: {taskId: *uuid, newTask: *newTask}
+  WeeklyProgressInput:
+    oneOf:
+      - type: object
+        additionalProperties: false
+        required: [id]
+        properties:
+          id: *uuid
+      - type: object
+        additionalProperties: false
+        required: [conclusion]
+        properties:
+          conclusion: *nonempty
+          topicId: *uuid
+          taskId: *uuid
+          sourceId:
+            <<: *uuid
+            description: 可选的本人实验日志、任务事实或任务日志标识，按来源日期记发生周。
+  WeeklyProgress:
+    type: object
+    additionalProperties: false
+    required: [id, weekStart, topicId, taskId, conclusion, sourceId, sourceKind, valid]
+    properties:
+      id: *uuid
+      weekStart: *week
+      topicId: &uuidOrNull {type: [string, 'null'], format: uuid}
+      taskId: *uuidOrNull
+      conclusion: *nonempty
+      sourceId: *uuidOrNull
+      sourceKind:
+        type: [string, 'null']
+        enum: [report, journal, task_event, task_log, null]
+      valid: {type: boolean, description: 当前有效性。引用同一条进展沿用其发生周与有效性。}
+  WeeklyReportJournal:
+    type: object
+    additionalProperties: false
+    required: [id, date, summary, taskIds]
+    properties:
+      id: *uuid
+      date: {type: string, format: date}
+      summary: {type: string}
+      taskIds: {type: array, items: *uuid}
+  WeeklyReportTask:
+    type: object
+    additionalProperties: false
+    required: [id, taskId, topicId, topicTitle, title, kind, occurredAt, status, dueDate, summary, canCite]
+    properties:
+      id: *uuid
+      taskId: *uuid
+      topicId: *uuidOrNull
+      topicTitle: &textOrNull {type: [string, 'null']}
+      title: {type: string}
+      kind: {type: string}
+      occurredAt: *time
+      status: {$ref: './tasks.yaml#/schemas/TaskStatus'}
+      dueDate: *dateOrNull
+      summary: *textOrNull
+      canCite: {type: boolean, description: 此事实可作为周报作者本人进展的来源。}
+  WeeklyReportRequest:
+    type: object
+    additionalProperties: false
+    required: [id, taskId, journalDate, question, state]
+    properties:
+      id: *uuid
+      taskId: *uuidOrNull
+      journalDate: *dateOrNull
+      question: *textOrNull
+      state: {$ref: './guidance.yaml#/schemas/GuidanceState'}
+
+responses:
+  InvalidSubmission:
+    description: 字段无效，或草稿中仍有需处理的失权来源。
+    content:
+      application/json:
+        schema: {$ref: '../openapi.yaml#/components/schemas/ApiError'}
+        examples:
+          invalid: {value: {code: INVALID_FIELDS, message: 请核对填写的字段}}
+          progress: {value: {code: INVALID_FIELDS, message: 部分进展来源已不可用，请移除或更换后再提交}}
+          plan: {value: {code: INVALID_FIELDS, message: 部分下周计划关联任务已不可用，请移除或更换后再提交}}
+  ReportConflict:
+    description: 手填内容的版本已改变，或操作与当前周报的提交状态冲突。拒绝时周报、进展与计划保持原状。
+    content:
+      application/json:
+        schema: {$ref: '../openapi.yaml#/components/schemas/ApiError'}
+        examples:
+          stale: {value: {code: STALE_VERSION, message: 记录已更新，请刷新}}
+          submitted: {value: {code: REPORT_SUBMITTED, message: 周报已提交，请创建修订}}
+          draft: {value: {code: REPORT_DRAFT, message: 请先提交周报}}

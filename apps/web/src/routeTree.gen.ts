@@ -41,6 +41,7 @@ import { Route as ProjectsIndexRouteImport } from './routes/projects.index'
 import { Route as ProjectsProjectIdRouteImport } from './routes/projects.$projectId'
 import { Route as PublicationsIndexRouteImport } from './routes/publications.index'
 import { Route as PublicationsPublicationIdRouteImport } from './routes/publications.$publicationId'
+import { Route as ReportsIndexRouteImport } from './routes/reports.index'
 import { Route as ResearchIndexRouteImport } from './routes/research.index'
 import { Route as StudentsIndexRouteImport } from './routes/students.index'
 import { Route as TasksIndexRouteImport } from './routes/tasks.index'
@@ -54,6 +55,7 @@ import { Route as BackupsJobsJobIdRouteImport } from './routes/backups.jobs.$job
 import { Route as PeoplePersonIdIndexRouteImport } from './routes/people.$personId.index'
 import { Route as PeoplePersonIdAccountRouteImport } from './routes/people.$personId.account'
 import { Route as PeoplePersonIdAchievementsRouteImport } from './routes/people.$personId.achievements'
+import { Route as ReportsStudentIdWeekStartRouteImport } from './routes/reports.$studentId.$weekStart'
 import { Route as WikiPagesIndexRouteImport } from './routes/wiki.pages.index'
 import { Route as WikiPagesPageIdRouteImport } from './routes/wiki.pages.$pageId'
 import { Route as WikiPagesPageIdEditRouteImport } from './routes/wiki.pages.$pageId_.edit'
@@ -220,6 +222,11 @@ const PublicationsPublicationIdRoute =
     path: '/publications/$publicationId',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ReportsIndexRoute = ReportsIndexRouteImport.update({
+  id: '/reports/',
+  path: '/reports/',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ResearchIndexRoute = ResearchIndexRouteImport.update({
   id: '/research/',
   path: '/research/',
@@ -286,6 +293,12 @@ const PeoplePersonIdAchievementsRoute =
     path: '/people/$personId/achievements',
     getParentRoute: () => rootRouteImport,
   } as any)
+const ReportsStudentIdWeekStartRoute =
+  ReportsStudentIdWeekStartRouteImport.update({
+    id: '/reports/$studentId/$weekStart',
+    path: '/reports/$studentId/$weekStart',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const WikiPagesIndexRoute = WikiPagesIndexRouteImport.update({
   id: '/pages/',
   path: '/pages/',
@@ -338,6 +351,7 @@ export interface FileRoutesByFullPath {
   '/people/': typeof PeopleIndexRoute
   '/projects/': typeof ProjectsIndexRoute
   '/publications/': typeof PublicationsIndexRoute
+  '/reports/': typeof ReportsIndexRoute
   '/research/': typeof ResearchIndexRoute
   '/students/': typeof StudentsIndexRoute
   '/tasks/': typeof TasksIndexRoute
@@ -347,6 +361,7 @@ export interface FileRoutesByFullPath {
   '/backups/jobs/$jobId': typeof BackupsJobsJobIdRoute
   '/people/$personId/account': typeof PeoplePersonIdAccountRoute
   '/people/$personId/achievements': typeof PeoplePersonIdAchievementsRoute
+  '/reports/$studentId/$weekStart': typeof ReportsStudentIdWeekStartRoute
   '/wiki/pages/$pageId': typeof WikiPagesPageIdRoute
   '/people/$personId/': typeof PeoplePersonIdIndexRoute
   '/wiki/pages/': typeof WikiPagesIndexRoute
@@ -387,6 +402,7 @@ export interface FileRoutesByTo {
   '/people': typeof PeopleIndexRoute
   '/projects': typeof ProjectsIndexRoute
   '/publications': typeof PublicationsIndexRoute
+  '/reports': typeof ReportsIndexRoute
   '/research': typeof ResearchIndexRoute
   '/students': typeof StudentsIndexRoute
   '/tasks': typeof TasksIndexRoute
@@ -396,6 +412,7 @@ export interface FileRoutesByTo {
   '/backups/jobs/$jobId': typeof BackupsJobsJobIdRoute
   '/people/$personId/account': typeof PeoplePersonIdAccountRoute
   '/people/$personId/achievements': typeof PeoplePersonIdAchievementsRoute
+  '/reports/$studentId/$weekStart': typeof ReportsStudentIdWeekStartRoute
   '/wiki/pages/$pageId': typeof WikiPagesPageIdRoute
   '/people/$personId': typeof PeoplePersonIdIndexRoute
   '/wiki/pages': typeof WikiPagesIndexRoute
@@ -438,6 +455,7 @@ export interface FileRoutesById {
   '/people/': typeof PeopleIndexRoute
   '/projects/': typeof ProjectsIndexRoute
   '/publications/': typeof PublicationsIndexRoute
+  '/reports/': typeof ReportsIndexRoute
   '/research/': typeof ResearchIndexRoute
   '/students/': typeof StudentsIndexRoute
   '/tasks/': typeof TasksIndexRoute
@@ -447,6 +465,7 @@ export interface FileRoutesById {
   '/backups/jobs/$jobId': typeof BackupsJobsJobIdRoute
   '/people/$personId/account': typeof PeoplePersonIdAccountRoute
   '/people/$personId/achievements': typeof PeoplePersonIdAchievementsRoute
+  '/reports/$studentId/$weekStart': typeof ReportsStudentIdWeekStartRoute
   '/wiki/pages/$pageId': typeof WikiPagesPageIdRoute
   '/people/$personId/': typeof PeoplePersonIdIndexRoute
   '/wiki/pages/': typeof WikiPagesIndexRoute
@@ -490,6 +509,7 @@ export interface FileRouteTypes {
     | '/people/'
     | '/projects/'
     | '/publications/'
+    | '/reports/'
     | '/research/'
     | '/students/'
     | '/tasks/'
@@ -499,6 +519,7 @@ export interface FileRouteTypes {
     | '/backups/jobs/$jobId'
     | '/people/$personId/account'
     | '/people/$personId/achievements'
+    | '/reports/$studentId/$weekStart'
     | '/wiki/pages/$pageId'
     | '/people/$personId/'
     | '/wiki/pages/'
@@ -539,6 +560,7 @@ export interface FileRouteTypes {
     | '/people'
     | '/projects'
     | '/publications'
+    | '/reports'
     | '/research'
     | '/students'
     | '/tasks'
@@ -548,6 +570,7 @@ export interface FileRouteTypes {
     | '/backups/jobs/$jobId'
     | '/people/$personId/account'
     | '/people/$personId/achievements'
+    | '/reports/$studentId/$weekStart'
     | '/wiki/pages/$pageId'
     | '/people/$personId'
     | '/wiki/pages'
@@ -589,6 +612,7 @@ export interface FileRouteTypes {
     | '/people/'
     | '/projects/'
     | '/publications/'
+    | '/reports/'
     | '/research/'
     | '/students/'
     | '/tasks/'
@@ -598,6 +622,7 @@ export interface FileRouteTypes {
     | '/backups/jobs/$jobId'
     | '/people/$personId/account'
     | '/people/$personId/achievements'
+    | '/reports/$studentId/$weekStart'
     | '/wiki/pages/$pageId'
     | '/people/$personId/'
     | '/wiki/pages/'
@@ -640,6 +665,7 @@ export interface RootRouteChildren {
   PeopleIndexRoute: typeof PeopleIndexRoute
   ProjectsIndexRoute: typeof ProjectsIndexRoute
   PublicationsIndexRoute: typeof PublicationsIndexRoute
+  ReportsIndexRoute: typeof ReportsIndexRoute
   ResearchIndexRoute: typeof ResearchIndexRoute
   StudentsIndexRoute: typeof StudentsIndexRoute
   TasksIndexRoute: typeof TasksIndexRoute
@@ -648,6 +674,7 @@ export interface RootRouteChildren {
   BackupsJobsJobIdRoute: typeof BackupsJobsJobIdRoute
   PeoplePersonIdAccountRoute: typeof PeoplePersonIdAccountRoute
   PeoplePersonIdAchievementsRoute: typeof PeoplePersonIdAchievementsRoute
+  ReportsStudentIdWeekStartRoute: typeof ReportsStudentIdWeekStartRoute
   PeoplePersonIdIndexRoute: typeof PeoplePersonIdIndexRoute
 }
 
@@ -877,6 +904,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PublicationsPublicationIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/reports/': {
+      id: '/reports/'
+      path: '/reports'
+      fullPath: '/reports/'
+      preLoaderRoute: typeof ReportsIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/research/': {
       id: '/research/'
       path: '/research'
@@ -968,6 +1002,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PeoplePersonIdAchievementsRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/reports/$studentId/$weekStart': {
+      id: '/reports/$studentId/$weekStart'
+      path: '/reports/$studentId/$weekStart'
+      fullPath: '/reports/$studentId/$weekStart'
+      preLoaderRoute: typeof ReportsStudentIdWeekStartRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/wiki/pages/': {
       id: '/wiki/pages/'
       path: '/pages'
@@ -1044,6 +1085,7 @@ const rootRouteChildren: RootRouteChildren = {
   PeopleIndexRoute: PeopleIndexRoute,
   ProjectsIndexRoute: ProjectsIndexRoute,
   PublicationsIndexRoute: PublicationsIndexRoute,
+  ReportsIndexRoute: ReportsIndexRoute,
   ResearchIndexRoute: ResearchIndexRoute,
   StudentsIndexRoute: StudentsIndexRoute,
   TasksIndexRoute: TasksIndexRoute,
@@ -1052,6 +1094,7 @@ const rootRouteChildren: RootRouteChildren = {
   BackupsJobsJobIdRoute: BackupsJobsJobIdRoute,
   PeoplePersonIdAccountRoute: PeoplePersonIdAccountRoute,
   PeoplePersonIdAchievementsRoute: PeoplePersonIdAchievementsRoute,
+  ReportsStudentIdWeekStartRoute: ReportsStudentIdWeekStartRoute,
   PeoplePersonIdIndexRoute: PeoplePersonIdIndexRoute,
 }
 export const routeTree = rootRouteImport

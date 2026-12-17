@@ -207,6 +207,14 @@ paths:
     $ref: './domains/guidance.yaml#/guidanceItem'
   /api/guidance/{id}/replies:
     $ref: './domains/guidance.yaml#/guidanceReplies'
+  /api/reports:
+    $ref: './domains/weekly-reports.yaml#/reports'
+  /api/reports/{studentId}/{weekStart}:
+    $ref: './domains/weekly-reports.yaml#/report'
+  /api/reports/{studentId}/{weekStart}/submit:
+    $ref: './domains/weekly-reports.yaml#/submitReport'
+  /api/reports/{studentId}/{weekStart}/revisions:
+    $ref: './domains/weekly-reports.yaml#/reportRevisions'
   /api/weekly-items:
     $ref: './domains/weekly-items.yaml#/weeklyItems'
   /api/weekly-items/{itemId}:
