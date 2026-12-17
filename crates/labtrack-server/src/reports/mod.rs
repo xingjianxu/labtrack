@@ -6,7 +6,7 @@ use std::collections::BTreeSet;
 use axum::{
     Json, Router,
     extract::State,
-    http::HeaderMap,
+    http::{HeaderMap, StatusCode},
     routing::{get, post},
 };
 use chrono::{DateTime, Datelike, Days, NaiveDate, Utc};
@@ -20,7 +20,6 @@ use crate::{
     audit,
     identity::{App, Principal, protected},
     planning::{self, PlanInput, week_start},
-    tasks,
 };
 
 use aggregate::{Aggregate, Visible};
@@ -217,11 +216,18 @@ async fn require_row(
 
 #[derive(Default, Deserialize, Serialize)]
 #[serde(default, rename_all = "camelCase")]
-struct Content {
+struct Notes {
     summary: String,
     difficulties: String,
     no_progress_reason: String,
     next_plan_reason: String,
+}
+
+#[derive(Default, Deserialize, Serialize)]
+#[serde(default, rename_all = "camelCase")]
+struct Content {
+    #[serde(flatten)]
+    notes: Notes,
     #[serde(rename = "progressDraft")]
     progress: Vec<progress::Input>,
     next_plans: Vec<PlanInput>,
@@ -279,10 +285,13 @@ fn text(value: &str) -> ApiResult<String> {
 impl Write {
     fn apply(self, content: &mut Content) -> ApiResult<bool> {
         for (field, input) in [
-            (&mut content.summary, self.summary),
-            (&mut content.difficulties, self.difficulties),
-            (&mut content.no_progress_reason, self.no_progress_reason),
-            (&mut content.next_plan_reason, self.next_plan_reason),
+            (&mut content.notes.summary, self.summary),
+            (&mut content.notes.difficulties, self.difficulties),
+            (
+                &mut content.notes.no_progress_reason,
+                self.no_progress_reason,
+            ),
+            (&mut content.notes.next_plan_reason, self.next_plan_reason),
         ] {
             if let Some(input) = input {
                 *field = text(&input)?;
@@ -336,12 +345,26 @@ struct Report {
     #[serde(flatten)]
     row: Row,
     #[serde(flatten)]
-    content: Content,
+    notes: Notes,
     #[serde(flatten)]
     aggregate: Aggregate,
     progress: Vec<progress::Progress>,
+    progress_draft: Vec<progress::Draft>,
+    next_plans: Vec<DraftPlan>,
     submitted_at: Option<DateTime<Utc>>,
     history: Vec<Version>,
+}
+
+#[derive(Serialize)]
+#[serde(untagged)]
+enum DraftPlan {
+    Ready(PlanInput),
+    #[serde(rename_all = "camelCase")]
+    Unavailable {
+        unavailable: bool,
+        goal: String,
+        due_date: Option<String>,
+    },
 }
 
 #[derive(Deserialize)]
@@ -466,27 +489,33 @@ async fn view(
     );
     let visible = Visible::load(db, principal, &tasks, &topics, &logs).await?;
     original.aggregate.trim(&visible);
-    for plan in &mut original.content.next_plans {
-        if plan.task_id.is_some_and(|id| !visible.task(id)) {
-            plan.task_id = None;
-        }
-    }
     for item in &mut progress {
         item.trim(&visible);
     }
-    progress::trim_draft(
-        db,
-        principal,
-        student,
-        &mut original.content.progress,
-        &visible,
-    )
-    .await?;
+    let progress_draft =
+        progress::project_draft(db, student, original.content.progress, &visible).await?;
+    let mut next_plans = Vec::new();
+    for plan in original.content.next_plans {
+        if let Some(task_id) = plan.task_id
+            && (!visible.task(task_id)
+                || !planning::can_link_existing(db, student, task_id).await?)
+        {
+            next_plans.push(DraftPlan::Unavailable {
+                unavailable: true,
+                goal: plan.goal,
+                due_date: plan.due_date,
+            });
+        } else {
+            next_plans.push(DraftPlan::Ready(plan));
+        }
+    }
     Ok(Report {
         row,
-        content: original.content,
+        notes: original.content.notes,
         aggregate: original.aggregate,
         progress,
+        progress_draft,
+        next_plans,
         submitted_at,
         history,
     })
@@ -656,7 +685,7 @@ async fn save_content(
             .filter_map(|plan| plan.task_id)
             .collect::<BTreeSet<_>>()
         {
-            if !tasks::can_execute_task(db, student, task_id).await? {
+            if !planning::can_link_existing(db, student, task_id).await? {
                 return Err(ApiError::missing());
             }
         }
@@ -691,19 +720,36 @@ async fn submit_content(
             progress: Vec::new(),
         }
     };
+    let replaces_plans = input.next_plans.is_some();
     let replaces_progress = input.apply(&mut report.content)?;
     if action == Action::Submit || replaces_progress {
         let lines = std::mem::take(&mut report.content.progress);
-        report.progress = progress::publish(tx, principal, id, week, lines).await?;
+        report.progress = progress::publish(tx, principal, id, week, lines)
+            .await
+            .map_err(|error| {
+                unavailable_source(
+                    error,
+                    replaces_progress,
+                    "部分进展来源已不可用，请移除或更换后再提交",
+                )
+            })?;
     }
-    if report.content.summary.is_empty()
-        || (report.progress.is_empty() && report.content.no_progress_reason.is_empty())
+    if report.content.notes.summary.is_empty()
+        || (report.progress.is_empty() && report.content.notes.no_progress_reason.is_empty())
     {
         return Err(ApiError::invalid());
     }
     let next = week + Days::new(7);
     for item in std::mem::take(&mut report.content.next_plans) {
-        let item_id = planning::create_in_tx(tx, principal, student, next, item).await?;
+        let item_id = planning::create_in_tx(tx, principal, student, next, item)
+            .await
+            .map_err(|error| {
+                unavailable_source(
+                    error,
+                    replaces_plans,
+                    "部分下周计划关联任务已不可用，请移除或更换后再提交",
+                )
+            })?;
         if action == Action::Revise {
             report
                 .aggregate
@@ -714,13 +760,20 @@ async fn submit_content(
     if action == Action::Submit {
         report.aggregate.next_items = planning::snapshots(tx, student, Some(next), None).await?;
     }
-    if report.aggregate.next_items.is_empty() && report.content.next_plan_reason.is_empty() {
+    if report.aggregate.next_items.is_empty() && report.content.notes.next_plan_reason.is_empty() {
         return Err(ApiError::invalid());
     }
     if action == Action::Revise && replaces_progress {
         progress::withdraw(tx, id, &report.progress).await?;
     }
     persist(tx, id, version, action, request, report).await
+}
+
+fn unavailable_source(error: ApiError, explicit: bool, message: &'static str) -> ApiError {
+    if !explicit && error.status == StatusCode::NOT_FOUND {
+        return ApiError::new(StatusCode::UNPROCESSABLE_ENTITY, "INVALID_FIELDS", message);
+    }
+    error
 }
 
 async fn persist(

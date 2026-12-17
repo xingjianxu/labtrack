@@ -32,6 +32,15 @@ struct TaskFact {
     status: TaskStatus,
     due_date: Option<NaiveDate>,
     summary: Option<String>,
+    can_cite: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    log_version: Option<LogVersion>,
+}
+
+#[derive(Clone, Copy, Deserialize, Serialize, PartialEq, Eq, PartialOrd, Ord, sqlx::FromRow)]
+pub(super) struct LogVersion {
+    pub(super) id: Uuid,
+    pub(super) version: i64,
 }
 
 #[derive(sqlx::FromRow)]
@@ -52,6 +61,9 @@ struct FactRecord {
     occurred_at: DateTime<Utc>,
     status: TaskStatus,
     due_date: Option<NaiveDate>,
+    can_cite: bool,
+    log_id: Option<Uuid>,
+    log_version: Option<i64>,
 }
 
 #[derive(Deserialize, Serialize, sqlx::FromRow)]
@@ -120,18 +132,39 @@ pub(super) async fn load(
         "WITH bounds AS (
             SELECT $2::date::timestamp AT TIME ZONE 'Asia/Shanghai' AS starts,
                    $3::date::timestamp AT TIME ZONE 'Asia/Shanghai' AS ends
+         ), participant_tasks AS (
+            SELECT DISTINCT e.task_id FROM labtrack.task_event e CROSS JOIN bounds b
+            WHERE e.assignee_id = $1 AND e.occurred_at < b.ends
+         ), latest AS (
+            SELECT e.*, labtrack.weekly_report_task_due_at(e.task_id, e.position) AS due_date
+            FROM participant_tasks t CROSS JOIN bounds b
+            JOIN LATERAL (
+                SELECT e.* FROM labtrack.task_event e
+                WHERE e.task_id = t.task_id AND e.occurred_at < b.ends
+                ORDER BY e.position DESC LIMIT 1
+            ) e ON true
+            WHERE e.assignee_id = $1 AND e.after_status <> 'completed'
+              AND (SELECT c.kind FROM labtrack.task_event c
+                   WHERE c.task_id = e.task_id AND c.position <= e.position
+                     AND c.kind IN ('confirmed', 'declined')
+                   ORDER BY c.position DESC LIMIT 1) IS DISTINCT FROM 'declined'
          ), facts AS (
             SELECT e.id, e.task_id, e.topic_id, e.kind, e.occurred_at, e.after_status AS status,
-                   NULL::jsonb AS blocks
+                   labtrack.weekly_report_task_due_at(e.task_id, e.position) AS due_date,
+                   NULL::jsonb AS blocks, NULL::uuid AS log_id, NULL::bigint AS log_version,
+                   (e.kind NOT IN ('attachment_added', 'attachment_replaced', 'attachment_unlinked')
+                      OR e.actor_id = $1) AS can_cite
             FROM labtrack.task_event e CROSS JOIN bounds b
             WHERE e.assignee_id = $1 AND e.occurred_at >= b.starts AND e.occurred_at < b.ends
               AND e.kind NOT IN ('log_created', 'log_updated', 'log_deleted', 'log_version_deleted')
             UNION ALL
             SELECT l.id, l.task_id, period.topic_id, 'task_log', l.created_at,
-                   COALESCE(event.after_status, t.status), l.blocks
+                   COALESCE(event.after_status, 'not_started'),
+                   labtrack.weekly_report_task_due_at(l.task_id, event.position),
+                   version.blocks, l.id, 1, (version.log_id IS NOT NULL)
             FROM labtrack.task_log l
-            JOIN labtrack.task t ON t.id = l.task_id
             CROSS JOIN bounds b
+            LEFT JOIN labtrack.task_log_version version ON version.log_id = l.id AND version.version = 1
             LEFT JOIN LATERAL (
                 SELECT p.topic_id FROM labtrack.task_topic_period p
                 WHERE p.task_id = l.task_id AND p.started_at <= l.created_at
@@ -139,26 +172,32 @@ pub(super) async fn load(
                 ORDER BY p.started_at DESC LIMIT 1
             ) period ON true
             LEFT JOIN LATERAL (
-                SELECT e.after_status FROM labtrack.task_event e WHERE e.task_id = l.task_id
+                SELECT e.position, e.after_status FROM labtrack.task_event e WHERE e.task_id = l.task_id
                   AND e.occurred_at <= l.created_at ORDER BY e.position DESC LIMIT 1
             ) event ON true
             WHERE l.author_id = $1 AND l.created_at >= b.starts AND l.created_at < b.ends
             UNION ALL
-            SELECT e.id, e.task_id, e.topic_id,
-                   CASE WHEN e.after_status = 'pending_review' THEN 'awaiting_review' ELSE 'overdue' END,
-                   e.occurred_at, e.after_status, NULL::jsonb
-            FROM labtrack.task t CROSS JOIN bounds b
-            JOIN LATERAL (
-                SELECT e.id, e.task_id, e.topic_id, e.occurred_at, e.assignee_id, e.after_status
-                FROM labtrack.task_event e WHERE e.task_id = t.id AND e.occurred_at < b.ends
-                ORDER BY e.position DESC LIMIT 1
-            ) e ON true
-            WHERE e.assignee_id = $1 AND t.assignee_id = $1 AND t.confirmation <> 'declined'
-              AND e.occurred_at < b.starts AND e.after_status <> 'completed'
-              AND (e.after_status = 'pending_review' OR
-                   t.due_date < LEAST($3::date, (transaction_timestamp() AT TIME ZONE $4)::date))
+            SELECT e.id, e.task_id, e.topic_id, e.kind, e.occurred_at, e.after_status,
+                   labtrack.weekly_report_task_due_at(e.task_id, e.position),
+                   v.blocks, (e.material->>'logId')::uuid, (e.material->>'version')::bigint,
+                   (v.log_id IS NOT NULL)
+            FROM labtrack.task_event e CROSS JOIN bounds b
+            LEFT JOIN labtrack.task_log_version v
+                ON v.log_id = (e.material->>'logId')::uuid AND v.version = (e.material->>'version')::bigint
+            WHERE e.kind = 'log_updated' AND e.actor_id = $1
+              AND e.occurred_at >= b.starts AND e.occurred_at < b.ends
+            UNION ALL
+            SELECT e.task_id, e.task_id, e.topic_id,
+                   CASE WHEN e.due_date < cut.business_date THEN 'overdue' ELSE 'awaiting_review' END,
+                   e.occurred_at, e.after_status, e.due_date, NULL::jsonb, NULL::uuid, NULL::bigint, false
+            FROM latest e CROSS JOIN bounds b
+            CROSS JOIN LATERAL (
+                SELECT ((LEAST(b.ends, transaction_timestamp()) - interval '1 microsecond')
+                    AT TIME ZONE $4)::date AS business_date
+            ) cut
+            WHERE e.after_status = 'pending_review' OR e.due_date < cut.business_date
          )
-         SELECT f.*, t.title, t.due_date, COALESCE(th.current_title, rt.title) AS topic_title
+         SELECT f.*, t.title, COALESCE(th.current_title, rt.title) AS topic_title
          FROM facts f JOIN labtrack.task t ON t.id = f.task_id
          LEFT JOIN labtrack.research_topic rt ON rt.id = f.topic_id
          LEFT JOIN labtrack.research_topic_main m ON m.topic_id = rt.id AND m.ended_at IS NULL
@@ -184,6 +223,9 @@ pub(super) async fn load(
                 occurred_at,
                 status,
                 due_date,
+                can_cite,
+                log_id,
+                log_version,
             } = row.fact;
             TaskFact {
                 id,
@@ -196,6 +238,10 @@ pub(super) async fn load(
                 status,
                 due_date,
                 summary: row.blocks.and_then(|blocks| summary(&blocks.0)),
+                can_cite,
+                log_version: log_id
+                    .zip(log_version)
+                    .map(|(id, version)| LogVersion { id, version }),
             }
         })
         .collect();
@@ -222,7 +268,7 @@ pub(super) async fn load(
 pub(super) struct Visible {
     tasks: BTreeSet<Uuid>,
     topics: BTreeSet<Uuid>,
-    logs: BTreeSet<Uuid>,
+    logs: BTreeSet<LogVersion>,
 }
 
 impl Visible {
@@ -231,7 +277,7 @@ impl Visible {
         principal: &Principal,
         tasks: &BTreeSet<Uuid>,
         topics: &BTreeSet<Uuid>,
-        logs: &BTreeSet<Uuid>,
+        logs: &BTreeSet<LogVersion>,
     ) -> ApiResult<Self> {
         let advisor = principal.effective.kind == "advisor";
         let viewer = principal.effective.person_id;
@@ -262,12 +308,19 @@ impl Visible {
         .await?
         .into_iter()
         .collect();
-        let logs = sqlx::query_scalar("SELECT id FROM labtrack.task_log WHERE id = ANY($1)")
-            .bind(logs.iter().copied().collect::<Vec<_>>())
-            .fetch_all(db)
-            .await?
-            .into_iter()
-            .collect();
+        let (log_ids, versions): (Vec<_>, Vec<_>) =
+            logs.iter().map(|log| (log.id, log.version)).unzip();
+        let logs = sqlx::query_as(
+            "SELECT v.log_id AS id, v.version
+             FROM unnest($1::uuid[], $2::bigint[]) requested(id, version)
+             JOIN labtrack.task_log_version v ON v.log_id = requested.id AND v.version = requested.version",
+        )
+        .bind(log_ids)
+        .bind(versions)
+        .fetch_all(db)
+        .await?
+        .into_iter()
+        .collect();
         Ok(Self {
             tasks,
             topics,
@@ -281,8 +334,8 @@ impl Visible {
     pub(super) fn topic(&self, id: Uuid) -> bool {
         self.topics.contains(&id)
     }
-    pub(super) fn log(&self, id: Uuid) -> bool {
-        self.logs.contains(&id)
+    pub(super) fn log(&self, version: LogVersion) -> bool {
+        self.logs.contains(&version)
     }
 }
 
@@ -291,7 +344,7 @@ impl Aggregate {
         &self,
         tasks: &mut BTreeSet<Uuid>,
         topics: &mut BTreeSet<Uuid>,
-        logs: &mut BTreeSet<Uuid>,
+        logs: &mut BTreeSet<LogVersion>,
     ) {
         tasks.extend(
             self.items
@@ -307,12 +360,7 @@ impl Aggregate {
         tasks.extend(self.tasks.iter().map(|fact| fact.task_id));
         tasks.extend(self.requests.iter().filter_map(|request| request.task_id));
         topics.extend(self.tasks.iter().filter_map(|fact| fact.topic_id));
-        logs.extend(
-            self.tasks
-                .iter()
-                .filter(|fact| fact.kind == "task_log")
-                .map(|fact| fact.id),
-        );
+        logs.extend(self.tasks.iter().filter_map(|fact| fact.log_version));
     }
 
     pub(super) fn trim(&mut self, visible: &Visible) {
@@ -324,10 +372,17 @@ impl Aggregate {
         for journal in &mut self.journals {
             journal.task_ids.retain(|id| visible.task(*id));
         }
-        self.tasks.retain(|fact| {
-            visible.task(fact.task_id) && (fact.kind != "task_log" || visible.log(fact.id))
-        });
+        self.tasks.retain(|fact| visible.task(fact.task_id));
         for fact in &mut self.tasks {
+            // The internal reference is saved in the snapshot and omitted from the API.
+            if fact
+                .log_version
+                .take()
+                .is_some_and(|version| !visible.log(version))
+            {
+                fact.summary = None;
+                fact.can_cite = false;
+            }
             if fact.topic_id.is_some_and(|id| !visible.topic(id)) {
                 fact.topic_id = None;
                 fact.topic_title = None;

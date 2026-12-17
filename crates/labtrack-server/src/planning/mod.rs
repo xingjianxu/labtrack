@@ -292,20 +292,10 @@ async fn associate_task(
 ) -> ApiResult<Option<Uuid>> {
     match (existing, new) {
         (Some(_), Some(_)) => Err(ApiError::invalid()),
-        (Some(id), None) => {
-            if !tasks::can_execute_task(tx, student_id, id).await? {
-                return Err(ApiError::missing());
-            }
-            sqlx::query_scalar(
-                "SELECT id FROM labtrack.task WHERE id = $1
-                    AND status <> 'completed' AND confirmation <> 'declined'",
-            )
-            .bind(id)
-            .fetch_optional(&mut **tx)
+        (Some(id), None) => can_link_existing(tx, student_id, id)
             .await?
-            .map(Some)
-            .ok_or_else(ApiError::missing)
-        }
+            .then_some(Some(id))
+            .ok_or_else(ApiError::missing),
         (None, Some(input)) => Ok(Some(
             tasks::create_in_tx(
                 tx,
@@ -326,6 +316,22 @@ async fn associate_task(
         )),
         (None, None) => Ok(None),
     }
+}
+
+pub(crate) async fn can_link_existing(
+    db: &mut PgConnection,
+    student_id: Uuid,
+    task_id: Uuid,
+) -> ApiResult<bool> {
+    if !tasks::can_execute_task(db, student_id, task_id).await? {
+        return Ok(false);
+    }
+    Ok(sqlx::query_scalar(
+        "SELECT status <> 'completed' AND confirmation <> 'declined' FROM labtrack.task WHERE id = $1",
+    )
+    .bind(task_id)
+    .fetch_one(db)
+    .await?)
 }
 
 fn text(value: &str) -> ApiResult<&str> {
@@ -367,9 +373,9 @@ fn check_version(version: i64, current: i64) -> ApiResult<()> {
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub(crate) struct PlanInput {
-    goal: String,
+    pub(crate) goal: String,
     #[serde(skip_serializing_if = "Option::is_none")]
-    due_date: Option<String>,
+    pub(crate) due_date: Option<String>,
     #[serde(
         default,
         deserialize_with = "present",
@@ -390,6 +396,12 @@ impl PlanInput {
         self.due_date.as_deref().map(calendar::date).transpose()?;
         if self.task_id.is_some() && self.new_task.is_some() {
             return Err(ApiError::invalid());
+        }
+        if let Some(task) = &self.new_task {
+            if task.title.trim().is_empty() || task.title.contains('\0') {
+                return Err(ApiError::invalid());
+            }
+            task.due_date.as_deref().map(calendar::date).transpose()?;
         }
         Ok(())
     }

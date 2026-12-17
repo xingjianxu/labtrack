@@ -12,7 +12,7 @@ use crate::{
     tasks,
 };
 
-use super::aggregate::Visible;
+use super::aggregate::{LogVersion, Visible};
 
 #[derive(Serialize, Deserialize)]
 #[serde(untagged, deny_unknown_fields)]
@@ -46,6 +46,17 @@ pub(super) enum Input {
     },
 }
 
+#[derive(Serialize)]
+#[serde(untagged)]
+pub(super) enum Draft {
+    Ready(Input),
+    Unavailable {
+        unavailable: bool,
+        #[serde(skip_serializing_if = "Option::is_none")]
+        conclusion: Option<String>,
+    },
+}
+
 #[derive(Serialize, sqlx::FromRow)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct Progress {
@@ -57,31 +68,50 @@ pub(super) struct Progress {
     source_id: Option<Uuid>,
     source_kind: Option<String>,
     valid: bool,
+    #[serde(skip)]
+    source_log_id: Option<Uuid>,
+    #[serde(skip)]
+    source_log_version: Option<i64>,
 }
 
 #[derive(sqlx::FromRow)]
 struct Source {
+    id: Uuid,
     kind: String,
     day: NaiveDate,
     task_id: Option<Uuid>,
     topic_id: Option<Uuid>,
+    log_id: Option<Uuid>,
+    log_version: Option<i64>,
 }
 
 async fn source(db: &mut PgConnection, student: Uuid, id: Uuid) -> ApiResult<Option<Source>> {
     Ok(sqlx::query_as(
-        "SELECT 'journal' AS kind, journal_date AS day, NULL::uuid AS task_id, NULL::uuid AS topic_id
+        "SELECT id, 'journal' AS kind, journal_date AS day, NULL::uuid AS task_id,
+                NULL::uuid AS topic_id, NULL::uuid AS log_id, NULL::bigint AS log_version
          FROM labtrack.journal WHERE id = $2 AND student_id = $1 AND filled
          UNION ALL
-         SELECT 'task_event', (occurred_at AT TIME ZONE 'Asia/Shanghai')::date, task_id, topic_id
-         FROM labtrack.task_event WHERE id = $2 AND assignee_id = $1
-           AND (kind NOT IN ('log_created', 'log_updated', 'log_deleted', 'log_version_deleted',
-                             'attachment_added', 'attachment_replaced', 'attachment_unlinked') OR actor_id = $1)
+         SELECT e.id, 'task_event', (e.occurred_at AT TIME ZONE 'Asia/Shanghai')::date,
+                e.task_id, e.topic_id, v.log_id, v.version
+         FROM labtrack.task_event e
+         LEFT JOIN labtrack.task_log_version v ON e.kind = 'log_updated'
+              AND v.log_id = (e.material->>'logId')::uuid AND v.version = (e.material->>'version')::bigint
+         WHERE e.id = $2 AND e.kind NOT IN ('log_created', 'log_deleted', 'log_version_deleted')
+           AND (CASE WHEN e.kind = 'log_updated' THEN e.actor_id = $1 AND v.log_id IS NOT NULL
+                     WHEN e.kind IN ('attachment_added', 'attachment_replaced', 'attachment_unlinked')
+                       THEN e.assignee_id = $1 AND e.actor_id = $1
+                     ELSE e.assignee_id = $1 END)
          UNION ALL
-         SELECT 'task_log', (l.created_at AT TIME ZONE 'Asia/Shanghai')::date, l.task_id, p.topic_id
+         SELECT l.id, 'task_log', (l.created_at AT TIME ZONE 'Asia/Shanghai')::date,
+                l.task_id, p.topic_id, l.id, v.version
          FROM labtrack.task_log l
+         JOIN labtrack.task_log_version v ON v.log_id = l.id AND v.version = 1
          LEFT JOIN labtrack.task_topic_period p ON p.task_id = l.task_id AND p.started_at <= l.created_at
               AND (p.ended_at IS NULL OR p.ended_at > l.created_at)
-         WHERE l.id = $2 AND l.author_id = $1",
+         WHERE l.author_id = $1 AND (l.id = $2 OR EXISTS (
+             SELECT 1 FROM labtrack.task_event e WHERE e.id = $2 AND e.kind = 'log_created'
+               AND e.task_id = l.task_id AND e.material->>'logId' = l.id::text
+         ))",
     )
     .bind(student)
     .bind(id)
@@ -151,7 +181,7 @@ impl Input {
                         return Err(ApiError::missing());
                     }
                 }
-                if item.source_kind.as_deref() == Some("task_log")
+                if item.log_version().is_some()
                     && source(db, student, item.source_id.ok_or_else(ApiError::missing)?)
                         .await?
                         .is_none()
@@ -264,19 +294,20 @@ pub(super) async fn publish(
                 conclusion,
                 topic_id,
                 task_id,
-                source_id,
+                ..
             } => {
                 let (source_kind, occurs) = resolved.as_ref().map_or(("report", week), |source| {
                     (source.kind.as_str(), week_start(source.day))
                 });
-                let source_id = source_id.unwrap_or(report);
+                let source_id = resolved.as_ref().map_or(report, |source| source.id);
+                let log_id = resolved.as_ref().and_then(|source| source.log_id);
+                let log_version = resolved.as_ref().and_then(|source| source.log_version);
                 let inserted = sqlx::query_scalar(
                     "INSERT INTO labtrack.weekly_report_progress
                          (student_id, origin_report_id, week_start, topic_id, task_id, conclusion,
-                          conclusion_hash, source_id, source_kind)
-                         VALUES ($1, $2, $3, $4, $5, $6, sha256(convert_to($6, 'UTF8')), $7, $8)
-                     ON CONFLICT (student_id, source_kind, source_id, conclusion_hash)
-                     DO NOTHING RETURNING id",
+                          conclusion_hash, source_id, source_kind, source_log_id, source_log_version)
+                     VALUES ($1, $2, $3, $4, $5, $6, sha256(convert_to($6, 'UTF8')), $7, $8, $9, $10)
+                     ON CONFLICT DO NOTHING RETURNING id",
                 )
                 .bind(student)
                 .bind(report)
@@ -286,23 +317,41 @@ pub(super) async fn publish(
                 .bind(&conclusion)
                 .bind(source_id)
                 .bind(source_kind)
+                .bind(log_id)
+                .bind(log_version)
                 .fetch_optional(&mut *db)
                 .await?;
                 if let Some(id) = inserted {
                     id
                 } else {
-                    sqlx::query_scalar(
-                        "SELECT id FROM labtrack.weekly_report_progress
-                         WHERE student_id = $1 AND source_id = $2 AND source_kind = $3
-                           AND conclusion_hash = sha256(convert_to($4, 'UTF8')) AND conclusion = $4",
+                    let (id, existing_topic, existing_task): (Uuid, Option<Uuid>, Option<Uuid>) =
+                    sqlx::query_as(
+                        "SELECT id, topic_id, task_id FROM labtrack.weekly_report_progress
+                         WHERE student_id = $1 AND COALESCE(source_log_id, source_id) = COALESCE($7, $2)
+                           AND (CASE WHEN source_log_id IS NULL THEN source_kind ELSE 'task_log' END)
+                             = CASE WHEN $7::uuid IS NULL THEN $3 ELSE 'task_log' END
+                           AND conclusion_hash = sha256(convert_to($4, 'UTF8')) AND conclusion = $4
+                           AND ($3 <> 'report' OR
+                               (topic_id IS NOT DISTINCT FROM $5 AND task_id IS NOT DISTINCT FROM $6))",
                     )
                     .bind(student)
                     .bind(source_id)
                     .bind(source_kind)
                     .bind(conclusion)
+                    .bind(topic_id)
+                    .bind(task_id)
+                    .bind(log_id)
                     .fetch_optional(&mut *db)
                     .await?
-                    .ok_or_else(ApiError::stale)?
+                    .ok_or_else(ApiError::stale)?;
+                    if (existing_topic, existing_task) != (topic_id, task_id) {
+                        return Err(ApiError::new(
+                            axum::http::StatusCode::UNPROCESSABLE_ENTITY,
+                            "INVALID_FIELDS",
+                            "同一来源已记录该结论，请引用原进展",
+                        ));
+                    }
+                    id
                 }
             }
         };
@@ -312,10 +361,9 @@ pub(super) async fn publish(
     }
     sqlx::query(
         "UPDATE labtrack.weekly_report_progress SET withdrawn_at = NULL
-         WHERE origin_report_id = $1 AND week_start = $2 AND id = ANY($3) AND withdrawn_at IS NOT NULL",
+         WHERE origin_report_id = $1 AND id = ANY($2) AND withdrawn_at IS NOT NULL",
     )
     .bind(report)
-    .bind(week)
     .bind(&ids)
     .execute(db)
     .await?;
@@ -348,6 +396,7 @@ pub(super) async fn read(
     }
     Ok(sqlx::query_as(
         "SELECT p.id, p.week_start, p.topic_id, p.task_id, p.conclusion, p.source_id, p.source_kind,
+                p.source_log_id, p.source_log_version,
                 (p.valid AND p.withdrawn_at IS NULL) AS valid
          FROM unnest($2::uuid[]) WITH ORDINALITY selected(id, ord)
          JOIN labtrack.weekly_report_progress p ON p.id = selected.id AND p.student_id = $1
@@ -360,17 +409,21 @@ pub(super) async fn read(
 }
 
 impl Progress {
+    fn log_version(&self) -> Option<LogVersion> {
+        self.source_log_id
+            .zip(self.source_log_version)
+            .map(|(id, version)| LogVersion { id, version })
+    }
+
     pub(super) fn references(
         &self,
         tasks: &mut BTreeSet<Uuid>,
         topics: &mut BTreeSet<Uuid>,
-        logs: &mut BTreeSet<Uuid>,
+        logs: &mut BTreeSet<LogVersion>,
     ) {
         tasks.extend(self.task_id);
         topics.extend(self.topic_id);
-        if self.source_kind.as_deref() == Some("task_log") {
-            logs.extend(self.source_id);
-        }
+        logs.extend(self.log_version());
     }
 
     pub(super) fn trim(&mut self, visible: &Visible) {
@@ -383,8 +436,9 @@ impl Progress {
         if self.topic_id.is_some_and(|id| !visible.topic(id)) {
             self.topic_id = None;
         }
-        if self.source_kind.as_deref() == Some("task_log")
-            && self.source_id.is_some_and(|id| !visible.log(id))
+        if self
+            .log_version()
+            .is_some_and(|version| !visible.log(version))
         {
             self.source_id = None;
             self.source_kind = None;
@@ -392,56 +446,67 @@ impl Progress {
     }
 }
 
-pub(super) async fn trim_draft(
+pub(super) async fn project_draft(
     db: &mut PgConnection,
-    principal: &Principal,
     student: Uuid,
-    inputs: &mut Vec<Input>,
+    inputs: Vec<Input>,
     visible: &Visible,
-) -> ApiResult<()> {
-    let mut retained = Vec::new();
-    for mut input in inputs.drain(..) {
-        match &mut input {
+) -> ApiResult<Vec<Draft>> {
+    let mut projected = Vec::with_capacity(inputs.len());
+    for input in inputs {
+        let projected_input = match input {
             Input::Reference { id } => {
-                let Some(mut item) = read(db, student, &[*id]).await?.pop() else {
-                    continue;
-                };
-                let original = (item.topic_id, item.task_id, item.source_id);
-                item.trim(visible);
-                if original != (item.topic_id, item.task_id, item.source_id) {
-                    continue;
-                }
-            }
-            Input::New {
-                topic_id,
-                task_id,
-                source_id,
-                ..
-            } => {
-                if task_id.is_some_and(|id| !visible.task(id)) {
-                    *task_id = None;
-                    *topic_id = None;
-                    *source_id = None;
-                }
-                if topic_id.is_some_and(|id| !visible.topic(id)) {
-                    *topic_id = None;
-                }
-                if let Some(id) = *source_id {
-                    let evidence = source(db, student, id).await?;
-                    if evidence.is_none() {
-                        *source_id = None;
-                    } else if let Some(task) = evidence.and_then(|evidence| evidence.task_id)
-                        && !tasks::can_access_task(db, principal, task).await?
-                    {
-                        *source_id = None;
+                let item = read(db, student, &[id]).await?.pop();
+                if item.is_some_and(|item| {
+                    item.task_id.is_none_or(|id| visible.task(id))
+                        && (item.task_id.is_some()
+                            || item.topic_id.is_none_or(|id| visible.topic(id)))
+                        && item
+                            .log_version()
+                            .is_none_or(|version| visible.log(version))
+                }) {
+                    Draft::Ready(Input::Reference { id })
+                } else {
+                    Draft::Unavailable {
+                        unavailable: true,
+                        conclusion: None,
                     }
                 }
             }
-        }
-        retained.push(input);
+            Input::New {
+                conclusion,
+                task_id,
+                topic_id,
+                source_id,
+            } => {
+                let evidence_available = if let Some(id) = source_id {
+                    source(db, student, id)
+                        .await?
+                        .is_some_and(|evidence| evidence.task_id.is_none_or(|id| visible.task(id)))
+                } else {
+                    true
+                };
+                if task_id.is_some_and(|id| !visible.task(id))
+                    || (task_id.is_none() && topic_id.is_some_and(|id| !visible.topic(id)))
+                    || !evidence_available
+                {
+                    Draft::Unavailable {
+                        unavailable: true,
+                        conclusion: Some(conclusion),
+                    }
+                } else {
+                    Draft::Ready(Input::New {
+                        conclusion,
+                        task_id,
+                        source_id,
+                        topic_id: topic_id.filter(|id| visible.topic(*id)),
+                    })
+                }
+            }
+        };
+        projected.push(projected_input);
     }
-    *inputs = retained;
-    Ok(())
+    Ok(projected)
 }
 
 pub(super) async fn draft_references(
@@ -450,7 +515,7 @@ pub(super) async fn draft_references(
     inputs: &[Input],
     tasks: &mut BTreeSet<Uuid>,
     topics: &mut BTreeSet<Uuid>,
-    logs: &mut BTreeSet<Uuid>,
+    logs: &mut BTreeSet<LogVersion>,
 ) -> ApiResult<()> {
     let mut refs = Vec::new();
     for input in inputs {

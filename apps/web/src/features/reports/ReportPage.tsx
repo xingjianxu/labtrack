@@ -8,7 +8,7 @@ import { journalHref } from "../journals/queries";
 import { StudentProfileCard } from "../people/StudentDirectory";
 import { shiftPlanDate } from "../planning/queries";
 import { WeekPlan } from "../planning/WeekPlan";
-import { emptyTask, statusLabels, TaskFields, type Task } from "../tasks/TaskFields";
+import { emptyTask, statusLabels, TaskFields, taskTopicOptions, useTaskTopics, type Task } from "../tasks/TaskFields";
 import {
   getReport, reportHref, writeReport, type NextPlan, type ProgressInput, type Report,
   type ReportTarget, type ReportWrite,
@@ -16,6 +16,8 @@ import {
 
 type PageProps = ReportTarget & { version?: number };
 type Action = "save" | "submit" | "revise";
+type DraftProgress = Report["progressDraft"][number];
+type DraftPlan = Report["nextPlans"][number];
 
 export function ReportPage(props: PageProps) {
   const { session } = useSession();
@@ -101,24 +103,25 @@ function ReportEditor({ report, saved, refresh, cancel }: {
     summary: report.summary, difficulties: report.difficulties, noProgressReason: report.noProgressReason,
     nextPlanReason: report.nextPlanReason,
   });
-  const [progress, setProgress] = useState<ProgressInput[]>(() =>
+  const [progress, setProgress] = useState<DraftProgress[]>(() =>
     report.state === "draft" ? [...report.progressDraft] : report.progress.map(({ id }) => ({ id })));
   const [changesProgress, setChangesProgress] = useState(false);
-  const [plans, setPlans] = useState<NextPlan[]>(report.nextPlans);
+  const [plans, setPlans] = useState<DraftPlan[]>(report.nextPlans);
   const [changesPlans, setChangesPlans] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [conflict, setConflict] = useState(false);
   const [prior, setPrior] = useState<Report["progress"]>();
   const [priorError, setPriorError] = useState("");
+  const topics = useTaskTopics(true);
   const studentId = report.studentId;
 
-  function changeProgress(value: ProgressInput[]) {
+  function changeProgress(value: DraftProgress[]) {
     setProgress(value);
     setChangesProgress(true);
   }
 
-  function changePlans(value: NextPlan[]) {
+  function changePlans(value: DraftPlan[]) {
     setPlans(value);
     setChangesPlans(true);
   }
@@ -140,14 +143,24 @@ function ReportEditor({ report, saved, refresh, cancel }: {
   }
 
   async function save(action: Action) {
+    if ((action !== "save" || changesProgress) && progress.some((item) => "unavailable" in item)) {
+      setError("部分进展来源已不可用，请移除或更换");
+      return;
+    }
+    if ((action !== "save" || changesPlans) && plans.some((item) => "unavailable" in item)) {
+      setError("部分下周计划关联任务已不可用，请移除或更换");
+      return;
+    }
     setBusy(true);
     setError("");
     setConflict(false);
     try {
       const body: ReportWrite = {
         version: report.version, ...manual,
-        ...(changesProgress && { progress: progress.filter((item) => "id" in item || item.conclusion.trim()) }),
-        ...(changesPlans && { nextPlans: plans.filter((plan) => plan.goal.trim()) }),
+        ...(changesProgress && { progress: progress.filter((item): item is ProgressInput =>
+          !("unavailable" in item) && ("id" in item || !!item.conclusion.trim())) }),
+        ...(changesPlans && { nextPlans: plans.filter((plan): plan is NextPlan =>
+          !("unavailable" in plan) && !!plan.goal.trim()) }),
       };
       const response = await writeReport({ studentId, weekStart: report.weekStart }, action, body);
       if (!response.data) {
@@ -168,7 +181,9 @@ function ReportEditor({ report, saved, refresh, cancel }: {
   const sourceOptions = [
     { value: "none", label: "无来源" },
     ...report.journals.map((journal) => ({ value: journal.id, label: `${journal.date} 实验日志` })),
-    ...report.tasks.map((task) => ({ value: task.id, label: `${task.title} · ${eventLabel(task)}` })),
+    ...report.tasks.filter((task) => task.canCite).map((task) => ({
+      value: task.id, label: `${task.title} · ${eventLabel(task)}`,
+    })),
   ];
   const allProgress = [...report.progress, ...prior ?? []];
   return <div className="lt-stack">
@@ -179,6 +194,21 @@ function ReportEditor({ report, saved, refresh, cancel }: {
     <section className="lt-stack lt-stack--sm" aria-label="关键进展">
       <Text strong>关键进展</Text>
       {editableProgress.map((item, index) => {
+        const update = (entry: ProgressInput) => changeProgress(editableProgress.map((existing, i) =>
+          i === index ? entry : existing));
+        if ("unavailable" in item) {
+          return <div className="lt-stack lt-stack--sm" key={index}>
+            <Alert tone="warning" title="进展来源已不可用" />
+            {item.conclusion && <Text>{item.conclusion}</Text>}
+            {item.conclusion && sourceOptions.length > 1 && <Select label="更换进展来源" value=""
+              options={sourceOptions.slice(1)} disabled={busy}
+              onValueChange={(sourceId) => {
+                if (sourceId && item.conclusion) update({ conclusion: item.conclusion, sourceId });
+              }} />}
+            <Button size="sm" variant="ghost" disabled={busy}
+              onClick={() => changeProgress(progress.filter((_, i) => i !== index))}>移除失权进展</Button>
+          </div>;
+        }
         if ("id" in item) {
           const known = allProgress.find((entry) => entry.id === item.id);
           return <div className="lt-row" key={item.id}>
@@ -188,15 +218,23 @@ function ReportEditor({ report, saved, refresh, cancel }: {
               onClick={() => changeProgress(progress.filter((_, i) => i !== index))}>移除进展引用</Button>
           </div>;
         }
-        const update = (entry: ProgressInput) => changeProgress(editableProgress.map((existing, i) =>
-          i === index ? entry : existing));
         const ref = item.sourceId && !sourceOptions.some((option) => option.value === item.sourceId)
           ? [...sourceOptions, { value: item.sourceId, label: "已选择的来源" }] : sourceOptions;
+        const taskSource = item.taskId || report.tasks.some((task) => task.id === item.sourceId);
         return <div className="lt-stack lt-stack--sm" key={index}>
           <ReportText label={index === 0 ? "关键进展" : `关键进展 ${index + 1}`} value={item.conclusion}
             disabled={busy} onChange={(conclusion) => update({ ...item, conclusion })} />
           <Select label="进展来源" value={item.sourceId ?? "none"} options={ref} disabled={busy}
-            onValueChange={(value) => update({ conclusion: item.conclusion, ...(value && value !== "none" && { sourceId: value }) })} />
+            onValueChange={(value) => update({
+              conclusion: item.conclusion, ...(value && value !== "none" && { sourceId: value }),
+              ...(!report.tasks.some((task) => task.id === value) && item.topicId && { topicId: item.topicId }),
+            })} />
+          {!taskSource && !!topics?.topics?.length && <Select label="进展归属课题" value={item.topicId ?? "independent"}
+            options={[{ value: "independent", label: "独立进展" }, ...taskTopicOptions(topics.topics)]} disabled={busy}
+            onValueChange={(value) => {
+              const { topicId: _topicId, ...remaining } = item;
+              update({ ...remaining, ...(value && value !== "independent" && { topicId: value }) });
+            }} />}
           {progress.length > 1 && <Button size="sm" variant="ghost" disabled={busy}
             onClick={() => changeProgress(progress.filter((_, i) => i !== index))}>移除进展</Button>}
         </div>;
@@ -207,6 +245,7 @@ function ReportEditor({ report, saved, refresh, cancel }: {
         <Button disabled={busy} onClick={() => void previousProgress()}>引用上周进展</Button>
       </div>
       {priorError && <Alert tone="error" title={priorError} />}
+      {topics?.error && <Alert tone="error" title={topics.error} />}
       {prior && (prior.length ? <Select searchable label="选择上周进展" value="" disabled={busy}
         options={prior.filter((item) => !progress.some((current) => "id" in current && current.id === item.id))
           .map(({ id, conclusion }) => ({ value: id, label: conclusion }))}
@@ -243,11 +282,11 @@ function ReportText({ label, value, disabled, onChange }: {
 }
 
 function NextPlanEditor({ studentId, plans, changed, disabled }: {
-  studentId: string; plans: NextPlan[]; changed: (plans: NextPlan[]) => void; disabled: boolean;
+  studentId: string; plans: DraftPlan[]; changed: (plans: DraftPlan[]) => void; disabled: boolean;
 }) {
   const [available, setAvailable] = useState<Task[]>();
   const [error, setError] = useState("");
-  const needsTasks = plans.some((plan) => "taskId" in plan);
+  const needsTasks = plans.some((plan) => "unavailable" in plan || "taskId" in plan);
   useEffect(() => {
     if (!needsTasks) return;
     const controller = new AbortController();
@@ -266,8 +305,19 @@ function NextPlanEditor({ studentId, plans, changed, disabled }: {
   return <>
     {needsTasks && error && <Alert tone="error" title={error} />}
     {plans.map((plan, index) => {
-      const mode = plan.newTask ? "new" : "taskId" in plan ? "existing" : "standalone";
       const update = (input: NextPlan) => changed(plans.map((existing, i) => i === index ? input : existing));
+      if ("unavailable" in plan) {
+        return <div className="lt-stack lt-stack--sm" key={index}>
+          <Alert tone="warning" title="下周计划关联任务已不可用" />
+          <Text>{plan.goal}{plan.dueDate && ` · ${plan.dueDate}`}</Text>
+          <Select label="更换关联任务" value="" disabled={disabled || !available}
+            options={(available ?? []).map((task) => ({ value: task.id, label: task.title }))}
+            onValueChange={(taskId) => { if (taskId) update({ goal: plan.goal, dueDate: plan.dueDate, taskId }); }} />
+          <Button size="sm" variant="ghost" disabled={disabled}
+            onClick={() => changed(plans.filter((_, i) => i !== index))}>移除下周事项</Button>
+        </div>;
+      }
+      const mode = plan.newTask ? "new" : "taskId" in plan ? "existing" : "standalone";
       return <div className="lt-stack lt-stack--sm" key={index}>
         <ReportText label={index === 0 ? "下周目标" : `下周目标 ${index + 1}`} value={plan.goal}
           disabled={disabled} onChange={(goal) => update({ ...plan, goal })} />
@@ -340,15 +390,18 @@ function ReportContent({ report }: { report: Report }) {
           </div>
         </li>)}
       </ul>}
-      {report.progressDraft.map((item, index) =>
-        <Text key={index}>{"id" in item ? "已引用的进展" : item.conclusion}</Text>)}
+      {report.progressDraft.map((item, index) => <div className="lt-row" key={index}>
+        {"unavailable" in item && <Tag tone="warning">进展来源已不可用</Tag>}
+        {"id" in item ? <Text>已引用的进展</Text> : item.conclusion && <Text>{item.conclusion}</Text>}
+      </div>)}
     </section>
     <section className="lt-stack lt-stack--sm" aria-label="下周计划">
       <Text strong>下周计划</Text>
       <PlanItems items={report.nextItems} />
       {report.nextPlans.map((plan, index) => <div className="lt-row" key={index}>
         <Text>{plan.goal}</Text>
-        {plan.taskId && <Link href={`/tasks/${plan.taskId}`}>打开任务</Link>}
+        {"unavailable" in plan ? <Tag tone="warning">下周计划关联任务已不可用</Tag>
+          : plan.taskId && <Link href={`/tasks/${plan.taskId}`}>打开任务</Link>}
       </div>)}
       {report.nextPlanReason && <Text>{report.nextPlanReason}</Text>}
     </section>
@@ -359,7 +412,7 @@ const taskEvents: Record<string, string> = {
   created: "新增任务", updated: "更新任务", confirmed: "已确认", declined: "不采纳",
   topic_changed: "调整课题归属", attachment_added: "添加附件", attachment_replaced: "替换附件",
   attachment_unlinked: "撤下附件", deadline_requested: "申请改期", deadline_approved: "批准改期",
-  deadline_rejected: "驳回改期", reassigned: "转派任务", task_log: "任务日志", overdue: "超期",
+  deadline_rejected: "驳回改期", reassigned: "转派任务", task_log: "任务日志", log_updated: "更新任务日志", overdue: "超期",
   awaiting_review: "待验收",
 };
 
@@ -390,6 +443,7 @@ function ReportSources({ report }: { report: Report }) {
             <div className="lt-row">
               <Link href={`/tasks/${task.taskId}`}>{task.title}</Link>
               <Tag>{eventLabel(task)}</Tag>
+              {task.kind === "overdue" && task.status === "pending_review" && <Tag>待验收</Tag>}
               {task.dueDate && <Text muted>截止 {task.dueDate}</Text>}
             </div>
             {task.summary && <Text>{task.summary}</Text>}
