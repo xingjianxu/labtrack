@@ -2028,7 +2028,7 @@ export interface paths {
         };
         /**
          * 查看待处理的任务转入申请
-         * @description 在组导师查看全部待处理申请，在组学生仅查看本人待处理且全部任务及目标课题仍可读取的申请。
+         * @description 在组导师查看全部待处理申请，在组学生仅查看本人待处理、全部任务仍由本人执行且任务及目标课题仍可读取的申请。
          *     按创建时间倒序、申请 ID 排序。申请列表只提供处理所需的任务及课题名称；接收名单和材料范围仅在导师预览中返回。
          */
         get: operations["listTaskTopicRequests"];
@@ -3743,6 +3743,8 @@ export interface components {
             dueDate: string | null;
             state: components["schemas"]["TopicState"];
             version: components["schemas"]["Revision"];
+            /** @description 课题当前是否仍有协作者关系，包括尚无访问资格但仍保有关系的成员。 */
+            hasCollaborators: boolean;
         };
         /** @enum {string} */
         TopicDecision: "approve" | "request_revision" | "reject" | "resubmit" | "pause" | "resume" | "complete" | "terminate";
@@ -5203,6 +5205,7 @@ export interface components {
                  *       "dueDate": null,
                  *       "state": "proposed",
                  *       "version": 1,
+                 *       "hasCollaborators": false,
                  *       "permissions": {
                  *         "edit": true,
                  *         "decisions": []
