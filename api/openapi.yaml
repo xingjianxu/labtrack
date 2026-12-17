@@ -147,6 +147,8 @@ paths:
     $ref: './domains/meetings.yaml#/presentationDetail'
   /api/presentations/{presentationId}/body:
     $ref: './domains/meetings.yaml#/presentationBody'
+  /api/presentations/{presentationId}/decisions:
+    $ref: './domains/meeting-decisions.yaml#/decisions'
   /api/presentations/{presentationId}/research-recap:
     $ref: './domains/meeting-recap.yaml#/researchRecap'
   /api/presentations/{presentationId}/research-recap/excerpts:

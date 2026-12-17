@@ -443,11 +443,15 @@ export function MeetingDetailPage({ meetingId }: { meetingId: string }) {
                           >
                             {pr.actions.includes("edit_material") ? "维护 / 查看" : "查看材料"}
                           </Button>
-                          {canViewWorkRecap(session, pr) && (
+                          {canViewWorkRecap(session, pr) && <>
                             <Button size="sm" variant="outline" onClick={() => navigate(`/presentations/${pr.id}#work-recap`)}>
                               会前回顾
                             </Button>
-                          )}
+                            {pr.hasEffectiveMaterial && <Button size="sm" variant="outline"
+                              onClick={() => navigate(`/presentations/${pr.id}#meeting-decisions`)}>
+                              组会决定
+                            </Button>}
+                          </>}
                           {canManage && (
                             <>
                               <Button

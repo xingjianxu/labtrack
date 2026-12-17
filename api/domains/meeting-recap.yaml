@@ -11,6 +11,7 @@ researchRecap:
       以北京时间日期包含两端查询，具体来源按实际发生日期查询，按周记录的事项按重叠自然周查询。
       from 和 to 可临时调整，previousWorkId 仍指向真实的上一场有效工作汇报。
       未完成且未被不采纳的活跃和暂缓任务，即使期间无变化也会列出。进展采用导师纠正后的有效性和归属，
+      上一次有效工作汇报的决定与当前执行结果并列。决定取自 previousWorkId 指向的汇报，不受临时日期筛选影响。
       已失去当前权限的来源和跳转不返回。回顾不包含导师内部备注。
     parameters:
       - {in: query, name: from, schema: &date {type: string, format: date}, example: '2026-12-01'}
@@ -25,6 +26,29 @@ researchRecap:
               previousWorkId: 6863b41e-0556-46e3-ad5b-ac6fd67865b3
               from: '2026-12-01'
               to: '2026-12-17'
+              previousDecisions:
+                - id: 42e07ad0-2751-4d22-9cb0-bdc993c36c00
+                  taskId: 2b91d29a-6917-470c-a975-834672e3cc29
+                  recordedAt: '2026-12-01T08:00:00Z'
+                  decision: link
+                  note: null
+                  reviewOn: null
+                  guidanceId: null
+                  then:
+                    title: 核对校准参数
+                    description: 补做一组采用原仪器设置的实验。
+                    expectedOutcome: 比较两组实验结果。
+                    assignee: &assignee {id: 7e20680e-e8f4-4a08-a3ba-f3c4d318f721, name: 林宁}
+                    dueDate: '2026-12-18'
+                  current:
+                    title: 核对校准参数
+                    description: 补做一组采用原仪器设置的实验。
+                    expectedOutcome: 比较两组实验结果。
+                    assignee: *assignee
+                    dueDate: '2026-12-23'
+                    status: in_progress
+                    confirmation: confirmed
+                    disposition: active
               openTasks:
                 - id: 2b91d29a-6917-470c-a975-834672e3cc29
                   title: 核对校准参数
@@ -53,7 +77,12 @@ researchRecap:
                   createdAt: '2026-12-16T08:00:00Z'
                   reviewOn: '2026-12-23'
       '401': &unauthorized {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
-      '403': &forbidden {$ref: '../openapi.yaml#/components/responses/Forbidden'}
+      '403':
+        description: 当前有效身份不是在组导师或汇报学生本人。
+        content:
+          application/json:
+            schema: {$ref: '../openapi.yaml#/components/schemas/ApiError'}
+            example: {code: FORBIDDEN, message: 无权执行此操作}
       '404': &missing {$ref: '../openapi.yaml#/components/responses/NotFound'}
       '422': &invalid {$ref: '../openapi.yaml#/components/responses/InvalidFields'}
 
@@ -93,7 +122,7 @@ researchRecapExcerpts:
           application/json:
             schema: {$ref: './meetings.yaml#/schemas/PresentationDetail'}
       '401': *unauthorized
-      '403': *forbidden
+      '403': {$ref: '../openapi.yaml#/components/responses/Forbidden'}
       '404': *missing
       '409':
         description: 摘录预览或汇报版本已失效。
@@ -109,11 +138,12 @@ schemas:
   MeetingResearchRecap:
     type: object
     additionalProperties: false
-    required: [previousWorkId, from, to, openTasks, progress, plans, requests]
+    required: [previousWorkId, from, to, previousDecisions, openTasks, progress, plans, requests]
     properties:
       previousWorkId: &optionalUuid {type: [string, 'null'], format: uuid}
       from: *date
       to: *date
+      previousDecisions: {type: array, items: {$ref: './meeting-decisions.yaml#/schemas/MeetingDecision'}}
       openTasks: {type: array, items: {$ref: '#/schemas/RecapTask'}}
       progress: {type: array, items: {$ref: '#/schemas/RecapProgress'}}
       plans: {type: array, items: {$ref: '#/schemas/RecapPlan'}}

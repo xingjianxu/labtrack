@@ -6,6 +6,7 @@ mod materials;
 mod scope;
 mod topic;
 pub(crate) use access::{Access, can_access_task, can_execute_task};
+pub(crate) use confirmation::{Decision as ConfirmationDecision, decide_locked as confirm_locked};
 pub(crate) use handoff::{deadline_todos, departed_assignee_todos};
 pub use materials::register_files;
 
@@ -482,7 +483,7 @@ pub(crate) async fn record_event(
     task: &TaskRow,
     change: EventChange<'_>,
 ) -> ApiResult<Uuid> {
-    persist_event(db, principal, task, change, None).await
+    persist_event(db, principal, task, change, None, true).await
 }
 
 enum EventTarget {
@@ -498,7 +499,7 @@ async fn record_event_with_target(
     change: EventChange<'_>,
     target: Option<EventTarget>,
 ) -> ApiResult<()> {
-    persist_event(db, principal, task, change, target).await?;
+    persist_event(db, principal, task, change, target, true).await?;
     Ok(())
 }
 
@@ -508,6 +509,7 @@ async fn persist_event(
     task: &TaskRow,
     change: EventChange<'_>,
     target: Option<EventTarget>,
+    notify: bool,
 ) -> ApiResult<Uuid> {
     let (material, handoff, disposition) = match target {
         Some(EventTarget::Material(value)) => (Some(value), None, None),
@@ -535,21 +537,23 @@ async fn persist_event(
     .bind(&disposition)
     .fetch_one(&mut *db)
     .await?;
-    dispatch(
-        db,
-        principal,
-        Delivery {
-            event_id,
-            source_kind: "task",
-            source_id: task.id,
-            message: change.message,
-            occurred_at: change.occurred_at,
-            broadcast_advisors: true,
-            directed_people: change.directed,
-            include_departed_direct: handoff.is_some(),
-        },
-    )
-    .await?;
+    if notify {
+        dispatch(
+            db,
+            principal,
+            Delivery {
+                event_id,
+                source_kind: "task",
+                source_id: task.id,
+                message: change.message,
+                occurred_at: change.occurred_at,
+                broadcast_advisors: true,
+                directed_people: change.directed,
+                include_departed_direct: handoff.is_some(),
+            },
+        )
+        .await?;
+    }
     let mut details = json!({
         "eventId": event_id,
         "beforeStatus": change.before,
@@ -632,7 +636,7 @@ fn due_date(value: Option<&str>) -> ApiResult<Option<NaiveDate>> {
         .transpose()
 }
 
-async fn require_assignee(db: &mut PgConnection, id: Uuid) -> ApiResult<String> {
+pub(crate) async fn require_assignee(db: &mut PgConnection, id: Uuid) -> ApiResult<String> {
     sqlx::query_scalar(
         "SELECT p.name FROM labtrack.person p JOIN labtrack.account a ON a.person_id = p.id
          WHERE p.id = $1 AND p.kind = 'student' AND p.in_group AND a.enabled FOR SHARE OF p, a",
@@ -774,7 +778,45 @@ async fn update_task(
 ) -> ApiResult<Json<TaskDetail>> {
     let (mut tx, principal, access) = principal_in(&app, &headers).await?;
     let mut row = lock_task(&mut tx, id, access).await?;
-    if !access.can_edit(&row) || (!access.manager && input.due_date.is_some()) {
+    update_locked(&mut tx, &principal, access, &mut row, input).await?;
+    let response = detail(&mut tx, row, access).await?;
+    tx.commit().await?;
+    Ok(Json(response))
+}
+
+pub(crate) async fn edit_due_date_locked(
+    db: &mut PgConnection,
+    principal: &Principal,
+    access: Access,
+    row: &mut TaskRow,
+    version: i64,
+    due_date: Option<String>,
+) -> ApiResult<bool> {
+    update_locked(
+        db,
+        principal,
+        access,
+        row,
+        UpdateTask {
+            version,
+            title: None,
+            description: None,
+            expected_outcome: None,
+            priority: None,
+            due_date: Some(due_date),
+        },
+    )
+    .await
+}
+
+async fn update_locked(
+    db: &mut PgConnection,
+    principal: &Principal,
+    access: Access,
+    row: &mut TaskRow,
+    input: UpdateTask,
+) -> ApiResult<bool> {
+    if !access.can_edit(row) || (!access.manager && input.due_date.is_some()) {
         return Err(ApiError::forbidden());
     }
     if input.version < 1
@@ -821,7 +863,8 @@ async fn update_task(
             fields.push("dueDate");
         }
     }
-    if !fields.is_empty() {
+    let changed = !fields.is_empty();
+    if changed {
         if input.version != row.version {
             return Err(ApiError::stale());
         }
@@ -830,19 +873,19 @@ async fn update_task(
                                       version = version + 1, updated_at = clock_timestamp()
              WHERE id = $1 RETURNING updated_at, version",
         )
-        .bind(id)
+        .bind(row.id)
         .bind(&row.title)
         .bind(&row.description)
         .bind(&row.expected_outcome)
         .bind(row.priority)
         .bind(row.due_date)
-        .fetch_one(&mut *tx)
+        .fetch_one(&mut *db)
         .await?;
         let directed = [row.assignee_id];
         record_event(
-            &mut tx,
-            &principal,
-            &row,
+            db,
+            principal,
+            row,
             EventChange {
                 kind: "updated",
                 occurred_at: row.updated_at,
@@ -855,9 +898,7 @@ async fn update_task(
         )
         .await?;
     }
-    let response = detail(&mut tx, row, access).await?;
-    tx.commit().await?;
-    Ok(Json(response))
+    Ok(changed)
 }
 
 #[derive(Deserialize)]
@@ -877,8 +918,43 @@ async fn change_status(
 ) -> ApiResult<Json<TaskDetail>> {
     let (mut tx, principal, access) = principal_in(&app, &headers).await?;
     let mut row = lock_task(&mut tx, id, access).await?;
+    change_status_locked(&mut tx, &principal, access, &mut row, input).await?;
+    let response = detail(&mut tx, row, access).await?;
+    tx.commit().await?;
+    Ok(Json(response))
+}
+
+pub(crate) async fn review_status_locked(
+    db: &mut PgConnection,
+    principal: &Principal,
+    access: Access,
+    row: &mut TaskRow,
+    version: i64,
+    status: TaskStatus,
+) -> ApiResult<bool> {
+    change_status_locked(
+        db,
+        principal,
+        access,
+        row,
+        ChangeStatus {
+            version,
+            status,
+            note: None,
+        },
+    )
+    .await
+}
+
+async fn change_status_locked(
+    db: &mut PgConnection,
+    principal: &Principal,
+    access: Access,
+    row: &mut TaskRow,
+    input: ChangeStatus,
+) -> ApiResult<bool> {
     if !access.manager
-        && (!access.executes(&row)
+        && (!access.executes(row)
             || input.note.is_some()
             || !matches!(
                 input.status,
@@ -891,7 +967,8 @@ async fn change_status(
         return Err(ApiError::invalid());
     }
     let note = normalize_note(input.note.as_deref())?;
-    if input.status != row.status {
+    let changed = input.status != row.status;
+    if changed {
         if input.version != row.version {
             return Err(ApiError::stale());
         }
@@ -901,19 +978,17 @@ async fn change_status(
                 "当前任务状态不允许此操作",
             ));
         }
-        confirmation::require_adopted(&row)?;
-        disposition::require_active(&row)?;
+        confirmation::require_adopted(row)?;
+        disposition::require_active(row)?;
         if input.status == TaskStatus::Completed && row.confirmation == Confirmation::Pending {
             return Err(ApiError::conflict(
                 "TASK_CONFIRMATION_REQUIRED",
                 "请先确认任务再验收",
             ));
         }
-        set_status(&mut tx, &principal, access, &mut row, input.status, note).await?;
+        set_status(db, principal, access, row, input.status, note).await?;
     }
-    let response = detail(&mut tx, row, access).await?;
-    tx.commit().await?;
-    Ok(Json(response))
+    Ok(changed)
 }
 
 fn normalize_note(note: Option<&str>) -> ApiResult<Option<&str>> {

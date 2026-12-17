@@ -81,7 +81,7 @@ pub(super) async fn close_submission(
 
 #[derive(Clone, Copy, Deserialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
-enum Decision {
+pub(crate) enum Decision {
     Confirm,
     Decline,
     ConfirmAndAccept,
@@ -129,44 +129,16 @@ async fn decide(
             return Err(ApiError::invalid());
         }
         let mut task = lock_task(&mut tx, item.task_id, access).await?;
-        if item.version != task.version {
-            return Err(ApiError::stale());
-        }
-        disposition::require_active(&task)?;
-        if task.confirmation != Confirmation::Pending {
-            return Err(ApiError::conflict(
-                "TASK_CONFIRMATION_RESOLVED",
-                "此任务已完成确认裁决",
-            ));
-        }
-        if item.decision == Decision::ConfirmAndAccept {
-            // Check after the task lock so a submission committed by a concurrent writer is visible.
-            let pending: bool = sqlx::query_scalar(
-                "SELECT EXISTS (SELECT 1 FROM labtrack.task_submission WHERE task_id = $1 AND closed_at IS NULL)",
-            )
-            .bind(task.id)
-            .fetch_one(&mut *tx)
-            .await?;
-            if task.status != TaskStatus::PendingReview || !pending {
-                return Err(ApiError::conflict(
-                    "TASK_SUBMISSION_REQUIRED",
-                    "当前没有待验收的学生提交",
-                ));
-            }
-        }
-
-        save_decision(&mut tx, &principal, &mut task, item.decision, note).await?;
-        if item.decision == Decision::ConfirmAndAccept {
-            set_status(
-                &mut tx,
-                &principal,
-                access,
-                &mut task,
-                TaskStatus::Completed,
-                None,
-            )
-            .await?;
-        }
+        decide_locked(
+            &mut tx,
+            &principal,
+            &mut task,
+            item.decision,
+            item.version,
+            note,
+            true,
+        )
+        .await?;
         results.push((index, detail(&mut tx, task, access).await?));
     }
 
@@ -177,12 +149,59 @@ async fn decide(
     ))
 }
 
+pub(crate) async fn decide_locked(
+    db: &mut PgConnection,
+    principal: &Principal,
+    task: &mut TaskRow,
+    decision: Decision,
+    version: i64,
+    note: Option<&str>,
+    notify_confirmation: bool,
+) -> ApiResult<()> {
+    let access = Access::for_principal(principal)?;
+    if !access.advisor {
+        return Err(ApiError::forbidden());
+    }
+    if version != task.version {
+        return Err(ApiError::stale());
+    }
+    disposition::require_active(task)?;
+    if task.confirmation != Confirmation::Pending {
+        return Err(ApiError::conflict(
+            "TASK_CONFIRMATION_RESOLVED",
+            "此任务已完成确认裁决",
+        ));
+    }
+    if decision == Decision::ConfirmAndAccept {
+        // Check after the task lock so a submission committed by a concurrent writer is visible.
+        let pending: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM labtrack.task_submission WHERE task_id = $1 AND closed_at IS NULL)",
+        )
+        .bind(task.id)
+        .fetch_one(&mut *db)
+        .await?;
+        if task.status != TaskStatus::PendingReview || !pending {
+            return Err(ApiError::conflict(
+                "TASK_SUBMISSION_REQUIRED",
+                "当前没有待验收的学生提交",
+            ));
+        }
+    }
+
+    save_decision(db, principal, task, decision, note, notify_confirmation).await?;
+    if decision == Decision::ConfirmAndAccept {
+        set_status(db, principal, access, task, TaskStatus::Completed, None).await?;
+    }
+    Ok(())
+}
+
 async fn save_decision(
     db: &mut PgConnection,
     principal: &Principal,
     task: &mut TaskRow,
     decision: Decision,
     note: Option<&str>,
+    notify: bool,
 ) -> ApiResult<()> {
     let (confirmation, kind, message) = match decision {
         Decision::Confirm | Decision::ConfirmAndAccept => {
@@ -202,7 +221,7 @@ async fn save_decision(
     if confirmation == Confirmation::Declined {
         close_submission(db, task, None).await?;
     }
-    record_event(
+    persist_event(
         db,
         principal,
         task,
@@ -215,6 +234,8 @@ async fn save_decision(
             message,
             directed: &[task.assignee_id],
         },
+        None,
+        notify,
     )
     .await?;
     Ok(())
