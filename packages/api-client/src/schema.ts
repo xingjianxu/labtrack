@@ -831,6 +831,51 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/research/board": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 查看全组在读学生的科研工作台
+         * @description 仅在组导师可按有效身份访问。先按人筛选、汇总并按名册默认顺序排列，再分页。
+         *     未开户学生同样列出。姓名为子串匹配，省略或仅含空白时不筛选。所有筛选条件同时成立才能入选。
+         *     counts 和 total 针对筛选后的所有学生，页面以外的记录同样计入。
+         */
+        get: operations["listResearchBoard"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/research/board/{studentId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                studentId: components["schemas"]["PersonId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * 查看一名在读学生的未结任务及最近记录来源
+         * @description 仅在组导师可按有效身份访问。任务按截止日升序排列，无截止日排在末尾，同日按任务 ID 排列。
+         *     来源提供现有日志和汇报的定位信息，源页面与接口继续鉴权。
+         */
+        get: operations["getResearchBoardStudent"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/people/student-candidates": {
         parameters: {
             query?: never;
@@ -3000,6 +3045,73 @@ export interface components {
             studentName: string;
             /** Format: date-time */
             createdAt: string;
+        };
+        BoardTask: {
+            /** Format: uuid */
+            taskId: string;
+            title: components["schemas"]["TaskTitle"];
+            dueDate: components["schemas"]["TaskDueDate"];
+            status: components["schemas"]["TaskStatus"];
+            /** @description 有截止日且按任务时区已超过截止日。 */
+            overdue: boolean;
+            /** @description 当前有待审改期申请。 */
+            deadlineChangePending: boolean;
+        };
+        BoardTaskCounts: {
+            pendingReview: number;
+            deadlineChange: number;
+            overdue: number;
+        };
+        StudentRow: {
+            studentId: components["schemas"]["PersonId"];
+            name: string;
+            enrollmentYear: number | null;
+            /** @description 已生效题目。 */
+            thesisTitle: string | null;
+            /** @description 按截止日升序的第一项未结任务，无截止日排在末尾。同日及均无截止日时取任务 ID 最小的一项。 */
+            nextTask: components["schemas"]["BoardTask"] | null;
+            /**
+             * Format: date
+             * @description 最近有有效正文的日志日期。
+             */
+            lastJournalDate: string | null;
+            /**
+             * Format: date
+             * @description 本人最近已举行且有有效材料的工作汇报日期。北京时间当日有明确时间的组会须已到该时间。
+             */
+            lastWorkDate: string | null;
+            taskCounts: components["schemas"]["BoardTaskCounts"];
+        };
+        BoardCounts: {
+            /** @description 有任一事项的去重学生数。 */
+            people: number;
+            /** @description 待验收、待审改期及超期的事项总数。同一任务具有多类事实时，每类计为一项。 */
+            items: number;
+        };
+        BoardPage: {
+            rows: components["schemas"]["StudentRow"][];
+            total: number;
+            counts: components["schemas"]["BoardCounts"];
+        };
+        BoardJournalSource: {
+            /** Format: date */
+            date: string;
+        };
+        BoardPresentationSource: {
+            /** Format: uuid */
+            presentationId: string;
+            /** Format: uuid */
+            meetingId: string;
+            /** Format: date */
+            date: string;
+        };
+        BoardStudent: {
+            studentId: components["schemas"]["PersonId"];
+            tasks: components["schemas"]["BoardTask"][];
+            sources: {
+                journal: components["schemas"]["BoardJournalSource"] | null;
+                workPresentation: components["schemas"]["BoardPresentationSource"] | null;
+            };
         };
         ContributorCandidate: {
             id: components["schemas"]["PersonId"];
@@ -6728,6 +6840,151 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+        };
+    };
+    listResearchBoard: {
+        parameters: {
+            query?: {
+                offset?: number;
+                limit?: number;
+                /** @example 林宁 */
+                name?: string;
+                advisorId?: components["schemas"]["PersonId"];
+                directionId?: string;
+                /** @example 2025 */
+                year?: number;
+                /** @description 为 true 时只查有效导师本人正在指导的学生。 */
+                mine?: boolean;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 已筛选的学生页及全量筛选统计。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "rows": [
+                     *         {
+                     *           "studentId": "7e20680e-e8f4-4a08-a3ba-f3c4d318f721",
+                     *           "name": "林宁",
+                     *           "enrollmentYear": 2025,
+                     *           "thesisTitle": "检索模型的比较研究",
+                     *           "nextTask": {
+                     *             "taskId": "80ec9581-1670-49c7-abd7-d01072f4ff9a",
+                     *             "title": "测试语料检索",
+                     *             "dueDate": "2026-12-15",
+                     *             "status": "pending_review",
+                     *             "overdue": true,
+                     *             "deadlineChangePending": false
+                     *           },
+                     *           "lastJournalDate": "2026-12-16",
+                     *           "lastWorkDate": "2026-12-07",
+                     *           "taskCounts": {
+                     *             "pendingReview": 1,
+                     *             "deadlineChange": 0,
+                     *             "overdue": 1
+                     *           }
+                     *         },
+                     *         {
+                     *           "studentId": "7fc820d7-a234-4ed3-bdba-957696c82a89",
+                     *           "name": "林宁",
+                     *           "enrollmentYear": 2025,
+                     *           "thesisTitle": null,
+                     *           "nextTask": null,
+                     *           "lastJournalDate": null,
+                     *           "lastWorkDate": null,
+                     *           "taskCounts": {
+                     *             "pendingReview": 0,
+                     *             "deadlineChange": 0,
+                     *             "overdue": 0
+                     *           }
+                     *         }
+                     *       ],
+                     *       "total": 2,
+                     *       "counts": {
+                     *         "people": 1,
+                     *         "items": 2
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["BoardPage"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    getResearchBoardStudent: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                studentId: components["schemas"]["PersonId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 学生的当前任务事实与来源。没有记录时任务为空数组，对应来源为 null。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "studentId": "7e20680e-e8f4-4a08-a3ba-f3c4d318f721",
+                     *       "tasks": [
+                     *         {
+                     *           "taskId": "80ec9581-1670-49c7-abd7-d01072f4ff9a",
+                     *           "title": "测试语料检索",
+                     *           "dueDate": "2026-12-15",
+                     *           "status": "pending_review",
+                     *           "overdue": true,
+                     *           "deadlineChangePending": false
+                     *         }
+                     *       ],
+                     *       "sources": {
+                     *         "journal": {
+                     *           "date": "2026-12-16"
+                     *         },
+                     *         "workPresentation": {
+                     *           "presentationId": "24732349-065b-4bb6-b5fe-3bc9c6e6415d",
+                     *           "meetingId": "11036c6c-0c92-4a7e-837a-d2713e88e671",
+                     *           "date": "2026-12-07"
+                     *         }
+                     *       }
+                     *     }
+                     */
+                    "application/json": components["schemas"]["BoardStudent"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description 在读学生不存在，或该记录属于其他人员类别或已离组学生。 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "NOT_FOUND",
+                     *       "message": "记录不存在"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: components["responses"]["InvalidFields"];
         };
     };
     listStudentCandidates: {

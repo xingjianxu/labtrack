@@ -1,0 +1,198 @@
+board:
+  get:
+    operationId: listResearchBoard
+    summary: 查看全组在读学生的科研工作台
+    description: |
+      仅在组导师可按有效身份访问。先按人筛选、汇总并按名册默认顺序排列，再分页。
+      未开户学生同样列出。姓名为子串匹配，省略或仅含空白时不筛选。所有筛选条件同时成立才能入选。
+      counts 和 total 针对筛选后的所有学生，页面以外的记录同样计入。
+    parameters:
+      - in: query
+        name: offset
+        schema: {type: integer, minimum: 0, default: 0}
+      - in: query
+        name: limit
+        schema: {type: integer, minimum: 1, maximum: 100, default: 20}
+      - in: query
+        name: name
+        schema: {type: string, maxLength: 200}
+        example: 林宁
+      - in: query
+        name: advisorId
+        schema: {$ref: '../openapi.yaml#/components/schemas/PersonId'}
+      - in: query
+        name: directionId
+        schema: {type: string, format: uuid}
+      - in: query
+        name: year
+        schema: {type: integer, minimum: 1, maximum: 9999}
+        example: 2025
+      - in: query
+        name: mine
+        description: 为 true 时只查有效导师本人正在指导的学生。
+        schema: {type: boolean, default: false}
+    responses:
+      '200':
+        description: 已筛选的学生页及全量筛选统计。
+        content:
+          application/json:
+            schema: {$ref: '#/schemas/BoardPage'}
+            example:
+              rows:
+                - studentId: 7e20680e-e8f4-4a08-a3ba-f3c4d318f721
+                  name: 林宁
+                  enrollmentYear: 2025
+                  thesisTitle: 检索模型的比较研究
+                  nextTask: &exampleTask
+                    taskId: 80ec9581-1670-49c7-abd7-d01072f4ff9a
+                    title: 测试语料检索
+                    dueDate: '2026-12-15'
+                    status: pending_review
+                    overdue: true
+                    deadlineChangePending: false
+                  lastJournalDate: '2026-12-16'
+                  lastWorkDate: '2026-12-07'
+                  taskCounts: {pendingReview: 1, deadlineChange: 0, overdue: 1}
+                - studentId: 7fc820d7-a234-4ed3-bdba-957696c82a89
+                  name: 林宁
+                  enrollmentYear: 2025
+                  thesisTitle: null
+                  nextTask: null
+                  lastJournalDate: null
+                  lastWorkDate: null
+                  taskCounts: {pendingReview: 0, deadlineChange: 0, overdue: 0}
+              total: 2
+              counts:
+                people: 1
+                items: 2
+      '401': {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
+      '403': {$ref: '../openapi.yaml#/components/responses/Forbidden'}
+      '422': {$ref: '../openapi.yaml#/components/responses/InvalidFields'}
+boardStudent:
+  parameters:
+    - in: path
+      name: studentId
+      required: true
+      schema: {$ref: '../openapi.yaml#/components/schemas/PersonId'}
+  get:
+    operationId: getResearchBoardStudent
+    summary: 查看一名在读学生的未结任务及最近记录来源
+    description: |
+      仅在组导师可按有效身份访问。任务按截止日升序排列，无截止日排在末尾，同日按任务 ID 排列。
+      来源提供现有日志和汇报的定位信息，源页面与接口继续鉴权。
+    responses:
+      '200':
+        description: 学生的当前任务事实与来源。没有记录时任务为空数组，对应来源为 null。
+        content:
+          application/json:
+            schema: {$ref: '#/schemas/BoardStudent'}
+            example:
+              studentId: 7e20680e-e8f4-4a08-a3ba-f3c4d318f721
+              tasks: [*exampleTask]
+              sources:
+                journal: {date: '2026-12-16'}
+                workPresentation:
+                  presentationId: 24732349-065b-4bb6-b5fe-3bc9c6e6415d
+                  meetingId: 11036c6c-0c92-4a7e-837a-d2713e88e671
+                  date: '2026-12-07'
+      '401': {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
+      '403': {$ref: '../openapi.yaml#/components/responses/Forbidden'}
+      '404':
+        description: 在读学生不存在，或该记录属于其他人员类别或已离组学生。
+        content:
+          application/json:
+            schema: {$ref: '../openapi.yaml#/components/schemas/ApiError'}
+            example: {code: NOT_FOUND, message: 记录不存在}
+      '422': {$ref: '../openapi.yaml#/components/responses/InvalidFields'}
+schemas:
+  BoardPage:
+    type: object
+    additionalProperties: false
+    required: [rows, total, counts]
+    properties:
+      rows: {type: array, items: {$ref: '#/schemas/StudentRow'}}
+      total: &count {type: integer, minimum: 0}
+      counts: {$ref: '#/schemas/BoardCounts'}
+  BoardCounts:
+    type: object
+    additionalProperties: false
+    required: [people, items]
+    properties:
+      people:
+        type: integer
+        minimum: 0
+        description: 有任一事项的去重学生数。
+      items:
+        type: integer
+        minimum: 0
+        description: 待验收、待审改期及超期的事项总数。同一任务具有多类事实时，每类计为一项。
+  BoardTaskCounts:
+    type: object
+    additionalProperties: false
+    required: [pendingReview, deadlineChange, overdue]
+    properties:
+      pendingReview: *count
+      deadlineChange: *count
+      overdue: *count
+  StudentRow:
+    type: object
+    additionalProperties: false
+    required: [studentId, name, enrollmentYear, thesisTitle, nextTask, lastJournalDate, lastWorkDate, taskCounts]
+    properties:
+      studentId: {$ref: '../openapi.yaml#/components/schemas/PersonId'}
+      name: {type: string}
+      enrollmentYear: {type: [integer, 'null'], minimum: 1, maximum: 9999}
+      thesisTitle: {type: [string, 'null'], description: 已生效题目。}
+      nextTask:
+        description: 按截止日升序的第一项未结任务，无截止日排在末尾。同日及均无截止日时取任务 ID 最小的一项。
+        oneOf:
+          - {$ref: '#/schemas/BoardTask'}
+          - {type: 'null'}
+      lastJournalDate: {type: [string, 'null'], format: date, description: 最近有有效正文的日志日期。}
+      lastWorkDate: {type: [string, 'null'], format: date, description: 本人最近已举行且有有效材料的工作汇报日期。北京时间当日有明确时间的组会须已到该时间。}
+      taskCounts: {$ref: '#/schemas/BoardTaskCounts'}
+  BoardTask:
+    type: object
+    additionalProperties: false
+    required: [taskId, title, dueDate, status, overdue, deadlineChangePending]
+    properties:
+      taskId: {type: string, format: uuid}
+      title: {$ref: './tasks.yaml#/schemas/TaskTitle'}
+      dueDate: {$ref: './tasks.yaml#/schemas/TaskDueDate'}
+      status: {$ref: './tasks.yaml#/schemas/TaskStatus'}
+      overdue: {type: boolean, description: 有截止日且按任务时区已超过截止日。}
+      deadlineChangePending: {type: boolean, description: 当前有待审改期申请。}
+  BoardStudent:
+    type: object
+    additionalProperties: false
+    required: [studentId, tasks, sources]
+    properties:
+      studentId: {$ref: '../openapi.yaml#/components/schemas/PersonId'}
+      tasks: {type: array, items: {$ref: '#/schemas/BoardTask'}}
+      sources:
+        type: object
+        additionalProperties: false
+        required: [journal, workPresentation]
+        properties:
+          journal:
+            oneOf:
+              - {$ref: '#/schemas/BoardJournalSource'}
+              - {type: 'null'}
+          workPresentation:
+            oneOf:
+              - {$ref: '#/schemas/BoardPresentationSource'}
+              - {type: 'null'}
+  BoardJournalSource:
+    type: object
+    additionalProperties: false
+    required: [date]
+    properties:
+      date: &date {type: string, format: date}
+  BoardPresentationSource:
+    type: object
+    additionalProperties: false
+    required: [presentationId, meetingId, date]
+    properties:
+      presentationId: &id {type: string, format: uuid}
+      meetingId: *id
+      date: *date
