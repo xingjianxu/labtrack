@@ -2235,7 +2235,8 @@ export interface paths {
         /**
          * 将未结事项延续到后续周
          * @description 默认延续到下一周，使用当前目标，计划日期留空。可指定任一后续周的周一，或填写调整后的目标和日期。
-         *     reason 记录在原事项，省略时保留原原因。后继通过 previousId 关联原事项，继续使用同一任务。
+         *     可用 reason 为原事项补充原因。已有原因时可省略或传相同值，修改或清除须单独编辑原事项，否则返回 409。
+         *     后继通过 previousId 关联原事项，继续使用同一任务。
          *     正式任务不会因此被验收、重新创建或延期。完成或取消的事项不能生成后继。
          *     每项至多一个后继。重试同一安排时返回已创建的后继，要求另一个后继时返回 409。
          */
@@ -5129,7 +5130,7 @@ export interface components {
                 "application/json": components["schemas"]["ApiError"];
             };
         };
-        /** @description 版本过期、事项已结或已有不同的后继，或独立事项已不能建立任务关联。 */
+        /** @description 版本过期、事项已结或已有不同的后继、延续请求试图改写原原因，或独立事项已不能建立任务关联。 */
         "weekly-items_responses-Conflict": {
             headers: {
                 [name: string]: unknown;
