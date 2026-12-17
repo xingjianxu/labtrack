@@ -208,10 +208,11 @@ schemas:
     required: [scopeVersion, memberIds, members, inactiveMembers, taskIds, tasks, handoffTaskIds, logCount, logVersionCount, attachmentCount, discussionCount]
     properties:
       scopeVersion: *scopeVersion
+      topicTitle: {type: string, description: 任务转入时返回目标课题当前生效的名称。}
       memberIds:
         type: array
         items: *student
-        description: 应用本次变更后的成员 ID，按 ID 排序。
+        description: 成员变更后的成员 ID，或任务转入的当前接收成员 ID，按 ID 排序。
       members:
         type: array
         items: {$ref: './people.yaml#/schemas/PersonRef'}
@@ -219,11 +220,11 @@ schemas:
       inactiveMembers:
         type: array
         items: {$ref: './people.yaml#/schemas/PersonRef'}
-        description: 变更后仍保有课题关系但当前无权访问的成员，资格恢复后可读取该范围。
+        description: 仍保有课题关系但当前无权访问的成员，资格恢复后可读取该范围。
       taskIds:
         type: array
         items: *taskId
-        description: 当前课题归属下全部任务的 ID，含已结任务，按 ID 排序。
+        description: 成员变更时列出当前课题下的全部任务，含已结任务。任务转入时列出本次申请的任务。均按 ID 排序。
       tasks:
         type: array
         description: 与 taskIds 对应的任务名称与版本。
@@ -238,7 +239,7 @@ schemas:
       handoffTaskIds:
         type: array
         items: *taskId
-        description: 移出前须完成转派或解除课题归属的未结任务 ID。
+        description: 移出前须完成转派或解除课题归属的未结任务 ID。任务转入时返回空数组。
       logCount: {type: integer, minimum: 0, description: 当前任务日志条数。}
       logVersionCount: {type: integer, minimum: 0, description: 当前保留的任务日志历史版本总数。}
       attachmentCount: {type: integer, minimum: 0, description: 当前及历史保留引用中不同附件的数量。}

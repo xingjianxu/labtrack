@@ -2,6 +2,7 @@ mod access;
 mod confirmation;
 mod handoff;
 mod materials;
+mod scope;
 mod topic;
 pub(crate) use access::{Access, can_access_task, can_execute_task};
 pub(crate) use handoff::{deadline_todos, departed_assignee_todos};
@@ -35,6 +36,7 @@ pub fn routes(app: App) -> Router {
             .merge(materials::routes())
             .merge(handoff::routes())
             .merge(topic::routes())
+            .merge(scope::routes())
             .with_state(app.clone()),
         app,
     )

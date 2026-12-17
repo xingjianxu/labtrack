@@ -1,0 +1,215 @@
+requests:
+  get:
+    operationId: listTaskTopicRequests
+    summary: 查看待处理的任务转入申请
+    description: |
+      在组导师查看全部待处理申请，在组学生仅查看本人待处理、全部任务仍由本人执行且任务及目标课题仍可读取的申请。
+      按创建时间倒序、申请 ID 排序。申请列表只提供处理所需的任务及课题名称；接收名单和材料范围仅在导师预览中返回。
+    responses:
+      '200':
+        description: 当前身份可见的待处理申请。没有符合条件的申请时返回空数组。
+        content:
+          application/json:
+            schema: {type: array, items: {$ref: '#/schemas/TaskTopicRequest'}}
+            example:
+              - id: &requestId 5141ff2a-d9a6-4d2d-8dc3-1f3a6547ea4e
+                state: pending
+                taskIds: [&taskId 532b7e93-af36-48f3-b0be-397b2dbd514b]
+                tasks: [{id: *taskId, title: 整理实验记录}]
+                topicId: &topicId cd880242-29c4-4009-a835-e0854ceef612
+                topicTitle: 多语言文本检索
+                requestedBy: &student {id: 7e20680e-e8f4-4a08-a3ba-f3c4d318f721, name: 林宁}
+                createdAt: '2026-12-17T04:00:00Z'
+      '401': &unauthorized {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
+      '403': &forbidden
+        description: 当前有效身份无权执行此操作。
+        content:
+          application/json:
+            schema: &error {$ref: '../openapi.yaml#/components/schemas/ApiError'}
+            example: {code: FORBIDDEN, message: 无权执行此操作}
+  post:
+    operationId: createTaskTopicRequest
+    summary: 发起已有任务转入协作课题的申请
+    description: |
+      在组学生仅可申请当前由本人执行的任务，在组导师可直接为一项或多项任务发起申请。
+      目标须是仍有协作者关系的已开展课题，每项任务的当前执行人须是该课题的合格成员。所有任务均须尚未归属该目标课题。
+      批量申请为一次操作。创建申请期间原归属和读权保持原状。
+    parameters:
+      - &origin {$ref: '../openapi.yaml#/components/parameters/Origin'}
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema: {$ref: '#/schemas/TaskTopicRequestCreate'}
+          example: {taskIds: [*taskId], topicId: *topicId}
+    responses:
+      '201':
+        description: 已创建待处理申请。
+        content:
+          application/json:
+            schema: &result {$ref: '#/schemas/TaskTopicRequestResult'}
+            example: {id: *requestId, state: pending}
+      '401': *unauthorized
+      '403': *forbidden
+      '404': &missing
+        description: 任务、申请或课题不存在，或当前身份无权读取。
+        content:
+          application/json:
+            schema: *error
+            example: {code: NOT_FOUND, message: 记录不存在}
+      '409': &inapplicable
+        description: 申请目标或任务当前状态无法进行协作课题转入。
+        content:
+          application/json:
+            schema: *error
+            examples:
+              stale: &stale {value: {code: STALE_VERSION, message: 记录已更新，请刷新}}
+              scope: {value: {code: TASK_TOPIC_TRANSFER_UNAVAILABLE, message: 当前任务或课题无法执行转入}}
+      '422': &invalid
+        description: 字段无效、课题尚未开展或任务执行人不具有接收资格。
+        content:
+          application/json:
+            schema: *error
+            examples:
+              fields: {value: {code: INVALID_FIELDS, message: 请核对填写的字段}}
+              topic: {value: {code: TASK_TOPIC_INELIGIBLE, message: 请选择已开展的课题}}
+              assignee: {value: {code: ASSIGNEE_INELIGIBLE, message: 请选择已开户且账号启用的在组学生}}
+              member: {value: {code: TASK_TOPIC_MEMBER_REQUIRED, message: 请选择该课题的当前成员}}
+
+preview:
+  parameters:
+    - &pathId {in: path, name: id, required: true, schema: {type: string, format: uuid}}
+  post:
+    operationId: previewTaskTopicRequest
+    summary: 导师预览转入课题后将开放的范围
+    description: |
+      仅在组导师可预览待处理申请。返回目标课题当前名称、接收人、仍有关系但暂不可访问的成员、选定任务及其版本、任务日志、保留版本、附件和已发布讨论的数量。
+      预览版本绑定本次申请、当前有效和实际操作身份及接收人、任务与材料。预览期间原归属和读权保持原状。
+    parameters:
+      - *origin
+    responses:
+      '200':
+        description: 导师确认前看到的接收人与任务范围及对应版本。
+        content:
+          application/json:
+            schema: {$ref: './topic-members.yaml#/schemas/ScopePreview'}
+            example:
+              scopeVersion: &scopeVersion 0dee92cb00bc19c8c2e48ed100ca0db87c3338ffe22147d2080e3f1820493252
+              topicTitle: 多语言文本检索
+              memberIds: [7e20680e-e8f4-4a08-a3ba-f3c4d318f721, cd880242-29c4-4009-a835-e0854ceef612]
+              members:
+                - *student
+                - {id: cd880242-29c4-4009-a835-e0854ceef612, name: 陈晨}
+              inactiveMembers:
+                - {id: f8b95039-d259-4f1e-acdd-892e23eefa08, name: 吴晓}
+              taskIds: [*taskId]
+              tasks: [{id: *taskId, title: 整理实验记录, version: 5}]
+              handoffTaskIds: []
+              logCount: 1
+              logVersionCount: 2
+              attachmentCount: 2
+              discussionCount: 3
+      '401': *unauthorized
+      '403': *forbidden
+      '404': *missing
+      '409': *inapplicable
+      '422': *invalid
+
+decision:
+  parameters:
+    - *pathId
+  post:
+    operationId: decideTaskTopicRequest
+    summary: 批准、拒绝或取消任务转入申请
+    description: |
+      在组导师可批准或拒绝待处理申请。原申请人和在组导师均可取消待处理申请。只有同一实际和有效身份完成这项申请的预览后才能批准。
+      批准时在同一事务锁定并重新复核目标、资格、接收人、任务及材料。范围变化、版本过期或与当前预览不符时返回 409，任何选定任务均不改变归属。
+      批准后全部目标课题成员按当前资格立即读取任务及历史材料。原课题成员依现行权限重新鉴权。拒绝、取消和批准均保留处理记录。
+    parameters:
+      - *origin
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema: {$ref: '#/schemas/TaskTopicRequestDecision'}
+          examples:
+            approve: {value: {decision: approve, scopeVersion: *scopeVersion}}
+            reject: {value: {decision: reject}}
+            cancel: {value: {decision: cancel}}
+    responses:
+      '200':
+        description: 已记录处理决定。
+        content:
+          application/json:
+            schema: *result
+            examples:
+              approved: {value: {id: *requestId, state: approved}}
+              rejected: {value: {id: *requestId, state: rejected}}
+              cancelled: {value: {id: *requestId, state: cancelled}}
+      '401': *unauthorized
+      '403': *forbidden
+      '404': *missing
+      '409':
+        description: 已处理、没有可用的对应预览、预览过期，或接收资格、任务及材料与预览相比已变化。整批保持原状。
+        content:
+          application/json:
+            schema: *error
+            examples:
+              stale: *stale
+              processed: {value: {code: TASK_TOPIC_REQUEST_PROCESSED, message: 此任务转入申请已处理}}
+      '422': *invalid
+
+schemas:
+  TaskTopicRequestState:
+    type: string
+    enum: [pending, approved, rejected, cancelled]
+  TaskTopicRequestCreate:
+    type: object
+    additionalProperties: false
+    required: [taskIds, topicId]
+    properties:
+      taskIds: &taskIds
+        type: array
+        minItems: 1
+        maxItems: 100
+        uniqueItems: true
+        items: &id {type: string, format: uuid}
+      topicId: *id
+  TaskTopicRequestDecision:
+    type: object
+    additionalProperties: false
+    required: [decision]
+    properties:
+      decision: {type: string, enum: [approve, reject, cancel]}
+      scopeVersion:
+        description: 批准时必须原样提交预览返回的范围版本，拒绝和取消可省略。
+        $ref: './topic-members.yaml#/schemas/TopicScopeVersion'
+  TaskTopicRequestResult:
+    type: object
+    additionalProperties: false
+    required: [id, state]
+    properties:
+      id: *id
+      state: &state {$ref: '#/schemas/TaskTopicRequestState'}
+  TaskTopicRequest:
+    type: object
+    additionalProperties: false
+    required: [id, state, taskIds, tasks, topicId, topicTitle, requestedBy, createdAt]
+    properties:
+      id: *id
+      state: *state
+      taskIds: *taskIds
+      tasks:
+        type: array
+        description: 与 taskIds 对应的任务及其当前标题，按任务 ID 排序。
+        items:
+          type: object
+          additionalProperties: false
+          required: [id, title]
+          properties:
+            id: *id
+            title: {$ref: './tasks.yaml#/schemas/TaskTitle'}
+      topicId: *id
+      topicTitle: {type: string}
+      requestedBy: {$ref: './people.yaml#/schemas/PersonRef'}
+      createdAt: {type: string, format: date-time}

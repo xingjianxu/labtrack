@@ -173,6 +173,12 @@ paths:
     $ref: './domains/tasks.yaml#/task'
   /api/tasks/{taskId}/topic:
     $ref: './domains/task-topics.yaml#/topic'
+  /api/task-topic-requests:
+    $ref: './domains/task-scope.yaml#/requests'
+  /api/task-topic-requests/{id}/preview:
+    $ref: './domains/task-scope.yaml#/preview'
+  /api/task-topic-requests/{id}/decision:
+    $ref: './domains/task-scope.yaml#/decision'
   /api/tasks/{taskId}/status:
     $ref: './domains/tasks.yaml#/status'
   /api/tasks/{taskId}/deadline-requests:
