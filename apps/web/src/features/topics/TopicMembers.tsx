@@ -19,38 +19,57 @@ export function TopicMembers({ topic, advisor, members, setMembers, onChanged }:
   onChanged: () => void;
 }) {
   const [change, setChange] = useState<Change>();
+  const [inactiveMembers, setInactiveMembers] = useState<Member[]>([]);
   const [error, setError] = useState("");
   const toast = useToast();
 
   useEffect(() => {
     const controller = new AbortController();
-    void api.GET("/api/topics/{topicId}/members", {
-      params: { path: { topicId: topic.id } }, signal: controller.signal,
-    }).then(({ data, error }) => {
-      if (controller.signal.aborted) return;
-      if (data) setMembers(data);
-      setError(data ? "" : errorMessage(error, "无法读取课题成员"));
-    }).catch(() => {
-      if (!controller.signal.aborted) setError("无法读取课题成员");
-    });
+    const params = { path: { topicId: topic.id } };
+    async function load() {
+      try {
+        const { data, error } = advisor
+          ? await api.GET("/api/topics/{topicId}/members/management", { params, signal: controller.signal })
+          : await api.GET("/api/topics/{topicId}/members", { params, signal: controller.signal });
+        if (controller.signal.aborted) return;
+        if (data) {
+          setMembers(Array.isArray(data) ? data : data.members);
+          setInactiveMembers(Array.isArray(data) ? [] : data.inactiveMembers);
+        }
+        setError(data ? "" : errorMessage(error, "无法读取课题成员"));
+      } catch {
+        if (!controller.signal.aborted) setError("无法读取课题成员");
+      }
+    }
+    void load();
     return () => controller.abort();
-  }, [setMembers, topic.id, topic.version]);
+  }, [advisor, setMembers, topic.id, topic.version]);
 
-  const canAdd = advisor && !["proposed", "revision", "rejected"].includes(topic.state);
+  const canAdd = advisor && members && !["proposed", "revision", "rejected"].includes(topic.state);
+  const listMembers = (people: Member[], label: string) => <ul aria-label={label} className="lt-stack">
+    {people.map((member) => <li key={member.id} className="lt-row">
+      <StudentProfileCard personId={member.id} name={member.name} />
+      {advisor && member.id !== topic.ownerId && <Button variant="ghost"
+        aria-label={`移出 ${member.name}`} onClick={() => setChange({ action: "remove", member })}>移出</Button>}
+    </li>)}
+  </ul>;
   return <Card title="成员" actions={canAdd ? [<Button key="add" onClick={() => setChange({ action: "add" })}>新增成员</Button>] : undefined}>
     {error ? <Alert tone="error" title={error} />
       : !members ? <Spinner label="加载课题成员" />
-      : members.length === 0 ? <Empty title="暂无在组成员" />
-      : <ul className="lt-stack">
-        {members.map((member) => <li key={member.id} className="lt-row">
-          <StudentProfileCard personId={member.id} name={member.name} />
-          {advisor && member.id !== topic.ownerId && <Button variant="ghost"
-            aria-label={`移出 ${member.name}`} onClick={() => setChange({ action: "remove", member })}>移出</Button>}
-        </li>)}
-      </ul>}
-    {change && <MembershipDialog topic={topic} change={change} members={members ?? []} close={() => setChange(undefined)}
+      : <>
+        {members.length > 0 ? listMembers(members, "当前成员") : <Empty title="暂无可访问的成员" />}
+        {inactiveMembers.length > 0 && <>
+          <Text strong>当前不可访问</Text>
+          {listMembers(inactiveMembers, "当前不可访问的成员")}
+        </>}
+      </>}
+    {change && <MembershipDialog topic={topic} change={change} members={[...(members ?? []), ...inactiveMembers]}
+      close={() => setChange(undefined)}
       onSaved={(next) => {
         setMembers(next);
+        if (change.action === "remove") {
+          setInactiveMembers((members) => members.filter((member) => member.id !== change.member.id));
+        }
         setChange(undefined);
         onChanged();
         toast.success({ title: change.action === "add" ? "已新增成员" : "已移出成员" });
@@ -145,6 +164,12 @@ function MembershipDialog({ topic, change, members, close, onSaved }: {
         <InlineList aria-label="变更后成员">
           {scope.members.map((member) => <StudentProfileCard key={member.id} personId={member.id} name={member.name} />)}
         </InlineList>
+        {scope.inactiveMembers.length > 0 && <>
+          <Text strong>资格恢复后可访问</Text>
+          <InlineList aria-label="资格恢复后可访问的成员">
+            {scope.inactiveMembers.map((member) => <StudentProfileCard key={member.id} personId={member.id} name={member.name} />)}
+          </InlineList>
+        </>}
         <Text>{scope.tasks.length} 项任务 · {scope.logCount} 条日志 · {scope.logVersionCount} 份日志版本 · {scope.attachmentCount} 份附件</Text>
         {scope.tasks.length > 0 && <ul aria-label="涉及任务" className="lt-stack">
           {scope.tasks.map((task) => <li key={task.id}>

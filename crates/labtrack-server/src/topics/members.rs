@@ -19,6 +19,7 @@ use uuid::Uuid;
 pub(super) fn routes() -> Router<App> {
     Router::new()
         .route("/topics/{topicId}/members", get(list).post(change))
+        .route("/topics/{topicId}/members/management", get(management))
         .route("/topics/{topicId}/members/preview", post(preview))
 }
 
@@ -76,7 +77,11 @@ pub(super) struct Member {
     pub name: String,
 }
 
-pub(super) async fn roster(db: &mut PgConnection, topic: Uuid) -> ApiResult<Vec<Member>> {
+pub(super) async fn roster(
+    db: &mut PgConnection,
+    topic: Uuid,
+    eligible: bool,
+) -> ApiResult<Vec<Member>> {
     Ok(sqlx::query_as(
         "WITH members AS (
             SELECT owner_id AS id FROM labtrack.research_topic WHERE id = $1
@@ -84,9 +89,10 @@ pub(super) async fn roster(db: &mut PgConnection, topic: Uuid) -> ApiResult<Vec<
             SELECT student_id FROM labtrack.topic_membership WHERE topic_id = $1 AND ended_at IS NULL
          )
          SELECT p.id, p.name FROM members m JOIN labtrack.person p ON p.id = m.id
-         WHERE labtrack.active_task_student(p.id) ORDER BY p.id",
+         WHERE labtrack.active_task_student(p.id) = $2 ORDER BY p.id",
     )
     .bind(topic)
+    .bind(eligible)
     .fetch_all(db)
     .await?)
 }
@@ -99,7 +105,31 @@ async fn list(
     let mut tx = app.pool.begin().await?;
     let p = Principal::load(&mut tx, &headers).await?;
     require_readable(&mut tx, &p, topic).await?;
-    Ok(Json(roster(&mut tx, topic).await?))
+    Ok(Json(roster(&mut tx, topic, true).await?))
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Management {
+    members: Vec<Member>,
+    inactive_members: Vec<Member>,
+    collaborative: bool,
+}
+
+async fn management(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Params(topic): Params<Uuid>,
+) -> ApiResult<Json<Management>> {
+    let mut tx = app.pool.begin().await?;
+    let p = Principal::load(&mut tx, &headers).await?;
+    require_advisor(&p)?;
+    require_readable(&mut tx, &p, topic).await?;
+    Ok(Json(Management {
+        members: roster(&mut tx, topic, true).await?,
+        inactive_members: roster(&mut tx, topic, false).await?,
+        collaborative: is_collaborative(&mut tx, topic).await?,
+    }))
 }
 
 #[derive(Clone, Copy, PartialEq, Eq, Deserialize)]
@@ -344,7 +374,7 @@ async fn change(
         json!({"action": input.action.as_str(), "studentId": input.student_id}),
     )
     .await?;
-    let roster = roster(&mut tx, topic).await?;
+    let roster = roster(&mut tx, topic, true).await?;
     tx.commit().await?;
     Ok(Json(roster))
 }

@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { Alert, Button, DatePicker, Form, Input, PropertyItem, PropertyList, Select } from "@bixlab/mtone";
 import type { components } from "@labtrack/api-client";
 import { api, errorMessage, originHeader } from "../../lib/api";
+import { useSession } from "../auth/session";
 import { StudentProfileCard } from "../people/StudentDirectory";
 import { listStudentCandidates } from "../people/queries";
 import { TaskDialog } from "./TaskDialog";
@@ -48,6 +49,8 @@ function HandoffDialog({ action, detail, close, onSave, onConflict }: {
   onConflict: (message: string) => void;
 }) {
   const { task, pendingDeadlineRequest: pending } = detail;
+  const { session } = useSession();
+  const advisor = session?.effective.kind === "advisor";
   const [date, setDate] = useState("");
   const [note, setNote] = useState("");
   const [candidates, setCandidates] = useState<components["schemas"]["PersonRef"][]>([]);
@@ -60,13 +63,21 @@ function HandoffDialog({ action, detail, close, onSave, onConflict }: {
     async function loadCandidates() {
       try {
         if (task.topicId) {
-          const roster = await api.GET("/api/topics/{topicId}/members", {
-            params: { path: { topicId: task.topicId } }, signal,
-          });
+          const params = { path: { topicId: task.topicId } };
+          const roster = advisor
+            ? await api.GET("/api/topics/{topicId}/members/management", { params, signal })
+            : await api.GET("/api/topics/{topicId}/members", { params, signal });
           if (signal.aborted) return;
-          const currentMembers = roster.data?.filter((person) => person.id !== task.assignee.id);
-          if (currentMembers?.length) {
-            setCandidates(currentMembers);
+          if (!roster.data) {
+            setLoadError(errorMessage(roster.error, "无法读取课题成员"));
+            return;
+          }
+          const management = Array.isArray(roster.data) ? undefined : roster.data;
+          const people = Array.isArray(roster.data) ? roster.data : roster.data.members;
+          if (!management || management.collaborative) {
+            const eligible = people.filter((person) => person.id !== task.assignee.id);
+            setCandidates(eligible);
+            if (!eligible.length) setLoadError("暂无可接手的课题成员");
             return;
           }
         }
@@ -80,7 +91,7 @@ function HandoffDialog({ action, detail, close, onSave, onConflict }: {
     }
     void loadCandidates();
     return () => controller.abort();
-  }, [action, task.assignee.id, task.topicId]);
+  }, [action, advisor, task.assignee.id, task.topicId]);
 
   async function save() {
     const params = { path: { taskId: task.id }, header: originHeader() };

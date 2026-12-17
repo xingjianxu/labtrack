@@ -29,6 +29,7 @@ pub(super) struct Snapshot {
     pub fingerprint: Vec<u8>,
     tasks: Vec<Task>,
     members: Vec<Member>,
+    inactive_members: Vec<Member>,
     materials: Materials,
 }
 
@@ -38,6 +39,7 @@ pub(super) struct Preview {
     scope_version: String,
     member_ids: Vec<Uuid>,
     members: Vec<Member>,
+    inactive_members: Vec<Member>,
     task_ids: Vec<Uuid>,
     tasks: Vec<Task>,
     handoff_task_ids: Vec<Uuid>,
@@ -61,6 +63,7 @@ impl Snapshot {
             task_ids: self.tasks.iter().map(|task| task.id).collect(),
             handoff_task_ids: self.handoff_task_ids().collect(),
             members: self.members,
+            inactive_members: self.inactive_members,
             tasks: self.tasks,
             log_count: self.materials.log_count,
             log_version_count: self.materials.log_version_count,
@@ -89,7 +92,8 @@ pub(super) async fn load(
     .await?;
     let task_ids: Vec<_> = tasks.iter().map(|task| task.id).collect();
     let materials = materials(db, &task_ids).await?;
-    let mut members = members::roster(db, topic).await?;
+    let mut members = members::roster(db, topic, true).await?;
+    let mut inactive_members = members::roster(db, topic, false).await?;
     let membership_ids: Vec<Uuid> = sqlx::query_scalar(
         "SELECT id FROM labtrack.topic_membership WHERE topic_id = $1 AND ended_at IS NULL ORDER BY id",
     )
@@ -98,6 +102,7 @@ pub(super) async fn load(
     .await?;
     let current_ids: Vec<_> = members
         .iter()
+        .chain(&inactive_members)
         .map(|member| member.id)
         .chain([student])
         .collect();
@@ -109,9 +114,10 @@ pub(super) async fn load(
     .bind(current_ids)
     .fetch_all(&mut *db)
     .await?;
-    let current = serde_json::to_value(&members).map_err(|_| ApiError::internal())?;
+    let current = json!({"members": members, "inactiveMembers": inactive_members});
     if action == Action::Remove {
         members.retain(|member| member.id != student);
+        inactive_members.retain(|member| member.id != student);
     } else if let Some(member) = sqlx::query_as::<_, Member>(
         "SELECT id, name FROM labtrack.person WHERE id = $1 AND labtrack.active_task_student(id)",
     )
@@ -127,6 +133,7 @@ pub(super) async fn load(
         "topicVersion": topic_version,
         "currentMembers": current,
         "nextMembers": members,
+        "nextInactiveMembers": inactive_members,
         "membershipPeriods": membership_ids,
         "eligibilityVersions": eligibility_versions,
         "tasks": tasks,
@@ -137,6 +144,7 @@ pub(super) async fn load(
         fingerprint: Sha256::digest(bytes).to_vec(),
         tasks,
         members,
+        inactive_members,
         materials,
     })
 }

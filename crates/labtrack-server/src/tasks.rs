@@ -643,8 +643,9 @@ pub(crate) async fn create_in_tx(
     };
     if let Some(topic_id) = input.topic_id {
         topic::require_target(tx, principal, assignee, topic_id).await?;
+    } else {
+        require_assignee(tx, assignee).await?;
     }
-    require_assignee(tx, assignee).await?;
     let title = title(&input.title)?;
     validate_text(&input.description)?;
     validate_text(&input.expected_outcome)?;

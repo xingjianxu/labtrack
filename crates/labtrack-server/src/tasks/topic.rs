@@ -18,16 +18,17 @@ pub(super) async fn require_target(
     assignee: Uuid,
     topic_id: Uuid,
 ) -> ApiResult<()> {
-    if !crate::topics::can_read(principal, assignee) {
-        return Err(ApiError::forbidden());
-    }
-    let active: bool = sqlx::query_scalar(
+    let active: Option<bool> = sqlx::query_scalar(
         "SELECT state = 'active' FROM labtrack.research_topic WHERE id = $1 FOR SHARE",
     )
     .bind(topic_id)
     .fetch_optional(&mut *db)
-    .await?
-    .ok_or_else(ApiError::missing)?;
+    .await?;
+    require_assignee(db, assignee).await?;
+    if !crate::topics::can_read(principal, assignee) {
+        return Err(ApiError::forbidden());
+    }
+    let active = active.ok_or_else(ApiError::missing)?;
     require_readable(db, principal, topic_id).await?;
     if !crate::topics::members::has_membership(db, topic_id, assignee).await? {
         return Err(ApiError::forbidden());
@@ -143,7 +144,6 @@ async fn set_topic(
     handoff::check_version(&row, input.version)?;
     if row.topic_id != input.topic_id {
         if let Some(target) = input.topic_id {
-            require_assignee(&mut tx, row.assignee_id).await?;
             require_target(&mut tx, &principal, row.assignee_id, target).await?;
             if crate::topics::members::has_open_collaborators(&mut tx, target).await? {
                 return Err(scope_confirmation_required());
