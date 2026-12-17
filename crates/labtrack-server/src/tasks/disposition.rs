@@ -310,46 +310,8 @@ async fn create_plan_item(
     if !can_execute_task(db, task.assignee_id, task.id).await? {
         return Err(unavailable());
     }
-    // Plan edits can hold an item lock before reading the task. Do not wait on them
-    // while holding the task lock. The caller can retry after the edit commits.
-    let existing: Vec<Uuid> = sqlx::query_scalar(
-        "SELECT item.id FROM labtrack.weekly_item item
-         WHERE item.student_id = $1 AND item.week_start = $2 AND item.task_id = $3
-           AND item.result IS DISTINCT FROM 'completed' AND item.result IS DISTINCT FROM 'cancelled'
-           AND NOT EXISTS (SELECT 1 FROM labtrack.weekly_item next WHERE next.previous_id = item.id)
-         ORDER BY item.id LIMIT 2 FOR NO KEY UPDATE NOWAIT",
-    )
-    .bind(task.assignee_id)
-    .bind(week)
-    .bind(task.id)
-    .fetch_all(&mut *db)
-    .await
-    .map_err(|error| {
-        if error
-            .as_database_error()
-            .and_then(|error| error.code())
-            .as_deref()
-            == Some("55P03")
-        {
-            ApiError::stale()
-        } else {
-            error.into()
-        }
-    })?;
-    match existing.as_slice() {
-        [item] => Ok(*item),
-        [] => Ok(sqlx::query_scalar(
-            "INSERT INTO labtrack.weekly_item (student_id, week_start, task_id, goal, original_goal)
-             VALUES ($1, $2, $3, left($4, 4000), left($4, 4000)) RETURNING id",
-        )
-        .bind(task.assignee_id)
-        .bind(week)
-        .bind(task.id)
-        .bind(&task.title)
-        .fetch_one(db)
-        .await?),
-        _ => Err(ApiError::conflict("TASK_PLAN_ITEMS_CONFLICT", "该周已有多个关联事项，请先处理重复安排")),
-    }
+    crate::planning::item_for_task_disposition(db, task.assignee_id, week, task.id, &task.title)
+        .await
 }
 
 async fn retry_plan(

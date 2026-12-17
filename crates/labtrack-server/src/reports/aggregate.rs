@@ -131,16 +131,17 @@ pub(super) async fn load(
     let tasks: Vec<FactRow> = sqlx::query_as(
         "WITH bounds AS (
             SELECT $2::date::timestamp AT TIME ZONE 'Asia/Shanghai' AS starts,
-                   $3::date::timestamp AT TIME ZONE 'Asia/Shanghai' AS ends
+                   $3::date::timestamp AT TIME ZONE 'Asia/Shanghai' AS ends,
+                   transaction_timestamp() AS as_of
          ), participant_tasks AS (
             SELECT DISTINCT e.task_id FROM labtrack.task_event e CROSS JOIN bounds b
-            WHERE e.assignee_id = $1 AND e.occurred_at < b.ends
+            WHERE e.assignee_id = $1 AND e.occurred_at < b.ends AND e.occurred_at <= b.as_of
          ), latest AS (
             SELECT e.*, labtrack.weekly_report_task_due_at(e.task_id, e.position) AS due_date
             FROM participant_tasks t CROSS JOIN bounds b
             JOIN LATERAL (
                 SELECT e.* FROM labtrack.task_event e
-                WHERE e.task_id = t.task_id AND e.occurred_at < b.ends
+                WHERE e.task_id = t.task_id AND e.occurred_at < b.ends AND e.occurred_at <= b.as_of
                 ORDER BY e.position DESC LIMIT 1
             ) e ON true
             WHERE e.assignee_id = $1 AND e.after_status <> 'completed'
@@ -148,6 +149,10 @@ pub(super) async fn load(
                    WHERE c.task_id = e.task_id AND c.position <= e.position
                      AND c.kind IN ('confirmed', 'declined')
                    ORDER BY c.position DESC LIMIT 1) IS DISTINCT FROM 'declined'
+              AND COALESCE((SELECT d.disposition->>'state' FROM labtrack.task_event d
+                            WHERE d.task_id = e.task_id AND d.kind = 'disposition_changed'
+                              AND d.position <= e.position AND d.occurred_at < b.ends AND d.occurred_at <= b.as_of
+                            ORDER BY d.position DESC LIMIT 1), 'active') = 'active'
          ), facts AS (
             SELECT e.id, e.task_id, e.topic_id, e.kind, e.occurred_at, e.after_status AS status,
                    labtrack.weekly_report_task_due_at(e.task_id, e.position) AS due_date,
@@ -192,7 +197,7 @@ pub(super) async fn load(
                    e.occurred_at, e.after_status, e.due_date, NULL::jsonb, NULL::uuid, NULL::bigint, false
             FROM latest e CROSS JOIN bounds b
             CROSS JOIN LATERAL (
-                SELECT ((LEAST(b.ends, transaction_timestamp()) - interval '1 microsecond')
+                SELECT ((LEAST(b.ends - interval '1 microsecond', b.as_of))
                     AT TIME ZONE $4)::date AS business_date
             ) cut
             WHERE e.after_status = 'pending_review' OR e.due_date < cut.business_date
