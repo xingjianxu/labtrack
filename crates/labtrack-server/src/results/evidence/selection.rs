@@ -116,7 +116,8 @@ pub(super) const PROJECT_OPEN: &[(&str, &str)] = &[
 ];
 
 pub(crate) async fn subject(db: &mut PgConnection, actor: &Actor, id: Uuid) -> ApiResult<String> {
-    if actor.access() == "complete_profile" {
+    let access = actor.business_access();
+    if access == "complete_profile" {
         return Err(ApiError::new(
             axum::http::StatusCode::FORBIDDEN,
             "PROFILE_REQUIRED",
@@ -124,7 +125,7 @@ pub(crate) async fn subject(db: &mut PgConnection, actor: &Actor, id: Uuid) -> A
         ));
     }
     if actor.person_id != id
-        && !(actor.access() == "full"
+        && !(access == "full"
             && (actor.kind == "advisor"
                 || actor.roles.iter().any(|r| r == "admin" || r == "secretary")))
     {

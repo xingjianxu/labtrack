@@ -128,7 +128,14 @@ impl Actor {
     pub(crate) fn access(&self) -> &'static str {
         if self.must_change_password {
             "change_password"
-        } else if !self.in_group {
+        } else {
+            self.business_access()
+        }
+    }
+
+    /// Access scope from membership and profile completeness, ignoring the owner's password-change gate.
+    pub(crate) fn business_access(&self) -> &'static str {
+        if !self.in_group {
             "departed_read_only"
         } else if self.kind == "student" && !self.complete {
             "complete_profile"
@@ -149,14 +156,14 @@ impl Actor {
     }
 
     /// Recheck the enabled account and current business roles of a durable job owner.
+    /// Callers enforcing the owner's own password-change gate check `Actor::access()`;
+    /// evidence jobs may be queued via admin impersonation and check `Actor::business_access()`.
     pub(crate) async fn for_job(
         db: &mut Transaction<'_, Postgres>,
         id: Uuid,
     ) -> ApiResult<Option<Self>> {
         lock_authorization(db).await?;
-        Ok(load_actor(db, id)
-            .await?
-            .filter(|a| !a.must_change_password))
+        load_actor(db, id).await
     }
 }
 
@@ -193,7 +200,7 @@ impl Principal {
         }
         let effective = load_actor(tx, id)
             .await?
-            .filter(|a| !a.must_change_password && !a.roles.iter().any(|r| r == "admin"))
+            .filter(|a| !a.roles.iter().any(|r| r == "admin"))
             .ok_or_else(invalid_switch)?;
         Ok(Self {
             effective,
@@ -257,7 +264,11 @@ impl Principal {
     }
 
     pub fn access(&self) -> &'static str {
-        self.effective.access()
+        if self.real.account_id != self.effective.account_id {
+            self.effective.business_access()
+        } else {
+            self.effective.access()
+        }
     }
 
     pub fn full(&self) -> ApiResult<()> {
