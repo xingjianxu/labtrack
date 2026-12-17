@@ -10,6 +10,20 @@ type RecordView = components["schemas"]["Record"];
 const outcomes = { pending: "待审", approved: "已批准", rejected: "已驳回", withdrawn: "已撤回", direct: "直接维护" };
 type Command = "request" | "withdraw" | "approved" | "rejected" | "set_title";
 
+function adoptionOptions(topics: Topic[], currentId: string | null | undefined) {
+  const candidates = topics.filter((topic) => topic.id !== currentId);
+  const titleCounts = new Map<string, number>();
+  for (const { title } of candidates) titleCounts.set(title, (titleCounts.get(title) ?? 0) + 1);
+  return candidates.map((topic) => {
+    if (titleCounts.get(topic.title) === 1) return { value: topic.id, label: topic.title };
+    const context = Array.from((topic.goal ?? topic.expected ?? "").replace(/\s+/g, " ").trim());
+    const summary = context.length > 36 ? `${context.slice(0, 36).join("")}…` : context.join("");
+    const state = topic.state === "paused" ? "已暂停" : "进行中";
+    const label = [topic.title, state, summary, topic.id].filter(Boolean).join(" · ");
+    return { value: topic.id, label };
+  });
+}
+
 export function ThesisRecord({ personId, revision = 0 }: { personId: string; revision?: number }) {
   const { hash } = useRoute();
   const [record, setRecord] = useState<RecordView>();
@@ -17,6 +31,7 @@ export function ThesisRecord({ personId, revision = 0 }: { personId: string; rev
   const [note, setNote] = useState("");
   const [mainTopicId, setMainTopicId] = useState<string>();
   const [topicOptions, setTopicOptions] = useState<Topic[]>();
+  const [topicRevision, setTopicRevision] = useState(0);
   const [topicError, setTopicError] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -62,7 +77,14 @@ export function ThesisRecord({ personId, revision = 0 }: { personId: string; rev
       if (!signal.aborted) setTopicError("无法读取可承接的课题");
     });
     return () => controller.abort();
-  }, [canSelectMainTopic, personId, recordVersion]);
+  }, [canSelectMainTopic, personId, recordVersion, topicRevision]);
+
+  const candidates = adoptionOptions(topicOptions ?? [], record?.mainTopicId);
+  function refreshCandidates() {
+    setMainTopicId(undefined);
+    setTopicOptions(undefined);
+    setTopicRevision((current) => current + 1);
+  }
 
   const pending = record?.history?.find((change) => change.outcome === "pending");
   async function submit(command: Command) {
@@ -94,11 +116,12 @@ export function ThesisRecord({ personId, revision = 0 }: { personId: string; rev
         toast.success({ title: command === "request" ? "题目申请已提交" : "题目记录已更新" });
       } else {
         setError(errorMessage(result.error));
-        setMainTopicId(undefined);
+        if (canSelectMainTopic) refreshCandidates();
         await load();
       }
     } catch {
       setError("题目操作失败，请重试");
+      if (canSelectMainTopic) refreshCandidates();
     } finally {
       setBusy(false);
     }
@@ -127,12 +150,12 @@ export function ThesisRecord({ personId, revision = 0 }: { personId: string; rev
         </Form.Item>}
         {pending && <PropertyList><PropertyItem label="待审题目">{pending.proposedTitle}</PropertyItem></PropertyList>}
         {canSelectMainTopic && topicError && <Alert tone="error" title={topicError} />}
-        {canSelectMainTopic && topicOptions?.some((topic) => topic.id !== record.mainTopicId) && <Form.Item label="承接主课题">
+        {canSelectMainTopic && candidates.length > 0 && <Form.Item label="承接主课题">
           <Select
             label="承接主课题" value={mainTopicId ?? "current"} disabled={busy}
             options={[
               { value: "current", label: record.mainTopicId ? "沿用当前主课题" : "建立主课题" },
-              ...topicOptions.filter((topic) => topic.id !== record.mainTopicId).map((topic) => ({ value: topic.id, label: topic.title })),
+              ...candidates,
             ]}
             onValueChange={(id) => setMainTopicId(id && id !== "current" ? id : undefined)}
           />

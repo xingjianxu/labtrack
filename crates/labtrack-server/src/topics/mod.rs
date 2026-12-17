@@ -244,6 +244,7 @@ async fn get_topic(
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct Create {
+    #[serde(default, deserialize_with = "present")]
     owner_id: Option<Uuid>,
     title: String,
     goal: Option<String>,
@@ -406,10 +407,10 @@ async fn update(
     let p = Principal::load(&mut tx, &headers).await?;
     let viewer = Viewer::load(&p)?;
     let mut topic = load_topic(&mut tx, viewer, id).await?;
+    check_version(topic.version, input.version)?;
     if !viewer.can_edit(topic.state) {
         return Err(ApiError::forbidden());
     }
-    check_version(topic.version, input.version)?;
     let title = input
         .title
         .as_deref()
