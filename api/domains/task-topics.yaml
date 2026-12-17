@@ -7,7 +7,7 @@ topic:
     description: |
       在组导师按有效身份操作。目标须为当前合格执行人已开展的个人课题。topicId 为 null 时解除归属，包括转派离组执行人的任务前的解除操作。
       检查任务版本。相同归属不新增期间、事件或通知。实际变更保留任务状态、日期和材料，按事件发生时间记录归属，已有事件保留原归属。
-      该命令仅用于个人课题归属。
+      转入协作课题须另行确认历史共享范围，此命令拒绝转入。解除协作归属也须校验原执行人当前的课题权限。
     parameters:
       - {$ref: '../openapi.yaml#/components/parameters/Origin'}
     requestBody:
@@ -87,7 +87,14 @@ topic:
             schema: {$ref: '../openapi.yaml#/components/schemas/ApiError'}
             example: {code: FORBIDDEN, message: 无权执行此操作}
       '404': {$ref: '../openapi.yaml#/components/responses/NotFound'}
-      '409': {$ref: '../openapi.yaml#/components/responses/VersionConflict'}
+      '409':
+        description: 任务版本过旧，或改变归属将扩大历史材料访问范围。
+        content:
+          application/json:
+            schema: {$ref: '../openapi.yaml#/components/schemas/ApiError'}
+            examples:
+              stale: {value: {code: STALE_VERSION, message: 记录已更新，请刷新}}
+              scope: {value: {code: TASK_TOPIC_SCOPE_CONFIRMATION_REQUIRED, message: 请先确认任务历史材料的共享范围}}
       '422':
         description: 字段有误，目标课题尚未开展或当前执行人不具备执行资格。
         content:

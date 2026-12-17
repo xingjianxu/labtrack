@@ -89,6 +89,10 @@ paths:
     $ref: './domains/research-topics.yaml#/topic'
   /api/topics/{topicId}/decision:
     $ref: './domains/research-topics.yaml#/decision'
+  /api/topics/{topicId}/members:
+    $ref: './domains/topic-members.yaml#/members'
+  /api/topics/{topicId}/members/preview:
+    $ref: './domains/topic-members.yaml#/preview'
   /api/people/student-candidates:
     $ref: './domains/people.yaml#/candidates'
   /api/people/contributor-candidates:

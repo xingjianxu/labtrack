@@ -2,7 +2,7 @@ topics:
   get:
     operationId: listTopics
     summary: 按当前权限列出研究课题
-    description: 在组导师可查看全组课题。在组学生可查看本人课题。可按负责人筛选，主课题标题取当前生效的学位论文题目。
+    description: 在组导师可查看全组课题。在组学生可查看本人课题及当前参与的协作课题。可按负责人筛选，主课题标题取当前生效的学位论文题目。
     parameters:
       - in: query
         name: ownerId
@@ -53,7 +53,7 @@ topic:
   get:
     operationId: getTopic
     summary: 查看课题与状态历史
-    description: 本人和在组导师可按当前权限查看。在组学生查看其他学生的课题时返回 404。
+    description: 负责人、当前课题成员和在组导师可按当前权限查看。其他在组学生请求返回 404。
     responses:
       '200': *detail
       '401': *unauthorized
