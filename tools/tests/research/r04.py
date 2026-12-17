@@ -2,6 +2,7 @@
 
 from datetime import date, datetime, time, timedelta
 import json
+import os
 from pathlib import Path
 import runpy
 from urllib.parse import urlencode
@@ -21,6 +22,11 @@ TASK_LOG = "R04 仅任务读者可见的实验结果"
 JOURNAL_BODY = "R04 不可进入档案摘要的独立日志正文"
 MEETING_TITLE = "R04 已举行例会"
 MEETING_NOTE = "R04 导师内部讨论"
+
+# The runner imports this suite before starting the leased server.
+file_policies = json.loads(os.environ.get("LABTRACK_FILE_POLICIES", "{}"))
+file_policies["task.student_material"] = {"maxBytes": 1024 * 1024, "mediaTypes": ["application/pdf"]}
+os.environ["LABTRACK_FILE_POLICIES"] = json.dumps(file_policies)
 
 
 def history_path(member):

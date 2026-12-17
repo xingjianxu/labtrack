@@ -1,6 +1,8 @@
 import { expect, type Page } from "@playwright/test";
 import { researchData, researchUrl, test } from "./fixtures";
 
+test.use({ actionTimeout: 10_000 });
+
 type HistoryFixture = {
   studentId: string;
   studentName: string;
@@ -58,7 +60,7 @@ async function viewFilteredStudent(advisor: Page, data: HistoryFixture) {
 async function filterJournalDay(page: Page, data: HistoryFixture) {
   const section = history(page);
   for (const label of ["开始日期", "结束日期"]) {
-    const input = section.getByRole("textbox", { name: label });
+    const input = section.getByRole("combobox", { name: label });
     await input.fill(data.journalDay);
     await input.press("Tab");
   }
@@ -88,7 +90,7 @@ async function reassignTask(advisor: Page, data: HistoryFixture) {
   await expect(dialog).toBeHidden();
 }
 
-test("导师从工作台按日期回顾来源并返回原学生；任务转派立即撤销旧任务和档案访问", async ({ researchPage }) => {
+test("导师从工作台按日期回顾来源并返回原学生，转派后原执行人的档案隐藏旧任务", async ({ researchPage }) => {
   test.setTimeout(70_000);
   const data = researchData<HistoryFixture>();
   const advisor = await researchPage("advisor");
