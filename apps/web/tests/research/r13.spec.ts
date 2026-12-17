@@ -1,0 +1,199 @@
+import { expect, type Page, type Response } from "@playwright/test";
+import { researchData, researchUrl, test } from "./fixtures";
+
+type TaskRef = { id: string; title: string };
+type ReviewFixture = {
+  path: string;
+  nextPath: string;
+  studentId: string;
+  week: string;
+  version: number;
+  summary: string;
+  nextSummary: string;
+  conclusion: string;
+  progressId: string;
+  sharedTopic: { id: string; title: string };
+  pendingTasks: TaskRef[];
+  acceptTask: TaskRef;
+};
+
+const feedbackText = "R13 浏览器私密反馈：请检查仪器编号";
+const correctionReason = "R13 浏览器纠正理由：该批次尚缺一组对照";
+const staleReason = "R13 浏览器旧页面不可覆盖的新理由";
+const assignedTitle = "R13 浏览器交办：追加对照实验";
+
+function reviewLink(page: Page, path: string) {
+  return page.locator(`a[href="${path}"], a[href^="${path}?"]`);
+}
+
+function waitForWrite(page: Page, path: string): Promise<Response> {
+  return page.waitForResponse((response) => response.request().method() === "POST"
+    && new URL(response.url()).pathname === `/api${path}`);
+}
+
+async function openCorrection(page: Page, reason: string) {
+  await page.getByRole("button", { name: "纠正进展", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "纠正进展", exact: true });
+  await dialog.getByRole("textbox", { name: "纠正理由", exact: true }).fill(reason);
+  await dialog.getByRole("combobox", { name: "进展认定", exact: true }).click();
+  await page.getByRole("option", { name: "不计入进展", exact: true }).click();
+  return dialog;
+}
+
+async function expectTask(page: Page, task: TaskRef, expected: object) {
+  const response = await page.request.get(researchUrl(`/api/tasks/${task.id}`));
+  expect(response.status()).toBe(200);
+  expect(await response.json()).toMatchObject({ task: { id: task.id, ...expected } });
+}
+
+test("导师按待阅顺序处理周报，第二位导师和学生各自按当前权限查看", async ({ researchPage }) => {
+  test.setTimeout(90_000);
+  const data = researchData<ReviewFixture>();
+  const firstAdvisor = await researchPage("advisor");
+  const secondAdvisor = await researchPage("peer");
+  const author = await researchPage("student");
+  const topicOwner = await researchPage("other");
+  const progressPath = `/progress/${data.progressId}/corrections`;
+
+  await test.step("从侧栏进入当周待阅，分别标记同一份报告已阅", async () => {
+    await firstAdvisor.goto(researchUrl("/students"));
+    await firstAdvisor.getByRole("button", { name: "周报", exact: true }).click();
+    await firstAdvisor.getByRole("button", { name: "待阅", exact: true }).click();
+    await expect(firstAdvisor).toHaveURL((url) => url.searchParams.get("review") === "unread");
+    await expect(reviewLink(firstAdvisor, data.path)).toHaveCount(1);
+    await expect(reviewLink(firstAdvisor, data.nextPath)).toHaveCount(1);
+    await reviewLink(firstAdvisor, data.path).click();
+    await expect(firstAdvisor).toHaveURL((url) => url.pathname === data.path
+      && url.searchParams.get("review") === "unread");
+    await expect(firstAdvisor.getByText(data.summary, { exact: true })).toBeVisible();
+
+    await secondAdvisor.goto(researchUrl(data.path));
+    const markFirst = waitForWrite(firstAdvisor, `${data.path}/read`);
+    await firstAdvisor.getByRole("button", { name: "标记已阅", exact: true }).click();
+    const marked = await markFirst;
+    expect(marked.status()).toBe(200);
+    expect(await marked.json()).toMatchObject({ version: data.version, readAt: expect.any(String) });
+    await expect(firstAdvisor.getByText("已阅", { exact: true })).toBeVisible();
+    await secondAdvisor.reload();
+    await expect(secondAdvisor.getByRole("button", { name: "标记已阅", exact: true })).toBeVisible();
+    const markSecond = waitForWrite(secondAdvisor, `${data.path}/read`);
+    await secondAdvisor.getByRole("button", { name: "标记已阅", exact: true }).click();
+    expect((await markSecond).status()).toBe(200);
+    await expect(secondAdvisor.getByText("已阅", { exact: true })).toBeVisible();
+  });
+
+  await test.step("反馈与纠正分别写入，拒绝旧页面的同一进展纠正", async () => {
+    await firstAdvisor.getByRole("button", { name: "反馈", exact: true }).click();
+    await firstAdvisor.getByRole("textbox", { name: "反馈内容", exact: true }).fill(feedbackText);
+    const sending = waitForWrite(firstAdvisor, `${data.path}/feedback`);
+    await firstAdvisor.getByRole("button", { name: "发送反馈", exact: true }).click();
+    const feedback = await sending;
+    expect(feedback.status()).toBe(201);
+    expect(await feedback.json()).toMatchObject({ body: feedbackText, version: data.version });
+    const current = await firstAdvisor.request.get(researchUrl(`/api${data.path}`));
+    expect(await current.json()).toMatchObject({
+      progress: [{ id: data.progressId, conclusion: data.conclusion, valid: true }],
+    });
+
+    const firstDialog = await openCorrection(firstAdvisor, correctionReason);
+    const staleDialog = await openCorrection(secondAdvisor, staleReason);
+    const correcting = waitForWrite(firstAdvisor, progressPath);
+    await firstDialog.getByRole("button", { name: "保存纠正", exact: true }).click();
+    const correction = await correcting;
+    expect(correction.status()).toBe(200);
+    expect(await correction.json()).toMatchObject({
+      id: data.progressId, conclusion: data.conclusion, valid: false,
+      corrections: [{ reason: correctionReason }],
+    });
+
+    const retrying = waitForWrite(secondAdvisor, progressPath);
+    await staleDialog.getByRole("button", { name: "保存纠正", exact: true }).click();
+    const stale = await retrying;
+    expect(stale.status()).toBe(409);
+    expect(await stale.json()).toMatchObject({ code: "STALE_VERSION" });
+    await expect(secondAdvisor.getByText(/已更新|刷新后/).first()).toBeVisible();
+  });
+
+  const createdTask: TaskRef = await test.step("在周报中批量确认、单独验收并交办跟进任务", async () => {
+    await expectTask(firstAdvisor, data.pendingTasks[0], { confirmation: "pending", status: "pending_review" });
+    await expectTask(firstAdvisor, data.acceptTask, { confirmation: "confirmed", status: "pending_review" });
+    await firstAdvisor.getByRole("button", { name: "批量确认", exact: true }).click();
+    const confirmation = firstAdvisor.getByRole("dialog", { name: "批量确认任务", exact: true });
+    for (const task of data.pendingTasks) {
+      await expect(confirmation.getByText(task.title, { exact: true })).toBeVisible();
+    }
+    const confirming = waitForWrite(firstAdvisor, "/tasks/confirmations");
+    await confirmation.getByRole("button", { name: "确认", exact: true }).click();
+    expect((await confirming).status()).toBe(200);
+    for (const task of data.pendingTasks) {
+      await expectTask(firstAdvisor, task, { confirmation: "confirmed" });
+    }
+    await expectTask(firstAdvisor, data.pendingTasks[0], { status: "pending_review" });
+    await expectTask(firstAdvisor, data.acceptTask, { status: "pending_review" });
+
+    const acceptanceForTask = firstAdvisor.getByRole("listitem").filter({
+      has: firstAdvisor.getByRole("link", { name: data.acceptTask.title, exact: true }),
+    }).getByRole("button", { name: "验收任务", exact: true });
+    await acceptanceForTask.click();
+    const accepting = waitForWrite(firstAdvisor, `/tasks/${data.acceptTask.id}/status`);
+    const acceptanceDialog = firstAdvisor.getByRole("dialog", { name: "验收任务", exact: true });
+    await acceptanceDialog.getByRole("button", { name: "确认验收", exact: true }).click();
+    expect((await accepting).status()).toBe(200);
+    await expectTask(firstAdvisor, data.acceptTask, { status: "completed" });
+    await expectTask(firstAdvisor, data.pendingTasks[0], { status: "pending_review" });
+
+    await firstAdvisor.getByRole("button", { name: "交办任务", exact: true }).click();
+    const assignment = firstAdvisor.getByRole("dialog", { name: "交办任务", exact: true });
+    await assignment.getByRole("textbox", { name: "标题", exact: true }).fill(assignedTitle);
+    await assignment.getByRole("combobox", { name: "课题", exact: true }).click();
+    await firstAdvisor.getByRole("option", { name: data.sharedTopic.title, exact: true }).click();
+    const assigning = waitForWrite(firstAdvisor, `${data.path}/tasks`);
+    await assignment.getByRole("button", { name: "创建任务", exact: true }).click();
+    const assigned = await assigning;
+    expect(assigned.status()).toBe(201);
+    const payload = await assigned.json();
+    expect(payload).toMatchObject({
+      task: {
+        title: assignedTitle, topicId: data.sharedTopic.id, assignee: { id: data.studentId },
+        description: "", expectedOutcome: "",
+      },
+    });
+    await expect(firstAdvisor.getByRole("link", { name: assignedTitle, exact: true })).toBeVisible();
+    return payload.task;
+  });
+
+  await test.step("学生可见反馈和纠正，课题负责人只能读共享任务", async () => {
+    await author.goto(researchUrl(`/reports?weekStart=${data.week}`));
+    await reviewLink(author, data.path).click();
+    await expect(author.getByText(data.conclusion, { exact: true })).toBeVisible();
+    await expect(author.getByText(correctionReason, { exact: true })).toBeVisible();
+    await expect(author.getByText(feedbackText, { exact: true })).toBeVisible();
+    await expect(author.getByRole("link", { name: assignedTitle, exact: true })).toBeVisible();
+    await expect(author.getByRole("button", { name: "纠正进展", exact: true })).toHaveCount(0);
+    await expect(author.getByRole("button", { name: "交办任务", exact: true })).toHaveCount(0);
+
+    await topicOwner.goto(researchUrl(`/tasks/${createdTask.id}`));
+    await expect(topicOwner.getByText(assignedTitle, { exact: true }).first()).toBeVisible();
+    await expect(topicOwner.locator(`a[href^="${data.path}"]`)).toHaveCount(0);
+    const oldPath = `${data.path}?version=${data.version}`;
+    const refused = topicOwner.waitForResponse((response) => response.url() === researchUrl(`/api${oldPath}`));
+    await topicOwner.goto(researchUrl(oldPath));
+    expect((await refused).status()).toBe(404);
+    await expect(topicOwner.getByText(/记录不存在|无法读取|无权/).first()).toBeVisible();
+    for (const secret of [data.summary, data.conclusion, feedbackText, correctionReason]) {
+      await expect(topicOwner.getByText(secret, { exact: true })).toHaveCount(0);
+    }
+  });
+
+  await test.step("继续下一人，返回后保留待阅筛选及周次", async () => {
+    await firstAdvisor.getByRole("link", { name: "下一人", exact: true }).click();
+    await expect(firstAdvisor).toHaveURL((url) => url.pathname === data.nextPath
+      && url.searchParams.get("review") === "unread");
+    await expect(firstAdvisor.getByText(data.nextSummary, { exact: true })).toBeVisible();
+    await firstAdvisor.getByRole("link", { name: "返回周报", exact: true }).click();
+    await expect(firstAdvisor).toHaveURL((url) => url.pathname === "/reports"
+      && url.searchParams.get("weekStart") === data.week && url.searchParams.get("review") === "unread");
+    await expect(reviewLink(firstAdvisor, data.path)).toHaveCount(0);
+    await expect(reviewLink(firstAdvisor, data.nextPath)).toHaveCount(1);
+  });
+});
