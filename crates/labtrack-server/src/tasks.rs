@@ -373,7 +373,7 @@ async fn get_task(
 }
 
 async fn read_task(db: &mut PgConnection, id: Uuid, access: Access) -> ApiResult<TaskRow> {
-    select_task(db, id, access, "FOR SHARE OF t").await
+    select_task(db, id, access, "FOR SHARE").await
 }
 
 pub(crate) async fn can_access_task(
@@ -384,15 +384,7 @@ pub(crate) async fn can_access_task(
     let Ok(access) = Access::for_principal(principal) else {
         return Ok(false);
     };
-    Ok(sqlx::query_scalar::<_, Uuid>(
-        "SELECT id FROM labtrack.task WHERE id = $1 AND ($2 OR assignee_id = $3) FOR SHARE",
-    )
-    .bind(id)
-    .bind(access.manager)
-    .bind(access.person_id)
-    .fetch_optional(db)
-    .await?
-    .is_some())
+    lock_visible_task_id(db, id, access, "FOR SHARE").await
 }
 
 pub(crate) async fn lock_task(
@@ -400,7 +392,24 @@ pub(crate) async fn lock_task(
     id: Uuid,
     access: Access,
 ) -> ApiResult<TaskRow> {
-    select_task(db, id, access, "FOR UPDATE OF t").await
+    select_task(db, id, access, "FOR UPDATE").await
+}
+
+async fn lock_visible_task_id(
+    db: &mut PgConnection,
+    id: Uuid,
+    access: Access,
+    lock: &'static str,
+) -> ApiResult<bool> {
+    let sql =
+        format!("SELECT id FROM labtrack.task WHERE id = $1 AND ($2 OR assignee_id = $3) {lock}");
+    Ok(sqlx::query_scalar::<_, Uuid>(AssertSqlSafe(sql))
+        .bind(id)
+        .bind(access.manager)
+        .bind(access.person_id)
+        .fetch_optional(db)
+        .await?
+        .is_some())
 }
 
 async fn select_task(
@@ -409,11 +418,14 @@ async fn select_task(
     access: Access,
     lock: &'static str,
 ) -> ApiResult<TaskRow> {
-    let sql = format!("{TASK_COLUMNS} WHERE t.id = $1 AND ($2 OR t.assignee_id = $3) {lock}");
+    // After waiting for a reassignment, a joined locking query can recheck the
+    // new task row against the old assignee tuple and lose the authorized row.
+    if !lock_visible_task_id(db, id, access, lock).await? {
+        return Err(ApiError::missing());
+    }
+    let sql = format!("{TASK_COLUMNS} WHERE t.id = $1");
     sqlx::query_as(AssertSqlSafe(sql))
         .bind(id)
-        .bind(access.manager)
-        .bind(access.person_id)
         .fetch_optional(db)
         .await?
         .ok_or_else(ApiError::missing)

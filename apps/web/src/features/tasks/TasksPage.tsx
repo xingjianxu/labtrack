@@ -61,6 +61,11 @@ export function TasksPage() {
     setReload((value) => value + 1);
   }
 
+  function resetFilteredSelection() {
+    setSelectedIds([]);
+    setPage(1);
+  }
+
   useEffect(() => {
     setSelectedIds([]);
     setBatch(undefined);
@@ -138,7 +143,7 @@ export function TasksPage() {
           value: search,
           onChange: (value) => {
             setSearch(value);
-            setPage(1);
+            resetFilteredSelection();
           },
           match: (task, query) => task.title.toLocaleLowerCase().includes(query.toLocaleLowerCase()),
         }}
@@ -171,7 +176,7 @@ export function TasksPage() {
                       value={assigneeId}
                       onValueChange={(value) => {
                         setAssigneeId(value);
-                        setPage(1);
+                        resetFilteredSelection();
                       }}
                     />
                   )}
@@ -184,7 +189,7 @@ export function TasksPage() {
                     value={status}
                     onValueChange={(value) => {
                       setStatus(value ? (value as TaskStatus) : null);
-                      setPage(1);
+                      resetFilteredSelection();
                     }}
                   />
                   <Select
@@ -195,7 +200,7 @@ export function TasksPage() {
                     value={confirmation}
                     onValueChange={(value) => {
                       setConfirmation(value as TaskConfirmationState | null);
-                      setPage(1);
+                      resetFilteredSelection();
                     }}
                   />
                   <Select
@@ -206,7 +211,7 @@ export function TasksPage() {
                     value={deadline}
                     onValueChange={(value) => {
                       setDeadline(value);
-                      setPage(1);
+                      resetFilteredSelection();
                     }}
                   />
                   <Select
@@ -218,16 +223,17 @@ export function TasksPage() {
                     value={priority}
                     onValueChange={(value) => {
                       setPriority(value ? (value as TaskPriority) : null);
-                      setPage(1);
+                      resetFilteredSelection();
                     }}
                   />
                 </>
               }
               end={
                 <>
-                  {selectedTasks.length > 0 && <Button variant="outline" onClick={() => setBatch(selectedTasks)}>
-                    批量确认
-                  </Button>}
+                  {selectedTasks.length > 0 && <>
+                    <Text aria-live="polite">已选 {selectedTasks.length} 项</Text>
+                    <Button variant="outline" onClick={() => setBatch(selectedTasks)}>批量确认</Button>
+                  </>}
                   {canCreate && <Button tone="accent" variant="solid" onClick={() => setCreating(true)}>
                     {createLabel}
                   </Button>}

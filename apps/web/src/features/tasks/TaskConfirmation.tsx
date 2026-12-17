@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Button, Form, Input, Select, Text } from "@bixlab/mtone";
 import type { operations } from "@labtrack/api-client";
 import { api, errorMessage, originHeader } from "../../lib/api";
+import { StudentProfileCard } from "../people/StudentDirectory";
 import { TaskDialog } from "./TaskDialog";
 import type { Task } from "./TaskFields";
 
@@ -65,7 +66,12 @@ export function TaskConfirmationDialog({ tasks, onSaved, onClose, onConflict }: 
   return (
     <TaskDialog title={tasks.length === 1 ? "确认任务" : "批量确认任务"} submitLabel={decisionLabels[decision]}
       close={onClose} save={save}>
-      {tasks.map((task) => <Text key={task.id} strong>{task.title}</Text>)}
+      <ul className="lt-stack lt-stack--sm">
+        {tasks.map((task) => <li key={task.id} className="lt-row">
+          <Text strong>{task.title}</Text>
+          <StudentProfileCard personId={task.assignee.id} name={task.assignee.name} />
+        </li>)}
+      </ul>
       <Form.Item label="处理方式">
         <Select label="处理方式" value={decision} options={options.map((value) => ({ value, label: decisionLabels[value] }))}
           onValueChange={(value) => { if (value) setDecision(value as Decision); }} />
