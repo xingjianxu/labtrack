@@ -4142,6 +4142,8 @@ export interface components {
             result: components["schemas"]["WeekItemResult"];
             deferred: boolean;
         };
+        /** @enum {string} */
+        TaskConfirmation: "pending" | "confirmed" | "declined";
         ResearchOverviewTask: {
             /** Format: uuid */
             id: string;
@@ -4150,6 +4152,7 @@ export interface components {
             topicId: string | null;
             dueDate: components["schemas"]["TaskDueDate"];
             status: components["schemas"]["TaskStatus"];
+            confirmation: components["schemas"]["TaskConfirmation"];
         };
         ResearchOverviewFeedback: {
             /** @enum {string} */
@@ -4185,6 +4188,7 @@ export interface components {
             originalDueDate: components["schemas"]["TaskDueDate"];
             dueDate: components["schemas"]["TaskDueDate"];
             status: components["schemas"]["TaskStatus"];
+            confirmation: components["schemas"]["TaskConfirmation"];
             disposition: components["schemas"]["TaskDispositionState"];
         };
         ResearchOverview: {
@@ -4192,11 +4196,11 @@ export interface components {
             topics: components["schemas"]["ResearchOverviewTopic"][];
             /** @description 北京时间本周的个人计划。 */
             weekItems: components["schemas"]["ResearchOverviewWeekItem"][];
-            /** @description 该生当前执行的活跃未结任务，按截止日期升序，无期限项排在后面。 */
+            /** @description 该生当前执行的活跃未结任务，包含待确认的自建任务。按截止日期升序，无期限项排在后面。 */
             upcoming: components["schemas"]["ResearchOverviewTask"][];
             /** @description 最近十项导师指导或周报留言，提供授权来源入口。 */
             feedback: components["schemas"]["ResearchOverviewFeedback"][];
-            /** @description 最近十项受权的已举行工作汇报决定，按记录时间降序，同时显示当前任务状态、处置和期限。 */
+            /** @description 最近十项受权的已举行工作汇报决定，按记录时间降序，同时显示当前任务状态、确认状态、处置和期限。 */
             lastDecisions: components["schemas"]["ResearchOverviewDecision"][];
         };
         ResearchHistory: {
@@ -4965,8 +4969,6 @@ export interface components {
             assignee: components["schemas"]["PersonRef"];
             dueDate: components["schemas"]["TaskDueDate"];
         };
-        /** @enum {string} */
-        TaskConfirmation: "pending" | "confirmed" | "declined";
         MeetingDecisionCurrent: {
             title: components["schemas"]["TaskTitle"];
             description: string;

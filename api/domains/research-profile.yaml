@@ -92,6 +92,7 @@ research:
                         topicId: 5642d201-0853-472d-8955-5564f24b8052
                         dueDate: '2026-12-18'
                         status: in_progress
+                        confirmation: confirmed
                     feedback: []
                     lastDecisions:
                       - id: 304179eb-44ba-4ae8-becb-f3cf821a5d14
@@ -104,6 +105,7 @@ research:
                         originalDueDate: '2026-12-16'
                         dueDate: '2026-12-18'
                         status: in_progress
+                        confirmation: confirmed
                         disposition: active
               studentAfterTransfer:
                 summary: 原执行人查询仅有已转派任务的日期时无可读记录
@@ -259,7 +261,7 @@ schemas:
         type: array
         items: {$ref: '#/schemas/ResearchOverviewWeekItem'}
       upcoming:
-        description: 该生当前执行的活跃未结任务，按截止日期升序，无期限项排在后面。
+        description: 该生当前执行的活跃未结任务，包含待确认的自建任务。按截止日期升序，无期限项排在后面。
         type: array
         items: {$ref: '#/schemas/ResearchOverviewTask'}
       feedback:
@@ -267,7 +269,7 @@ schemas:
         type: array
         items: {$ref: '#/schemas/ResearchOverviewFeedback'}
       lastDecisions:
-        description: 最近十项受权的已举行工作汇报决定，按记录时间降序，同时显示当前任务状态、处置和期限。
+        description: 最近十项受权的已举行工作汇报决定，按记录时间降序，同时显示当前任务状态、确认状态、处置和期限。
         type: array
         items: {$ref: '#/schemas/ResearchOverviewDecision'}
   ResearchOverviewTopic:
@@ -294,13 +296,14 @@ schemas:
   ResearchOverviewTask:
     type: object
     additionalProperties: false
-    required: [id, title, topicId, dueDate, status]
+    required: [id, title, topicId, dueDate, status, confirmation]
     properties:
       id: *id
       title: *title
       topicId: *nullableId
       dueDate: *dueDate
       status: &taskStatus {$ref: './tasks.yaml#/schemas/TaskStatus'}
+      confirmation: &taskConfirmation {$ref: './tasks.yaml#/schemas/TaskConfirmation'}
   ResearchOverviewFeedback:
     type: object
     additionalProperties: false
@@ -314,7 +317,7 @@ schemas:
   ResearchOverviewDecision:
     type: object
     additionalProperties: false
-    required: [id, meetingId, presentationId, taskId, title, date, decision, originalDueDate, dueDate, status, disposition]
+    required: [id, meetingId, presentationId, taskId, title, date, decision, originalDueDate, dueDate, status, confirmation, disposition]
     properties:
       id: *id
       meetingId: *id
@@ -326,4 +329,5 @@ schemas:
       originalDueDate: *dueDate
       dueDate: *dueDate
       status: *taskStatus
+      confirmation: *taskConfirmation
       disposition: {$ref: './task-disposition.yaml#/schemas/TaskDispositionState'}
