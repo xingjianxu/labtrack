@@ -1,3 +1,4 @@
+mod confirmation;
 mod handoff;
 mod materials;
 pub(crate) use handoff::{deadline_todos, departed_assignee_todos};
@@ -27,6 +28,7 @@ pub fn routes(app: App) -> Router {
             .route("/tasks", get(list_tasks).post(create_task))
             .route("/tasks/{taskId}", get(get_task).patch(update_task))
             .route("/tasks/{taskId}/status", post(change_status))
+            .merge(confirmation::routes())
             .merge(materials::routes())
             .merge(handoff::routes())
             .with_state(app.clone()),
@@ -38,6 +40,7 @@ pub fn routes(app: App) -> Router {
 pub(crate) struct Access {
     pub person_id: Uuid,
     pub manager: bool,
+    advisor: bool,
 }
 
 impl Access {
@@ -50,6 +53,7 @@ impl Access {
         Ok(Self {
             person_id: principal.effective.person_id,
             manager,
+            advisor: principal.effective.kind == "advisor",
         })
     }
 
@@ -65,10 +69,16 @@ impl Access {
     }
 
     fn permissions(self, task: &TaskRow) -> TaskPermissions {
-        let transitions = if self.manager {
+        let confirm = self.advisor && task.confirmation == Confirmation::Pending;
+        let transitions = if task.confirmation == Confirmation::Declined {
+            Vec::new()
+        } else if self.manager {
             TaskStatus::ALL
                 .into_iter()
                 .filter(|status| *status != task.status)
+                .filter(|status| {
+                    *status != TaskStatus::Completed || task.confirmation == Confirmation::Confirmed
+                })
                 .collect()
         } else {
             task.status.student_transitions().to_vec()
@@ -76,6 +86,10 @@ impl Access {
         TaskPermissions {
             edit: self.can_edit(task),
             edit_due_date: self.manager,
+            confirm,
+            confirm_and_accept: confirm
+                && task.status == TaskStatus::PendingReview
+                && task.has_pending_submission,
             transitions,
         }
     }
@@ -125,12 +139,14 @@ impl TaskStatus {
 #[derive(Clone, Copy, Default, Deserialize, Eq, PartialEq, Serialize, sqlx::Type)]
 #[serde(rename_all = "snake_case")]
 #[sqlx(type_name = "text", rename_all = "snake_case")]
-enum Priority {
+pub(crate) enum Priority {
     Low,
     #[default]
     Medium,
     High,
 }
+
+use confirmation::Confirmation;
 
 #[derive(sqlx::FromRow)]
 pub(crate) struct TaskRow {
@@ -141,8 +157,12 @@ pub(crate) struct TaskRow {
     assignee_name: String,
     title: String,
     description: String,
+    expected_outcome: String,
     priority: Priority,
     pub due_date: Option<NaiveDate>,
+    original_due_date: Option<NaiveDate>,
+    confirmation: Confirmation,
+    has_pending_submission: bool,
     pub status: TaskStatus,
     pub completed_at: Option<DateTime<Utc>>,
     updated_at: DateTime<Utc>,
@@ -150,7 +170,9 @@ pub(crate) struct TaskRow {
 }
 
 const TASK_COLUMNS: &str =
-    "SELECT t.*, creator.name AS created_by_name, assignee.name AS assignee_name
+    "SELECT t.*, creator.name AS created_by_name, assignee.name AS assignee_name,
+        EXISTS (SELECT 1 FROM labtrack.task_submission s WHERE s.task_id = t.id AND s.closed_at IS NULL)
+        AS has_pending_submission
      FROM labtrack.task t JOIN labtrack.person creator ON creator.id = t.created_by
      JOIN labtrack.person assignee ON assignee.id = t.assignee_id";
 
@@ -159,6 +181,8 @@ const TASK_COLUMNS: &str =
 struct TaskPermissions {
     edit: bool,
     edit_due_date: bool,
+    confirm: bool,
+    confirm_and_accept: bool,
     transitions: Vec<TaskStatus>,
 }
 
@@ -170,14 +194,18 @@ struct PersonRef {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct TaskView {
-    id: Uuid,
+pub(crate) struct TaskView {
+    pub(crate) id: Uuid,
     title: String,
     description: String,
+    expected_outcome: String,
     priority: Priority,
     due_date: Option<NaiveDate>,
+    original_due_date: Option<NaiveDate>,
     status: TaskStatus,
+    confirmation: Confirmation,
     completed_at: Option<DateTime<Utc>>,
+    due_today: bool,
     overdue: bool,
     created_by: PersonRef,
     assignee: PersonRef,
@@ -193,15 +221,22 @@ fn overdue(status: TaskStatus, due_date: Option<NaiveDate>, today: NaiveDate) ->
 impl TaskRow {
     fn view(self, access: Access, today: NaiveDate) -> TaskView {
         let permissions = access.permissions(&self);
+        let adopted = self.confirmation != Confirmation::Declined;
         TaskView {
             id: self.id,
             title: self.title,
             description: self.description,
+            expected_outcome: self.expected_outcome,
             priority: self.priority,
             due_date: self.due_date,
+            original_due_date: self.original_due_date,
             status: self.status,
+            confirmation: self.confirmation,
             completed_at: self.completed_at,
-            overdue: overdue(self.status, self.due_date, today),
+            due_today: adopted
+                && self.status != TaskStatus::Completed
+                && self.due_date == Some(today),
+            overdue: adopted && overdue(self.status, self.due_date, today),
             created_by: PersonRef {
                 id: self.created_by,
                 name: self.created_by_name,
@@ -278,11 +313,12 @@ impl From<EventRow> for TaskEvent {
 
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
-struct TaskDetail {
+pub(crate) struct TaskDetail {
     #[serde(skip_serializing_if = "Option::is_none")]
     pending_deadline_request: Option<Value>,
-    task: TaskView,
+    pub(crate) task: TaskView,
     timeline: Vec<TaskEvent>,
+    submissions: Vec<confirmation::Submission>,
 }
 
 pub(crate) fn business_time_zone() -> String {
@@ -337,7 +373,18 @@ async fn get_task(
 }
 
 async fn read_task(db: &mut PgConnection, id: Uuid, access: Access) -> ApiResult<TaskRow> {
-    select_task(db, id, access, "FOR SHARE OF t").await
+    select_task(db, id, access, "FOR SHARE").await
+}
+
+pub(crate) async fn can_access_task(
+    db: &mut PgConnection,
+    principal: &Principal,
+    id: Uuid,
+) -> ApiResult<bool> {
+    let Ok(access) = Access::for_principal(principal) else {
+        return Ok(false);
+    };
+    lock_visible_task_id(db, id, access, "FOR SHARE").await
 }
 
 pub(crate) async fn lock_task(
@@ -345,7 +392,24 @@ pub(crate) async fn lock_task(
     id: Uuid,
     access: Access,
 ) -> ApiResult<TaskRow> {
-    select_task(db, id, access, "FOR UPDATE OF t").await
+    select_task(db, id, access, "FOR UPDATE").await
+}
+
+async fn lock_visible_task_id(
+    db: &mut PgConnection,
+    id: Uuid,
+    access: Access,
+    lock: &'static str,
+) -> ApiResult<bool> {
+    let sql =
+        format!("SELECT id FROM labtrack.task WHERE id = $1 AND ($2 OR assignee_id = $3) {lock}");
+    Ok(sqlx::query_scalar::<_, Uuid>(AssertSqlSafe(sql))
+        .bind(id)
+        .bind(access.manager)
+        .bind(access.person_id)
+        .fetch_optional(db)
+        .await?
+        .is_some())
 }
 
 async fn select_task(
@@ -354,17 +418,20 @@ async fn select_task(
     access: Access,
     lock: &'static str,
 ) -> ApiResult<TaskRow> {
-    let sql = format!("{TASK_COLUMNS} WHERE t.id = $1 AND ($2 OR t.assignee_id = $3) {lock}");
+    // After waiting for a reassignment, a joined locking query can recheck the
+    // new task row against the old assignee tuple and lose the authorized row.
+    if !lock_visible_task_id(db, id, access, lock).await? {
+        return Err(ApiError::missing());
+    }
+    let sql = format!("{TASK_COLUMNS} WHERE t.id = $1");
     sqlx::query_as(AssertSqlSafe(sql))
         .bind(id)
-        .bind(access.manager)
-        .bind(access.person_id)
         .fetch_optional(db)
         .await?
         .ok_or_else(ApiError::missing)
 }
 
-async fn detail(db: &mut PgConnection, row: TaskRow, access: Access) -> ApiResult<TaskDetail> {
+async fn detail(db: &mut PgConnection, mut row: TaskRow, access: Access) -> ApiResult<TaskDetail> {
     let timeline = sqlx::query_as::<_, EventRow>(
         "SELECT e.id, e.kind, e.actor_id, actor.name AS actor_name, e.assignee_id,
               assignee.name AS assignee_name, e.occurred_at, e.before_status, e.after_status, e.changed_fields, e.note, e.material, e.handoff
@@ -378,8 +445,13 @@ async fn detail(db: &mut PgConnection, row: TaskRow, access: Access) -> ApiResul
     .into_iter()
     .map(TaskEvent::from)
     .collect();
+    let submissions = confirmation::submissions(db, row.id).await?;
+    row.has_pending_submission = submissions
+        .last()
+        .is_some_and(|submission| submission.pending);
     Ok(TaskDetail {
         pending_deadline_request: handoff::pending(db, row.id).await?,
+        submissions,
         task: row.view(access, business_date(db).await?),
         timeline,
     })
@@ -400,8 +472,8 @@ pub(crate) async fn record_event(
     principal: &Principal,
     task: &TaskRow,
     change: EventChange<'_>,
-) -> ApiResult<()> {
-    record_event_with_target(db, principal, task, change, None).await
+) -> ApiResult<Uuid> {
+    persist_event(db, principal, task, change, None).await
 }
 
 enum EventTarget {
@@ -416,6 +488,17 @@ async fn record_event_with_target(
     change: EventChange<'_>,
     target: Option<EventTarget>,
 ) -> ApiResult<()> {
+    persist_event(db, principal, task, change, target).await?;
+    Ok(())
+}
+
+async fn persist_event(
+    db: &mut PgConnection,
+    principal: &Principal,
+    task: &TaskRow,
+    change: EventChange<'_>,
+    target: Option<EventTarget>,
+) -> ApiResult<Uuid> {
     let (material, handoff) = match target {
         Some(EventTarget::Material(value)) => (Some(value), None),
         Some(EventTarget::Handoff(value)) => (None, Some(value)),
@@ -474,20 +557,23 @@ async fn record_event_with_target(
         "success",
         details,
     )
-    .await
+    .await?;
+    Ok(event_id)
 }
 
 #[derive(Deserialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct CreateTask {
-    title: String,
+pub(crate) struct CreateTask {
+    pub(crate) title: String,
     #[serde(default)]
-    description: String,
+    pub(crate) description: String,
     #[serde(default)]
-    priority: Priority,
-    due_date: Option<String>,
+    pub(crate) expected_outcome: String,
+    #[serde(default)]
+    pub(crate) priority: Priority,
+    pub(crate) due_date: Option<String>,
     #[serde(default, deserialize_with = "supplied")]
-    assignee_id: Option<Uuid>,
+    pub(crate) assignee_id: Option<Uuid>,
 }
 
 fn supplied<'de, D: Deserializer<'de>, T: Deserialize<'de>>(
@@ -550,7 +636,19 @@ async fn create_task(
     headers: HeaderMap,
     Body(input): Body<CreateTask>,
 ) -> ApiResult<(StatusCode, Json<TaskDetail>)> {
-    let (mut tx, principal, access) = principal_in(&app, &headers).await?;
+    let mut tx = app.pool.begin().await?;
+    let principal = Principal::load(&mut tx, &headers).await?;
+    let response = create_in_tx(&mut tx, &principal, input).await?;
+    tx.commit().await?;
+    Ok((StatusCode::CREATED, Json(response)))
+}
+
+pub(crate) async fn create_in_tx(
+    tx: &mut Transaction<'_, Postgres>,
+    principal: &Principal,
+    input: CreateTask,
+) -> ApiResult<TaskDetail> {
+    let access = Access::for_principal(principal)?;
     let assignee = if access.manager {
         input.assignee_id.ok_or_else(ApiError::invalid)?
     } else {
@@ -559,27 +657,36 @@ async fn create_task(
         }
         access.person_id
     };
-    require_assignee(&mut tx, assignee).await?;
+    require_assignee(tx, assignee).await?;
     let title = title(&input.title)?;
     validate_text(&input.description)?;
+    validate_text(&input.expected_outcome)?;
     let date = due_date(input.due_date.as_deref())?;
+    let confirmation = if access.manager {
+        Confirmation::Confirmed
+    } else {
+        Confirmation::Pending
+    };
     let id: Uuid = sqlx::query_scalar(
-        "INSERT INTO labtrack.task (created_by, assignee_id, title, description, priority, due_date)
-         VALUES ($1,$2,$3,$4,$5,$6) RETURNING id",
+        "INSERT INTO labtrack.task (created_by, assignee_id, title, description, expected_outcome,
+                                   priority, due_date, original_due_date, confirmation)
+         VALUES ($1,$2,$3,$4,$5,$6,$7,$7,$8) RETURNING id",
     )
     .bind(access.person_id)
     .bind(assignee)
     .bind(title)
     .bind(input.description)
+    .bind(input.expected_outcome)
     .bind(input.priority)
     .bind(date)
-    .fetch_one(&mut *tx)
+    .bind(confirmation)
+    .fetch_one(&mut **tx)
     .await?;
-    let row = lock_task(&mut tx, id, access).await?;
+    let row = lock_task(tx, id, access).await?;
     let directed = [assignee];
     record_event(
-        &mut tx,
-        &principal,
+        tx,
+        principal,
         &row,
         EventChange {
             kind: "created",
@@ -596,9 +703,7 @@ async fn create_task(
         },
     )
     .await?;
-    let response = detail(&mut tx, row, access).await?;
-    tx.commit().await?;
-    Ok((StatusCode::CREATED, Json(response)))
+    detail(tx, row, access).await
 }
 
 #[derive(Deserialize)]
@@ -609,6 +714,8 @@ struct UpdateTask {
     title: Option<String>,
     #[serde(default, deserialize_with = "supplied")]
     description: Option<String>,
+    #[serde(default, deserialize_with = "supplied")]
+    expected_outcome: Option<String>,
     #[serde(default, deserialize_with = "supplied")]
     priority: Option<Priority>,
     #[serde(default, deserialize_with = "supplied")]
@@ -629,6 +736,7 @@ async fn update_task(
     if input.version < 1
         || (input.title.is_none()
             && input.description.is_none()
+            && input.expected_outcome.is_none()
             && input.priority.is_none()
             && input.due_date.is_none())
     {
@@ -649,6 +757,13 @@ async fn update_task(
             fields.push("description");
         }
     }
+    if let Some(value) = input.expected_outcome {
+        validate_text(&value)?;
+        if value != row.expected_outcome {
+            row.expected_outcome = value;
+            fields.push("expectedOutcome");
+        }
+    }
     if let Some(value) = input.priority
         && value != row.priority
     {
@@ -667,13 +782,14 @@ async fn update_task(
             return Err(ApiError::stale());
         }
         (row.updated_at, row.version) = sqlx::query_as(
-            "UPDATE labtrack.task SET title = $2, description = $3, priority = $4, due_date = $5,
+            "UPDATE labtrack.task SET title = $2, description = $3, expected_outcome = $4, priority = $5, due_date = $6,
                                       version = version + 1, updated_at = clock_timestamp()
              WHERE id = $1 RETURNING updated_at, version",
         )
         .bind(id)
         .bind(&row.title)
         .bind(&row.description)
+        .bind(&row.expected_outcome)
         .bind(row.priority)
         .bind(row.due_date)
         .fetch_one(&mut *tx)
@@ -729,14 +845,7 @@ async fn change_status(
     if input.version < 1 {
         return Err(ApiError::invalid());
     }
-    let note = input
-        .note
-        .as_deref()
-        .map(str::trim)
-        .filter(|note| !note.is_empty());
-    if let Some(note) = note {
-        validate_text(note)?;
-    }
+    let note = normalize_note(input.note.as_deref())?;
     if input.status != row.status {
         if input.version != row.version {
             return Err(ApiError::stale());
@@ -747,38 +856,76 @@ async fn change_status(
                 "当前任务状态不允许此操作",
             ));
         }
-        let before = row.status;
-        (row.updated_at, row.completed_at, row.version) = sqlx::query_as(
-            "WITH changed AS (SELECT clock_timestamp() AS at)
-             UPDATE labtrack.task SET status = $2, updated_at = changed.at, version = version + 1,
-                completed_at = CASE WHEN $2 = 'completed' THEN changed.at ELSE NULL END
-             FROM changed WHERE id = $1 RETURNING updated_at, completed_at, version",
-        )
-        .bind(id)
-        .bind(input.status)
-        .fetch_one(&mut *tx)
-        .await?;
-        row.status = input.status;
-        let directed = [row.assignee_id];
-        record_event(
-            &mut tx,
-            &principal,
-            &row,
-            EventChange {
-                kind: "status_changed",
-                occurred_at: row.updated_at,
-                before: Some(before),
-                fields: &[],
-                note,
-                message: row.status.notice(),
-                directed: if access.manager { &directed } else { &[] },
-            },
-        )
-        .await?;
+        confirmation::require_adopted(&row)?;
+        if input.status == TaskStatus::Completed && row.confirmation == Confirmation::Pending {
+            return Err(ApiError::conflict(
+                "TASK_CONFIRMATION_REQUIRED",
+                "请先确认任务再验收",
+            ));
+        }
+        set_status(&mut tx, &principal, access, &mut row, input.status, note).await?;
     }
     let response = detail(&mut tx, row, access).await?;
     tx.commit().await?;
     Ok(Json(response))
+}
+
+fn normalize_note(note: Option<&str>) -> ApiResult<Option<&str>> {
+    let note = note.map(str::trim).filter(|note| !note.is_empty());
+    if let Some(note) = note {
+        validate_text(note)?;
+    }
+    Ok(note)
+}
+
+// The caller holds the task lock and has validated the transition.
+async fn set_status(
+    db: &mut PgConnection,
+    principal: &Principal,
+    access: Access,
+    row: &mut TaskRow,
+    status: TaskStatus,
+    note: Option<&str>,
+) -> ApiResult<()> {
+    let before = row.status;
+    (row.updated_at, row.completed_at, row.version) = sqlx::query_as(
+        "WITH changed AS (SELECT clock_timestamp() AS at)
+         UPDATE labtrack.task SET status = $2, updated_at = changed.at, version = version + 1,
+            completed_at = CASE WHEN $2 = 'completed' THEN changed.at ELSE NULL END
+         FROM changed WHERE id = $1 RETURNING updated_at, completed_at, version",
+    )
+    .bind(row.id)
+    .bind(status)
+    .fetch_one(&mut *db)
+    .await?;
+    row.status = status;
+    let directed = [row.assignee_id];
+    let event_id = record_event(
+        db,
+        principal,
+        row,
+        EventChange {
+            kind: "status_changed",
+            occurred_at: row.updated_at,
+            before: Some(before),
+            fields: &[],
+            note,
+            message: status.notice(),
+            directed: if access.manager { &directed } else { &[] },
+        },
+    )
+    .await?;
+    if before == TaskStatus::PendingReview {
+        let accepted_at = row.completed_at;
+        confirmation::close_submission(db, row, accepted_at).await?;
+    }
+    if status == TaskStatus::PendingReview
+        && principal.effective.kind == "student"
+        && access.person_id == row.assignee_id
+    {
+        confirmation::record_submission(db, row, event_id).await?;
+    }
+    Ok(())
 }
 
 #[cfg(test)]

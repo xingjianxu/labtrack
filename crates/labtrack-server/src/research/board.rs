@@ -50,13 +50,14 @@ async fn advisor(
 
 // Both endpoints use the same current task facts and the same task business date.
 const TASK_FACTS: &str = r#"
-    SELECT t.assignee_id, t.id AS "taskId", t.title, t.due_date AS "dueDate", t.status,
-           t.status <> 'completed'
+    SELECT t.assignee_id, t.id AS "taskId", t.title, t.due_date AS "dueDate", t.status, fact.active,
+           fact.active
                AND COALESCE(t.due_date < (transaction_timestamp() AT TIME ZONE $1)::date, false) AS overdue,
            r.task_id IS NOT NULL AS "deadlineChangePending"
     FROM labtrack.task t JOIN students s ON s.id = t.assignee_id
     LEFT JOIN labtrack.task_deadline_request r ON r.task_id = t.id AND r.outcome = 'pending'
-    WHERE t.status <> 'completed' OR r.task_id IS NOT NULL
+    CROSS JOIN LATERAL (SELECT t.status <> 'completed' AND t.confirmation <> 'declined' AS active) AS fact
+    WHERE fact.active OR r.task_id IS NOT NULL
 "#;
 
 fn recent_sources() -> String {
@@ -117,7 +118,7 @@ pub(super) async fn list(
                   AND ($6::uuid IS NULL OR p.advisor_id = $6)
             ), task_facts AS ({TASK_FACTS}), task_counts AS (
                 SELECT assignee_id,
-                       count(*) FILTER (WHERE status = 'pending_review') AS pending_review,
+                       count(*) FILTER (WHERE active AND status = 'pending_review') AS pending_review,
                        count(*) FILTER (WHERE "deadlineChangePending") AS deadline_change,
                        count(*) FILTER (WHERE overdue) AS overdue
                 FROM task_facts GROUP BY assignee_id
@@ -145,8 +146,8 @@ pub(super) async fn list(
                        LEFT JOIN labtrack.thesis_record thesis ON thesis.student_id = s.id
                        LEFT JOIN task_counts c ON c.assignee_id = s.id
                        LEFT JOIN LATERAL (
-                           SELECT to_jsonb(t) - 'assignee_id' AS item
-                           FROM task_facts t WHERE t.assignee_id = s.id AND t.status <> 'completed'
+                           SELECT to_jsonb(t) - 'assignee_id' - 'active' AS item
+                           FROM task_facts t WHERE t.assignee_id = s.id AND t.active
                            ORDER BY t."dueDate" NULLS LAST, t."taskId" LIMIT 1
                        ) next_task ON true
                        {recent_sources}
@@ -185,12 +186,12 @@ pub(super) async fn detail(
         ), task_facts AS ({TASK_FACTS})
         SELECT jsonb_build_object(
             'studentId', s.id,
-            'tasks', COALESCE((SELECT jsonb_agg(to_jsonb(t) - 'assignee_id'
+            'tasks', COALESCE((SELECT jsonb_agg(to_jsonb(t) - 'assignee_id' - 'active'
                                               ORDER BY t."dueDate" NULLS LAST, t."taskId")
-                               FROM task_facts t WHERE t.status <> 'completed'), '[]'::jsonb),
+                               FROM task_facts t WHERE t.active), '[]'::jsonb),
             'completedDeadlineChanges', COALESCE((
-                SELECT jsonb_agg(to_jsonb(t) - 'assignee_id' ORDER BY t."dueDate" NULLS LAST, t."taskId")
-                FROM task_facts t WHERE t.status = 'completed'
+                SELECT jsonb_agg(to_jsonb(t) - 'assignee_id' - 'active' ORDER BY t."dueDate" NULLS LAST, t."taskId")
+                FROM task_facts t WHERE NOT t.active
             ), '[]'::jsonb),
             'sources', jsonb_build_object(
                 'journal', CASE WHEN journal.date IS NOT NULL THEN jsonb_build_object('date', journal.date) END,

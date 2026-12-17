@@ -893,7 +893,7 @@ export interface paths {
         /**
          * 查看一名在读学生的未结任务及最近记录来源
          * @description 仅在组导师可按有效身份访问。任务按截止日升序排列，无截止日排在末尾，同日按任务 ID 排列。
-         *     已完成任务仍有待审改期时，也计入改期事项，详情在 completedDeadlineChanges 提供其任务来源。
+         *     已完成或不采纳的任务仍有待审改期时，也计入改期事项，详情在 completedDeadlineChanges 提供其任务来源。
          *     来源提供现有日志和汇报的定位信息，源页面与接口继续鉴权。
          */
         get: operations["getResearchBoardStudent"];
@@ -1855,10 +1855,35 @@ export interface paths {
          * @description 导师或管理员须选择一名账号已开通并启用的在组学生。尚未设密或补齐资料的学生可入选。
          *     学生省略执行人或填写本人，选其他执行人时返回 403。
          *     新任务的初始状态为待开始，省略优先级时使用中等优先级。
+         *     导师或管理员交办时直接确认。学生自建任务待确认，可开始、记录材料和提交验收。
          *     创建与事件、通知一并提交。每次实际操作广播给除操作者外、账号已启用的全体在组导师。
          *     交办及导师或管理员进行的任务变更另提醒执行人，同一事件对同一账号只发一条。
          */
         post: operations["createTask"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tasks/confirmations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 导师批量确认、不采纳或确认并验收任务
+         * @description 在组导师按有效身份裁决待确认的任务。confirm 保留执行状态，decline 要求填写原因并反馈给执行人。
+         *     不采纳保留状态、期限、进度材料和已提交的改期申请，任务退出当日到期、超期和待验收催办。
+         *     confirm_and_accept 仅适用于存在当前学生提交的待验收任务，依次记录确认与验收两个事件。
+         *     采用任务 ID 稳定顺序锁定并检查各任务版本，所有裁决、事件和通知在同一事务内提交。
+         *     任一项拒绝时整批不生效。重复裁决返回 409 且不发送新通知。
+         */
+        post: operations["decideTaskConfirmations"];
         delete?: never;
         options?: never;
         head?: never;
@@ -1886,8 +1911,8 @@ export interface paths {
         head?: never;
         /**
          * 编辑任务资料
-         * @description 导师和管理员可修改标题、说明、优先级和截止日期。
-         *     学生仅可修改本人自建、仍分配给本人且未完成任务的标题、说明与优先级，提交截止日期返回 403。
+         * @description 导师和管理员可修改标题、说明、预期成果、优先级和截止日期。
+         *     学生仅可修改本人自建、仍分配给本人且未完成任务的标题、说明、预期成果与优先级，提交截止日期返回 403。
          *     省略字段保留原值，截止日期填 null 表示清除。状态和执行人由独立操作管理。
          *     提交值与当前值相同且操作获权时返回当前详情，不追加事件或通知，也不递增版本。
          *     确有变更但版本过旧时返回 409。实际修改记录事件并派发通知。
@@ -1908,7 +1933,7 @@ export interface paths {
         put?: never;
         /**
          * 开始、提交、撤回、退回或验收任务
-         * @description 在组导师或管理员可以切换至任一其他状态，可附备注。
+         * @description 在组导师或管理员可以切换至任一其他状态，可附备注。待确认任务须先确认才能进入已完成。
          *     学生须为当前执行人，且只能提交下列流转。仅兼任秘书不增加验收权限。
          *
          *     | 学生当前状态 | 可到达状态 |
@@ -1922,6 +1947,9 @@ export interface paths {
          *     与当前状态不匹配时返回 409 INVALID_TASK_TRANSITION。
          *     操作获权且目标已是当前状态时直接返回详情，重试不更改备注、完成时间或版本，也不追加事件或通知。
          *     有实际变更时检查版本，进入完成态写入完成时间，离开完成态清空完成时间。
+         *     学生每次进入待验收都记录一次提交。按业务时区及提交当时的截止日期判定是否按期。
+         *     从待验收进入完成态时记录本次学生提交的验收时间。退出待验收后重交会产生新记录。
+         *     已不采纳的任务拒绝实际流转。
          *     日志及附件实际变更也递增任务版本。过期页面发起的实际流转返回 409 STALE_VERSION。
          *     状态、时间线和收件记录同事务提交。任何拒绝均不改变这些记录。
          */
@@ -1971,7 +1999,7 @@ export interface paths {
         put?: never;
         /**
          * 在组导师或管理员批准或驳回任务改期
-         * @description 只处理本任务的待审申请。申请人离组、任务结项或直接编辑截止日均保留待审资格。
+         * @description 只处理本任务的待审申请。申请人离组、任务结项、未采纳或直接编辑截止日均保留待审资格。
          *     检查申请仍待审后校验任务版本。批准使用裁决时现行期限作为变更前值，驳回保留现行期限。
          *     状态和完成时间保持原值。裁决仅生效一次，任务版本、申请结果、时间线、待办消除及收件同事务生效。
          *     除导师广播，通知申请人；同一事件每账号仅一条。其他任务的申请 ID 返回 404。
@@ -3221,7 +3249,7 @@ export interface components {
             title: components["schemas"]["TaskTitle"];
             dueDate: components["schemas"]["TaskDueDate"];
             status: components["schemas"]["TaskStatus"];
-            /** @description 任务未完成且按任务时区已超过截止日。 */
+            /** @description 任务仍需推进且按任务时区已超过截止日。 */
             overdue: boolean;
             /** @description 当前有待审改期申请。 */
             deadlineChangePending: boolean;
@@ -3277,7 +3305,7 @@ export interface components {
         BoardStudent: {
             studentId: components["schemas"]["PersonId"];
             tasks: components["schemas"]["BoardTask"][];
-            /** @description 仍有待审改期的已完成任务。 */
+            /** @description 仍有待审改期的已完成或不采纳任务。 */
             completedDeadlineChanges: components["schemas"]["BoardTask"][];
             sources: {
                 journal: components["schemas"]["BoardJournalSource"] | null;
@@ -3726,9 +3754,15 @@ export interface components {
         };
         /** @enum {string} */
         TaskPriority: "low" | "medium" | "high";
+        /** @enum {string} */
+        TaskConfirmation: "pending" | "confirmed" | "declined";
         TaskPermissions: {
             edit: boolean;
             editDueDate: boolean;
+            /** @description 当前有效导师可裁决待确认任务。 */
+            confirm: boolean;
+            /** @description 当前导师可一次确认并验收学生提交。 */
+            confirmAndAccept: boolean;
             /** @description 按当前状态可发起的实际流转。 */
             transitions: components["schemas"]["TaskStatus"][];
         };
@@ -3737,12 +3771,18 @@ export interface components {
             id: string;
             title: components["schemas"]["TaskTitle"];
             description: string;
+            expectedOutcome: string;
             priority: components["schemas"]["TaskPriority"];
             dueDate: components["schemas"]["TaskDueDate"];
+            /** @description 创建时的截止日期。未设或无可核实的旧数据时为空。 */
+            originalDueDate: components["schemas"]["TaskDueDate"];
             status: components["schemas"]["TaskStatus"];
+            confirmation: components["schemas"]["TaskConfirmation"];
             /** Format: date-time */
             completedAt: string | null;
-            /** @description 按服务配置的业务时区计算。任务未完成且当前日期晚于截止日期时为 true。 */
+            /** @description 任务未完成且仍需推进，截止日期是业务时区的当日。 */
+            dueToday: boolean;
+            /** @description 任务未完成且仍需推进，业务时区的当前日期晚于截止日期。 */
             overdue: boolean;
             createdBy: components["schemas"]["PersonRef"];
             assignee: components["schemas"]["PersonRef"];
@@ -3839,7 +3879,7 @@ export interface components {
             /** Format: uuid */
             id: string;
             /** @enum {string} */
-            kind: "created" | "updated" | "status_changed" | "log_created" | "log_updated" | "log_deleted" | "log_version_deleted" | "attachment_added" | "attachment_replaced" | "attachment_unlinked" | "deadline_requested" | "deadline_approved" | "deadline_rejected" | "reassigned";
+            kind: "created" | "updated" | "status_changed" | "confirmed" | "declined" | "log_created" | "log_updated" | "log_deleted" | "log_version_deleted" | "attachment_added" | "attachment_replaced" | "attachment_unlinked" | "deadline_requested" | "deadline_approved" | "deadline_rejected" | "reassigned";
             actor: components["schemas"]["PersonRef"];
             /** @description 事件发生时的执行人，用于追溯和活动归属。 */
             assignee: components["schemas"]["PersonRef"];
@@ -3849,7 +3889,7 @@ export interface components {
             beforeStatus: components["schemas"]["TaskStatus"] | null;
             afterStatus: components["schemas"]["TaskStatus"];
             /** @description 编辑任务资料时实际变更的字段。 */
-            changedFields: ("title" | "description" | "priority" | "dueDate")[];
+            changedFields: ("title" | "description" | "expectedOutcome" | "priority" | "dueDate")[];
             note: string | null;
             /** @description 提交及裁决事件必含该记录，意见见事件 note。转派结束申请时由转派事件记录。 */
             deadline?: components["schemas"]["DeadlineEvent"];
@@ -3858,11 +3898,22 @@ export interface components {
             /** @description 日志或附件变更的目标。其他事件省略该字段。 */
             material?: components["schemas"]["TaskLogEventTarget"] | components["schemas"]["TaskAttachmentEventTarget"];
         };
+        TaskSubmission: {
+            /** @description 学生提交时的截止日期。未设或无可核实的旧数据时为空。 */
+            dueAtSubmission: components["schemas"]["TaskDueDate"];
+            /** Format: date-time */
+            submittedAt: string;
+            /** Format: date-time */
+            acceptedAt: string | null;
+            /** @description 提交时冻结的按期结果。无截止日期或无可核实的旧数据时为空。 */
+            onTime: boolean | null;
+        };
         TaskDetail: {
             task: components["schemas"]["TaskView"];
             /** @description 当前待审时提供。已结案申请保留在时间线中。 */
             pendingDeadlineRequest?: components["schemas"]["PendingRequest"];
             timeline: components["schemas"]["TaskEvent"][];
+            submissions: components["schemas"]["TaskSubmission"][];
         };
         TaskLogBlock: {
             type: string;
@@ -4847,7 +4898,7 @@ export interface components {
                 "application/json": components["schemas"]["ApiError"];
             };
         };
-        /** @description 当前任务与按事件写入先后排列的时间线。 */
+        /** @description 当前任务、按事件写入先后排列的时间线及历次学生提交。 */
         TaskDetail: {
             headers: {
                 [name: string]: unknown;
@@ -9696,6 +9747,8 @@ export interface operations {
                     title: components["schemas"]["TaskTitle"];
                     /** @default  */
                     description?: string;
+                    /** @default  */
+                    expectedOutcome?: string;
                     /** @default medium */
                     priority?: components["schemas"]["TaskPriority"];
                     dueDate?: components["schemas"]["TaskDueDate"];
@@ -9716,10 +9769,14 @@ export interface operations {
                      *         "id": "532b7e93-af36-48f3-b0be-397b2dbd514b",
                      *         "title": "整理实验记录",
                      *         "description": "",
+                     *         "expectedOutcome": "",
                      *         "priority": "medium",
                      *         "dueDate": "2026-12-08",
+                     *         "originalDueDate": "2026-12-08",
                      *         "status": "not_started",
+                     *         "confirmation": "confirmed",
                      *         "completedAt": null,
+                     *         "dueToday": false,
                      *         "overdue": false,
                      *         "createdBy": {
                      *           "id": "dbeaeddb-80eb-4221-b305-3b7ca898e042",
@@ -9734,6 +9791,8 @@ export interface operations {
                      *         "permissions": {
                      *           "edit": true,
                      *           "editDueDate": true,
+                     *           "confirm": false,
+                     *           "confirmAndAccept": false,
                      *           "transitions": [
                      *             "in_progress",
                      *             "pending_review",
@@ -9760,7 +9819,8 @@ export interface operations {
                      *           "changedFields": [],
                      *           "note": null
                      *         }
-                     *       ]
+                     *       ],
+                     *       "submissions": []
                      *     }
                      */
                     "application/json": components["schemas"]["TaskDetail"];
@@ -9774,6 +9834,211 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
+    decideTaskConfirmations: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description 每个任务 ID 仅可出现一次。 */
+                    items: {
+                        /** Format: uuid */
+                        taskId: string;
+                        version: components["schemas"]["Revision"];
+                        /** @enum {string} */
+                        decision: "confirm" | "decline" | "confirm_and_accept";
+                        /** @description 不采纳时须提供去除首尾空白后非空的原因。 */
+                        note?: string;
+                    }[];
+                };
+            };
+        };
+        responses: {
+            /** @description 按请求顺序返回处理后的任务详情。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example [
+                     *       {
+                     *         "task": {
+                     *           "id": "18a0db8f-f883-45f9-9fc3-20811dd9feef",
+                     *           "title": "复现实验",
+                     *           "description": "记录用于复现的参数",
+                     *           "expectedOutcome": "可复现的参数表",
+                     *           "priority": "medium",
+                     *           "dueDate": "2026-12-08",
+                     *           "originalDueDate": "2026-12-08",
+                     *           "status": "completed",
+                     *           "confirmation": "confirmed",
+                     *           "completedAt": "2026-12-09T02:00:02Z",
+                     *           "dueToday": false,
+                     *           "overdue": false,
+                     *           "createdBy": {
+                     *             "id": "7e20680e-e8f4-4a08-a3ba-f3c4d318f721",
+                     *             "name": "林宁"
+                     *           },
+                     *           "assignee": {
+                     *             "id": "7e20680e-e8f4-4a08-a3ba-f3c4d318f721",
+                     *             "name": "林宁"
+                     *           },
+                     *           "updatedAt": "2026-12-09T02:00:02Z",
+                     *           "version": 5,
+                     *           "permissions": {
+                     *             "edit": true,
+                     *             "editDueDate": true,
+                     *             "confirm": false,
+                     *             "confirmAndAccept": false,
+                     *             "transitions": [
+                     *               "not_started",
+                     *               "in_progress",
+                     *               "pending_review",
+                     *               "returned"
+                     *             ]
+                     *           }
+                     *         },
+                     *         "timeline": [
+                     *           {
+                     *             "id": "85b50329-5fdc-4d94-84ca-31cf9382b614",
+                     *             "kind": "created",
+                     *             "actor": {
+                     *               "id": "7e20680e-e8f4-4a08-a3ba-f3c4d318f721",
+                     *               "name": "林宁"
+                     *             },
+                     *             "assignee": {
+                     *               "id": "7e20680e-e8f4-4a08-a3ba-f3c4d318f721",
+                     *               "name": "林宁"
+                     *             },
+                     *             "occurredAt": "2026-12-01T02:00:00Z",
+                     *             "beforeStatus": null,
+                     *             "afterStatus": "not_started",
+                     *             "changedFields": [],
+                     *             "note": null
+                     *           },
+                     *           {
+                     *             "id": "310cf6ac-0ffe-4cd0-b1d0-e2080de64b5a",
+                     *             "kind": "status_changed",
+                     *             "actor": {
+                     *               "id": "7e20680e-e8f4-4a08-a3ba-f3c4d318f721",
+                     *               "name": "林宁"
+                     *             },
+                     *             "assignee": {
+                     *               "id": "7e20680e-e8f4-4a08-a3ba-f3c4d318f721",
+                     *               "name": "林宁"
+                     *             },
+                     *             "occurredAt": "2026-12-08T08:00:00Z",
+                     *             "beforeStatus": "not_started",
+                     *             "afterStatus": "in_progress",
+                     *             "changedFields": [],
+                     *             "note": null
+                     *           },
+                     *           {
+                     *             "id": "c8cd4985-3402-4e0c-9fd5-a92224a61cc5",
+                     *             "kind": "status_changed",
+                     *             "actor": {
+                     *               "id": "7e20680e-e8f4-4a08-a3ba-f3c4d318f721",
+                     *               "name": "林宁"
+                     *             },
+                     *             "assignee": {
+                     *               "id": "7e20680e-e8f4-4a08-a3ba-f3c4d318f721",
+                     *               "name": "林宁"
+                     *             },
+                     *             "occurredAt": "2026-12-08T09:00:00Z",
+                     *             "beforeStatus": "in_progress",
+                     *             "afterStatus": "pending_review",
+                     *             "changedFields": [],
+                     *             "note": null
+                     *           },
+                     *           {
+                     *             "id": "060b40ae-c2bd-48ac-8a64-7e510ed1ce66",
+                     *             "kind": "confirmed",
+                     *             "actor": {
+                     *               "id": "dbeaeddb-80eb-4221-b305-3b7ca898e042",
+                     *               "name": "周文"
+                     *             },
+                     *             "assignee": {
+                     *               "id": "7e20680e-e8f4-4a08-a3ba-f3c4d318f721",
+                     *               "name": "林宁"
+                     *             },
+                     *             "occurredAt": "2026-12-09T02:00:01Z",
+                     *             "beforeStatus": "pending_review",
+                     *             "afterStatus": "pending_review",
+                     *             "changedFields": [],
+                     *             "note": null
+                     *           },
+                     *           {
+                     *             "id": "69c36d27-8649-486f-a411-b83243c4c3b3",
+                     *             "kind": "status_changed",
+                     *             "actor": {
+                     *               "id": "dbeaeddb-80eb-4221-b305-3b7ca898e042",
+                     *               "name": "周文"
+                     *             },
+                     *             "assignee": {
+                     *               "id": "7e20680e-e8f4-4a08-a3ba-f3c4d318f721",
+                     *               "name": "林宁"
+                     *             },
+                     *             "occurredAt": "2026-12-09T02:00:02Z",
+                     *             "beforeStatus": "pending_review",
+                     *             "afterStatus": "completed",
+                     *             "changedFields": [],
+                     *             "note": null
+                     *           }
+                     *         ],
+                     *         "submissions": [
+                     *           {
+                     *             "dueAtSubmission": "2026-12-08",
+                     *             "submittedAt": "2026-12-08T09:00:00Z",
+                     *             "acceptedAt": "2026-12-09T02:00:02Z",
+                     *             "onTime": true
+                     *           }
+                     *         ]
+                     *       }
+                     *     ]
+                     */
+                    "application/json": components["schemas"]["TaskDetail"][];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description 版本已更新、任务已裁决或没有仍待验收的学生提交。 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description 提交内容无效，例如批次为空、任务 ID 重复或不采纳时缺少原因。 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "INVALID_FIELDS",
+                     *       "message": "请核对填写的字段"
+                     *     }
+                     */
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
@@ -9817,6 +10082,7 @@ export interface operations {
                     version: components["schemas"]["Revision"];
                     title?: components["schemas"]["TaskTitle"];
                     description?: string;
+                    expectedOutcome?: string;
                     priority?: components["schemas"]["TaskPriority"];
                     dueDate?: components["schemas"]["TaskDueDate"];
                 };
@@ -9918,7 +10184,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
-            /** @description 不能为完成任务或已有待审申请的任务提交，或任务版本已变更。 */
+            /** @description 任务已完成、未采纳、已有待审申请或版本已变更。 */
             409: {
                 headers: {
                     [name: string]: unknown;

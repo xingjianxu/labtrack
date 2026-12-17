@@ -84,6 +84,7 @@ async fn submit(
     if access.person_id != row.assignee_id {
         return Err(ApiError::forbidden());
     }
+    confirmation::require_adopted(&row)?;
     require_unfinished(&row)?;
     if pending(&mut tx, id).await?.is_some() {
         return Err(ApiError::conflict(
@@ -309,7 +310,8 @@ pub(crate) async fn departed_assignee_todos(db: &mut PgConnection) -> ApiResult<
         "SELECT jsonb_build_object('kind','departed_assignee_task','taskId',t.id,'title',t.title,
              'student',jsonb_build_object('id',p.id,'name',p.name),'status',t.status)
          FROM labtrack.task t JOIN labtrack.person p ON p.id=t.assignee_id
-         WHERE NOT p.in_group AND t.status<>'completed' ORDER BY t.updated_at DESC,t.id",
+         WHERE NOT p.in_group AND t.status<>'completed' AND t.confirmation<>'declined'
+         ORDER BY t.updated_at DESC,t.id",
     )
     .fetch_all(db)
     .await?)

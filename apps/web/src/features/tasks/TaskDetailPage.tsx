@@ -7,17 +7,20 @@ import { api, errorMessage, originHeader } from "../../lib/api";
 import { useSession } from "../auth/session";
 import { useRoute } from "../../lib/navigation";
 import { StudentProfileCard } from "../people/StudentDirectory";
+import { TaskConfirmation } from "./TaskConfirmation";
 import { TaskHandoff } from "./TaskHandoff";
 import { TaskDialog } from "./TaskDialog";
 import { TaskMaterialsPanel } from "./TaskMaterialsPanel";
 import {
-  canManageTasks, priorityLabels, statusLabels, TaskFields, TaskState,
+  canManageTasks, confirmationLabels, priorityLabels, statusLabels, TaskFields, TaskState,
   type Task, type TaskDetail, type TaskDraft, type TaskStatus,
 } from "./TaskFields";
 import { useDetailBreadcrumb } from "../../layout/breadcrumbs";
 
-const fieldLabels = { title: "标题", description: "说明", priority: "优先级", dueDate: "截止日期" };
+const fieldLabels = { title: "标题", description: "说明", expectedOutcome: "预期成果", priority: "优先级", dueDate: "截止日期" };
 const eventLabels = {
+  confirmed: "确认任务",
+  declined: "不采纳任务",
   deadline_requested: "申请改期",
   deadline_approved: "批准改期",
   deadline_rejected: "驳回改期",
@@ -132,11 +135,18 @@ export function TaskDetailPage({ taskId }: { taskId: string }) {
   }
 
   const task = detail?.task;
+  const latestStatus = detail?.timeline.filter((event) => event.kind === "status_changed").at(-1);
+  const latestSubmission = detail?.submissions.at(-1);
+  const awaitingOnTime = task?.confirmation !== "declined" && task?.status === "pending_review"
+    && latestSubmission?.onTime === true && latestSubmission.submittedAt === latestStatus?.occurredAt;
   useDetailBreadcrumb(task?.title);
   return (
     <PageLayout title={task?.title ?? "任务详情"} bordered={false} actions={
       <div className="lt-row">
         {task?.permissions.edit && <Button variant="outline" onClick={() => setDialog("edit")}>编辑任务</Button>}
+        {task && <TaskConfirmation task={task}
+          onSaved={() => { refresh(); toast.success({ title: "任务确认已处理" }); }}
+          onConflict={(message) => { refresh(); toast.error({ title: message }); }} />}
         {manager && task && task.permissions.transitions.length > 0 && (
           <Button tone="accent" variant="solid" onClick={() => setDialog("status")}>更改状态</Button>
         )}
@@ -153,7 +163,10 @@ export function TaskDetailPage({ taskId }: { taskId: string }) {
         {!detail ? !error && <Spinner label="加载任务" /> : (
           <>
             <PropertyList>
-              <PropertyItem label="状态"><TaskState task={detail.task} /></PropertyItem>
+              <PropertyItem label="状态">
+                <TaskState task={detail.task} showConfirmation={false} awaitingOnTime={awaitingOnTime} />
+              </PropertyItem>
+              <PropertyItem label="确认状态">{confirmationLabels[detail.task.confirmation]}</PropertyItem>
               <PropertyItem label="执行人">
                 <StudentProfileCard personId={detail.task.assignee.id} name={detail.task.assignee.name} />
               </PropertyItem>
@@ -161,6 +174,7 @@ export function TaskDetailPage({ taskId }: { taskId: string }) {
                 <StudentProfileCard personId={detail.task.createdBy.id} name={detail.task.createdBy.name} />
               </PropertyItem>
               <PropertyItem label="优先级">{priorityLabels[detail.task.priority]}</PropertyItem>
+              <PropertyItem label="原定截止日期">{detail.task.originalDueDate ?? "—"}</PropertyItem>
               <PropertyItem label="截止日期">{detail.task.dueDate ?? "—"}</PropertyItem>
               {detail.task.completedAt && (
                 <PropertyItem label="完成时间">{new Date(detail.task.completedAt).toLocaleString("zh-CN")}</PropertyItem>
@@ -168,12 +182,17 @@ export function TaskDetailPage({ taskId }: { taskId: string }) {
               {detail.task.description && (
                 <PropertyItem label="说明"><Text style={{ whiteSpace: "pre-wrap" }}>{detail.task.description}</Text></PropertyItem>
               )}
+              {detail.task.expectedOutcome && (
+                <PropertyItem label="预期成果"><Text style={{ whiteSpace: "pre-wrap" }}>{detail.task.expectedOutcome}</Text></PropertyItem>
+              )}
             </PropertyList>
             <TaskHandoff detail={detail} manager={manager}
-              isExecutingStudent={session?.effective.kind === "student" && session.effective.personId === detail.task.assignee.id}
+              isExecutingStudent={detail.task.confirmation !== "declined" && session?.effective.kind === "student"
+                && session.effective.personId === detail.task.assignee.id}
               onSave={(next, message) => { setDetail(next); setError(""); toast.success({ title: message }); }}
               onConflict={(message) => { toast.error({ title: message }); refresh(); }} />
             <TaskMaterialsPanel taskId={taskId} taskVersion={detail.task.version} refreshTask={refresh} />
+            <TaskSubmissions submissions={detail.submissions} />
             <section aria-label="时间线">
               <Title level={3}>时间线</Title>
               <Timeline timeWidth="10em" items={detail.timeline.map((event) => ({
@@ -235,10 +254,33 @@ export function TaskDetailPage({ taskId }: { taskId: string }) {
   );
 }
 
+function TaskSubmissions({ submissions }: { submissions: TaskDetail["submissions"] }) {
+  if (!submissions.length) return null;
+  return (
+    <section aria-label="提交记录">
+      <Title level={3}>提交记录</Title>
+      <Timeline timeWidth="10em" items={submissions.map((submission, index) => ({
+        key: index,
+        time: new Date(submission.submittedAt).toLocaleString("zh-CN"),
+        title: submission.onTime === true ? "按期提交" : submission.onTime === false ? "逾期提交" : "提交验收",
+        content: (
+          <PropertyList>
+            <PropertyItem label="提交时截止日期">{submission.dueAtSubmission ?? "—"}</PropertyItem>
+            {submission.acceptedAt && <PropertyItem label="验收时间">
+              <time dateTime={submission.acceptedAt}>{new Date(submission.acceptedAt).toLocaleString("zh-CN")}</time>
+            </PropertyItem>}
+          </PropertyList>
+        ),
+      }))} />
+    </section>
+  );
+}
+
 function EditTaskDialog({ task, close, save }: { task: Task; close: () => void; save: (draft: TaskDraft) => Promise<void> }) {
   const [draft, setDraft] = useState<TaskDraft>({
     title: task.title,
     description: task.description,
+    expectedOutcome: task.expectedOutcome,
     priority: task.priority,
     dueDate: task.dueDate,
   });

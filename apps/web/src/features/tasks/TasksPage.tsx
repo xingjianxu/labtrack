@@ -1,41 +1,41 @@
-import { useEffect, useId, useMemo, useState, type FormEvent } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Alert,
   Button,
+  Checkbox,
   DataList,
-  Dialog,
   Empty,
-  Form,
   InlineList,
   Link,
   PageLayout,
   Select,
   Text,
   Toolbar,
+  useToast,
 } from "@bixlab/mtone";
-import type { components } from "@labtrack/api-client";
-import { api, errorMessage, originHeader, type PersonView } from "../../lib/api";
+import { api, errorMessage, type PersonView } from "../../lib/api";
 import { useSession } from "../auth/session";
 import { navigate } from "../../lib/navigation";
 import { StudentProfileCard } from "../people/StudentDirectory";
-import { listPeople, listStudentCandidates } from "../people/queries";
+import { listPeople } from "../people/queries";
+import { CreateTaskDialog } from "./CreateTaskDialog";
+import { TaskConfirmationDialog } from "./TaskConfirmation";
 import {
   canManageTasks,
-  emptyTask,
+  confirmationOptions,
   priorityLabels,
   priorityOptions,
   statusOptions,
-  TaskFields,
   TaskState,
   type Task,
+  type TaskConfirmationState,
   type TaskPriority,
   type TaskStatus,
 } from "./TaskFields";
 
-type Candidate = components["schemas"]["PersonRef"];
-
 export function TasksPage() {
   const { session } = useSession();
+  const toast = useToast();
   const manager = canManageTasks(session?.effective);
   const canCreate = manager || session?.effective.kind === "student";
   const [tasks, setTasks] = useState<Task[] | null>(null);
@@ -43,12 +43,33 @@ export function TasksPage() {
   const [search, setSearch] = useState("");
   const [status, setStatus] = useState<TaskStatus | null>(null);
   const [priority, setPriority] = useState<TaskPriority | null>(null);
+  const [confirmation, setConfirmation] = useState<TaskConfirmationState | null>(null);
+  const [deadline, setDeadline] = useState<string | null>(null);
   const [assigneeId, setAssigneeId] = useState<string | null>(null);
   const [students, setStudents] = useState<PersonView[] | null>(null);
   const [studentError, setStudentError] = useState<string | null>(null);
   const [page, setPage] = useState(1);
   const [creating, setCreating] = useState(false);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
+  const [batch, setBatch] = useState<Task[]>();
+  const [reload, setReload] = useState(0);
   const createLabel = manager ? "交办任务" : "新建任务";
+  const selectedTasks = tasks?.filter((task) => task.permissions.confirm && selectedIds.includes(task.id)) ?? [];
+
+  function refresh() {
+    setSelectedIds([]);
+    setReload((value) => value + 1);
+  }
+
+  function resetFilteredSelection() {
+    setSelectedIds([]);
+    setPage(1);
+  }
+
+  useEffect(() => {
+    setSelectedIds([]);
+    setBatch(undefined);
+  }, [session?.effective.personId, manager]);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -68,7 +89,7 @@ export function TasksPage() {
     }
     void load();
     return () => controller.abort();
-  }, [session?.effective.personId, manager]);
+  }, [session?.effective.personId, manager, reload]);
 
   useEffect(() => {
     if (!manager) {
@@ -122,13 +143,15 @@ export function TasksPage() {
           value: search,
           onChange: (value) => {
             setSearch(value);
-            setPage(1);
+            resetFilteredSelection();
           },
           match: (task, query) => task.title.toLocaleLowerCase().includes(query.toLocaleLowerCase()),
         }}
         filter={(task) =>
           (!status || task.status === status) &&
           (!priority || task.priority === priority) &&
+          (!confirmation || task.confirmation === confirmation) &&
+          (!deadline || (deadline === "today" && task.dueToday) || (deadline === "overdue" && task.overdue)) &&
           (!manager || !assigneeId || task.assignee.id === assigneeId)
         }
         pagination={tasks ? { page, pageSize: 10, onPageChange: setPage } : undefined}
@@ -153,7 +176,7 @@ export function TasksPage() {
                       value={assigneeId}
                       onValueChange={(value) => {
                         setAssigneeId(value);
-                        setPage(1);
+                        resetFilteredSelection();
                       }}
                     />
                   )}
@@ -166,7 +189,29 @@ export function TasksPage() {
                     value={status}
                     onValueChange={(value) => {
                       setStatus(value ? (value as TaskStatus) : null);
-                      setPage(1);
+                      resetFilteredSelection();
+                    }}
+                  />
+                  <Select
+                    label="确认状态"
+                    placeholder="确认状态"
+                    options={confirmationOptions}
+                    clearable
+                    value={confirmation}
+                    onValueChange={(value) => {
+                      setConfirmation(value as TaskConfirmationState | null);
+                      resetFilteredSelection();
+                    }}
+                  />
+                  <Select
+                    label="截止日期"
+                    placeholder="截止日期"
+                    options={[{ value: "today", label: "今日到期" }, { value: "overdue", label: "已超期" }]}
+                    clearable
+                    value={deadline}
+                    onValueChange={(value) => {
+                      setDeadline(value);
+                      resetFilteredSelection();
                     }}
                   />
                   <Select
@@ -178,17 +223,21 @@ export function TasksPage() {
                     value={priority}
                     onValueChange={(value) => {
                       setPriority(value ? (value as TaskPriority) : null);
-                      setPage(1);
+                      resetFilteredSelection();
                     }}
                   />
                 </>
               }
               end={
-                canCreate && (
-                  <Button tone="accent" variant="solid" onClick={() => setCreating(true)}>
+                <>
+                  {selectedTasks.length > 0 && <>
+                    <Text aria-live="polite">已选 {selectedTasks.length} 项</Text>
+                    <Button variant="outline" onClick={() => setBatch(selectedTasks)}>批量确认</Button>
+                  </>}
+                  {canCreate && <Button tone="accent" variant="solid" onClick={() => setCreating(true)}>
                     {createLabel}
-                  </Button>
-                )
+                  </Button>}
+                </>
               }
             />
             {manager && studentError && <Alert tone="error" title={studentError} />}
@@ -216,95 +265,23 @@ export function TasksPage() {
                 )}
               </InlineList>
             }
-            trailing={<TaskState task={task} />}
+            trailing={
+              <div className="lt-row">
+                <TaskState task={task} />
+                {task.permissions.confirm && <Checkbox aria-label={`选择${task.title}`}
+                  checked={selectedIds.includes(task.id)} onCheckedChange={(checked) => {
+                    setSelectedIds((ids) => checked ? [...ids, task.id] : ids.filter((id) => id !== task.id));
+                  }} />}
+              </div>
+            }
           />
         )}
       />
-      {creating && <CreateTaskDialog manager={manager} title={createLabel} close={() => setCreating(false)} />}
+      {creating && <CreateTaskDialog onClose={() => setCreating(false)}
+        onSaved={({ task }) => navigate(`/tasks/${task.id}`)} />}
+      {batch && <TaskConfirmationDialog tasks={batch} onClose={() => setBatch(undefined)}
+        onSaved={() => { refresh(); toast.success({ title: "任务确认已处理" }); }}
+        onConflict={(message) => { refresh(); toast.error({ title: message }); }} />}
     </PageLayout>
-  );
-}
-
-function CreateTaskDialog({ manager, title, close }: { manager: boolean; title: string; close: () => void }) {
-  const formId = useId();
-  const [draft, setDraft] = useState(emptyTask);
-  const [candidates, setCandidates] = useState<Candidate[]>([]);
-  const [assigneeId, setAssigneeId] = useState<string | null>(null);
-  const [candidateError, setCandidateError] = useState("");
-  const [error, setError] = useState("");
-  const [saving, setSaving] = useState(false);
-
-  useEffect(() => {
-    if (!manager) return;
-    const controller = new AbortController();
-    async function loadCandidates() {
-      try {
-        const result = await listStudentCandidates(controller.signal);
-        if (result.data) setCandidates(result.data);
-        else setCandidateError(errorMessage(result.error, "无法读取执行人候选"));
-      } catch {
-        if (!controller.signal.aborted) setCandidateError("无法读取执行人候选");
-      }
-    }
-    void loadCandidates();
-    return () => controller.abort();
-  }, [manager]);
-
-  async function submit(event: FormEvent) {
-    event.preventDefault();
-    if (saving) return;
-    if (!draft.title.trim() || (manager && !assigneeId)) {
-      setError(manager && !assigneeId ? "请选择执行人" : "请填写任务标题");
-      return;
-    }
-    setError("");
-    setSaving(true);
-    try {
-      const result = await api.POST("/api/tasks", {
-        params: { header: originHeader() },
-        body: { ...draft, ...(manager && assigneeId && { assigneeId }) },
-      });
-      if (!result.data) {
-        setError(errorMessage(result.error, "无法创建任务"));
-        return;
-      }
-      close();
-      navigate(`/tasks/${result.data.task.id}`);
-    } catch {
-      setError("无法创建任务");
-    } finally {
-      setSaving(false);
-    }
-  }
-
-  return (
-    <Dialog open onOpenChange={(open) => { if (!open && !saving) close(); }} title={title} footer={
-      <div className="lt-row">
-        <Button disabled={saving} variant="ghost" onClick={close}>取消</Button>
-        <Button form={formId} type="submit" tone="accent" variant="solid" loading={saving}>创建任务</Button>
-      </div>
-    }>
-      <Form id={formId} className="lt-stack" onSubmit={submit}>
-        {(error || candidateError) && <Alert tone="error" title={error || candidateError} />}
-        {manager && (
-          <Form.Item label="执行人" required>
-            <Select
-              searchable
-              label="执行人"
-              placeholder="选择执行人"
-              value={assigneeId}
-              onValueChange={setAssigneeId}
-              options={candidates.map((person) => ({
-                value: person.id,
-                label: candidates.some((other) => other.id !== person.id && other.name === person.name)
-                  ? `${person.name}（${person.id.slice(0, 6)}）`
-                  : person.name,
-              }))}
-            />
-          </Form.Item>
-        )}
-        <TaskFields value={draft} onChange={setDraft} showDueDate />
-      </Form>
-    </Dialog>
   );
 }
