@@ -177,7 +177,9 @@ function FollowUpDialog({ value, action, close, changed, conflict }: {
   </TaskDialog>;
 }
 
-function AlertItem({ value, changed }: { value: InboxAlert; changed: () => void }) {
+function AlertItem({ value, changed, onConflict }: {
+  value: InboxAlert; changed: () => void; onConflict: (id: string) => void;
+}) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [action, setAction] = useState<AlertAction>();
@@ -188,8 +190,7 @@ function AlertItem({ value, changed }: { value: InboxAlert; changed: () => void 
     setAction(undefined);
     setConflictedVersion(version);
     setHistoryOpen(true);
-    setError("提醒已更新，请查看最新跟进记录后重新操作");
-    changed();
+    onConflict(value.id);
   }
 
   async function markRead() {
@@ -241,8 +242,9 @@ function AlertItem({ value, changed }: { value: InboxAlert; changed: () => void 
   </article>;
 }
 
-function FollowUpLink({ id, revision, changed, close, evidence = true }: {
-  id: string; revision: number; changed: () => void; close: () => void; evidence?: boolean;
+function FollowUpLink({ id, revision, changed, onConflict, close, evidence = true }: {
+  id: string; revision: number; changed: () => void; onConflict: (id: string) => void;
+  close: () => void; evidence?: boolean;
 }) {
   const { data, error } = useAlertFollowUp(id, revision);
   const { snapshot } = useStudentDirectory();
@@ -255,7 +257,7 @@ function FollowUpLink({ id, revision, changed, close, evidence = true }: {
     {error && <Alert tone="error" title={error} />}
     {!data && !error && <Spinner label="加载提醒" />}
     {data && <>
-      <AlertItem value={data} changed={changed} />
+      <AlertItem value={data} changed={changed} onConflict={onConflict} />
       {evidence && <AlertEvidence studentId={data.studentId} onChange={changed} />}
     </>}
   </section>;
@@ -272,8 +274,9 @@ function ProgressFact({ value, studentId }: { value: StudentRow["progress"]; stu
   </div>;
 }
 
-function StudentDetails({ row, revision, changed, next }: {
-  row: StudentRow; revision: number; changed: () => void; next?: () => void;
+function StudentDetails({ row, revision, changed, onConflict, next }: {
+  row: StudentRow; revision: number; changed: () => void; onConflict: (id: string) => void;
+  next?: () => void;
 }) {
   const { studentId, report, weekPlan } = row;
   const { data, error } = useResearchBoardStudent(studentId, revision);
@@ -332,10 +335,11 @@ function StudentDetails({ row, revision, changed, next }: {
               })}
             </ul>
           </section>}
-          {row.alerts.map((value) => <AlertItem key={value.id} value={value} changed={changed} />)}
+          {row.alerts.map((value) => <AlertItem key={value.id} value={value} changed={changed}
+            onConflict={onConflict} />)}
           <AlertEvidence studentId={studentId} onChange={changed} onFollowUp={setFollowUpId} />
           {followUpId && <FollowUpLink id={followUpId} revision={revision} changed={changed}
-            evidence={false} close={() => setFollowUpId(undefined)} />}
+            onConflict={onConflict} evidence={false} close={() => setFollowUpId(undefined)} />}
           {data.otherTopicProgress.length > 0 && (
             <section className="lt-stack lt-stack--sm" aria-label="其他课题最近结论">
               <Text strong>其他课题最近结论</Text>
@@ -383,6 +387,7 @@ export function AdvisorBoard({ search, changeSearch }: {
   const [searchText, setSearchText] = useState(search.name ?? "");
   const { snapshot, ensureLoaded } = useStudentDirectory();
   const [revision, setRevision] = useState(0);
+  const [conflictAlertId, setConflictAlertId] = useState<string>();
   const moveFocus = useRef(false);
   const changed = () => setRevision((value) => value + 1);
   const { data, error } = useResearchBoard(search, revision);
@@ -457,6 +462,11 @@ export function AdvisorBoard({ search, changeSearch }: {
     }, true);
   }, [data, studentId, position, positionIndex, offset, limit, search, changeSearch]);
 
+  function handleFollowUpConflict(id: string) {
+    setConflictAlertId(id);
+    changed();
+  }
+
   function filter(patch: BoardQuery) {
     moveFocus.current = false;
     changeSearch({
@@ -493,8 +503,15 @@ export function AdvisorBoard({ search, changeSearch }: {
     <PageLayout title="科研工作台" bordered={false}>
       <div className="lt-stack" onClickCapture={saveReturnPosition}>
         {error && <Alert tone="error" title={error} />}
+        {conflictAlertId && <Alert tone="error" title="本次跟进未保存"
+          description="提醒已更新，请核对最新跟进记录后重新操作。"
+          closable onClose={() => setConflictAlertId(undefined)}
+          action={<Button size="sm" onClick={() => {
+            changeSearch({ ...search, alertId: conflictAlertId }, true);
+            setConflictAlertId(undefined);
+          }}>查看最新跟进</Button>} />}
         {alertId && <FollowUpLink id={alertId} revision={revision} changed={changed}
-          close={() => changeSearch({ ...search, alertId: undefined }, true)} />}
+          onConflict={handleFollowUpConflict} close={() => changeSearch({ ...search, alertId: undefined }, true)} />}
         <BoardFilters todo={todo} attention={attention} change={filter} />
         {data && (
           <div className="lt-row" aria-live="polite">
@@ -532,7 +549,7 @@ export function AdvisorBoard({ search, changeSearch }: {
           expandable={{
             expandedRowKeys: studentId ? [studentId] : [],
             expandedRowRender: (row, index, _indent, expanded) => expanded ? (
-              <StudentDetails row={row} revision={revision} changed={changed}
+              <StudentDetails row={row} revision={revision} changed={changed} onConflict={handleFollowUpConflict}
                 next={data && offset + index + 1 < data.total ? () => nextStudent(index) : undefined} />
             ) : null,
             onExpand: (expanded, row) => {
