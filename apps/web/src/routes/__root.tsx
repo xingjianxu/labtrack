@@ -8,7 +8,7 @@ import { MyProfilePage } from "../features/people/MyProfilePage";
 import { StudentDirectoryProvider } from "../features/people/StudentDirectory";
 import { StudentsPage } from "../features/people/StudentsPage";
 import { SwitchBanner } from "../features/security/AccountSecurity";
-import { canUseGuidance, canUseJournals, canUsePlanning, canUseReports, canUseResearchBoard, canUseTopics, routeRedirect } from "../lib/route-access";
+import { canUseGuidance, canUseJournals, canUseMyResearch, canUsePlanning, canUseReports, canUseResearchBoard, canUseTopics, routeRedirect } from "../lib/route-access";
 import { backups, profile } from "../lib/route-meta";
 import { navigationRoutes } from "../layout/navigation-routes";
 import { businessPage, RouteBreadcrumbs } from "../layout/breadcrumbs";
@@ -27,7 +27,8 @@ function RootLayout() {
   });
   const access = meta.access;
 
-  const redirect = loading || invalidSwitch ? undefined : routeRedirect(access, session?.access);
+  const redirect = loading || invalidSwitch ? undefined : routeRedirect(access, session?.access)
+    ?? (access === "my-research" && !canUseMyResearch(session) ? navigationRoutes.students.href : undefined);
   useEffect(() => {
     if (redirect && pathname !== redirect) navigate(redirect, { replace: true });
   }, [pathname, redirect]);
@@ -77,7 +78,9 @@ function RootLayout() {
   }
 
   const accessKey = [
+    session.real.accountId,
     session.effective.accountId,
+    session.effective.personId,
     session.effective.kind,
     session.effective.inGroup,
     session.access,

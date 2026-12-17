@@ -8,8 +8,10 @@ research:
       仅有完整组内权限的有效导师身份和学生本人可以读取。导师也可回顾已离组学生。
       任务事件归属事件发生时的执行人，任务日志归属作者；仅返回当前仍可读取来源的记录。
       任务按业务时区确定发生日期，实验日志按保存有有效内容的日志日期列出，组会汇报按已举行的会议日期列出，须有有效正文或课件。
-      档案只提供来源定位与标题，不返回正文、附件、评分或导师内部备注。打开来源时由对应模块重新鉴权。
-      日期和权限筛选先于分页。结果按日期降序，同日按记录 ID 升序。
+      有效关键进展按实际发生周的周一列出，只提供受权的结论及周报入口。其他历史提供来源定位与标题。
+      概览归集本周计划、未结任务、近期反馈及组会决定。已参加的课题含协作课题，即使学生尚未承担任务。
+      协作资料通过课题入口阅读。任务正文、附件、组会评分及导师内部备注不进入响应。对应模块重新鉴权。
+      历史筛选和权限裁剪先于分页。结果按日期降序，同日按记录 ID 升序。历史的日期、类型及页码不影响概览。
     parameters:
       - in: query
         name: from
@@ -22,6 +24,19 @@ research:
         schema: *date
         example: '2026-12-31'
       - in: query
+        name: topicId
+        description: |
+          筛选一个当前有效身份可读的课题。任务事件和日志按发生时的归属筛选，有效关键进展按当前有效归属筛选。
+          实验日志按当前可读的关联任务筛选；汇报和指导按当前可读的相关任务筛选。
+          同时筛选概览的计划、任务、反馈及决定，课题列表保留全部当前相关的可读课题。
+        schema: &id {type: string, format: uuid}
+        example: 5642d201-0853-472d-8955-5564f24b8052
+      - in: query
+        name: kind
+        description: 筛选单种个人历史记录。省略时包含所有类型。
+        schema: {$ref: '#/schemas/ResearchHistoryKind'}
+        example: task_log
+      - in: query
         name: offset
         description: 从筛选和权限裁剪后的结果计数。
         schema: {type: integer, minimum: 0, default: 0}
@@ -30,7 +45,7 @@ research:
         schema: {type: integer, minimum: 1, maximum: 100, default: 30}
     responses:
       '200':
-        description: 有权查看的记录页。下一页保持原筛选和页大小，使用 nextOffset；没有后续记录时为 null。
+        description: 有权查看的记录页及概览。下一页保持原筛选和页大小，使用 nextOffset；没有后续记录时为 null。
         content:
           application/json:
             schema: {$ref: '#/schemas/ResearchHistory'}
@@ -60,9 +75,44 @@ research:
                       title: 十二月第一周组会
                       source: {meetingId: 11036c6c-0c92-4a7e-837a-d2713e88e671, presentationKind: work}
                   nextOffset: null
+                  overview:
+                    topics:
+                      - {id: 5642d201-0853-472d-8955-5564f24b8052, title: 语料库整理, role: collaborator, state: active}
+                    weekItems:
+                      - id: 43925c64-73f7-47c8-912b-afc22a4378b2
+                        weekStart: '2026-12-14'
+                        goal: 核对语料抽样
+                        dueDate: '2026-12-18'
+                        taskId: 56affe06-0aa4-4023-934a-b5147d277775
+                        result: null
+                        deferred: false
+                    upcoming:
+                      - id: 56affe06-0aa4-4023-934a-b5147d277775
+                        title: 核对语料抽样
+                        topicId: 5642d201-0853-472d-8955-5564f24b8052
+                        dueDate: '2026-12-18'
+                        status: in_progress
+                        confirmation: confirmed
+                    feedback: []
+                    lastDecisions:
+                      - id: 304179eb-44ba-4ae8-becb-f3cf821a5d14
+                        meetingId: 11036c6c-0c92-4a7e-837a-d2713e88e671
+                        presentationId: 24732349-065b-4bb6-b5fe-3bc9c6e6415d
+                        taskId: 80ec9581-1670-49c7-abd7-d01072f4ff9a
+                        title: 测试语料检索
+                        date: '2026-12-07'
+                        decision: assign
+                        originalDueDate: '2026-12-16'
+                        dueDate: '2026-12-18'
+                        status: in_progress
+                        confirmation: confirmed
+                        disposition: active
               studentAfterTransfer:
                 summary: 原执行人查询仅有已转派任务的日期时无可读记录
-                value: {entries: [], nextOffset: null}
+                value:
+                  entries: []
+                  nextOffset: null
+                  overview: {topics: [], weekItems: [], upcoming: [], feedback: [], lastDecisions: []}
       '401': {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
       '403':
         description: 当前有效身份无科研档案读取权限，或未获完整组内权限。
@@ -71,17 +121,25 @@ research:
             schema: {$ref: '../openapi.yaml#/components/schemas/ApiError'}
             example: {code: FORBIDDEN, message: 无权执行此操作}
       '404':
-        description: 已获读取权限的身份指定了不存在或不属于学生类别的档案。
+        description: 已获读取权限的身份指定了不存在或不属于学生类别的档案，或筛选的课题不存在或不可读。
         content:
           application/json:
             schema: {$ref: '../openapi.yaml#/components/schemas/ApiError'}
             example: {code: NOT_FOUND, message: 记录不存在}
-      '422': {$ref: '../openapi.yaml#/components/responses/InvalidFields'}
+      '422':
+        description: 筛选参数格式或范围无效，包括不支持的 kind、无效的 topicId、颠倒的日期或无效的分页。
+        content:
+          application/json:
+            schema: {$ref: '../openapi.yaml#/components/schemas/ApiError'}
+            example: {code: INVALID_FIELDS, message: 请核对填写的字段}
 schemas:
+  ResearchHistoryKind:
+    type: string
+    enum: [task_event, task_log, journal, presentation, progress, guidance]
   ResearchHistory:
     type: object
     additionalProperties: false
-    required: [entries, nextOffset]
+    required: [entries, nextOffset, overview]
     properties:
       entries:
         type: array
@@ -91,14 +149,17 @@ schemas:
             - {$ref: '#/schemas/ResearchTaskLog'}
             - {$ref: '#/schemas/ResearchJournal'}
             - {$ref: '#/schemas/ResearchPresentation'}
+            - {$ref: '#/schemas/ResearchProgress'}
+            - {$ref: '#/schemas/ResearchGuidance'}
       nextOffset: {type: [integer, 'null'], minimum: 0}
+      overview: {$ref: '#/schemas/ResearchOverview'}
   ResearchTaskEvent:
     type: object
     additionalProperties: false
     required: &entryFields [kind, id, date, title, source]
     properties:
       kind: {type: string, const: task_event}
-      id: &id {type: string, format: uuid}
+      id: *id
       date: *date
       title: &title {type: string}
       source:
@@ -156,3 +217,117 @@ schemas:
         properties:
           meetingId: *id
           presentationKind: {$ref: './meetings.yaml#/schemas/PresentationKind'}
+  ResearchProgress:
+    type: object
+    additionalProperties: false
+    required: *entryFields
+    properties:
+      kind: {type: string, const: progress}
+      id: *id
+      date: *date
+      title: *title
+      source:
+        type: object
+        additionalProperties: false
+        required: [weekStart]
+        properties:
+          weekStart: {$ref: './weekly-items.yaml#/schemas/WeekStart'}
+  ResearchGuidance:
+    type: object
+    additionalProperties: false
+    required: *entryFields
+    properties:
+      kind: {type: string, const: guidance}
+      id: *id
+      date: *date
+      title: *title
+      source:
+        type: object
+        additionalProperties: false
+        required: [guidanceId]
+        properties:
+          guidanceId: *id
+  ResearchOverview:
+    type: object
+    additionalProperties: false
+    required: [topics, weekItems, upcoming, feedback, lastDecisions]
+    properties:
+      topics:
+        description: 本人负责或当前参与且当前有效身份可读的课题，主课题排在首位。
+        type: array
+        items: {$ref: '#/schemas/ResearchOverviewTopic'}
+      weekItems:
+        description: 北京时间本周的个人计划。
+        type: array
+        items: {$ref: '#/schemas/ResearchOverviewWeekItem'}
+      upcoming:
+        description: 该生当前执行的活跃未结任务，包含待确认的自建任务。按截止日期升序，无期限项排在后面。
+        type: array
+        items: {$ref: '#/schemas/ResearchOverviewTask'}
+      feedback:
+        description: 最近十项导师指导或周报留言，提供授权来源入口。
+        type: array
+        items: {$ref: '#/schemas/ResearchOverviewFeedback'}
+      lastDecisions:
+        description: 最近十项受权的已举行工作汇报决定，按记录时间降序，同时显示当前任务状态、确认状态、处置和期限。
+        type: array
+        items: {$ref: '#/schemas/ResearchOverviewDecision'}
+  ResearchOverviewTopic:
+    type: object
+    additionalProperties: false
+    required: [id, title, role, state]
+    properties:
+      id: *id
+      title: *title
+      role: {type: string, enum: [main, owner, collaborator]}
+      state: {$ref: './research-topics.yaml#/schemas/TopicState'}
+  ResearchOverviewWeekItem:
+    type: object
+    additionalProperties: false
+    required: [id, weekStart, goal, dueDate, taskId, result, deferred]
+    properties:
+      id: *id
+      weekStart: {$ref: './weekly-items.yaml#/schemas/WeekStart'}
+      goal: *title
+      dueDate: &dueDate {$ref: './tasks.yaml#/schemas/TaskDueDate'}
+      taskId: &nullableId {type: [string, 'null'], format: uuid}
+      result: {$ref: './weekly-items.yaml#/schemas/WeekItemResult'}
+      deferred: {type: boolean}
+  ResearchOverviewTask:
+    type: object
+    additionalProperties: false
+    required: [id, title, topicId, dueDate, status, confirmation]
+    properties:
+      id: *id
+      title: *title
+      topicId: *nullableId
+      dueDate: *dueDate
+      status: &taskStatus {$ref: './tasks.yaml#/schemas/TaskStatus'}
+      confirmation: &taskConfirmation {$ref: './tasks.yaml#/schemas/TaskConfirmation'}
+  ResearchOverviewFeedback:
+    type: object
+    additionalProperties: false
+    required: [kind, id, date, title, weekStart]
+    properties:
+      kind: {type: string, enum: [guidance, weekly_report]}
+      id: *id
+      date: *date
+      title: *title
+      weekStart: {type: [string, 'null'], format: date, description: 周报所属周的周一，指导为 null。}
+  ResearchOverviewDecision:
+    type: object
+    additionalProperties: false
+    required: [id, meetingId, presentationId, taskId, title, date, decision, originalDueDate, dueDate, status, confirmation, disposition]
+    properties:
+      id: *id
+      meetingId: *id
+      presentationId: *id
+      taskId: *id
+      title: *title
+      date: *date
+      decision: {$ref: './meeting-decisions.yaml#/schemas/MeetingDecisionAction'}
+      originalDueDate: *dueDate
+      dueDate: *dueDate
+      status: *taskStatus
+      confirmation: *taskConfirmation
+      disposition: {$ref: './task-disposition.yaml#/schemas/TaskDispositionState'}

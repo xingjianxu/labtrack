@@ -676,8 +676,10 @@ export interface paths {
          * @description 仅有完整组内权限的有效导师身份和学生本人可以读取。导师也可回顾已离组学生。
          *     任务事件归属事件发生时的执行人，任务日志归属作者；仅返回当前仍可读取来源的记录。
          *     任务按业务时区确定发生日期，实验日志按保存有有效内容的日志日期列出，组会汇报按已举行的会议日期列出，须有有效正文或课件。
-         *     档案只提供来源定位与标题，不返回正文、附件、评分或导师内部备注。打开来源时由对应模块重新鉴权。
-         *     日期和权限筛选先于分页。结果按日期降序，同日按记录 ID 升序。
+         *     有效关键进展按实际发生周的周一列出，只提供受权的结论及周报入口。其他历史提供来源定位与标题。
+         *     概览归集本周计划、未结任务、近期反馈及组会决定。已参加的课题含协作课题，即使学生尚未承担任务。
+         *     协作资料通过课题入口阅读。任务正文、附件、组会评分及导师内部备注不进入响应。对应模块重新鉴权。
+         *     历史筛选和权限裁剪先于分页。结果按日期降序，同日按记录 ID 升序。历史的日期、类型及页码不影响概览。
          */
         get: operations["listResearchHistory"];
         put?: never;
@@ -4026,6 +4028,8 @@ export interface components {
             entries: (components["schemas"]["TaskLogActivity"] | components["schemas"]["TaskStatusActivity"] | components["schemas"]["PresentationActivity"])[];
             nextOffset: number | null;
         };
+        /** @enum {string} */
+        ResearchHistoryKind: "task_event" | "task_log" | "journal" | "presentation" | "progress" | "guidance";
         ResearchTaskEvent: {
             /** @constant */
             kind: "task_event";
@@ -4080,15 +4084,130 @@ export interface components {
                 presentationKind: components["schemas"]["PresentationKind"];
             };
         };
-        ResearchHistory: {
-            entries: (components["schemas"]["ResearchTaskEvent"] | components["schemas"]["ResearchTaskLog"] | components["schemas"]["ResearchJournal"] | components["schemas"]["ResearchPresentation"])[];
-            nextOffset: number | null;
-        };
         /**
          * Format: date
          * @description 北京时间自然周的周一，格式 YYYY-MM-DD。不是周一的日期返回 422。
          */
         WeekStart: string;
+        ResearchProgress: {
+            /** @constant */
+            kind: "progress";
+            /** Format: uuid */
+            id: string;
+            /** Format: date */
+            date: string;
+            title: string;
+            source: {
+                weekStart: components["schemas"]["WeekStart"];
+            };
+        };
+        ResearchGuidance: {
+            /** @constant */
+            kind: "guidance";
+            /** Format: uuid */
+            id: string;
+            /** Format: date */
+            date: string;
+            title: string;
+            source: {
+                /** Format: uuid */
+                guidanceId: string;
+            };
+        };
+        /** @enum {string} */
+        TopicState: "proposed" | "revision" | "active" | "paused" | "completed" | "terminated" | "rejected";
+        ResearchOverviewTopic: {
+            /** Format: uuid */
+            id: string;
+            title: string;
+            /** @enum {string} */
+            role: "main" | "owner" | "collaborator";
+            state: components["schemas"]["TopicState"];
+        };
+        /** Format: date */
+        TaskDueDate: string | null;
+        /**
+         * @description 完成、部分完成、未完成、取消或尚未记录。
+         * @enum {string|null}
+         */
+        WeekItemResult: "completed" | "partial" | "incomplete" | "cancelled" | null;
+        ResearchOverviewWeekItem: {
+            /** Format: uuid */
+            id: string;
+            weekStart: components["schemas"]["WeekStart"];
+            goal: string;
+            dueDate: components["schemas"]["TaskDueDate"];
+            /** Format: uuid */
+            taskId: string | null;
+            result: components["schemas"]["WeekItemResult"];
+            deferred: boolean;
+        };
+        /** @enum {string} */
+        TaskConfirmation: "pending" | "confirmed" | "declined";
+        ResearchOverviewTask: {
+            /** Format: uuid */
+            id: string;
+            title: string;
+            /** Format: uuid */
+            topicId: string | null;
+            dueDate: components["schemas"]["TaskDueDate"];
+            status: components["schemas"]["TaskStatus"];
+            confirmation: components["schemas"]["TaskConfirmation"];
+        };
+        ResearchOverviewFeedback: {
+            /** @enum {string} */
+            kind: "guidance" | "weekly_report";
+            /** Format: uuid */
+            id: string;
+            /** Format: date */
+            date: string;
+            title: string;
+            /**
+             * Format: date
+             * @description 周报所属周的周一，指导为 null。
+             */
+            weekStart: string | null;
+        };
+        /** @enum {string} */
+        MeetingDecisionAction: "assign" | "link" | "confirm" | "confirm_and_accept" | "accept" | "return" | "adjust_due_date" | "follow_up";
+        /** @enum {string} */
+        TaskDispositionState: "active" | "paused" | "stopped" | "merged" | "planned";
+        ResearchOverviewDecision: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            meetingId: string;
+            /** Format: uuid */
+            presentationId: string;
+            /** Format: uuid */
+            taskId: string;
+            title: string;
+            /** Format: date */
+            date: string;
+            decision: components["schemas"]["MeetingDecisionAction"];
+            originalDueDate: components["schemas"]["TaskDueDate"];
+            dueDate: components["schemas"]["TaskDueDate"];
+            status: components["schemas"]["TaskStatus"];
+            confirmation: components["schemas"]["TaskConfirmation"];
+            disposition: components["schemas"]["TaskDispositionState"];
+        };
+        ResearchOverview: {
+            /** @description 本人负责或当前参与且当前有效身份可读的课题，主课题排在首位。 */
+            topics: components["schemas"]["ResearchOverviewTopic"][];
+            /** @description 北京时间本周的个人计划。 */
+            weekItems: components["schemas"]["ResearchOverviewWeekItem"][];
+            /** @description 该生当前执行的活跃未结任务，包含待确认的自建任务。按截止日期升序，无期限项排在后面。 */
+            upcoming: components["schemas"]["ResearchOverviewTask"][];
+            /** @description 最近十项导师指导或周报留言，提供授权来源入口。 */
+            feedback: components["schemas"]["ResearchOverviewFeedback"][];
+            /** @description 最近十项受权的已举行工作汇报决定，按记录时间降序，同时显示当前任务状态、确认状态、处置和期限。 */
+            lastDecisions: components["schemas"]["ResearchOverviewDecision"][];
+        };
+        ResearchHistory: {
+            entries: (components["schemas"]["ResearchTaskEvent"] | components["schemas"]["ResearchTaskLog"] | components["schemas"]["ResearchJournal"] | components["schemas"]["ResearchPresentation"] | components["schemas"]["ResearchProgress"] | components["schemas"]["ResearchGuidance"])[];
+            nextOffset: number | null;
+            overview: components["schemas"]["ResearchOverview"];
+        };
         WeeklyProgress: {
             /** Format: uuid */
             id: string;
@@ -4278,8 +4397,6 @@ export interface components {
         };
         /** @description 去除首尾空白后须非空。 */
         TaskTitle: string;
-        /** Format: date */
-        TaskDueDate: string | null;
         DeadlineTodo: {
             /** @constant */
             kind: "task_deadline_request";
@@ -4603,8 +4720,6 @@ export interface components {
             id: string;
             title: string;
         };
-        /** @enum {string} */
-        TopicState: "proposed" | "revision" | "active" | "paused" | "completed" | "terminated" | "rejected";
         Topic: {
             /** Format: uuid */
             id: string;
@@ -4847,8 +4962,6 @@ export interface components {
             materialUpdatedAt: string | null;
             actions: ("edit_material" | "edit_score" | "view_advisor_notes" | "delete_presentation")[];
         };
-        /** @enum {string} */
-        MeetingDecisionAction: "assign" | "link" | "confirm" | "confirm_and_accept" | "accept" | "return" | "adjust_due_date" | "follow_up";
         MeetingDecisionSnapshot: {
             title: components["schemas"]["TaskTitle"];
             description: string;
@@ -4856,10 +4969,6 @@ export interface components {
             assignee: components["schemas"]["PersonRef"];
             dueDate: components["schemas"]["TaskDueDate"];
         };
-        /** @enum {string} */
-        TaskConfirmation: "pending" | "confirmed" | "declined";
-        /** @enum {string} */
-        TaskDispositionState: "active" | "paused" | "stopped" | "merged" | "planned";
         MeetingDecisionCurrent: {
             title: components["schemas"]["TaskTitle"];
             description: string;
@@ -4943,11 +5052,6 @@ export interface components {
             taskId: string | null;
             conclusion: string;
         };
-        /**
-         * @description 完成、部分完成、未完成、取消或尚未记录。
-         * @enum {string|null}
-         */
-        WeekItemResult: "completed" | "partial" | "incomplete" | "cancelled" | null;
         RecapPlan: {
             /** Format: uuid */
             id: string;
@@ -9047,6 +9151,18 @@ export interface operations {
                  * @example 2026-12-31
                  */
                 to?: string;
+                /**
+                 * @description 筛选一个当前有效身份可读的课题。任务事件和日志按发生时的归属筛选，有效关键进展按当前有效归属筛选。
+                 *     实验日志按当前可读的关联任务筛选；汇报和指导按当前可读的相关任务筛选。
+                 *     同时筛选概览的计划、任务、反馈及决定，课题列表保留全部当前相关的可读课题。
+                 * @example 5642d201-0853-472d-8955-5564f24b8052
+                 */
+                topicId?: string;
+                /**
+                 * @description 筛选单种个人历史记录。省略时包含所有类型。
+                 * @example task_log
+                 */
+                kind?: components["schemas"]["ResearchHistoryKind"];
                 /** @description 从筛选和权限裁剪后的结果计数。 */
                 offset?: number;
                 limit?: number;
@@ -9059,7 +9175,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 有权查看的记录页。下一页保持原筛选和页大小，使用 nextOffset；没有后续记录时为 null。 */
+            /** @description 有权查看的记录页及概览。下一页保持原筛选和页大小，使用 nextOffset；没有后续记录时为 null。 */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -9084,7 +9200,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            /** @description 已获读取权限的身份指定了不存在或不属于学生类别的档案。 */
+            /** @description 已获读取权限的身份指定了不存在或不属于学生类别的档案，或筛选的课题不存在或不可读。 */
             404: {
                 headers: {
                     [name: string]: unknown;
@@ -9099,7 +9215,21 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
-            422: components["responses"]["InvalidFields"];
+            /** @description 筛选参数格式或范围无效，包括不支持的 kind、无效的 topicId、颠倒的日期或无效的分页。 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "INVALID_FIELDS",
+                     *       "message": "请核对填写的字段"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
         };
     };
     listPersonProgress: {

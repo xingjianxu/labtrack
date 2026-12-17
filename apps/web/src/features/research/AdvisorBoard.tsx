@@ -7,6 +7,7 @@ import { ChevronDown, ChevronRight } from "lucide-react";
 import { errorMessage } from "../../lib/api";
 import { navigate } from "../../lib/navigation";
 import { journalHref } from "../journals/queries";
+import { researchAgendaHref } from "../people/queries";
 import { StudentProfileCard, useStudentDirectory } from "../people/StudentDirectory";
 import { reportHref } from "../reports/queries";
 import { CreateTaskDialog } from "../tasks/CreateTaskDialog";
@@ -292,6 +293,7 @@ function StudentDetails({ row, revision, changed, onResult, next }: {
         <>
           <div className="lt-row">
             <Button size="sm" variant="outline" onClick={() => setCreating(true)}>交办任务</Button>
+            <Link href={researchAgendaHref(studentId)}>加入组会议程</Link>
             {next && <Button size="sm" variant="ghost" onClick={next}>下一位</Button>}
           </div>
           <dl className="lt-person-profile-fields">

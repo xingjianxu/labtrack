@@ -162,7 +162,9 @@ def test_r04(db, origin, accounts):
     assert meeting["source"] == {"meetingId": report["meetingId"], "presentationKind": "work"}
     assert_private_projection(before)
     assert_stable_paging(advisor, student, journal_day, today + timedelta(days=1), before["entries"])
-    assert history(advisor, student, **{"to": journal_day - timedelta(days=1)}) == {"entries": [], "nextOffset": None}
+    assert history(advisor, student, **{"to": journal_day - timedelta(days=1)}) == {
+        "entries": [], "nextOffset": None, "overview": before["overview"],
+    }
     for filters in ({"from": today, "to": journal_day}, {"limit": 0}, {"offset": -1}):
         advisor.request("GET", history_path(student) + "?" + urlencode(filters), status=422, code="INVALID_FIELDS")
     for person_id in (uuid4(), accounts.advisor.id):

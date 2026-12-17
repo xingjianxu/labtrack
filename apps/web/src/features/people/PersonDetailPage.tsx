@@ -23,6 +23,7 @@ import {
 } from "../../lib/api";
 import { useSession } from "../auth/session";
 import { navigate } from "../../lib/navigation";
+import { canUseMyResearch, canUseResearchBoard } from "../../lib/route-access";
 import { AuthoredBooks } from "../results/BooksPage";
 import { AuthorPublications } from "../results/PublicationsPage";
 import { CreateTaskDialog } from "../tasks/CreateTaskDialog";
@@ -34,7 +35,7 @@ import { ResearchHistory } from "./ResearchHistory";
 import { StudentActivity } from "./StudentActivity";
 import { useDetailBreadcrumb } from "../../layout/breadcrumbs";
 import { useStudentDirectory } from "./StudentDirectory";
-import { getDirection, getPerson, type Direction } from "./queries";
+import { getDirection, getPerson, researchAgendaHref, type Direction } from "./queries";
 
 export function PersonDetailPage({ personId }: { personId: string }) {
   const { session, refreshSession } = useSession();
@@ -120,6 +121,9 @@ export function PersonDetailPage({ personId }: { personId: string }) {
           {person?.kind === "student" && person.inGroup && canManageGroup && session?.access === "full" && (
             <Button variant="outline" onClick={() => setCreatingTask(true)}>交办任务</Button>
           )}
+          {person?.kind === "student" && person.inGroup && canUseResearchBoard(session) && (
+            <Link href={researchAgendaHref(person.id)}>加入组会议程</Link>
+          )}
           {person?.actions.includes("edit_person") && (
             <Button variant="solid" tone="accent" onClick={() => { setError(undefined); setEdit(true); }}>编辑档案</Button>
           )}
@@ -185,8 +189,8 @@ export function PersonDetailPage({ personId }: { personId: string }) {
             </PropertyList>
           </Card>
         )}
-        {showActions && person?.kind === "student" && session?.access === "full"
-          && (session.effective.kind === "advisor" || session.effective.personId === person.id) && (
+        {showActions && person?.kind === "student"
+          && (canUseResearchBoard(session) || (canUseMyResearch(session) && actor?.personId === person.id)) && (
             <ResearchHistory personId={person.id} />
           )}
         {showActions && person && <AuthorPublications authorId={person.id} />}

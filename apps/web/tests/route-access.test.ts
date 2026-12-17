@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import type { SessionInfo } from "../src/lib/api.ts";
-import { canUseResearchBoard, routeRedirect } from "../src/lib/route-access.ts";
+import { canUseMyResearch, canUseResearchBoard, routeRedirect } from "../src/lib/route-access.ts";
 
 test("匿名只可直达登录、设密或备份登录入口", () => {
   for (const route of ["login", "setup", "backup"] as const) {
@@ -46,4 +46,30 @@ test("科研工作台仅允许当前在组导师使用", () => {
   assert.equal(canUseResearchBoard({ real: advisor, effective: { ...advisor, inGroup: false }, access: "full" }), false);
   assert.equal(canUseResearchBoard({ real: advisor, effective: advisor, access: "change_password" }), false);
   assert.equal(canUseResearchBoard(undefined), false);
+});
+
+test("我的科研仅面向具有完整权限的在组学生身份", () => {
+  const student: SessionInfo["effective"] = {
+    accountId: "student", personId: "student-person", name: "学生", kind: "student", inGroup: true, roles: [],
+  };
+  const advisor: SessionInfo["effective"] = { ...student, accountId: "advisor", kind: "advisor" };
+  const admin: SessionInfo["effective"] = { ...student, accountId: "admin", kind: "staff", roles: ["admin"] };
+  const secretary: SessionInfo["effective"] = { ...student, kind: "staff", roles: ["secretary"] };
+
+  assert.equal(canUseMyResearch({ real: student, effective: student, access: "full" }), true);
+  assert.equal(canUseMyResearch({ real: admin, effective: student, access: "full" }), true);
+  for (const actor of [advisor, admin, secretary]) {
+    assert.equal(canUseMyResearch({ real: actor, effective: actor, access: "full" }), false);
+  }
+  assert.equal(canUseMyResearch({ real: student, effective: { ...student, inGroup: false }, access: "full" }), false);
+  assert.equal(canUseMyResearch({ real: student, effective: student, access: "departed_read_only" }), false);
+  assert.equal(canUseMyResearch({ real: student, effective: student, access: "complete_profile" }), false);
+  assert.equal(canUseMyResearch({ real: student, effective: student, access: "change_password" }), false);
+  assert.equal(canUseMyResearch(undefined), false);
+
+  assert.equal(routeRedirect("my-research", undefined), "/login");
+  assert.equal(routeRedirect("my-research", "change_password"), "/change-password");
+  assert.equal(routeRedirect("my-research", "complete_profile"), "/complete-profile");
+  assert.equal(routeRedirect("my-research", "departed_read_only"), "/profile");
+  assert.equal(routeRedirect("my-research", "full"), undefined);
 });

@@ -31,6 +31,7 @@ export function personalHomeRoute(personId: string) {
 
 export const navigationRoutes = {
   research: { label: "科研工作台", href: "/research", icon: <Icon icon={ClipboardList} /> },
+  myResearch: { label: "我的科研", href: "/my-research", icon: <Icon icon={ClipboardList} /> },
   topics: { label: "研究课题", href: "/topics", icon: <Icon icon={Target} /> },
   tasks: { label: "任务", href: "/tasks", icon: <Icon icon={ListTodo} /> },
   planning: { label: "周计划", href: "/planning", icon: <Icon icon={CalendarCheck} /> },

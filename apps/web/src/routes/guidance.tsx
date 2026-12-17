@@ -12,17 +12,19 @@ function optionalId(value: unknown) {
 export const Route = createFileRoute("/guidance")({
   staticData: { access: "guidance", title: navigationRoutes.guidance },
   validateSearch(search: Record<string, unknown>) {
+    const { compose } = search;
     return {
       id: optionalId(search.id),
       studentId: optionalId(search.studentId),
       taskId: optionalId(search.taskId),
       journalDate: isJournalDate(search.journalDate) ? search.journalDate : undefined,
-      compose: search.compose === "1" || search.compose === 1,
+      compose: compose === "1" || compose === 1 || compose === true ? 1 as const : undefined,
     };
   },
   component: GuidanceRoute,
 });
 
 function GuidanceRoute() {
-  return <GuidancePage {...Route.useSearch()} />;
+  const { compose, ...search } = Route.useSearch();
+  return <GuidancePage {...search} compose={compose === 1} />;
 }
