@@ -6,6 +6,7 @@ test.use({ actionTimeout: 10_000 });
 type GuidanceFixture = {
   studentId: string;
   studentName: string;
+  advisorName: string;
   day: string;
   reviewDay: string;
   task: { id: string; title: string };
@@ -13,6 +14,10 @@ type GuidanceFixture = {
   excerpt: string;
   journalComment: string;
   sharedMembership: boolean;
+  conflictId: string;
+  conflictDay: string;
+  advisorRecordId: string;
+  advisorRecordQuestion: string;
 };
 
 type Guidance = {
@@ -40,8 +45,21 @@ function action(page: Page, name: string) {
   return page.getByText(name, { exact: true });
 }
 
+async function enterReview(page: Page, day: string, decision: string, previousDecision?: string) {
+  await page.getByRole("button", { name: "安排复查", exact: true }).click();
+  const dialog = page.getByRole("dialog", { name: "安排复查", exact: true });
+  const decisionInput = dialog.getByRole("textbox", { name: "处理决定", exact: true });
+  if (previousDecision) await expect(decisionInput).toHaveValue(previousDecision);
+  const date = dialog.getByRole("combobox", { name: "复查日期", exact: true });
+  await date.fill(day);
+  await date.press("Enter");
+  await decisionInput.fill(decision);
+  return dialog;
+}
+
 async function selectExcerpt(page: Page, body: string, excerpt: string) {
-  const paragraph = page.getByText(body, { exact: true });
+  const paragraph = page.getByRole("textbox", { name: "实验日志正文", exact: true })
+    .getByText(body, { exact: true });
   await expect(paragraph).toBeVisible();
   await paragraph.evaluate((container, text) => {
     const walker = document.createTreeWalker(container, NodeFilter.SHOW_TEXT);
@@ -75,7 +93,7 @@ test("日志和任务打开同一私密指导，复查、解决和明确分享�
     await action(student, "请求导师帮助").click();
     await expect(student).toHaveURL((url) => url.pathname === "/guidance");
     const composer = student.getByRole("dialog", { name: "请求导师帮助", exact: true });
-    await composer.getByRole("textbox", { name: "问题", exact: true }).fill(question);
+    await composer.getByRole("textbox", { name: "问题" }).fill(question);
     await composer.getByRole("textbox", { name: "已尝试的方法", exact: true }).fill(attempts);
     await composer.getByRole("textbox", { name: "期望的帮助", exact: true }).fill(need);
     const created = apiResponse(student, "/api/guidance", "POST");
@@ -93,7 +111,7 @@ test("日志和任务打开同一私密指导，复查、解决和明确分享�
     await expect(existing).toHaveAttribute("href", `/guidance?id=${guidanceId}`);
     await expect(composer).toHaveCount(0);
     await existing.click();
-    await expect(student).toHaveURL(researchUrl(`/guidance?id=${guidanceId}`));
+    await expect(student).toHaveURL((url) => url.pathname === "/guidance" && url.searchParams.get("id") === guidanceId);
     const readBack = await student.request.get(researchUrl(`/api/guidance?taskId=${data.task.id}`));
     expect(readBack.status()).toBe(200);
     expect(await readBack.json()).toEqual([expect.objectContaining({ id: guidanceId, question, attempts, need })]);
@@ -104,7 +122,7 @@ test("日志和任务打开同一私密指导，复查、解决和明确分享�
     await advisor.getByRole("navigation", { name: "主导航" }).getByText("指导", { exact: true }).click();
     await expect(advisor).toHaveURL((url) => url.pathname === "/guidance");
     await advisor.getByRole("link", { name: question, exact: true }).click();
-    await expect(advisor).toHaveURL(researchUrl(`/guidance?id=${guidanceId}`));
+    await expect(advisor).toHaveURL((url) => url.pathname === "/guidance" && url.searchParams.get("id") === guidanceId);
     await expect(advisor.getByText(question, { exact: true })).toBeVisible();
     await expect(advisor.getByText(attempts, { exact: true })).toBeVisible();
     await expect(advisor.getByText(need, { exact: true })).toBeVisible();
@@ -114,12 +132,7 @@ test("日志和任务打开同一私密指导，复查、解决和明确分享�
     expect((await replied).status()).toBe(201);
     await expect(advisor.getByText(reply, { exact: true })).toBeVisible();
 
-    await advisor.getByRole("button", { name: "安排复查", exact: true }).click();
-    const review = advisor.getByRole("dialog", { name: "安排复查", exact: true });
-    const dateInput = review.getByRole("combobox", { name: "复查日期", exact: true });
-    await dateInput.fill(data.reviewDay);
-    await dateInput.press("Enter");
-    await review.getByRole("textbox", { name: "处理决定", exact: true }).fill(followUp);
+    const review = await enterReview(advisor, data.reviewDay, followUp);
     const followed = apiResponse(advisor, `/api/guidance/${guidanceId}`, "PATCH");
     await review.getByRole("button", { name: "保存复查安排", exact: true }).click();
     const followResponse = await followed;
@@ -131,13 +144,27 @@ test("日志和任务打开同一私密指导，复查、解决和明确分享�
     await expect(student.getByText(followUp, { exact: true })).toBeVisible();
     await student.getByRole("button", { name: "标记已解决", exact: true }).click();
     const finish = student.getByRole("dialog", { name: "标记已解决", exact: true });
-    await finish.getByRole("textbox", { name: "处理结果", exact: true }).fill(resolution);
+    const outcome = finish.getByRole("textbox", { name: "处理结果" });
+    await expect(outcome).toHaveValue("");
+    await outcome.fill(resolution);
     const resolved = apiResponse(student, `/api/guidance/${guidanceId}`, "PATCH");
     await finish.getByRole("button", { name: "确认解决", exact: true }).click();
     const resolveResponse = await resolved;
     expect(resolveResponse.status()).toBe(200);
-    expect(await resolveResponse.json()).toMatchObject({ state: "resolved", reviewOn: data.reviewDay, decision: resolution });
+    expect(await resolveResponse.json()).toMatchObject({
+      state: "resolved", reviewOn: data.reviewDay, decision: followUp, result: resolution,
+    });
     await expect(student.getByText("已解决", { exact: true })).toBeVisible();
+    await expect(student.getByText(followUp, { exact: true })).toBeVisible();
+    await expect(student.getByText(resolution, { exact: true })).toBeVisible();
+    await expect(student.getByText(data.reviewDay, { exact: true })).toBeVisible();
+    await student.getByRole("button", { name: "处理记录", exact: true }).click();
+    const priorReview = student.getByRole("article").filter({ hasText: followUp });
+    await expect(priorReview).toContainText(data.advisorName);
+    await expect(priorReview).toContainText(data.reviewDay);
+    const resultHistory = student.getByRole("article").filter({ hasText: resolution });
+    await expect(resultHistory).toContainText(data.studentName);
+    await expect(resultHistory).toContainText(data.reviewDay);
   });
 
   await test.step("在日志内选取文字，预览不会发言，确认只发布选区中的字句", async () => {
@@ -209,4 +236,63 @@ test("日志和任务打开同一私密指导，复查、解决和明确分享�
     await expect(admin.getByRole("navigation", { name: "主导航" }).getByText("指导", { exact: true })).toHaveCount(0);
     await expect(admin.getByText(question, { exact: true })).toHaveCount(0);
   });
+});
+
+test("同一指导的陈旧复查表单被拒绝，须先回看当前安排再重新编辑", async ({ researchPage }) => {
+  const data = researchData<GuidanceFixture>();
+  const advisor = await researchPage("advisor");
+  const peer = await researchPage("peer");
+  const path = `/guidance?id=${data.conflictId}`;
+  const endpoint = `/api/guidance/${data.conflictId}`;
+  const firstDecision = "R09 当前已保存的复查决定";
+  const staleDecision = "R09 第二位导师打开旧表单时的草稿";
+  const updatedDecision = "R09 看过最新安排后明确提交的新决定";
+  await advisor.goto(researchUrl(path));
+  await peer.goto(researchUrl(path));
+  const current = await enterReview(advisor, data.reviewDay, firstDecision);
+  const stale = await enterReview(peer, data.conflictDay, staleDecision);
+
+  const saved = apiResponse(advisor, endpoint, "PATCH");
+  await current.getByRole("button", { name: "保存复查安排", exact: true }).click();
+  expect((await saved).status()).toBe(200);
+  const rejected = apiResponse(peer, endpoint, "PATCH");
+  await stale.getByRole("button", { name: "保存复查安排", exact: true }).click();
+  const rejectedResponse = await rejected;
+  expect(rejectedResponse.status()).toBe(409);
+  expect(await rejectedResponse.json()).toMatchObject({ code: "STALE_VERSION" });
+  await expect(stale).toHaveCount(0);
+  await expect(peer.getByText(firstDecision, { exact: true })).toBeVisible();
+  await expect(peer.getByText(data.reviewDay, { exact: true })).toBeVisible();
+
+  const reopen = await enterReview(peer, data.conflictDay, updatedDecision, firstDecision);
+  const updated = apiResponse(peer, endpoint, "PATCH");
+  await reopen.getByRole("button", { name: "保存复查安排", exact: true }).click();
+  const updateResponse = await updated;
+  expect(updateResponse.status()).toBe(200);
+  expect(await updateResponse.json()).toMatchObject({ state: "following", decision: updatedDecision, reviewOn: data.conflictDay });
+  await expect(peer.getByText(updatedDecision, { exact: true })).toBeVisible();
+});
+
+test("导师单独指导的记录对当事学生显示为私密且无摘录动作", async ({ researchPage }) => {
+  const data = researchData<GuidanceFixture>();
+  const student = await researchPage("student");
+  await student.goto(researchUrl(`/guidance?id=${data.advisorRecordId}`));
+  await expect(student.getByText(data.advisorRecordQuestion, { exact: true })).toBeVisible();
+  await expect(student.getByRole("button", { name: "分享摘录", exact: true })).toHaveCount(0);
+});
+
+test("从学生深链接记录单独指导时，提交前显示当前接收人", async ({ researchPage }) => {
+  const data = researchData<GuidanceFixture>();
+  const advisor = await researchPage("advisor");
+  await advisor.goto(researchUrl(`/guidance?studentId=${data.studentId}`));
+  await advisor.getByRole("button", { name: "记录单独指导", exact: true }).click();
+  const compose = advisor.getByRole("dialog", { name: "记录单独指导", exact: true });
+  await expect(compose.getByRole("link", { name: data.studentName, exact: true }))
+    .toHaveAttribute("href", `/people/${data.studentId}`);
+  await compose.getByRole("textbox", { name: "问题" }).fill("R09 深链接记录到已显示接收人的单独指导");
+  const saved = apiResponse(advisor, "/api/guidance", "POST");
+  await compose.getByRole("button", { name: "保存指导记录", exact: true }).click();
+  const response = await saved;
+  expect(response.status()).toBe(201);
+  expect(await response.json()).toMatchObject({ studentId: data.studentId, studentName: data.studentName });
 });

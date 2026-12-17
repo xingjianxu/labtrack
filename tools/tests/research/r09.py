@@ -31,6 +31,7 @@ QUESTION = f"R09 私下请教：{EXCERPT}，但异常组尚待复查"
 ATTEMPTS = "R09 私下尝试：重新核对样品编号和操作设置"
 NEED = "R09 私下请求：请判断是否需要回看留存原始读数"
 REPLY = "R09 私密回复：先逐项核对样品和仪器设置"
+STUDENT_REPLY = "R09 私密追问：样品和仪器设置均已逐项复核"
 FOLLOW_UP = "R09 私密决定：下周收齐原始读数后复查"
 RESOLUTION = "R09 私密结果：完成校准并重测，异常已经消失"
 DISCUSSION_COMMENT = "R09 任务讨论：下一轮将补充公开的校准情况"
@@ -48,7 +49,7 @@ os.environ["LABTRACK_FILE_POLICIES"] = json.dumps(file_policies)
 def seed(binary, origin):
     accounts = JOURNALS["seed"](binary, origin)
     person = accounts.admin.request("POST", "people", {
-        "name": "指导测试旁观学生", "kind": "student",
+        "name": accounts.student.person["name"], "kind": "student",
     }, status=201)
     client, account_id = JOURNALS["fixtures"]["setup_account"](
         accounts.admin, origin, person["id"], person["version"], "guidance-outsider@example.test",
@@ -178,6 +179,18 @@ def notice_ids(actor):
     return {notice["id"] for notice in actor.request("GET", "notifications")["items"]}
 
 
+def expect_notice(actor, before, *private):
+    [notice] = new_notices(actor, before)
+    expect_clipped(notice["message"], *private)
+
+
+def expect_history(entry, thread, actor):
+    for field in ("version", "state", "reviewOn", "decision", "result"):
+        assert entry[field] == thread[field], f"history did not retain {field}"
+    assert entry["actor"]["id"] == actor.id and entry["actor"]["name"] == actor.person["name"]
+    assert entry["actor"]["kind"] == actor.person["kind"] and entry["occurredAt"]
+
+
 def start_guidance(accounts, day, task):
     student, advisor, peer = accounts.student, accounts.advisor.client, accounts.peer.client
     assign_advisor(accounts.admin, student, accounts.advisor)
@@ -188,20 +201,31 @@ def start_guidance(accounts, day, task):
     assert thread["journalDate"] == str(day) and thread["question"] == QUESTION
     assert thread["attempts"] == ATTEMPTS and thread["need"] == NEED
     assert thread["state"] == "open" and thread["reviewOn"] is None and thread["version"] == 1
-    assert thread["decision"] is None and thread["replies"] == []
+    assert thread["decision"] is None and thread["result"] is None and thread["replies"] == []
+    assert thread["canShareExcerpt"] is True
+    [opened] = thread["history"]
+    expect_history(opened, thread, student)
     assert guidance(student.client, journalDate=day) == [thread]
     assert guidance(student.client, taskId=task["id"]) == [thread]
-    assert guidance(advisor, studentId=student.id, state="open") == [thread]
+    assert guidance(advisor, studentId=student.id, state="open") == [{**thread, "canShareExcerpt": False}]
 
-    [notification] = new_notices(advisor, directed)
-    expect_clipped(notification["message"], QUESTION, ATTEMPTS, NEED, task["title"], str(day))
+    expect_notice(advisor, directed, QUESTION, ATTEMPTS, NEED, task["title"], str(day))
     assert new_notices(peer, other) == []
 
     before_unassigned = {actor: notice_ids(actor) for actor in (advisor, peer)}
-    unassigned = request_help(accounts.outsider.client, "R09 无指导导师时仍需送达的求助")
+    unassigned_student = accounts.outsider.client
+    student_inbox = notice_ids(unassigned_student)
+    unassigned = request_help(unassigned_student, "R09 无指导导师时仍需送达的求助")
+    assert unassigned["canShareExcerpt"] is False
     for actor, before in before_unassigned.items():
-        [notice] = new_notices(actor, before)
-        expect_clipped(notice["message"], unassigned["question"])
+        expect_notice(actor, before, unassigned["question"])
+    just_created = {actor: notice_ids(actor) for actor in (advisor, peer)}
+    fallback_reply = "R09 无有效导师时仍需送达的学生回复"
+    unassigned_student.request("POST", f"guidance/{unassigned['id']}/replies",
+                               {"version": unassigned["version"], "body": fallback_reply}, status=201)
+    for actor, before in just_created.items():
+        expect_notice(actor, before, unassigned["question"], fallback_reply)
+    assert new_notices(unassigned_student, student_inbox) == []
     return thread
 
 
@@ -220,22 +244,46 @@ def race_actions(actors, action):
 def follow_guidance(origin, accounts, thread, day):
     student, advisor, peer = accounts.student.client, accounts.advisor.client, accounts.peer.client
     path = f"guidance/{thread['id']}"
+    student_before, advisor_before, peer_before = (notice_ids(actor) for actor in (student, advisor, peer))
     reply = advisor.request("POST", path + "/replies", {"version": thread["version"], "body": REPLY}, status=201)
     assert reply["version"] == thread["version"] + 1
     [entry] = reply["replies"]
     assert entry["body"] == REPLY and entry["author"]["id"] == accounts.advisor.id
+    assert reply["history"] == thread["history"] and reply["canShareExcerpt"] is False
+    expect_notice(student, student_before, QUESTION, REPLY)
+    assert new_notices(advisor, advisor_before) == [] and new_notices(peer, peer_before) == []
+
+    student_before = notice_ids(student)
+    student_reply = student.request("POST", path + "/replies", {
+        "version": reply["version"], "body": STUDENT_REPLY,
+    }, status=201)
+    assert student_reply["version"] == reply["version"] + 1
+    [original, continuation] = student_reply["replies"]
+    assert original == entry and continuation["body"] == STUDENT_REPLY
+    assert continuation["author"]["id"] == accounts.student.id and student_reply["history"] == thread["history"]
+    expect_notice(advisor, advisor_before, QUESTION, STUDENT_REPLY)
+    assert new_notices(student, student_before) == [] and new_notices(peer, peer_before) == []
+
     review_day = str(day + timedelta(days=7))
-    follow_up = {"version": reply["version"], "state": "following", "reviewOn": review_day, "decision": FOLLOW_UP}
+    follow_up = {"version": student_reply["version"], "state": "following", "reviewOn": review_day, "decision": FOLLOW_UP}
     student.request("PATCH", path, follow_up, status=403, code="FORBIDDEN")
+    advisor_before = notice_ids(advisor)
     results = race_actions((advisor, peer), lambda actor: actor.request("PATCH", path, follow_up, status=(200, 409)))
     assert sorted(status for status, _ in results) == [200, 409]
     outcomes = dict(results)
     assert outcomes[409]["code"] == "STALE_VERSION"
     following = outcomes[200]
     assert following["state"] == "following" and following["reviewOn"] == review_day
-    assert following["replies"] == [entry] and following["decision"] == FOLLOW_UP
-    assert following["version"] == reply["version"] + 1
-    assert guidance(student, id=thread["id"]) == [following]
+    assert following["replies"] == [entry, continuation] and following["decision"] == FOLLOW_UP
+    assert following["version"] == student_reply["version"] + 1 and following["result"] is None
+    [opened, review] = following["history"]
+    assert opened == thread["history"][0]
+    winner = accounts.advisor if results[0][0] == 200 else accounts.peer
+    expect_history(review, following, winner)
+    assert following["canShareExcerpt"] is False
+    expect_notice(student, student_before, QUESTION, FOLLOW_UP, REPLY, STUDENT_REPLY)
+    assert new_notices(advisor, advisor_before) == [] and new_notices(peer, peer_before) == []
+    assert guidance(student, id=thread["id"]) == [{**following, "canShareExcerpt": True}]
     assert guidance(advisor, id=thread["id"]) == [following]
     assert guidance(advisor, studentId=accounts.student.id, state="open") == []
     assert guidance(advisor, studentId=accounts.student.id, state="following") == [following]
@@ -246,39 +294,49 @@ def follow_guidance(origin, accounts, thread, day):
     return following
 
 
-def finish_guidance(student, following):
+def finish_guidance(accounts, following):
+    student, advisor, peer = accounts.student.client, accounts.advisor.client, accounts.peer.client
     path = f"guidance/{following['id']}"
-    resolution = {"version": following["version"], "state": "resolved", "decision": RESOLUTION}
-    student.request("PATCH", path, {**resolution, "decision": " "}, status=422, code="INVALID_FIELDS")
+    resolution = {"version": following["version"], "state": "resolved", "result": RESOLUTION}
+    student_before, advisor_before, peer_before = (notice_ids(actor) for actor in (student, advisor, peer))
+    student.request("PATCH", path, {**resolution, "result": " "}, status=422, code="INVALID_FIELDS")
     closed = student.request("PATCH", path, resolution)
     assert closed["state"] == "resolved" and closed["reviewOn"] == following["reviewOn"]
-    assert closed["replies"] == following["replies"] and closed["decision"] == RESOLUTION
+    assert closed["replies"] == following["replies"] and closed["decision"] == FOLLOW_UP
+    assert closed["result"] == RESOLUTION and closed["canShareExcerpt"] is True
     assert closed["version"] == following["version"] + 1
+    assert closed["history"][:-1] == following["history"]
+    expect_history(closed["history"][-1], closed, accounts.student)
     assert guidance(student, id=closed["id"]) == [closed]
+    assert guidance(advisor, id=closed["id"]) == [{**closed, "canShareExcerpt": False}]
     assert guidance(student, state="following") == []
+    expect_notice(advisor, advisor_before, QUESTION, FOLLOW_UP, RESOLUTION)
+    assert new_notices(student, student_before) == [] and new_notices(peer, peer_before) == []
     student.request("POST", path + "/replies", {"version": closed["version"], "body": "迟到的回复"},
                     status=409, code="GUIDANCE_RESOLVED")
     return closed
 
 
-def check_denied_private_sources(actor, thread, journal_path, weekly, *, task_id):
+def check_denied_private_sources(actor, thread, journal_path, weekly, *, task_id, can_read_task=False):
     path = f"guidance/{thread['id']}"
-    private = (thread["id"], QUESTION, ATTEMPTS, NEED, REPLY, FOLLOW_UP, RESOLUTION,
+    private = (thread["id"], QUESTION, ATTEMPTS, NEED, REPLY, STUDENT_REPLY, FOLLOW_UP, RESOLUTION,
                JOURNAL_BODY, JOURNAL_COMMENT, WEEKLY_GOAL)
     hide = {"status": 404, "code": "NOT_FOUND"}
     for response in (
         guidance(actor),
         guidance(actor, expected=hide, id=thread["id"]),
         actor.request("POST", path + "/replies", {"version": thread["version"], "body": "越权回复"}, **hide),
-        actor.request("PATCH", path, {"version": thread["version"], "state": "resolved", "decision": "越权处理"}, **hide),
+        actor.request("PATCH", path, {"version": thread["version"], "state": "resolved", "result": "越权处理"}, **hide),
         actor.request("GET", journal_path, **hide),
         actor.request("GET", journal_path + "/tasks", **hide),
         actor.request("GET", weekly, **hide),
         actor.request("GET", "notifications"),
     ):
         expect_clipped(response, *private)
-    response = guidance(actor, taskId=task_id, expected={"status": (200, 404)})
-    expect_clipped(response, *private)
+    if can_read_task:
+        assert guidance(actor, taskId=task_id) == []
+    else:
+        expect_clipped(guidance(actor, taskId=task_id, expected=hide), *private)
 
 
 def share_excerpts(db, origin, accounts, task, journal_path, day, following):
@@ -360,6 +418,9 @@ def direct_advisor_record(accounts, day, task):
                             taskId=task["id"], decision="下次提交前复查", reviewOn=str(day + timedelta(days=7)))
     assert recorded["studentId"] == accounts.student.id and recorded["state"] == "following"
     assert recorded["decision"] == "下次提交前复查" and recorded["journalDate"] is None
+    assert recorded["canShareExcerpt"] is False and recorded["result"] is None
+    [created] = recorded["history"]
+    expect_history(created, recorded, accounts.advisor)
     assert guidance(student, id=recorded["id"]) == [recorded]
     post_discussion(student, f"tasks/{task['id']}/discussion", status=404, code="NOT_FOUND",
                     kind="excerpt_preview", source={"kind": "guidance", "id": recorded["id"], "field": "question"},
@@ -374,8 +435,9 @@ def check_transfer(accounts, day):
     discussion = post_discussion(student, path + "/discussion", kind="comment", body="R09 转派前的公开发言")
     current = advisor.request("GET", path)["task"]
     advisor.request("POST", path + "/reassign", {"version": current["version"], "assigneeId": accounts.other.id})
-    assert guidance(student, id=thread["id"]) == [{**thread, "taskId": None}]
-    response = guidance(student, taskId=task["id"], expected={"status": (200, 404)})
+    assert thread["canShareExcerpt"] is True
+    assert guidance(student, id=thread["id"]) == [{**thread, "taskId": None, "canShareExcerpt": False}]
+    response = guidance(student, taskId=task["id"], expected={"status": 404, "code": "NOT_FOUND"})
     expect_clipped(response, thread["id"], thread["question"], task["id"])
     guidance(successor, expected={"status": 404, "code": "NOT_FOUND"}, id=thread["id"])
     student.request("GET", path + "/discussion", status=404, code="NOT_FOUND")
@@ -406,14 +468,15 @@ def check_membership(accounts, topic_id, task, log, files, messages, closed, jou
     actual = member.request("GET", discussion)
     assert actual == {"canPost": False, "items": [*messages, new_post]}
     assert member.request("GET", task_path)["task"]["assignee"]["id"] == accounts.student.id
-    assert all(row["assignee"]["id"] != accounts.other.id for row in member.request("GET", "tasks"))
+    [visible_task] = member.request("GET", f"tasks?topicId={topic_id}")
+    assert visible_task["id"] == task["id"] and visible_task["assignee"]["id"] != accounts.other.id
     assert member.request("GET", task_path + "/journal-links") == []
     assert member.request("GET", f"{task_path}/logs/{log['id']}/versions")[0]["blocks"] == document(TASK_LOG)
     for file_path, payload in files:
         assert raw_request(member, "GET", file_path, 200)[0] == payload
     expect_clipped(actual, QUESTION, ATTEMPTS, NEED, REPLY, FOLLOW_UP, RESOLUTION, JOURNAL_BODY,
                    JOURNAL_COMMENT, WEEKLY_GOAL, closed["id"], journal_path)
-    check_denied_private_sources(member, closed, journal_path, weekly, task_id=task["id"])
+    check_denied_private_sources(member, closed, journal_path, weekly, task_id=task["id"], can_read_task=True)
     post_discussion(member, discussion, status=403, code="FORBIDDEN", kind="comment", body="只读成员越权发言")
     post_discussion(member, discussion, status=404, code="NOT_FOUND",
                     kind="excerpt_preview", source={"kind": "guidance", "id": closed["id"], "field": "question"}, body=EXCERPT)
@@ -421,7 +484,7 @@ def check_membership(accounts, topic_id, task, log, files, messages, closed, jou
     accounts.admin.request("POST", "session/impersonation", {"targetAccountId": accounts.other.account_id})
     try:
         assert accounts.admin.request("GET", discussion) == actual
-        check_denied_private_sources(accounts.admin, closed, journal_path, weekly, task_id=task["id"])
+        check_denied_private_sources(accounts.admin, closed, journal_path, weekly, task_id=task["id"], can_read_task=True)
         post_discussion(accounts.admin, discussion, status=403, code="FORBIDDEN", kind="comment", body="代办只读成员越权")
     finally:
         accounts.admin.request("DELETE", "session/impersonation")
@@ -445,10 +508,17 @@ def prepare_browser(accounts, day, topic_id, shared_schema):
     task = create_task(advisor, student, "R09 浏览器指导与协作讨论任务", topicId=topic_id)
     browser_day = day - timedelta(days=2)
     write_journal(accounts, browser_day, task, BROWSER_BODY)
-    return {"studentId": student.id, "studentName": student.person["name"], "day": str(browser_day),
+    conflict = request_help(student.client, "R09 浏览器两导师同时安排复查")
+    recorded_task = create_task(advisor, student, "R09 单独指导的浏览器任务")
+    recorded = request_help(advisor, "R09 导师填写的单独谈话，学生不能分享", studentId=student.id,
+                            taskId=recorded_task["id"])
+    return {"studentId": student.id, "studentName": student.person["name"],
+            "advisorName": accounts.advisor.person["name"], "day": str(browser_day),
             "reviewDay": str(day + timedelta(days=7)), "task": {"id": task["id"], "title": task["title"]},
             "body": BROWSER_BODY, "excerpt": BROWSER_EXCERPT, "journalComment": JOURNAL_COMMENT,
-            "sharedMembership": shared_schema}
+            "sharedMembership": shared_schema, "conflictId": conflict["id"],
+            "conflictDay": str(day + timedelta(days=9)), "advisorRecordId": recorded["id"],
+            "advisorRecordQuestion": recorded["question"]}
 
 
 def test_r09(db, origin, accounts):
@@ -464,12 +534,14 @@ def test_r09(db, origin, accounts):
     thread = start_guidance(accounts, day, task)
     following = follow_guidance(origin, accounts, thread, day)
     messages = share_excerpts(db, origin, accounts, task, journal_path, day, following)
-    closed = finish_guidance(student.client, following)
+    closed = finish_guidance(accounts, following)
+    expect_clipped(student.client.request("GET", f"tasks/{task['id']}/discussion"), FOLLOW_UP, RESOLUTION, STUDENT_REPLY)
     direct_advisor_record(accounts, day, task)
     for actor in (accounts.other.client, accounts.outsider.client):
         check_denied_private_sources(actor, closed, journal_path, weekly, task_id=task["id"])
     for actor in (accounts.admin, accounts.secretary.client):
-        guidance(actor, expected={"status": 403, "code": "FORBIDDEN"}, id=thread["id"])
+        guidance(actor, expected={"status": 403, "code": "FORBIDDEN"})
+        guidance(actor, expected={"status": 404, "code": "NOT_FOUND"}, id=thread["id"])
     check_transfer(accounts, day)
     print("R09 HTTP: private request, directed and fallback notifications, concurrent review, resolution, explicit excerpts, and task-transfer clipping", flush=True)
     if shared_schema:
