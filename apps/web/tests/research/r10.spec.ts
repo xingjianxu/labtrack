@@ -16,7 +16,7 @@ type Fixture = {
   reader: { id: string; name: string };
   logId: string;
   versions: [string, string];
-  newDiscussion: string;
+  newLog: string;
   files: FileLink[];
   retiredUrl: string;
 };
@@ -124,7 +124,7 @@ test("审批前保持原课题读权，重看变化后开放历史并撤销旧�
     expect((await oldReader.request.get(researchUrl(`/api${taskPath}`))).status()).toBe(200);
   });
 
-  await test.step("导师先预览，新增发言后旧确认失效，重看后批准", async () => {
+  await test.step("导师先预览，新增日志后旧确认失效，重看后批准", async () => {
     await applicant.goto(researchUrl(taskPath));
     const id = await submitApplication(applicant, data, [data.task]);
     const requestPath = `${requestsApi}/${id}`;
@@ -137,21 +137,22 @@ test("审批前保持原课题读权，重看变化后开放历史并撤销旧�
     const before = await firstPreview.json();
     expect(before).toMatchObject({
       taskIds: [data.task.id], memberIds: expect.arrayContaining([data.reader.id]),
-      logCount: 1, logVersionCount: 2, attachmentCount: 3, discussionCount: 1,
+      logCount: 1, logVersionCount: 2, attachmentCount: 3,
       topicTitle: data.target.title,
     });
     const previewDialog = advisor.getByRole("dialog", { name: "任务转入预览", exact: true });
     await expect(previewDialog.getByRole("link", { name: data.reader.name, exact: true })).toBeVisible();
     await expect(previewDialog.getByRole("list", { name: "转入任务", exact: true })).toContainText(data.task.title);
-    await expect(previewDialog.getByText("1 条日志 · 2 份日志版本 · 3 份附件 · 1 条讨论", { exact: true })).toBeVisible();
+    await expect(previewDialog.getByText("1 条日志 · 2 份日志版本 · 3 份附件", { exact: true })).toBeVisible();
     await expectTaskDenied(newReader, taskPath);
 
     await applicant.goto(researchUrl(taskPath));
-    await applicant.getByRole("textbox", { name: "讨论内容", exact: true }).fill(data.newDiscussion);
-    const posted = apiResponse(applicant, `/api${taskPath}/discussion`, "POST");
-    await applicant.getByRole("button", { name: "发布发言", exact: true }).click();
-    expect((await posted).status()).toBe(201);
-    await expect(applicant.getByText(data.newDiscussion, { exact: true })).toBeVisible();
+    const savedLog = await applicant.request.post(researchUrl(`/api${taskPath}/logs`), {
+      data: { blocks: [{ type: "paragraph", content: [{ type: "text", text: data.newLog }] }] },
+    });
+    expect(savedLog.status()).toBe(201);
+    await applicant.reload();
+    await expect(applicant.getByText(data.newLog, { exact: true })).toBeVisible();
 
     const editor = await researchPage("advisor");
     await editor.goto(researchUrl(targetPath));
@@ -180,12 +181,12 @@ test("审批前保持原课题读权，重看变化后开放历史并撤销旧�
     const nextPreview = await refreshed;
     expect(nextPreview.status()).toBe(200);
     const after = await nextPreview.json();
-    expect(after.discussionCount).toBe(2);
+    expect(after).toMatchObject({ logCount: 2, logVersionCount: 3, attachmentCount: 3 });
     expect(after.topicTitle).toBe(renamedTopic);
     expect(after.scopeVersion !== before.scopeVersion).toBe(true);
     await expect(previewDialog.getByText(renamedTopic, { exact: true })).toBeVisible();
     await expect(previewDialog.getByText(data.target.title, { exact: true })).toHaveCount(0);
-    await expect(previewDialog.getByText("1 条日志 · 2 份日志版本 · 3 份附件 · 2 条讨论", { exact: true })).toBeVisible();
+    await expect(previewDialog.getByText("2 条日志 · 3 份日志版本 · 3 份附件", { exact: true })).toBeVisible();
     const decided = apiResponse(advisor, requestPath + "/decision", "POST");
     await previewDialog.getByRole("button", { name: "确认转入", exact: true }).click();
     const approval = await decided;
@@ -200,11 +201,10 @@ test("审批前保持原课题读权，重看变化后开放历史并撤销旧�
     await newReader.getByRole("link", { name: data.task.title, exact: true }).click();
     await expect(newReader.getByRole("heading", { name: data.task.title, exact: true })).toBeVisible();
     await expect(newReader.getByText(data.versions[1], { exact: true })).toBeVisible();
-    await expect(newReader.getByText(data.newDiscussion, { exact: true })).toBeVisible();
-    await expect(newReader.getByRole("textbox", { name: "讨论内容", exact: true })).toHaveCount(0);
+    await expect(newReader.getByText(data.newLog, { exact: true })).toBeVisible();
     await expect(newReader.getByRole("link", { name: data.source.title, exact: true })).toHaveCount(0);
 
-    await newReader.getByRole("button", { name: "历史版本", exact: true }).click();
+    await newReader.locator(`#log-${data.logId}`).getByRole("button", { name: "历史版本", exact: true }).click();
     const history = newReader.getByRole("dialog", { name: "日志历史版本", exact: true });
     await history.getByRole("combobox").click();
     await newReader.getByRole("option", { name: /^v1 · / }).click();
@@ -217,7 +217,7 @@ test("审批前保持原课题读权，重看变化后开放历史并撤销旧�
     await expect(oldReader.getByRole("heading", { name: data.task.title, exact: true })).toHaveCount(0);
     for (const path of [
       ...data.files.map((file) => file.url), data.retiredUrl,
-      `/api${taskPath}/logs/${data.logId}/versions`, `/api${taskPath}/discussion`,
+      `/api${taskPath}/logs/${data.logId}/versions`,
     ]) {
       const response = await oldReader.request.get(researchUrl(path));
       expect(response.status()).toBe(404);

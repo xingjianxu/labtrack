@@ -13,21 +13,21 @@ from host_db import query
 
 
 TRANSFER = runpy.run_path(str(Path(__file__).with_name("r10.py")))
-GUIDANCE = TRANSFER["GUIDANCE"]
+FIXTURES = TRANSFER["FIXTURES"]
 MEMBERSHIP = TRANSFER["MEMBERSHIP"]
 seed = TRANSFER["seed"]
 add_log = TRANSFER["add_log"]
 assert_download = TRANSFER["assert_download"]
 assert_hidden = TRANSFER["assert_hidden"]
 change_members = TRANSFER["change_members"]
-create_task = GUIDANCE["create_task"]
+create_task = FIXTURES["create_task"]
 document = TRANSFER["document"]
 log_path = TRANSFER["log_path"]
 raw_request = TRANSFER["raw_request"]
 task_details = TRANSFER["task_details"]
 task_materials = TRANSFER["task_materials"]
 task_path = TRANSFER["task_path"]
-today_for = GUIDANCE["today_for"]
+today_for = FIXTURES["today_for"]
 topic_with_members = TRANSFER["topic_with_members"]
 transition = TRANSFER["transition"]
 
@@ -45,7 +45,6 @@ MATERIALS_LOCKED = {"status": 409, "code": "TASK_MATERIALS_LOCKED"}
 PAUSE_NOTE = "暂停以等待仪器检修，复查后再安排"
 STOP_NOTE = "终止旧实验路线，保留已有工作记录"
 PRIVATE_JOURNAL = "R12 私密实验日志的校准数据"
-PRIVATE_GUIDANCE = "R12 不应复制的私人指导内容"
 WEEKLY = "weekly-items"
 
 
@@ -146,22 +145,6 @@ def assert_write_frozen(accounts, task, log):
     assert task_details(advisor, task) == detail
 
 
-def assert_discussion_frozen(accounts, task, thread, selection, preview):
-    student, advisor = accounts.student.client, accounts.advisor.client
-    path = task_path(task) + "/discussion"
-    [private] = GUIDANCE["guidance"](student, id=thread["id"])
-    assert private["taskId"] == task["id"] and private["question"] == thread["question"]
-    assert private["canShareExcerpt"] is False, "private guidance still offers publication for a frozen task"
-    before = student.request("GET", path)
-    assert before["canPost"] is False and before["items"]
-    for actor in (student, advisor):
-        actor.request("POST", path, {"kind": "comment", "body": "处置后不得发布"}, **MATERIALS_LOCKED)
-    student.request("POST", path, selection, **MATERIALS_LOCKED)
-    student.request("POST", path, {"kind": "excerpt_confirm", "previewId": preview["previewId"]}, **MATERIALS_LOCKED)
-    assert student.request("GET", path) == before
-    GUIDANCE["expect_clipped"](before, thread["question"], thread["id"])
-
-
 def check_pause_and_stop(accounts, today, week):
     advisor, owner = accounts.advisor.client, accounts.student
     student, peer, admin = owner.client, accounts.peer.client, accounts.admin
@@ -171,13 +154,6 @@ def check_pause_and_stop(accounts, today, week):
     advisor.request("PATCH", task_path(task), {"version": task["version"], "dueDate": due})
     pending = deadline_request(student, task, requested, "试验仪器暂不可用")
     target = create_task(advisor, owner, "R12 暂停时保留的另一任务")
-    question = "R12 私密指导中的样品序列不能在暂停后发布"
-    thread = GUIDANCE["request_help"](student, question, taskId=task["id"])
-    assert thread["canShareExcerpt"] is True
-    selection = {"kind": "excerpt_preview", "source": {"kind": "guidance", "id": thread["id"], "field": "question"},
-                 "body": question}
-    preview = student.request("POST", task_path(task) + "/discussion", selection)
-    assert preview["body"] == question
     before = task_details(advisor, task)
     board_before = board_counts(advisor, owner)
     version = before["task"]["version"]
@@ -224,7 +200,6 @@ def check_pause_and_stop(accounts, today, week):
     }]
     assert board_counts(advisor, owner) == {**board_before, "overdue": board_before["overdue"] - 1}
     assert_write_frozen(accounts, task, log)
-    assert_discussion_frozen(accounts, task, thread, selection, preview)
     disposition(peer, task, "resume", version=version, expected=STALE)
     assert disposition(peer, task, "resume", note="仪器检修完毕") == {"state": "active"}
     resumed = task_details(advisor, task)
@@ -234,9 +209,6 @@ def check_pause_and_stop(accounts, today, week):
     assert resumed["timeline"][-2]["disposition"]["reviewOn"] == review
     assert pending["id"] in todo_ids(advisor)
     assert "pausedDeadlineChanges" not in advisor.request("GET", detail_path)
-    assert GUIDANCE["guidance"](student, id=thread["id"])[0]["canShareExcerpt"] is True
-    assert student.request("GET", task_path(task) + "/discussion")["canPost"] is True
-    preview_after_resume = student.request("POST", task_path(task) + "/discussion", selection)
     TRANSFER["assert_versions"](student, task, log, owner, first, TRANSFER["SECOND_LOG"])
     for file in files:
         assert_download(student, file)
@@ -261,7 +233,6 @@ def check_pause_and_stop(accounts, today, week):
         "version": stopped["task"]["version"], "status": "completed",
     }, status=(403, 409))
     assert task_details(advisor, task) == stopped
-    assert_discussion_frozen(accounts, task, thread, selection, preview_after_resume)
 
     separate = deadline_request(student, target, requested, "暂停仍可处理的独立改期")
     disposition(advisor, target, "pause", reviewOn=review)
@@ -294,10 +265,8 @@ def check_merge_and_scope(accounts, today):
     assert task_details(advisor, source) == before
     assert_hidden(reader.client, source, log, files)
 
-    journal = GUIDANCE["write_journal"](accounts, today - timedelta(days=7), source, PRIVATE_JOURNAL)
-    guidance = GUIDANCE["request_help"](owner.client, PRIVATE_GUIDANCE, taskId=source["id"])
+    journal = FIXTURES["write_journal"](accounts, today - timedelta(days=7), source, PRIVATE_JOURNAL)
     assert PRIVATE_JOURNAL in json.dumps(owner.client.request("GET", journal), ensure_ascii=False)
-    assert PRIVATE_GUIDANCE in json.dumps(GUIDANCE["guidance"](advisor, id=guidance["id"]), ensure_ascii=False)
     request = TRANSFER["create_request"](advisor, [source], topic)
     scope = TRANSFER["preview"](advisor, request)
     disposition(advisor, source, "merge", targetTaskId=target["id"], expected=SCOPE_MISMATCH)
@@ -307,7 +276,6 @@ def check_merge_and_scope(accounts, today):
     for file in files:
         assert_download(reader.client, file)
     reader.client.request("GET", journal, **MISSING)
-    reader.client.request("GET", f"guidance?id={guidance['id']}", **MISSING)
     assert reader.client.request("GET", task_path(source) + "/journal-links") == []
 
     pending = deadline_request(owner.client, target, (today + timedelta(days=7)).isoformat(), "目标尚有待审改期")
@@ -319,7 +287,6 @@ def check_merge_and_scope(accounts, today):
     assert before_board[source["id"]]["status"] == "pending_review" and before_board[source["id"]]["overdue"]
     assert before_board[target["id"]]["overdue"]
     target_materials = advisor.request("GET", task_path(target) + "/materials")
-    target_discussion = advisor.request("GET", task_path(target) + "/discussion")
     assert disposition(advisor, source, "merge", targetTaskId=target["id"]) == {
         "state": "merged", "targetTaskId": target["id"],
     }
@@ -328,16 +295,14 @@ def check_merge_and_scope(accounts, today):
     assert board_tasks(advisor, owner) == {key: item for key, item in before_board.items() if key != source["id"]}
     disposition(advisor, target, "merge", targetTaskId=source["id"], expected=TARGET_BLOCKED)
     assert advisor.request("GET", task_path(target) + "/materials") == target_materials
-    assert advisor.request("GET", task_path(target) + "/discussion") == target_discussion
     assert task_details(reader.client, target)["mergeSources"] == [{"id": source["id"], "title": source["title"]}]
     for role in (advisor, owner.client, reader.client):
         TRANSFER["assert_versions"](role, source, log, owner, first, TRANSFER["SECOND_LOG"])
         for file in files:
             assert_download(role, file)
     for obj in (task_details(reader.client, target), task_details(reader.client, source),
-                reader.client.request("GET", task_path(target) + "/materials"),
-                reader.client.request("GET", task_path(target) + "/discussion")):
-        GUIDANCE["expect_clipped"](obj, PRIVATE_JOURNAL, PRIVATE_GUIDANCE, guidance["id"])
+                reader.client.request("GET", task_path(target) + "/materials")):
+        FIXTURES["expect_clipped"](obj, PRIVATE_JOURNAL)
 
     destination = topic_with_members(advisor, owner, "R12 只对目标新增读者的课题", newcomer)
     request = TRANSFER["create_request"](advisor, [target], destination)
@@ -345,10 +310,10 @@ def check_merge_and_scope(accounts, today):
     TRANSFER["assert_decided"](TRANSFER["decide"](advisor, request, "approve", scope), request, "approved")
     target_for_new_reader = task_details(newcomer.client, target)
     assert target_for_new_reader["mergeSources"] == []
-    GUIDANCE["expect_clipped"](target_for_new_reader, source["id"], source["title"], *(file.filename for file in files))
+    FIXTURES["expect_clipped"](target_for_new_reader, source["id"], source["title"], *(file.filename for file in files))
     assert_hidden(newcomer.client, source, log, files)
     old_source = task_details(reader.client, source)
-    GUIDANCE["expect_clipped"](old_source, target["id"], target["title"])
+    FIXTURES["expect_clipped"](old_source, target["id"], target["title"])
     assert_hidden(reader.client, target)
     change_members(advisor, topic, "remove", reader)
     assert_hidden(reader.client, source, log, files)
@@ -431,15 +396,15 @@ def check_reopen_after_transfer(accounts, week):
     [hidden] = [item for item in plans(original.client, week) if item["id"] == former["id"]]
     assert hidden == {**cancelled, "taskId": None} and hidden["taskLinked"]
     original.client.request("GET", task_path(task), **MISSING)
-    GUIDANCE["expect_clipped"](hidden, task["id"], task["title"], new_plan["itemId"])
+    FIXTURES["expect_clipped"](hidden, task["id"], task["title"], new_plan["itemId"])
 
     reopened = original.client.request("PATCH", former_path, {"version": hidden["version"], "result": None})
     assert reopened == {**hidden, "version": hidden["version"] + 1, "result": None}
     assert reopened in plans(original.client, week)
-    GUIDANCE["expect_clipped"](reopened, task["id"], task["title"], new_plan["itemId"])
+    FIXTURES["expect_clipped"](reopened, task["id"], task["title"], new_plan["itemId"])
     original.client.request("GET", task_path(task), **MISSING)
     denied_carry = original.client.request("POST", former_path + "/carry", {"version": reopened["version"]}, **MISSING)
-    GUIDANCE["expect_clipped"](denied_carry, task["id"], task["title"], new_plan["itemId"])
+    FIXTURES["expect_clipped"](denied_carry, task["id"], task["title"], new_plan["itemId"])
     assert reopened in plans(original.client, week)
     [retained] = open_items(successor.client, week, task)
     assert retained["id"] == new_plan["itemId"] and retained["goal"] == task["title"]
@@ -487,9 +452,9 @@ def check_week_conversion(accounts, today, week):
     assert board_tasks(advisor, owner) == {key: item for key, item in before_board.items() if key != source["id"]}
     assert {task["id"] for task in student.request("GET", "tasks")} == before_task_ids
     reader.request("GET", f"{WEEKLY}?{urlencode({'weekStart': week, 'studentId': owner.id})}", **MISSING)
-    GUIDANCE["expect_clipped"](task_details(reader, source), item["id"])
-    GUIDANCE["expect_clipped"](item, TRANSFER["FIRST_LOG"], TRANSFER["SECOND_LOG"],
-                               TRANSFER["FIRST_DISCUSSION"], *(file.filename for file in files))
+    FIXTURES["expect_clipped"](task_details(reader, source), item["id"])
+    FIXTURES["expect_clipped"](item, TRANSFER["FIRST_LOG"], TRANSFER["SECOND_LOG"],
+                               *(file.filename for file in files))
     TRANSFER["assert_versions"](student, source, log, owner, first, TRANSFER["SECOND_LOG"])
     for file in files:
         assert_download(student, file)
@@ -614,7 +579,6 @@ def prepare_browser(accounts, today):
     transition(owner.client, waiting, "in_progress")
     requested, review = (today + timedelta(days=8)).isoformat(), (today + timedelta(days=2)).isoformat()
     pending = deadline_request(owner.client, waiting, requested, "R12 浏览器待审改期的仪器原因")
-    guidance = GUIDANCE["request_help"](owner.client, "R12 暂缓期间仍可回看的私人指导", taskId=waiting["id"])
     planned = create_task(advisor, accounts.fourth, "R12 浏览器转周计划的任务")
     stale_plan = create_task(advisor, owner, "R12 浏览器旧弹窗里的转计划")
     week = (today - timedelta(days=today.weekday()) + timedelta(days=7)).isoformat()
@@ -628,7 +592,6 @@ def prepare_browser(accounts, today):
         "source": {"id": source["id"], "title": source["title"], "logId": log["id"]},
         "target": target, "waiting": waiting, "topic": topic, "readerName": reader.person["name"],
         "pending": pending, "review": review, "file": {"url": files[1].url, "filename": files[1].filename},
-        "guidance": {"id": guidance["id"], "question": guidance["question"]},
         "logText": TRANSFER["SECOND_LOG"], "planned": planned, "planOwner": accounts.fourth.id, "week": week,
         "owner": {"id": owner.id, "name": owner.person["name"]}, "successor": {"id": reader.id, "name": reader.person["name"]},
         "stalePlan": stale_plan, "mergeConflict": {"source": merge_source, "pending": pending_target, "editable": editable_target},

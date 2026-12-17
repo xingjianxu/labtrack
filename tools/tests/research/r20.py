@@ -217,9 +217,11 @@ def pending_tasks(db, accounts, today):
     MEMBERS["transition"](student, review, "pending_review")
     overdue = REPORTS["create_task"](advisor, accounts.student, "需催办的超期事项",
                                      dueDate=str(today - timedelta(days=5)))
-    help_thread = INBOX["request_help"](accounts.student, "需要导师复核校准参数", taskId=overdue["id"])
-    relevant = {"guidance": help_thread["id"], "overdue": overdue["id"], "pending_review": review["id"]}
-    for filters in ({}, {"todo": "guidance"}, {"todo": "pending_review"}, {"attention": "overdue"}):
+    pending = student.request("POST", f"tasks/{overdue['id']}/deadline-requests", {
+        "version": overdue["version"], "requestedDueDate": str(today + timedelta(days=7)), "note": "等待校准参数复核",
+    }, status=201)["pendingDeadlineRequest"]
+    relevant = {"deadline_change": pending["id"], "overdue": overdue["id"], "pending_review": review["id"]}
+    for filters in ({}, {"todo": "deadline_change"}, {"todo": "pending_review"}, {"attention": "overdue"}):
         [row] = list(assert_board_unique(INBOX["board"](advisor, name=accounts.student.person["name"], **filters)).values())
         assert row["studentId"] == accounts.student.id
         assert {(kind, ident) for kind, ident in relevant.items()} <= {
@@ -390,7 +392,7 @@ def meetings_and_departure(db, accounts, shared, long, long_log, original, today
     assert accepted["current"]["status"] == "completed"
     row = INBOX["board_row"](advisor, owner)[1]
     items = {(item["kind"], item["id"]) for item in row["todos"]}
-    assert {("guidance", inbox["guidance"]), ("overdue", inbox["overdue"])} <= items
+    assert {("deadline_change", inbox["deadline_change"]), ("overdue", inbox["overdue"])} <= items
     assert ("pending_review", inbox["pending_review"]) not in items
     assert_board_unique(INBOX["board"](advisor))
 

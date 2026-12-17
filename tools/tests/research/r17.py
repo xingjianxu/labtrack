@@ -27,13 +27,12 @@ BEIJING = ZoneInfo("Asia/Shanghai")
 FORBIDDEN = {"status": 403, "code": "FORBIDDEN"}
 MISSING = {"status": 404, "code": "NOT_FOUND"}
 INVALID = {"status": 422, "code": "INVALID_FIELDS"}
-QUESTION = "R17 私密求助：请复核仪器读数"
 PRIVATE_NOTE = "R17 私密跟进：等候复检材料"
 PRIVATE_REPORT = "R17 私人周报：登记原始对照读数"
 PRIVATE_FEEDBACK = "R17 私密反馈：请核对原始采样记录"
 WORK_TITLE = "R17 有效工作汇报"
 BROWSER_TASK = "R17 浏览器待验收实验"
-BROWSER_HELP = "R17 浏览器私密求助"
+BROWSER_DEADLINE = "R17 浏览器待审改期"
 
 
 def seed(binary, origin):
@@ -92,8 +91,11 @@ def status(actor, task, state):
     })["task"]
 
 
-def request_help(member, question, **fields):
-    return member.client.request("POST", "guidance", {"question": question, **fields}, status=201)
+def open_deadline(member, task, due):
+    result = member.client.request("POST", f"tasks/{task['id']}/deadline-requests", {
+        "version": task["version"], "requestedDueDate": str(due), "note": "R17 仪器排期",
+    }, status=201)
+    return result["pendingDeadlineRequest"]
 
 
 def notices(actor, kind=None, **fields):
@@ -111,48 +113,50 @@ def source_path(notice):
 def check_inbox_items(accounts, today):
     mentor, peer, student = accounts.advisor.client, accounts.peer.client, accounts.student
     overdue = create_task(mentor, student, "R17 超期实验", dueDate=str(today - timedelta(days=2)))
-    review = status(student.client, create_task(mentor, student, "R17 待验收实验"), "pending_review")
-    thread = request_help(student, QUESTION, taskId=overdue["id"])
-    expected = {("guidance", thread["id"], "advisor"), ("overdue", overdue["id"], "student"),
+    review_task = create_task(mentor, student, "R17 待验收实验")
+    before = {item["id"] for item in notices(mentor, "task", id=review_task["id"])}
+    review = status(student.client, review_task, "pending_review")
+    extended_task = create_task(mentor, student, "R17 用户保留的待审改期")
+    deadline = open_deadline(student, extended_task, today + timedelta(days=7))
+    expected = {("deadline_change", deadline["id"], "advisor"), ("overdue", overdue["id"], "student"),
                 ("pending_review", review["id"], "advisor")}
-    for filters in ({}, {"todo": "all"}, {"todo": "guidance"}, {"todo": "pending_review"},
-                    {"attention": "overdue"}, {"todo": "guidance", "attention": "overdue"}):
+    for filters in ({}, {"todo": "all"}, {"todo": "deadline_change"}, {"todo": "pending_review"},
+                    {"attention": "overdue"}, {"todo": "deadline_change", "attention": "overdue"}):
         page, row = board_row(mentor, student, **filters)
         assert page["counts"] == {"people": 1, "items": 3}, (filters, page)
         assert len(row["todos"]) == 3
         assert {(item["kind"], item["id"], item["owner"]) for item in row["todos"]} == expected
         assert row["alerts"] == []
-    for name, value in (("todo", "overdue"), ("attention", "guidance")):
+    for name, value in (("todo", "overdue"), ("attention", "pending_review")):
         mentor.request("GET", "research/board?" + urlencode({name: value}), **INVALID)
-    assert board(mentor, name=student.person["name"], todo="deadline_change")["rows"] == []
+    assert board(mentor, name=student.person["name"], todo="report_review")["rows"] == []
 
-    [notice] = notices(mentor, "guidance", id=thread["id"])
-    assert mentor.request("GET", source_path(notice)) == {"kind": "guidance", "id": thread["id"]}
-    assert_absent(notice, QUESTION, overdue["title"])
-    assert notices(peer, "guidance", id=thread["id"]) == []
+    [notice] = [item for item in notices(mentor, "task", id=review["id"]) if item["id"] not in before]
+    assert mentor.request("GET", source_path(notice)) == notice["source"]
+    assert any(item["source"] == notice["source"] for item in notices(peer, "task", id=review["id"]))
     mentor.request("PUT", f"notifications/{notice['id']}/read")
-    [read] = notices(mentor, "guidance", id=thread["id"])
+    [read] = [item for item in notices(mentor, "task", id=review["id"]) if item["id"] == notice["id"]]
     assert read["readAt"]
-    assert board_row(mentor, student, todo="guidance")[0]["counts"]["items"] == 3
+    assert board_row(mentor, student, todo="deadline_change")[0]["counts"]["items"] == 3
 
     status(mentor, review, "completed")
-    page, row = board_row(mentor, student, todo="guidance")
+    page, row = board_row(mentor, student, todo="deadline_change")
     assert page["counts"] == {"people": 1, "items": 2}
-    assert {item["kind"] for item in row["todos"]} == {"guidance", "overdue"}
+    assert {item["kind"] for item in row["todos"]} == {"deadline_change", "overdue"}
     assert board(mentor, name=student.person["name"], todo="pending_review")["total"] == 0
     print("R17 HTTP: one student, three distinct items through each filter; reading preserves all items; acceptance removes one", flush=True)
-    return overdue, thread, notice
+    return overdue
 
 
-def check_paging_and_fallback(accounts):
+def check_paging(accounts, today):
     mentor, peer, student, other = accounts.advisor.client, accounts.peer.client, accounts.student, accounts.other
-    help_thread = request_help(other, "R17 未分配导师学生的求助")
+    task = create_task(mentor, other, "R17 未分配导师的学生申请改期")
+    deadline = open_deadline(other, task, today + timedelta(days=7))
     for actor in (mentor, peer):
-        _, row = board_row(actor, other, todo="guidance")
+        _, row = board_row(actor, other, todo="deadline_change")
         [todo] = row["todos"]
-        assert (todo["kind"], todo["id"]) == ("guidance", help_thread["id"])
-        assert len(notices(actor, "guidance", id=help_thread["id"])) == 1
-    filters = {"name": "学生", "todo": "guidance", "limit": 1}
+        assert (todo["kind"], todo["id"]) == ("deadline_change", deadline["id"])
+    filters = {"name": "学生", "todo": "deadline_change", "limit": 1}
     for offset, ids in enumerate(([student.id], [other.id], [])):
         page = board(mentor, **filters, offset=offset)
         assert [row["studentId"] for row in page["rows"]] == ids, page
@@ -162,8 +166,7 @@ def check_paging_and_fallback(accounts):
     assert empty["studentId"] == accounts.unopened["id"]
     assert empty["progress"] is empty["mainProgress"] is empty["report"] is empty["nextTask"] is None
     assert empty["todos"] == empty["alerts"] == []
-    print("R17 HTTP: missing advisor reaches both advisors and filtered totals hold on first, second and empty pages", flush=True)
-    return help_thread
+    print("R17 HTTP: filtered totals hold on first, second and empty pages, including the student without an advisor", flush=True)
 
 
 def check_deadline_race(db, accounts, task, today):
@@ -179,8 +182,8 @@ def check_deadline_race(db, accounts, task, today):
     student.client.request("POST", decision, body, **FORBIDDEN)
     for actor in (mentor, peer):
         _, row = board_row(actor, student, todo="deadline_change")
-        [pending] = [item for item in row["todos"] if item["kind"] == "deadline_change"]
-        assert pending["id"] == request_id and pending["taskId"] == task["id"]
+        [pending] = [item for item in row["todos"] if item["id"] == request_id]
+        assert pending["kind"] == "deadline_change" and pending["taskId"] == task["id"]
 
     accepted = JOURNALS["simultaneous"](lambda actor: actor.request("POST", decision, body, status=(200, 409)),
                                        (mentor, peer))
@@ -190,14 +193,15 @@ def check_deadline_race(db, accounts, task, today):
     assert query(db, f"""SELECT count(*) FROM labtrack.notification
                          WHERE recipient_account_id = '{UUID(student.account_id)}' AND event_id = '{UUID(event['id'])}'""") == "1"
     for actor in (mentor, peer):
-        assert board(actor, name=student.person["name"], todo="deadline_change")["total"] == 0
+        page, row = board_row(actor, student, todo="deadline_change")
+        assert page["counts"] == {"people": 1, "items": 1}
+        assert request_id not in {item["id"] for item in row["todos"]}
         assert board(actor, name=student.person["name"], attention="overdue")["total"] == 0
-    assert board_row(mentor, student, todo="guidance")[0]["counts"] == {"people": 1, "items": 1}
     print("R17 HTTP: concurrent deadline decisions returned 200 and 409, with one accepted event and one student receipt", flush=True)
     return accepted["task"]
 
 
-def check_reassignment(origin, accounts, task, thread, notice):
+def check_reassignment(origin, accounts, task):
     admin, old, new = accounts.admin, accounts.advisor.client, accounts.peer.client
     student, other = accounts.student, accounts.other
     task = status(student.client, task, "in_progress")
@@ -206,24 +210,12 @@ def check_reassignment(origin, accounts, task, thread, notice):
         (old, "advisor_reference", "r17-private-advisor"),
     )]
     change_person(admin, student, advisorId=accounts.peer.id)
-    assert board(old, name=student.person["name"], todo="guidance")["total"] == 0
-    _, row = board_row(new, student, todo="guidance")
-    [todo] = row["todos"]
-    assert (todo["kind"], todo["id"]) == ("guidance", thread["id"])
-    [retained] = [item for item in notices(old) if item["id"] == notice["id"]]
-    assert retained["source"] is None and retained["readAt"], retained
-    private = (QUESTION, task["title"], *(path for path, _ in files))
-    assert_absent(retained, *private)
-    assert_absent(old.request("GET", source_path(notice), **MISSING), *private)
-    new.request("GET", source_path(notice), **MISSING)
-    assert new.request("GET", f"guidance?id={thread['id']}")[0]["question"] == QUESTION
-    [new_notice] = notices(new, "guidance", id=thread["id"])
-    assert new.request("GET", source_path(new_notice)) == {"kind": "guidance", "id": thread["id"]}
+    _, row = board_row(new, student, todo="deadline_change")
+    private = (task["title"], *(path for path, _ in files))
 
     JOURNALS["Client"](origin).request("GET", "research/board?todo=all", status=401)
     for actor in (admin, student.client, other.client, accounts.secretary.client):
         assert_absent(actor.request("GET", "research/board?todo=all", **FORBIDDEN), *private)
-    assert_absent(other.client.request("GET", f"guidance?id={thread['id']}", **MISSING), *private)
     for path, content in files:
         assert raw_request(new, "GET", path, 200)[0] == content
         assert raw_request(student.client, "GET", path, 200)[0] == content
@@ -234,17 +226,14 @@ def check_reassignment(origin, accounts, task, thread, notice):
         try:
             assert admin.request("GET", "session")["effective"]["personId"] == member.id
             if allowed:
-                assert board_row(admin, student, todo="guidance")[1] == row
+                assert board_row(admin, student, todo="deadline_change")[1] == row
             else:
                 assert_absent(admin.request("GET", "research/board?todo=all", **FORBIDDEN), *private)
-                assert_absent(admin.request("GET", f"guidance?id={thread['id']}", **MISSING), *private)
                 for path, _ in files:
                     raw_request(admin, "GET", path, 404, code="NOT_FOUND")
-            assert_absent(admin.request("GET", source_path(notice), **MISSING), *private)
         finally:
             admin.request("DELETE", "session/impersonation")
-    print("R17 HTTP: changed advisor receives open work; old receipt, foreign receipt, and effective student deny private sources", flush=True)
-    return new_notice
+    print("R17 HTTP: board uses effective advisor identity; unrelated and impersonated students cannot read task files", flush=True)
 
 
 def check_source_todos(accounts, today):
@@ -357,23 +346,22 @@ def add_work_report(accounts, student, today):
 
 def test_r17(db, origin, accounts):
     today = date.fromisoformat(accounts.student.client.request("GET", "journals")["today"])
-    overdue, thread, notice = check_inbox_items(accounts, today)
-    fallback = check_paging_and_fallback(accounts)
+    overdue = check_inbox_items(accounts, today)
+    check_paging(accounts, today)
     overdue = check_deadline_race(db, accounts, overdue, today)
-    handoff_notice = check_reassignment(origin, accounts, overdue, thread, notice)
+    check_reassignment(origin, accounts, overdue)
     check_source_todos(accounts, today)
     check_no_arrangement(accounts, today)
     check_multi_student_request(accounts)
     browser = accounts.browser
     submitted = status(browser.client, create_task(accounts.peer.client, browser, BROWSER_TASK), "pending_review")
-    browser_help = request_help(browser, BROWSER_HELP)
+    browser_deadline = create_task(accounts.peer.client, browser, BROWSER_DEADLINE)
+    open_deadline(browser, browser_deadline, today + timedelta(days=7))
     work = add_work_report(accounts, browser, today)
     return {"studentId": accounts.student.id, "otherId": accounts.other.id, "unopenedId": accounts.unopened["id"],
             "browserId": browser.id, "browserName": browser.person["name"],
-            "taskId": submitted["id"], "taskTitle": BROWSER_TASK, "helpId": browser_help["id"],
-            "oldNotificationId": notice["id"], "newNotificationId": handoff_notice["id"],
-            "oldHelpId": thread["id"], "oldQuestion": QUESTION,
-            "fallbackId": fallback["id"], "workDate": work["date"], "today": str(today)}
+            "taskId": submitted["id"], "taskTitle": BROWSER_TASK, "deadlineTaskId": browser_deadline["id"],
+            "workDate": work["date"], "today": str(today)}
 
 
 def alert_path(alert):
@@ -420,7 +408,7 @@ def check_weekly_notifications(db, accounts, current, older, newer):
         for week in (older, newer):
             [digest] = notices(actor, "weekly_report_missing", date=str(week))
             assert actor.request("GET", source_path(digest)) == digest["source"]
-            assert_absent(digest, PRIVATE_REPORT, PRIVATE_NOTE, QUESTION)
+            assert_absent(digest, PRIVATE_REPORT, PRIVATE_NOTE)
     for member in (student, accounts.other, accounts.browser):
         for week in (older, newer):
             [late] = notices(member.client, "weekly_report_reminder", date=str(week))
@@ -484,7 +472,6 @@ def check_snooze(accounts, other, today, older, newer):
     follow_up(new, alert, "resolve", expected={"status": 409, "code": "STALE_VERSION"})
     assert board(old, name=other.person["name"], attention="missing_report")["total"] == 0
     change_person(accounts.admin, other, advisorId=accounts.peer.id)
-    assert board(old, name=other.person["name"], todo="guidance")["total"] == 0
     current = new.request("GET", path + "/follow-up")
     assert current == {**snoozed, "readAt": None}
     [retained] = [item for item in notices(old) if item["id"] == old_notice["id"]]
@@ -494,7 +481,7 @@ def check_snooze(accounts, other, today, older, newer):
                      follow_up(old, current, "resolve", expected=MISSING),
                      follow_up(other.client, current, "resolve", expected=FORBIDDEN)):
         assert_absent(response, PRIVATE_NOTE, PRIVATE_REPORT)
-    return current
+    return current, old_notice
 
 
 def set_review_due(db, alert, today):
@@ -612,7 +599,7 @@ def check_due_review(accounts, alert, today):
     ]
     assert mentor.request("GET", path + "/follow-up") == resolved
     assert board(mentor, name=other.person["name"], attention="missing_report")["total"] == 0
-    _, row = board_row(mentor, other, todo="guidance")
+    _, row = board_row(mentor, other, todo="deadline_change")
     assert row["studentId"] == other.id
     assert not any(item["id"] == alert["id"] for item in row["alerts"]), row["alerts"]
     assert not any(item["kind"] == "missing_report" for item in row["todos"]), row["todos"]
@@ -770,10 +757,8 @@ def test_restarts(db, origin, accounts, data, restart):
     assert all(notices(actor, "weekly_report_missing") == [] for actor in (accounts.advisor.client, accounts.peer.client))
     restart(lambda: start_reporting_while_stopped(db, origin, accounts, older, newer))
     check_weekly_notifications(db, accounts, current, older, newer)
-    alert = check_snooze(accounts, accounts.other, today, older, newer)
+    alert, old_notice = check_snooze(accounts, accounts.other, today, older, newer)
     peer = accounts.peer.client
-    guidance = notices(peer, "guidance", id=data["fallbackId"])
-    assert len(guidance) == 1
     [same_event] = notices(peer, "research_alert", id=alert["id"])
     assert peer.request("GET", source_path(same_event)) == same_event["source"]
     [same_digest] = notices(peer, "weekly_report_missing", date=str(newer))
@@ -797,7 +782,8 @@ def test_restarts(db, origin, accounts, data, restart):
                            AND f.alert_id = '{UUID(alert["id"])}' AND f.version = {int(alert["version"])}""") == "1"
     assert notices(peer, "weekly_report_missing", date=str(newer)) == [same_digest]
     assert notices(accounts.student.client, "weekly_report_reminder", date=str(newer)) == [same_reminder]
-    assert notices(peer, "guidance", id=data["fallbackId"]) == guidance
+    data.update(oldNotificationId=old_notice["id"], newNotificationId=review_due["id"],
+                handoffAlertId=alert["id"], handoffNote=PRIVATE_NOTE)
     check_due_review(accounts, alert, today)
     check_progress_correction(db, accounts, newer, current)
     prepare_browser(db, accounts, data, older, newer, current)

@@ -8,9 +8,6 @@ type Fixture = {
   pendingTitle: string;
   pendingId: string;
   siblingId: string;
-  guidanceQuestion: string;
-  guidanceId: string;
-  siblingGuidanceId: string;
   assignedTitle: string;
   oldDue: string;
   newDue: string;
@@ -51,7 +48,6 @@ async function chooseDecision(page: Page, taskTitle: string, action: string, mat
 test("导师从议程确认和交办，学生打开通知并在下次回顾对照期限", async ({ researchPage }) => {
   const {
     report, nextReport, pendingTitle, pendingId, siblingId, assignedTitle, oldDue, newDue,
-    guidanceQuestion, guidanceId, siblingGuidanceId,
   } = researchData<Fixture>();
   const advisor = await researchPage("advisor");
   const student = await researchPage("student");
@@ -125,18 +121,16 @@ test("导师从议程确认和交办，学生打开通知并在下次回顾对�
   await expect(assignmentCard.getByText(`当前截止日 ${newDue}`, { exact: true })).toBeVisible();
 
   const followUp = await chooseDecision(advisor, assignedTitle, "继续跟进");
-  await followUp.getByRole("combobox", { name: "私人指导来源", exact: true }).click();
-  const guidanceOptions = advisor.getByRole("option").filter({ hasText: guidanceQuestion });
-  await expect(guidanceOptions).toHaveCount(2);
-  await expect(guidanceOptions.filter({ hasText: siblingGuidanceId.slice(0, 8) })).toBeVisible();
-  await guidanceOptions.filter({ hasText: guidanceId.slice(0, 8) }).click();
+  const followUpNote = "R18 浏览器会后核对记录";
+  await followUp.getByRole("textbox", { name: "私人说明", exact: true }).fill(followUpNote);
+  await followUp.getByRole("combobox", { name: "复查日期", exact: true }).fill(newDue);
   const followUpSaved = decisionResponse(advisor, report);
   await followUp.getByRole("button", { name: "保存决定", exact: true }).click();
   const followed = await followUpSaved;
   expect(followed.status()).toBe(201);
-  expect(await followed.json()).toMatchObject({ taskId, guidanceId, decision: "follow_up" });
-  await expect(decisions.getByRole("link", { name: "查看私人指导", exact: true }))
-    .toHaveAttribute("href", `/guidance?id=${guidanceId}`);
+  expect(await followed.json()).toMatchObject({ taskId, note: followUpNote, reviewOn: newDue, decision: "follow_up" });
+  await expect(decisions.getByText(followUpNote, { exact: true })).toBeVisible();
+  await expect(decisions.getByText(`复查日期 ${newDue}`, { exact: true })).toBeVisible();
   await expect(advisorRecap).toHaveCount(1);
   await expect(decisions).toHaveCount(1);
 

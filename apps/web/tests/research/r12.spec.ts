@@ -16,7 +16,6 @@ type Fixture = {
   topic: { id: string; title: string };
   readerName: string;
   pending: { id: string; requestedDueDate: string; note: string };
-  guidance: { id: string; question: string };
   review: string;
   file: { url: string; filename: string };
   logText: string;
@@ -116,15 +115,10 @@ test("导师从任务列表取消处置，从详情合并并回看来源，移�
 });
 
 test("暂缓的待审改期单列在工作台，恢复后仍可裁决，过期的恢复操作被拒绝", async ({ researchPage }) => {
-  const { waiting, pending, review, owner, guidance } = researchData<Fixture>();
+  const { waiting, pending, review, owner } = researchData<Fixture>();
   const advisor = await researchPage("advisor");
   const peer = await researchPage("peer");
   const student = await researchPage("student");
-  const guidancePage = await student.context().newPage();
-  const guideUrl = researchUrl(`/guidance?id=${guidance.id}`);
-  await guidancePage.goto(guideUrl);
-  const share = guidancePage.getByRole("button", { name: "分享摘录", exact: true });
-  await expect(share).toBeVisible();
   const path = taskUrl(waiting);
   await advisor.goto(researchUrl(path));
   const blocked = await selectAction(advisor, "终止");
@@ -158,10 +152,6 @@ test("暂缓的待审改期单列在工作台，恢复后仍可裁决，过期�
   await expect(student.getByText("已暂缓", { exact: true }).first()).toBeVisible();
   await expect(student.getByRole("button", { name: "处置任务", exact: true })).toHaveCount(0);
   await expect(student.getByRole("button", { name: "新增日志", exact: true })).toHaveCount(0);
-  await expect(student.getByRole("button", { name: "发布发言", exact: true })).toHaveCount(0);
-  await guidancePage.reload();
-  await expect(guidancePage.getByRole("link", { name: guidance.question, exact: true })).toBeVisible();
-  await expect(share).toHaveCount(0);
 
   await peer.goto(researchUrl(path));
   const stale = await selectAction(peer, "恢复");
@@ -187,9 +177,6 @@ test("暂缓的待审改期单列在工作台，恢复后仍可裁决，过期�
   });
   await student.reload();
   await expect(student.getByRole("button", { name: "新增日志", exact: true })).toBeVisible();
-  await expect(student.getByRole("button", { name: "发布发言", exact: true })).toBeVisible();
-  await guidancePage.reload();
-  await expect(share).toBeVisible();
 });
 
 test("另一页重复转周计划返回同一事项，源任务仍可回看", async ({ researchPage }) => {

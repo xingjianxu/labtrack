@@ -47,7 +47,6 @@ LOG_A_TEXT = "R11 甲课题进展原文：对照批次曲线稳定"
 LOG_B_TEXT = "R11 乙课题进展原文：第二套设备漂移超出上限"
 RESULT_A = "R11 已验证第一条曲线的基线误差"
 RESULT_B = "R11 已确认第二套设备需要维修"
-GUIDANCE_QUESTION = "R11 私密求助：如何复核第二套设备标定？"
 
 # The test runner loads the file before starting either version of the leased server.
 file_policies = json.loads(os.environ.get("LABTRACK_FILE_POLICIES", "{}"))
@@ -323,10 +322,6 @@ def check_first_submission(db, origin, accounts, old, middle):
     backdate_task(db, task_b, fact_time)
     day = old + timedelta(days=2)
     journal_path = write_journal(accounts, member, day, JOURNAL_BODY, [task_a, task_b])
-    guidance = student.request("POST", "guidance", {
-        "question": GUIDANCE_QUESTION, "taskId": task_b["id"], "journalDate": str(day),
-    }, status=201)
-    query(db, f"UPDATE labtrack.guidance SET created_at = '{fact_time}'::timestamptz WHERE id = '{UUID(guidance['id'])}'")
 
     plan = create_plan(student, old, task_a)
     plan = student.request("PATCH", f"weekly-items/{plan['id']}", {
@@ -344,7 +339,6 @@ def check_first_submission(db, origin, accounts, old, middle):
     }
     assert len(first["items"]) == 1 and first["items"][0] == plan
     assert first["nextItems"] == [existing_next]
-    assert any(row["id"] == guidance["id"] and row["question"] == GUIDANCE_QUESTION for row in first["requests"])
     student.request("POST", endpoint + "/submit", {"version": first["version"]},
                     status=422, code="INVALID_FIELDS")
     student.request("POST", endpoint + "/revisions", {"version": first["version"]},
@@ -481,7 +475,7 @@ def check_first_submission(db, origin, accounts, old, middle):
     assert student.request("GET", endpoint) == restored and plan_list(student, middle) == tomorrow
     return {
         "topic": topic_a, "other_topic": topic_b, "task_a": task_a, "task_b": task_b, "journal_path": journal_path,
-        "log_b": log_b, "files": (student_file, advisor_file), "guidance": guidance,
+        "log_b": log_b, "files": (student_file, advisor_file),
         "saved": saved, "revised": restored, "inputs": inputs, "progress": progress,
     }
 
@@ -531,7 +525,7 @@ def check_private_access(accounts, old, current, evidence):
     advisor, student = accounts.advisor.client, member.client
     path = report_path(member, old)
     task_a, task_b = evidence["task_a"], evidence["task_b"]
-    private = [SUMMARY, JOURNAL_BODY, GUIDANCE_QUESTION, LOG_B_TEXT, RESULT_B, NEXT_GOAL]
+    private = [SUMMARY, JOURNAL_BODY, LOG_B_TEXT, RESULT_B, NEXT_GOAL]
     assert collaborator.client.request("GET", task_path(task_a))["task"]["id"] == task_a["id"]
     assert collaborator.client.request("GET", report_path(collaborator, current))["studentId"] == collaborator.id
     assert_absent(collaborator.client.request("GET", report_path(collaborator, current)), *private, task_a["id"])
@@ -575,9 +569,7 @@ def check_private_access(accounts, old, current, evidence):
         kept = clipped_progress[revoked["id"]]
         assert kept["conclusion"] == RESULT_B and kept["weekStart"] == str(old)
         assert kept["taskId"] is kept["sourceId"] is kept["topicId"] is None
-        assistance, = [entry for entry in clipped["requests"] if entry["id"] == evidence["guidance"]["id"]]
-        assert assistance["taskId"] is assistance["question"] is None
-        assert_absent(clipped, task_b["id"], task_b["title"], LOG_B_TEXT, GUIDANCE_QUESTION, evidence["log_b"]["id"],
+        assert_absent(clipped, task_b["id"], task_b["title"], LOG_B_TEXT, evidence["log_b"]["id"],
                       *(file_path for file_path, _ in evidence["files"]))
         full = advisor.request("GET", target)
         assert task_records(full, task_b) and any(item["taskId"] == task_b["id"] for item in full["progress"])

@@ -33,7 +33,6 @@ MISSING = {"status": 404, "code": "NOT_FOUND"}
 TASK_TITLE = "R18 核验样本复测"
 TASK_DESCRIPTION = "R18 原要求：复测两个留存样本"
 TASK_RESULT = "R18 原交付：样本对照表"
-PRIVATE_QUESTION = "R18 私密指导：未公开的样本记录"
 PRIVATE_NOTE = "R18 私下谈话：会后另行核对原数据"
 PUBLIC_QUESTION = "R18 公开提问：本次用了哪类对照？"
 PUBLIC_ANSWER = "R18 公开回答：使用同批对照。"
@@ -253,26 +252,19 @@ def check_permissions(accounts, report, next_report, literature, empty, command,
 
 
 def check_follow_up(accounts, report, task, review_on):
-    advisor, student, outside = accounts.advisor.client, accounts.student.client, accounts.other.client
-    guidance = student.request("POST", "guidance", {"question": PRIVATE_QUESTION}, status=201)
-    wrong_source = outside.request("POST", "guidance", {"question": "R18 其他学生的私下求助"}, status=201)
-    request = existing(task, "follow_up", note=PRIVATE_NOTE, reviewOn=review_on, guidanceId=guidance["id"])
-    record(advisor, report, {**request, "guidanceId": wrong_source["id"]}, **MISSING)
-    follow_up = request
+    advisor, student = accounts.advisor.client, accounts.student.client
+    record(advisor, report, existing(task, "follow_up"), **INVALID)
+    request = existing(task, "follow_up", note=PRIVATE_NOTE, reviewOn=review_on)
     before_ids = {item["id"] for item in notices(student, request["taskId"])}
-    row = record(advisor, report, follow_up)
+    row = record(advisor, report, request)
     assert row["decision"] == "follow_up" and row["note"] == PRIVATE_NOTE
-    assert row["reviewOn"] == review_on and row["guidanceId"] == guidance["id"]
-    assert record(advisor, report, follow_up, status=200) == row
+    assert row["reviewOn"] == review_on
+    assert record(advisor, report, request, status=200) == row
     [follow_up_notice] = [item for item in notices(student, request["taskId"]) if item["id"] not in before_ids]
     assert follow_up_notice["readAt"] is None
-    expect_clipped(follow_up_notice, PRIVATE_NOTE, PRIVATE_QUESTION, guidance["id"])
+    expect_clipped(follow_up_notice, PRIVATE_NOTE)
     assert [hit for hit in decision_history(student, report) if hit["id"] == row["id"]] == [row]
-    lookup = f"guidance?id={guidance['id']}"
-    assert student.request("GET", lookup) == [guidance]
-    expect_clipped(outside.request("GET", lookup, **MISSING), PRIVATE_QUESTION, guidance["id"])
-    expect_clipped(row, PRIVATE_QUESTION)
-    return row, guidance
+    return row
 
 
 def task_materials(accounts, task):
@@ -291,7 +283,7 @@ def task_materials(accounts, task):
     assert started["task"]["status"] == "in_progress"
 
 
-def check_change_and_transfer(accounts, report, next_report, command, original, task, first_notice, new_due, guidance):
+def check_change_and_transfer(accounts, report, next_report, command, original, task, first_notice, new_due):
     advisor, student, outsider = accounts.advisor.client, accounts.student.client, accounts.other.client
     files = list(task_materials(accounts, task))
     old_due = original["then"]["dueDate"]
@@ -338,7 +330,7 @@ def check_change_and_transfer(accounts, report, next_report, command, original, 
     assert old_notice["source"] is None
     for rows in (decision_history(student, report), R16["recap"](student, next_report)["previousDecisions"]):
         expect_clipped(rows, original["id"], original["taskId"], TASK_TITLE, TASK_DESCRIPTION, TASK_RESULT,
-                       PRIVATE_NOTE, guidance["id"], *(url for url, _ in files))
+                       PRIVATE_NOTE, *(url for url, _ in files))
 
 
 def check_retained_decision(accounts, today, report, next_report, literature):
@@ -505,7 +497,7 @@ def test_r18(db, origin, accounts):
         SELECT real_account_id::text || ':' || effective_account_id::text
         FROM labtrack.audit_event WHERE target_id='{linked["id"]}' AND action='meeting_decision.record'
     """) == f"{real_id}:{accounts.advisor.account_id}"
-    follow_up, guidance = check_follow_up(accounts, report, task, review_on)
+    follow_up = check_follow_up(accounts, report, task, review_on)
     assert follow_up in R16["recap"](student, next_report)["previousDecisions"]
 
     topic = advisor.request("POST", "topics", {
@@ -520,10 +512,10 @@ def test_r18(db, origin, accounts):
     assert grouped_task["topicId"] == topic["id"] and grouped_task["assignee"]["id"] == accounts.student.id
     assert query(db, "SELECT count(*) FROM labtrack.task WHERE title='R18 错误课题归属'") == "0"
 
-    check_change_and_transfer(accounts, report, next_report, command, original, task, notice, new_due, guidance)
+    check_change_and_transfer(accounts, report, next_report, command, original, task, notice, new_due)
     assert other.request("GET", presentation_path) == public_presentation
     assert other.request("GET", meeting_path) == public_meeting
-    expect_clipped([public_presentation, public_meeting], PRIVATE_QUESTION, PRIVATE_NOTE, guidance["id"],
+    expect_clipped([public_presentation, public_meeting], PRIVATE_NOTE,
                    TASK_TITLE, TASK_DESCRIPTION, TASK_RESULT, original["taskId"])
     check_retained_decision(accounts, today, report, next_report, literature)
     check_ineligible_presenter(origin, accounts, today)
@@ -539,14 +531,10 @@ def test_r18(db, origin, accounts):
     pending = R03["create"](student, pending_title)
     sibling = R03["create"](student, pending_title)
     record(advisor, report, existing(pending, "link"))
-    question = "R18 浏览器同题私人指导"
-    intended_guidance = student.request("POST", "guidance", {"question": question}, status=201)
-    sibling_guidance = student.request("POST", "guidance", {"question": question}, status=201)
     print("R18 HTTP: concurrent create and review, one delivery per recipient, timeline and submission history, "
           "links and private follow-up, topic scope, current and original deadlines, reassignment clipping", flush=True)
     return {
         "report": browser_report, "nextReport": browser_next, "oldDue": due, "newDue": new_due,
         "pendingTitle": pending_title, "pendingId": pending["task"]["id"], "siblingId": sibling["task"]["id"],
-        "guidanceQuestion": question, "guidanceId": intended_guidance["id"], "siblingGuidanceId": sibling_guidance["id"],
         "assignedTitle": "R18 浏览器现场交办",
     }

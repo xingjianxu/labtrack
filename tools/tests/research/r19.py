@@ -39,8 +39,6 @@ OWN_PLAN = "R19 本周本人计划：清查基准数据"
 OWN_PROGRESS = "R19 本人关键进展：测量偏差已经复核"
 OWN_REPORT = "R19 仅本人和导师可读的周报全文"
 OWN_FEEDBACK = "R19 仅本人和导师可读的周报反馈"
-OWN_GUIDANCE = "R19 私人指导：核对尚未发表的样本"
-OWN_GUIDANCE_DECISION = "R19 指导回复：下周提交盲测材料"
 OWN_JOURNAL = "R19 只有日志作者和导师可读的实验记录"
 OWN_COMMENT = "R19 只有日志作者和导师可读的日志留言"
 INTERNAL_NOTE = "R19 导师独享的组会内部备注"
@@ -173,13 +171,9 @@ def prepare_personal(accounts, today, independent, main, shared):
     feedback = advisor.request("POST", report_path + "/feedback", {
         "version": report["version"], "body": OWN_FEEDBACK,
     }, status=201)
-    guidance = advisor.request("POST", "guidance", {
-        "studentId": owner.id, "taskId": shared["id"], "question": OWN_GUIDANCE,
-        "decision": OWN_GUIDANCE_DECISION, "reviewOn": str(today + timedelta(days=2)),
-    }, status=201)
     return {
         "plan": plan, "week": str(week), "progress": report["progress"][0]["id"], "feedback": feedback["id"],
-        "guidance": guidance["id"], "journalDay": str(journal_day), "journalPath": journal_path,
+        "journalDay": str(journal_day), "journalPath": journal_path,
         "reportPath": report_path,
     }
 
@@ -258,8 +252,6 @@ def check_filters(accounts, main, main_task, main_log, topic, personal):
     }
     [journal] = profile(member.client, member, {"topicId": topic["id"], "kind": "journal"})["entries"]
     assert journal["date"] == personal["journalDay"] and journal["source"] == {"studentId": member.id}
-    [guidance] = profile(member.client, member, {"topicId": topic["id"], "kind": "guidance"})["entries"]
-    assert guidance["source"] == {"guidanceId": personal["guidance"]}
     assert profile(member.client, member, {"topicId": str(uuid4())}, **MISSING)["code"] == "NOT_FOUND"
     for invalid in ({"topicId": "no-uuid"}, {"kind": "score"}, {"from": "9999-01-01", "to": "1900-01-01"}):
         profile(member.client, member, invalid, **INVALID)
@@ -271,8 +263,8 @@ def check_privacy(origin, accounts, main, private_task, report, decision, person
     owner, reader = accounts.student, accounts.other
     advisor, admin = accounts.advisor.client, accounts.admin
     protected = (private_task["id"], private_task["title"], OWN_PLAN, OWN_PROGRESS, OWN_REPORT, OWN_FEEDBACK,
-                 OWN_GUIDANCE, OWN_GUIDANCE_DECISION, OWN_JOURNAL, OWN_COMMENT, INTERNAL_NOTE, DECISION_NOTE,
-                 decision["id"], personal["guidance"], personal["journalDay"], '"overview"', '"score"')
+                 OWN_JOURNAL, OWN_COMMENT, INTERNAL_NOTE, DECISION_NOTE,
+                 decision["id"], personal["journalDay"], '"overview"', '"score"')
     fresh = R08["JOURNALS"]["identity"]["Client"](origin)
     profile(fresh, owner, status=401, code="UNAUTHENTICATED")
     for actor in (reader.client, admin, accounts.secretary.client):
@@ -293,7 +285,6 @@ def check_privacy(origin, accounts, main, private_task, report, decision, person
         (personal["journalPath"], MISSING),
         (personal["journalPath"] + "/tasks", MISSING),
         (personal["reportPath"], MISSING),
-        (f"guidance?id={personal['guidance']}", MISSING),
         (R08["task_path"](private_task), MISSING),
         (R18["decisions_path"](report), FORBIDDEN),
     ):
@@ -327,7 +318,7 @@ def check_privacy(origin, accounts, main, private_task, report, decision, person
     finally:
         admin.request("DELETE", "session/impersonation")
     profile(admin, owner, **FORBIDDEN)
-    print("R19 HTTP: 并发按有效身份返回、公开档案保留、跨身份科研/日志/周报/指导/任务/决定拒绝", flush=True)
+    print("R19 HTTP: 并发按有效身份返回、公开档案保留、跨身份科研/日志/周报/任务/决定拒绝", flush=True)
 
 
 def check_deleted_progress_source(accounts, week):
@@ -501,7 +492,6 @@ def test_r19(db, origin, accounts):
     assert overview["weekItems"][0]["goal"] == OWN_PLAN
     assert any(row["kind"] == "weekly_report" and row["id"] == personal["feedback"]
                and row["weekStart"] == personal["week"] for row in overview["feedback"])
-    assert any(row["kind"] == "guidance" and row["id"] == personal["guidance"] for row in overview["feedback"])
     assert overview["lastDecisions"] == [{
         "id": decision["id"], "meetingId": report["meetingId"], "presentationId": report["presentationId"],
         "taskId": independent["id"], "title": OWN_TITLE, "date": report["date"], "decision": "link",
@@ -537,11 +527,11 @@ def test_r19(db, origin, accounts):
         "other": {"id": accounts.other.id, "name": accounts.other.person["name"]},
         "main": {"id": main["id"], "title": MAIN_NEW},
         "privateTaskTitle": OWN_TITLE, "privateTaskId": independent["id"],
-        "plan": OWN_PLAN, "progress": OWN_PROGRESS, "feedback": OWN_FEEDBACK, "guidance": OWN_GUIDANCE,
+        "plan": OWN_PLAN, "progress": OWN_PROGRESS, "feedback": OWN_FEEDBACK,
         "journalBody": OWN_JOURNAL, "journalComment": OWN_COMMENT, "reportBody": OWN_REPORT,
         "privateNote": INTERNAL_NOTE, "journalDay": personal["journalDay"], "week": personal["week"],
         "report": report, "oldDue": due, "newDue": current["dueDate"], "meetings": future, "declined": declined,
-        "discussionTask": collaboration,
+        "collaboration": collaboration,
         "boardIndex": board_index,
         "collaboratorAssignment": collaborator_assignment,
     }
