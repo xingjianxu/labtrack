@@ -2169,6 +2169,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/tasks/{taskId}/journal-links": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                taskId: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * 从任务回查可读的个人实验日志日期
+         * @description 首先校验当前任务读取权限，再逐篇校验当前实验日志读取权限。课题成员身份不授予个人日志读取权限。
+         *     返回当前关联中可读的日期和学生 ID，无可读关联时返回空数组。
+         */
+        get: operations["getTaskJournalLinks"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/journals": {
         parameters: {
             query?: never;
@@ -2216,6 +2239,36 @@ export interface paths {
          *     媒体地址填写后须为 HTTP 或 HTTPS 绝对链接。媒体和正文超链接均不得指向本站受管文件（`/api/files`）。不符合链接要求时返回 422。
          */
         put: operations["saveJournal"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/journals/{studentId}/{date}/tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                studentId: components["schemas"]["PersonId"];
+                /** @description 实验日志所属的北京时间日期，不得晚于今天。 */
+                date: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * 读取某学生某日的实验日志任务关联
+         * @description 按实验日志读取权限鉴权，只返回当前可读的任务 ID。没有关联时返回空数组。
+         */
+        get: operations["getJournalTasks"];
+        /**
+         * 学生替换本人实验日志的任务关联
+         * @description 只可选择当前由本人执行的任务。重复 ID 合并，空数组解除关联。
+         *     日志正文和关联共用修订号。开放日期或获批编辑窗口内可以修改，关联变化推进修订号。
+         *     关联不影响日志的填写状态。对尚未创建的日志提交空关联时，修订号保持为 0。
+         */
+        put: operations["setJournalTasks"];
         post?: never;
         delete?: never;
         options?: never;
@@ -2286,7 +2339,7 @@ export interface paths {
         put?: never;
         /**
          * 学生提前结束本人获批的修改窗口
-         * @description 校验当前编辑窗口和最后保存的修订号后锁定日志。正文有变更才生成新版本。
+         * @description 校验当前编辑窗口和最后保存的修订号后锁定日志。正文有变更才生成新版本，并保留当时关联的任务。
          */
         post: operations["finishJournalEdit"];
         delete?: never;
@@ -3972,6 +4025,11 @@ export interface components {
             savedAt: string;
             blocks: components["schemas"]["TaskLogDocument"];
         };
+        TaskJournalLink: {
+            studentId: components["schemas"]["PersonId"];
+            /** Format: date */
+            date: string;
+        };
         JournalStudent: {
             id: components["schemas"]["PersonId"];
             name: string;
@@ -4032,6 +4090,8 @@ export interface components {
             blocks: components["schemas"]["BlockDocument"];
             /** Format: uuid */
             requestId: string | null;
+            /** @description 锁定时关联且当前身份仍可读取的任务 ID。 */
+            taskIds: string[];
         };
         JournalComment: {
             /** Format: uuid */
@@ -4069,10 +4129,13 @@ export interface components {
             blocks: components["schemas"]["BlockDocument"];
             /** @description 从早到晚排列的修改与补写申请。 */
             requests: components["schemas"]["JournalRequest"][];
-            /** @description 从早到晚排列的不可变正文快照，首次填写锁定后从 V1 开始，后续按正文实际变更增加版本。 */
+            /** @description 从早到晚排列的不可变正文快照，包含锁定时的任务关联。首次填写锁定后从 V1 开始，后续按正文实际变更增加版本。 */
             versions: components["schemas"]["JournalVersion"][];
             /** @description 从早到晚排列的留言和回复。 */
             comments: components["schemas"]["JournalComment"][];
+        };
+        JournalTasks: {
+            taskIds: string[];
         };
         NotificationSource: {
             /** @constant */
@@ -10573,6 +10636,46 @@ export interface operations {
             422: components["responses"]["InvalidFields"];
         };
     };
+    getTaskJournalLinks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                taskId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 按日期倒序、同日按学生 ID 排序的可读关联。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskJournalLink"][];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description 学生或任务不存在，或当前身份无权查看该记录。 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "NOT_FOUND",
+                     *       "message": "记录不存在"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: components["responses"]["InvalidFields"];
+        };
+    };
     listJournals: {
         parameters: {
             query?: {
@@ -10762,6 +10865,142 @@ export interface operations {
             404: components["responses"]["NotFound"];
             409: components["responses"]["JournalConflict"];
             422: components["responses"]["InvalidFields"];
+        };
+    };
+    getJournalTasks: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                studentId: components["schemas"]["PersonId"];
+                /** @description 实验日志所属的北京时间日期，不得晚于今天。 */
+                date: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 按 ID 排序的可读关联。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "taskIds": [
+                     *         "4282bd59-f7c9-4af2-b1c5-c4fa936f939e",
+                     *         "a45991ff-4d66-4d55-a0d0-d9ca6fec9196"
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["JournalTasks"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description 学生或任务不存在，或当前身份无权查看该记录。 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "NOT_FOUND",
+                     *       "message": "记录不存在"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    setJournalTasks: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path: {
+                studentId: components["schemas"]["PersonId"];
+                /** @description 实验日志所属的北京时间日期，不得晚于今天。 */
+                date: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "revision": 2,
+                 *       "taskIds": [
+                 *         "4282bd59-f7c9-4af2-b1c5-c4fa936f939e",
+                 *         "a45991ff-4d66-4d55-a0d0-d9ca6fec9196"
+                 *       ]
+                 *     }
+                 */
+                "application/json": {
+                    revision: components["schemas"]["JournalRevision"];
+                    taskIds: string[];
+                };
+            };
+        };
+        responses: {
+            /** @description 变更后的修订号。集合未变化时修订号保持原值。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "revision": 3
+                     *     }
+                     */
+                    "application/json": {
+                        revision: components["schemas"]["JournalRevision"];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description 学生或任务不存在，或当前身份无权查看该记录。 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "NOT_FOUND",
+                     *       "message": "记录不存在"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: components["responses"]["JournalConflict"];
+            /** @description 请求字段无效，或至少一项指定任务不存在或当前未由本人执行。 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "INVALID_FIELDS",
+                     *       "message": "请核对填写的字段"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
         };
     };
     requestJournalEdit: {

@@ -1,0 +1,116 @@
+journalTasks:
+  parameters:
+    - {name: studentId, in: path, required: true, schema: {$ref: '../openapi.yaml#/components/schemas/PersonId'}}
+    - name: date
+      in: path
+      required: true
+      description: 实验日志所属的北京时间日期，不得晚于今天。
+      schema: &date {type: string, format: date}
+  get:
+    operationId: getJournalTasks
+    summary: 读取某学生某日的实验日志任务关联
+    description: 按实验日志读取权限鉴权，只返回当前可读的任务 ID。没有关联时返回空数组。
+    responses:
+      '200':
+        description: 按 ID 排序的可读关联。
+        content:
+          application/json:
+            schema: {$ref: '#/schemas/JournalTasks'}
+            example:
+              taskIds: [4282bd59-f7c9-4af2-b1c5-c4fa936f939e, a45991ff-4d66-4d55-a0d0-d9ca6fec9196]
+      '401': &unauthorized {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
+      '403': &forbidden {$ref: '../openapi.yaml#/components/responses/Forbidden'}
+      '404': &missing
+        description: 学生或任务不存在，或当前身份无权查看该记录。
+        content:
+          application/json:
+            schema: {$ref: '../openapi.yaml#/components/schemas/ApiError'}
+            example: {code: NOT_FOUND, message: 记录不存在}
+      '422': &invalid {$ref: '../openapi.yaml#/components/responses/InvalidFields'}
+  put:
+    operationId: setJournalTasks
+    summary: 学生替换本人实验日志的任务关联
+    description: |
+      只可选择当前由本人执行的任务。重复 ID 合并，空数组解除关联。
+      日志正文和关联共用修订号。开放日期或获批编辑窗口内可以修改，关联变化推进修订号。
+      关联不影响日志的填写状态。对尚未创建的日志提交空关联时，修订号保持为 0。
+    parameters:
+      - {$ref: '../openapi.yaml#/components/parameters/Origin'}
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [revision, taskIds]
+            properties:
+              revision: &revision {$ref: './journals.yaml#/schemas/JournalRevision'}
+              taskIds: &taskIds
+                type: array
+                items: &taskId {type: string, format: uuid}
+          example:
+            revision: 2
+            taskIds: [4282bd59-f7c9-4af2-b1c5-c4fa936f939e, a45991ff-4d66-4d55-a0d0-d9ca6fec9196]
+    responses:
+      '200':
+        description: 变更后的修订号。集合未变化时修订号保持原值。
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [revision]
+              properties:
+                revision: *revision
+            example: {revision: 3}
+      '401': *unauthorized
+      '403': *forbidden
+      '404': *missing
+      '409': {$ref: './journals.yaml#/responses/JournalConflict'}
+      '422':
+        description: 请求字段无效，或至少一项指定任务不存在或当前未由本人执行。
+        content:
+          application/json:
+            schema: {$ref: '../openapi.yaml#/components/schemas/ApiError'}
+            example: {code: INVALID_FIELDS, message: 请核对填写的字段}
+taskJournalLinks:
+  parameters:
+    - {name: taskId, in: path, required: true, schema: *taskId}
+  get:
+    operationId: getTaskJournalLinks
+    summary: 从任务回查可读的个人实验日志日期
+    description: |
+      首先校验当前任务读取权限，再逐篇校验当前实验日志读取权限。课题成员身份不授予个人日志读取权限。
+      返回当前关联中可读的日期和学生 ID，无可读关联时返回空数组。
+    responses:
+      '200':
+        description: 按日期倒序、同日按学生 ID 排序的可读关联。
+        content:
+          application/json:
+            schema:
+              type: array
+              items: {$ref: '#/schemas/TaskJournalLink'}
+            examples:
+              readable:
+                value: [{studentId: 7e20680e-e8f4-4a08-a3ba-f3c4d318f721, date: '2026-12-16'}]
+              empty:
+                value: []
+      '401': *unauthorized
+      '403': *forbidden
+      '404': *missing
+      '422': *invalid
+schemas:
+  JournalTasks:
+    type: object
+    additionalProperties: false
+    required: [taskIds]
+    properties:
+      taskIds: *taskIds
+  TaskJournalLink:
+    type: object
+    additionalProperties: false
+    required: [studentId, date]
+    properties:
+      studentId: {$ref: '../openapi.yaml#/components/schemas/PersonId'}
+      date: *date
