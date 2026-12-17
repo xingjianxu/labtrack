@@ -12,6 +12,7 @@ type Fixture = {
   student: Person;
   other: Person;
   main: Titled;
+  declined: Titled;
   privateTaskId: string;
   privateTaskTitle: string;
   plan: string;
@@ -109,6 +110,7 @@ async function assignFromProfile(advisor: Page, data: Fixture, title: string, de
   const dialog = advisor.getByRole("dialog", { name: "交办任务", exact: true });
   await dialog.getByRole("textbox", { name: "标题", exact: true }).fill(title);
   await dialog.getByRole("textbox", { name: "预期成果", exact: true }).fill("交付同批样本的对照表");
+  await expect(dialog.getByRole("combobox", { name: "课题", exact: true })).toBeEnabled();
   const due = dialog.getByRole("combobox", { name: "截止日期", exact: true });
   await due.fill(deadline);
   await due.press("Tab");
@@ -142,6 +144,12 @@ async function receiveAssignment(student: Page, data: Fixture, taskId: string, t
   await expect(student.getByRole("link", { name: "周报留言", exact: true })).toHaveAttribute("href", reportPath(data));
   await expect(student.getByText(data.privateNote, { exact: true })).toHaveCount(0);
   await expect(student.getByText(/组内评分|\/ 5 分/)).toHaveCount(0);
+  const declinedName = { name: data.declined.title, exact: true };
+  const declined = student.getByRole("region", { name: "上次决定", exact: true }).getByRole("link", declinedName);
+  await expect(declined).toHaveAttribute("href", taskPath(data.declined.id));
+  await expect(declined.locator("..").getByText("未采纳", { exact: true })).toBeVisible();
+  await expect(declined.locator("..").getByText("进行中", { exact: true })).toHaveCount(0);
+  await expect(student.getByRole("region", { name: "到期任务", exact: true }).getByRole("link", declinedName)).toHaveCount(0);
   for (const [name, path] of [
     ["写实验日志", "/journals"],
     ["请求导师帮助", "/guidance?compose=1"],
@@ -181,7 +189,9 @@ async function recordSameTask(advisor: Page, data: Fixture, taskId: string, titl
   await expect(advisor).toHaveURL((url) => url.pathname === presentationPath(data));
   await expect(advisor.getByText("5 / 5 分", { exact: true })).toBeVisible();
   const decisions = advisor.getByRole("region", { name: "组会决定", exact: true });
-  const earlier = decisions.getByText(`原截止日 ${data.oldDue}`, { exact: true }).locator("../..");
+  const earlier = decisions.getByText(`原截止日 ${data.oldDue}`, { exact: true }).locator("../..").filter({
+    has: advisor.getByRole("link", { name: data.privateTaskTitle, exact: true }),
+  });
   await expect(earlier.getByRole("link", { name: data.privateTaskTitle, exact: true })).toBeVisible();
   await expect(earlier.getByText(`当前截止日 ${data.newDue}`, { exact: true })).toBeVisible();
   await decisions.getByRole("button", { name: "记录决定", exact: true }).click();
@@ -204,7 +214,9 @@ async function addToAgendaAndReview(advisor: Page, data: Fixture, meeting: Meeti
   await advisor.getByRole("link", { name: "加入组会议程", exact: true }).click();
   await expect(advisor).toHaveURL((url) => url.pathname === "/meetings"
     && url.searchParams.get("agendaStudentId") === data.student.id);
-  await advisor.getByRole("link", { name: meeting.title, exact: true }).click();
+  const choice = advisor.getByRole("link", { name: meeting.title, exact: true });
+  await expect(choice).toHaveAttribute("href", `/meetings/${meeting.id}?agendaStudentId=${data.student.id}`);
+  await choice.click();
   const dialog = advisor.getByRole("dialog", { name: "安排学生汇报", exact: true });
   await expect(dialog).toBeVisible();
   await expect(dialog.getByRole("combobox").first()).toContainText(data.student.name);
@@ -292,6 +304,40 @@ async function atViewport(
   contexts.push(context);
   return context.newPage();
 }
+
+test("组会列表先于学生名册加载时，选择会议仍预选科研档案中的学生", async ({ researchPage }) => {
+  const data = researchData<Fixture>();
+  const advisor = await researchPage("advisor");
+  const meeting = data.meetings[0];
+  await advisor.goto(researchUrl(profilePath(data.student)));
+  await expect(advisor.getByRole("heading", { name: data.student.name, exact: true })).toBeVisible();
+
+  let unblockRoster = () => {};
+  let markRosterRequested = () => {};
+  const rosterHeld = new Promise<void>((resolve) => { unblockRoster = resolve; });
+  const rosterRequested = new Promise<void>((resolve) => { markRosterRequested = resolve; });
+  const matchRoster = (url: URL) => url.pathname === "/api/people" && url.searchParams.get("kind") === "student";
+  await advisor.route(matchRoster, async (route) => {
+    markRosterRequested();
+    await rosterHeld;
+    await route.continue();
+  });
+  try {
+    const meetings = responseFor(advisor, "/api/meetings");
+    await advisor.getByRole("link", { name: "加入组会议程", exact: true }).click();
+    await rosterRequested;
+    expect((await meetings).status()).toBe(200);
+    const choice = advisor.getByRole("link", { name: meeting.title, exact: true });
+    await expect(choice).toHaveAttribute("href", `/meetings/${meeting.id}?agendaStudentId=${data.student.id}`);
+    await choice.click();
+    await expect(advisor).toHaveURL((url) => url.pathname === `/meetings/${meeting.id}`
+      && url.searchParams.get("agendaStudentId") === data.student.id);
+  } finally {
+    unblockRoster();
+  }
+  const dialog = advisor.getByRole("dialog", { name: "安排学生汇报", exact: true });
+  await expect(dialog.getByRole("combobox").first()).toContainText(data.student.name);
+});
 
 for (const [index, width] of (["桌面", "窄屏"] as const).entries()) {
   test(`${width}从科研工作台筛选、交办、学生查收并回到组会核对同一任务`, async ({ browser, researchPage }) => {

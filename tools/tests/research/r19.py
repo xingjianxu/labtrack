@@ -45,6 +45,7 @@ OWN_JOURNAL = "R19 只有日志作者和导师可读的实验记录"
 OWN_COMMENT = "R19 只有日志作者和导师可读的日志留言"
 INTERNAL_NOTE = "R19 导师独享的组会内部备注"
 DECISION_NOTE = "R19 私人决定详细说明"
+DECLINED_TASK = "R19 组会关联后未采纳的自建任务"
 SHARED_TITLE = "R19 光谱交叉验证协作课题"
 HISTORY_TITLE = "R19 加入前已完成的协作任务"
 ONGOING_TITLE = "R19 加入后新增的协作任务"
@@ -206,6 +207,34 @@ def prepare_decision(accounts, today, independent):
     assert current["dueDate"] == new_due and current["status"] == "in_progress"
     assert advisor.request("GET", path)["score"]["value"] == 5
     return report, decision, current
+
+
+def check_declined_task(accounts, report):
+    advisor, member = accounts.advisor.client, accounts.student
+    student = member.client
+    r03 = R18["R03"]
+    started = r03["status"](student, r03["create"](student, DECLINED_TASK), "in_progress")
+    task = started["task"]
+    original = R18["record"](advisor, report, R18["existing"](started, "link"))
+    assert original["current"]["confirmation"] == "pending" and original["current"]["status"] == "in_progress"
+    before = profile(student, member)["overview"]
+    [upcoming] = [row for row in before["upcoming"] if row["id"] == task["id"]]
+    [prior] = [row for row in before["lastDecisions"] if row["id"] == original["id"]]
+
+    [declined] = r03["decide"](advisor, r03["item"](started, "decline", note="已有相同的对照工作"))
+    assert declined["task"]["confirmation"] == "declined" and declined["task"]["status"] == "in_progress"
+    for actor in (student, advisor):
+        after = profile(actor, member)["overview"]
+        assert task["id"] not in ids(after["upcoming"])
+        [kept] = [row for row in after["lastDecisions"] if row["id"] == original["id"]]
+        assert kept["taskId"] == task["id"] and kept["status"] == "in_progress"
+        assert kept.get("confirmation") == "declined", (
+            "决定保留原执行状态时也应投影当前未采纳，实际为 " + repr(kept.get("confirmation"))
+        )
+        assert kept == {**prior, "confirmation": "declined"}
+    assert upcoming["confirmation"] == prior["confirmation"] == "pending"
+    print("R19 HTTP: 自建任务开始后关联组会，导师不采纳后退出到期任务，原决定标明未采纳", flush=True)
+    return {"id": task["id"], "title": task["title"]}
 
 
 def check_filters(accounts, main, main_task, main_log, topic, personal):
@@ -412,10 +441,6 @@ def test_r19(db, origin, accounts):
     independent = assign(advisor, student, OWN_TITLE, dueDate=due)
     initial = profile(student.client, student)
     assert "overview" in initial, "本人科研档案缺少概览，无法定位刚交办的到期任务"
-    assert initial["overview"]["upcoming"] == [{
-        "id": independent["id"], "title": OWN_TITLE, "topicId": None, "dueDate": due, "status": "not_started",
-    }]
-
     R02["assign"](accounts.admin, student, accounts.advisor)
     R02["set_title"](advisor, student, MAIN_OLD)
     main = R02["main_topic"](student, MAIN_OLD)
@@ -428,6 +453,7 @@ def test_r19(db, origin, accounts):
 
     check_filters(accounts, main, main_task, main_log, topic, personal)
     overview = profile(student.client, student)["overview"]
+    declined = check_declined_task(accounts, report)
     assert [row["id"] for row in overview["upcoming"]][:1] == [independent["id"]]
     assert ids(overview["upcoming"]) == {independent["id"], main_task["id"], shared["id"]}
     assert ids(overview["weekItems"]) == {personal["plan"]["id"]}
@@ -439,10 +465,15 @@ def test_r19(db, origin, accounts):
         "id": decision["id"], "meetingId": report["meetingId"], "presentationId": report["presentationId"],
         "taskId": independent["id"], "title": OWN_TITLE, "date": report["date"], "decision": "link",
         "originalDueDate": due, "dueDate": current["dueDate"], "status": current["status"], "disposition": "active",
+        "confirmation": "confirmed",
     }]
     without(overview, INTERNAL_NOTE, DECISION_NOTE, OWN_REPORT, OWN_JOURNAL, OWN_COMMENT, '"score"')
     check_privacy(origin, accounts, main, independent, report, decision, personal)
     print("R19 HTTP: 正式改题保留旧任务归属；类型、日期、课题筛选；决定原期限与当前执行状态并存", flush=True)
+    assert initial["overview"]["upcoming"] == [{
+        "id": independent["id"], "title": OWN_TITLE, "topicId": None, "dueDate": due, "status": "not_started",
+        "confirmation": "confirmed",
+    }]
 
     progress_scoped = check_deleted_progress_source(accounts, personal["week"])
     feedback_scoped = check_report_feedback_scope(db, accounts, personal["week"])
@@ -467,7 +498,7 @@ def test_r19(db, origin, accounts):
         "plan": OWN_PLAN, "progress": OWN_PROGRESS, "feedback": OWN_FEEDBACK, "guidance": OWN_GUIDANCE,
         "journalBody": OWN_JOURNAL, "journalComment": OWN_COMMENT, "reportBody": OWN_REPORT,
         "privateNote": INTERNAL_NOTE, "journalDay": personal["journalDay"], "week": personal["week"],
-        "report": report, "oldDue": due, "newDue": current["dueDate"], "meetings": future,
+        "report": report, "oldDue": due, "newDue": current["dueDate"], "meetings": future, "declined": declined,
         "discussionTask": collaboration,
         "boardIndex": board_index,
     }
