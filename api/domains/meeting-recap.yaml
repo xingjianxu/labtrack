@@ -1,0 +1,188 @@
+researchRecap:
+  parameters:
+    - &presentationId {$ref: './meetings.yaml#/parameters/PresentationId'}
+  get:
+    operationId: getMeetingResearchRecap
+    summary: 查阅该生工作汇报的私人回顾
+    description: |
+      仅在组导师和在组汇报学生本人可读。文献汇报没有私人工作回顾。
+      默认从本人上一场已举行且仍有有效正文或课件的工作汇报日期开始。
+      首次汇报从可追溯的在组起点或最早个人记录开始，结束日期默认取本场日期与当前日期中较早者。
+      以北京时间日期包含两端查询，具体来源按实际发生日期查询，按周记录的事项按重叠自然周查询。
+      from 和 to 可临时调整，previousWorkId 仍指向真实的上一场有效工作汇报。
+      未完成且未被不采纳的活跃和暂缓任务，即使期间无变化也会列出。进展采用导师纠正后的有效性和归属，
+      已失去当前权限的来源和跳转不返回。回顾不包含导师内部备注。
+    parameters:
+      - {in: query, name: from, schema: &date {type: string, format: date}, example: '2026-12-01'}
+      - {in: query, name: to, schema: *date, example: '2026-12-17'}
+    responses:
+      '200':
+        description: 当前身份有权回顾的任务、有效进展、周计划及求助。
+        content:
+          application/json:
+            schema: {$ref: '#/schemas/MeetingResearchRecap'}
+            example:
+              previousWorkId: 6863b41e-0556-46e3-ad5b-ac6fd67865b3
+              from: '2026-12-01'
+              to: '2026-12-17'
+              openTasks:
+                - id: 2b91d29a-6917-470c-a975-834672e3cc29
+                  title: 核对校准参数
+                  status: in_progress
+                  confirmation: confirmed
+                  disposition: active
+                  dueDate: '2026-12-23'
+              progress:
+                - id: &progressId 41eb08ee-e6f7-4adc-b164-a3bce6961285
+                  weekStart: '2026-12-07'
+                  reportWeekStart: '2026-12-14'
+                  topicId: null
+                  taskId: null
+                  conclusion: &conclusion 补测确认仪器校准偏移。
+              plans:
+                - id: 0c6f1635-8378-4e3f-a297-26ee8cc8b523
+                  weekStart: '2026-12-14'
+                  goal: 完成一组独立补测
+                  dueDate: '2026-12-16'
+                  result: completed
+                  deferred: false
+              requests:
+                - id: 74b91a21-6e3a-44b5-92cb-6e4012749a44
+                  question: 如何验证下一批样本的重复性？
+                  state: following
+                  createdAt: '2026-12-16T08:00:00Z'
+                  reviewOn: '2026-12-23'
+      '401': &unauthorized {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
+      '403': &forbidden {$ref: '../openapi.yaml#/components/responses/Forbidden'}
+      '404': &missing {$ref: '../openapi.yaml#/components/responses/NotFound'}
+      '422': &invalid {$ref: '../openapi.yaml#/components/responses/InvalidFields'}
+
+researchRecapExcerpts:
+  parameters:
+    - *presentationId
+  post:
+    operationId: shareMeetingResearchRecapExcerpts
+    summary: 汇报学生本人预览或确认发布选中的回顾结论
+    description: |
+      预览要求提交当前汇报版本、页面选取的回顾期间以及选中的有效进展标识，返回将公开的确切文本。
+      只有汇报学生本人可操作。预览不写入汇报正文。确认时重新校验身份、汇报版本、选择内容及当前来源权限。
+      确认将同一组纯文本结论追加到组内公开正文。公开内容不含来源路径、附件或导师备注。
+      过期、已确认、来源失权、正文版本或选中内容发生变化时必须重新预览。
+    parameters:
+      - {$ref: '../openapi.yaml#/components/parameters/Origin'}
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema: {$ref: '#/schemas/RecapExcerptInput'}
+          examples:
+            preview:
+              value: {kind: preview, version: 3, from: '2026-12-01', to: '2026-12-17', progressIds: [*progressId]}
+            confirm:
+              value: {kind: confirm, previewId: &previewId 526b2f03-14b0-4870-b1fd-97e3ecb746cc}
+    responses:
+      '200':
+        description: 私人发布预览。尚无公开写入。
+        content:
+          application/json:
+            schema: {$ref: '#/schemas/RecapExcerptPreview'}
+            example: {previewId: *previewId, excerpts: [*conclusion], expiresAt: '2026-12-17T08:10:00Z'}
+      '201':
+        description: 已追加所选摘录的汇报详情。
+        content:
+          application/json:
+            schema: {$ref: './meetings.yaml#/schemas/PresentationDetail'}
+      '401': *unauthorized
+      '403': *forbidden
+      '404': *missing
+      '409':
+        description: 摘录预览或汇报版本已失效。
+        content:
+          application/json:
+            schema: {$ref: '../openapi.yaml#/components/schemas/ApiError'}
+            examples:
+              stalePreview: {value: {code: RECAP_PREVIEW_STALE, message: 摘录预览已失效，请重新预览}}
+              staleVersion: {value: {code: STALE_VERSION, message: 记录已更新，请刷新}}
+      '422': *invalid
+
+schemas:
+  MeetingResearchRecap:
+    type: object
+    additionalProperties: false
+    required: [previousWorkId, from, to, openTasks, progress, plans, requests]
+    properties:
+      previousWorkId: &optionalUuid {type: [string, 'null'], format: uuid}
+      from: *date
+      to: *date
+      openTasks: {type: array, items: {$ref: '#/schemas/RecapTask'}}
+      progress: {type: array, items: {$ref: '#/schemas/RecapProgress'}}
+      plans: {type: array, items: {$ref: '#/schemas/RecapPlan'}}
+      requests: {type: array, items: {$ref: '#/schemas/RecapRequest'}}
+  RecapTask:
+    type: object
+    additionalProperties: false
+    required: [id, title, status, confirmation, disposition, dueDate]
+    properties:
+      id: &uuid {type: string, format: uuid}
+      title: {$ref: './tasks.yaml#/schemas/TaskTitle'}
+      status: {$ref: './tasks.yaml#/schemas/TaskStatus'}
+      confirmation: {$ref: './tasks.yaml#/schemas/TaskConfirmation'}
+      disposition: {type: string, enum: [active, paused]}
+      dueDate: {$ref: './tasks.yaml#/schemas/TaskDueDate'}
+  RecapProgress:
+    type: object
+    additionalProperties: false
+    required: [id, weekStart, reportWeekStart, topicId, taskId, conclusion]
+    properties:
+      id: *uuid
+      weekStart: *date
+      reportWeekStart: *date
+      topicId: *optionalUuid
+      taskId: *optionalUuid
+      conclusion: &text {type: string, minLength: 1, maxLength: 4000}
+  RecapPlan:
+    type: object
+    additionalProperties: false
+    required: [id, weekStart, goal, dueDate, result, deferred]
+    properties:
+      id: *uuid
+      weekStart: *date
+      goal: *text
+      dueDate: &optionalDate {type: [string, 'null'], format: date}
+      result: {$ref: './weekly-items.yaml#/schemas/WeekItemResult'}
+      deferred: {type: boolean}
+  RecapRequest:
+    type: object
+    additionalProperties: false
+    required: [id, question, state, createdAt, reviewOn]
+    properties:
+      id: *uuid
+      question: *text
+      state: {$ref: './guidance.yaml#/schemas/GuidanceState'}
+      createdAt: &time {type: string, format: date-time}
+      reviewOn: *optionalDate
+  RecapExcerptInput:
+    oneOf:
+      - type: object
+        additionalProperties: false
+        required: [kind, version, from, to, progressIds]
+        properties:
+          kind: {type: string, const: preview}
+          version: {$ref: '../openapi.yaml#/components/schemas/Revision'}
+          from: *date
+          to: *date
+          progressIds: {type: array, minItems: 1, maxItems: 20, uniqueItems: true, items: *uuid}
+      - type: object
+        additionalProperties: false
+        required: [kind, previewId]
+        properties:
+          kind: {type: string, const: confirm}
+          previewId: *uuid
+  RecapExcerptPreview:
+    type: object
+    additionalProperties: false
+    required: [previewId, excerpts, expiresAt]
+    properties:
+      previewId: *uuid
+      excerpts: {type: array, minItems: 1, maxItems: 20, items: *text}
+      expiresAt: *time

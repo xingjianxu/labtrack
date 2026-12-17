@@ -133,6 +133,10 @@ paths:
     $ref: './domains/meetings.yaml#/presentationDetail'
   /api/presentations/{presentationId}/body:
     $ref: './domains/meetings.yaml#/presentationBody'
+  /api/presentations/{presentationId}/research-recap:
+    $ref: './domains/meeting-recap.yaml#/researchRecap'
+  /api/presentations/{presentationId}/research-recap/excerpts:
+    $ref: './domains/meeting-recap.yaml#/researchRecapExcerpts'
   /api/presentations/{presentationId}/qa:
     $ref: './domains/meetings.yaml#/presentationQaCollection'
   /api/presentations/{presentationId}/qa/{qaId}:
