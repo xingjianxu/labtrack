@@ -1001,11 +1001,33 @@ export interface paths {
          * 导师确认新增或移出课题成员
          * @description 仅在组导师可按有效身份确认。新增成员随即可以查看全部现有及后续课题任务和材料，包含已完成任务。
          *     移出学生前须处理该生所有仍未结的课题任务。每项转派到另一位当前合格成员，或解除课题归属并保留现执行人。
-         *     已结任务保留历史执行人与材料作者。移出后旧地址按当前权限校验。
+         *     暂时无法登录的协作者仍可移出，其未结任务同样需要交接。已结任务保留历史执行人与材料作者。移出后旧地址按当前权限校验。
          *     提交时锁定并重新核对预览，预览过期或成员、任务及材料版本与预览不符时返回 409，须重新查看预览。
          *     成员变更、任务交接及相应记录在同一事务提交。个人实验日志和个人计划沿用各自权限。
          */
         post: operations["changeTopicMembers"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/topics/{topicId}/members/management": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                topicId: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * 导师查看课题成员管理名单
+         * @description 仅在组导师可读取。名单包括当前可读取课题的成员及保有课题关系但尚未具备访问资格的成员。
+         */
+        get: operations["getTopicMemberManagement"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3575,12 +3597,22 @@ export interface components {
              */
             assigneeId: string | null;
         };
+        TopicMemberManagement: {
+            /** @description 按人员 ID 排序的合格成员，可作为课题任务执行人。 */
+            members: components["schemas"]["PersonRef"][];
+            /** @description 当前没有访问资格但仍保有课题关系的成员，包含符合该条件的负责人。资格恢复后可重新读取课题材料。 */
+            inactiveMembers: components["schemas"]["PersonRef"][];
+            /** @description 课题是否保有协作者的加入记录。 */
+            collaborative: boolean;
+        };
         ScopePreview: {
             scopeVersion: components["schemas"]["TopicScopeVersion"];
             /** @description 应用本次变更后的成员 ID，按 ID 排序。 */
             memberIds: components["schemas"]["PersonId"][];
             /** @description 与 memberIds 对应的成员和姓名。 */
             members: components["schemas"]["PersonRef"][];
+            /** @description 变更后仍保有课题关系但当前无权访问的成员，资格恢复后可读取该范围。 */
+            inactiveMembers: components["schemas"]["PersonRef"][];
             /** @description 当前课题归属下全部任务的 ID，含已结任务，按 ID 排序。 */
             taskIds: string[];
             /** @description 与 taskIds 对应的任务名称与版本。 */
@@ -8060,6 +8092,63 @@ export interface operations {
             };
         };
     };
+    getTopicMemberManagement: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                topicId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 当前成员、暂不可访问的成员及协作记录。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "members": [
+                     *         {
+                     *           "id": "7e20680e-e8f4-4a08-a3ba-f3c4d318f721",
+                     *           "name": "林宁"
+                     *         }
+                     *       ],
+                     *       "inactiveMembers": [
+                     *         {
+                     *           "id": "cd880242-29c4-4009-a835-e0854ceef612",
+                     *           "name": "陈晨"
+                     *         }
+                     *       ],
+                     *       "collaborative": true
+                     *     }
+                     */
+                    "application/json": components["schemas"]["TopicMemberManagement"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description 仅有效人员类别为在组导师的身份可操作。 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "FORBIDDEN",
+                     *       "message": "无权执行此操作"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["InvalidFields"];
+        };
+    };
     previewTopicMembers: {
         parameters: {
             query?: never;
@@ -8111,6 +8200,12 @@ export interface operations {
                      *         {
                      *           "id": "cd880242-29c4-4009-a835-e0854ceef612",
                      *           "name": "陈晨"
+                     *         }
+                     *       ],
+                     *       "inactiveMembers": [
+                     *         {
+                     *           "id": "f8b95039-d259-4f1e-acdd-892e23eefa08",
+                     *           "name": "吴晓"
                      *         }
                      *       ],
                      *       "taskIds": [
