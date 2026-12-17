@@ -521,13 +521,20 @@ pub(crate) async fn item_for_task_disposition(
     }
 }
 
-async fn converted_plan_origin(db: &mut PgConnection, task_id: Uuid) -> ApiResult<Option<Uuid>> {
-    Ok(
-        sqlx::query_scalar("SELECT disposition_item_id FROM labtrack.task WHERE id = $1")
-            .bind(task_id)
-            .fetch_one(db)
-            .await?,
+async fn converted_plan_origin(
+    db: &mut PgConnection,
+    task_id: Uuid,
+    student_id: Uuid,
+) -> ApiResult<Option<Uuid>> {
+    Ok(sqlx::query_scalar(
+        "SELECT item.id FROM labtrack.task t
+         JOIN labtrack.weekly_item item ON item.id = t.disposition_item_id AND item.task_id = t.id
+         WHERE t.id = $1 AND item.student_id = $2",
     )
+    .bind(task_id)
+    .bind(student_id)
+    .fetch_optional(db)
+    .await?)
 }
 
 async fn in_converted_plan(db: &mut PgConnection, item: Uuid, origin: Uuid) -> ApiResult<bool> {
@@ -673,7 +680,7 @@ async fn update(
     if is_closed(item.result)
         && !is_closed(result)
         && let Some(task_id) = item.task_id
-        && let Some(origin) = converted_plan_origin(&mut tx, task_id).await?
+        && let Some(origin) = converted_plan_origin(&mut tx, task_id, item.student_id).await?
         && !in_converted_plan(&mut tx, item.id, origin).await?
         && successor(&mut tx, item.id).await?.is_none()
     {
@@ -795,7 +802,7 @@ async fn carry_task(
     if can_link_existing(db, item.student_id, task_id).await? {
         return Ok(Some(task_id));
     }
-    let origin = converted_plan_origin(db, task_id)
+    let origin = converted_plan_origin(db, task_id, item.student_id)
         .await?
         .ok_or_else(ApiError::missing)?;
     if !in_converted_plan(db, item.id, origin).await? {
