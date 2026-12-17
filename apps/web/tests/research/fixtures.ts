@@ -14,6 +14,17 @@ export function researchUrl(path: string) {
   return new URL(path, process.env.LABTRACK_PUBLIC_URL).href;
 }
 
+export async function openGroupedNav(page: Page, group: string, item: string) {
+  const nav = page.getByRole("navigation", { name: "主导航" });
+  const trigger = nav.getByRole("button", { name: group, exact: true });
+  const target = nav.getByRole("button", { name: item, exact: true });
+  await trigger.or(target).first().waitFor();
+  if ((await trigger.isVisible()) && (await trigger.getAttribute("aria-expanded")) !== "true") {
+    await trigger.click();
+  }
+  await target.click();
+}
+
 export const test = base.extend<{ researchPage: (actor: string) => Promise<Page> }>({
   researchPage: async ({ browser }, use) => {
     const sessions = readEnvironmentJSON<Record<string, string>>("LABTRACK_RESEARCH_SESSIONS");

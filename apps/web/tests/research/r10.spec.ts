@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { expect, type Page } from "@playwright/test";
-import { researchData, researchUrl, test } from "./fixtures";
+import { openGroupedNav, researchData, researchUrl, test } from "./fixtures";
 
 type RecordLink = { id: string; title: string };
 type FileLink = { url: string; filename: string; sha256: string };
@@ -68,7 +68,7 @@ async function submitApplication(page: Page, data: Fixture, tasks: RecordLink[])
 }
 
 async function openInbox(page: Page) {
-  await page.getByRole("navigation", { name: "主导航" }).getByText("任务", { exact: true }).click();
+  await openGroupedNav(page, "课题与任务", "任务");
   const inbox = page.getByRole("region", { name: "任务转入申请", exact: true });
   await expect(inbox).toBeVisible();
   return inbox;

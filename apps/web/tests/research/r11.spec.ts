@@ -1,5 +1,5 @@
 import { expect, type Page } from "@playwright/test";
-import { researchData, researchUrl, test } from "./fixtures";
+import { openGroupedNav, researchData, researchUrl, test } from "./fixtures";
 
 test.use({ actionTimeout: 10_000 });
 
@@ -75,7 +75,7 @@ test("三周无组会仍能连续填写周报，并发保存保留首个修改",
 
   await test.step("从侧栏找到周报，旧窗口保存收到冲突", async () => {
     await author.goto(researchUrl("/students"));
-    await author.getByRole("button", { name: "周报", exact: true }).click();
+    await openGroupedNav(author, "过程记录", "周报");
     await expect(author).toHaveURL((url) => url.pathname === "/reports");
     for (const week of [middle, old]) {
       await author.getByRole("button", { name: "上一周", exact: true }).click();

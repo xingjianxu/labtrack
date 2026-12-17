@@ -1,5 +1,5 @@
 import { expect, type APIResponse, type Locator, type Page } from "@playwright/test";
-import { researchData, researchUrl, test } from "./fixtures";
+import { openGroupedNav, researchData, researchUrl, test } from "./fixtures";
 
 test.use({ actionTimeout: 10_000 });
 
@@ -55,7 +55,7 @@ test("学生多选和解除关联，自动保存与 Ctrl+S 重叠时正文和关
   const links = `${entry}/tasks`;
   await student.clock.install();
   await student.goto(researchUrl("/"));
-  await student.getByRole("navigation", { name: "主导航" }).getByText("实验日志", { exact: true }).click();
+  await openGroupedNav(student, "过程记录", "实验日志");
   await expect(student).toHaveURL((url) => url.pathname === "/journals");
 
   await test.step("选择两项本人任务，刷新后仍能从关联跳转", async () => {

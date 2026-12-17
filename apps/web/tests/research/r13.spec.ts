@@ -1,5 +1,5 @@
 import { expect, type Page, type Response } from "@playwright/test";
-import { researchData, researchUrl, test } from "./fixtures";
+import { openGroupedNav, researchData, researchUrl, test } from "./fixtures";
 
 type TaskRef = { id: string; title: string };
 type ReviewFixture = {
@@ -65,7 +65,7 @@ test("导师按待阅顺序处理周报，第二位导师和学生各自按当�
 
   await test.step("从侧栏进入当周待阅，分别标记同一份报告已阅", async () => {
     await firstAdvisor.goto(researchUrl("/students"));
-    await firstAdvisor.getByRole("button", { name: "周报", exact: true }).click();
+    await openGroupedNav(firstAdvisor, "过程记录", "周报");
     await firstAdvisor.getByRole("button", { name: "待阅", exact: true }).click();
     await expect(firstAdvisor).toHaveURL((url) => url.searchParams.get("review") === "unread");
     await expect(reviewLink(firstAdvisor, data.path)).toHaveCount(1);

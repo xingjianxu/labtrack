@@ -1,5 +1,5 @@
 import { expect, type Locator, type Page } from "@playwright/test";
-import { researchData, researchUrl, test } from "./fixtures";
+import { openGroupedNav, researchData, researchUrl, test } from "./fixtures";
 
 type Fixture = {
   studentId: string;
@@ -69,7 +69,7 @@ test("学生可建立三种周计划事项并留存取消结果", async ({ resea
   const data = researchData<Fixture>();
   const student = await researchPage("student");
   await student.goto(researchUrl("/"));
-  await student.getByRole("navigation", { name: "主导航" }).getByText("周计划", { exact: true }).click();
+  await openGroupedNav(student, "过程记录", "周计划");
   await expect(student).toHaveURL(url => url.pathname === "/planning");
   await student.goto(researchUrl(planning(data.weeks[0])));
 

@@ -1,5 +1,5 @@
 import { expect, type Page } from "@playwright/test";
-import { researchData, researchUrl, test } from "./fixtures";
+import { openGroupedNav, researchData, researchUrl, test } from "./fixtures";
 
 type RecordRef = { id: string; title: string };
 type PrivateFile = { path: string; filename: string };
@@ -31,7 +31,7 @@ function waitForApi(page: Page, method: string, pathname: string, filters?: Reco
 }
 
 async function openFromTopics(page: Page, topic: RecordRef) {
-  await navigation(page).getByText("研究课题", { exact: true }).click();
+  await openGroupedNav(page, "课题与任务", "研究课题");
   await page.getByRole("link", { name: topic.title, exact: true }).click();
   await expect(page).toHaveURL(researchUrl(topicPath(topic)));
   await expect(page.getByRole("heading", { name: topic.title, exact: true })).toBeVisible();

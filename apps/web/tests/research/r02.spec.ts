@@ -1,5 +1,5 @@
 import { expect, type Page } from "@playwright/test";
-import { researchData, researchUrl, test } from "./fixtures";
+import { openGroupedNav, researchData, researchUrl, test } from "./fixtures";
 
 type TopicFixture = {
   studentId: string;
@@ -11,13 +11,12 @@ type TopicFixture = {
 
 type Topic = { id: string; title: string; state: string; ownerId: string; mainFor: string | null; version: number };
 
-const nav = (page: Page) => page.getByRole("navigation", { name: "主导航" });
 const topicLink = (page: Page, title: string) => page.getByRole("link", { name: title, exact: true });
 const mainLink = (page: Page) => page.getByRole("link", { name: "查看主课题", exact: true });
 
 async function openTopics(page: Page) {
   await page.goto(researchUrl("/"));
-  await nav(page).getByText("研究课题", { exact: true }).click();
+  await openGroupedNav(page, "课题与任务", "研究课题");
   await expect(page).toHaveURL((url) => url.pathname === "/topics");
 }
 
