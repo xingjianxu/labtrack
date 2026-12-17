@@ -33,6 +33,7 @@ import {
 import { useDetailBreadcrumb } from "../../layout/breadcrumbs";
 import { useSession } from "../auth/session";
 import { StudentProfileCard } from "../people/StudentDirectory";
+import { MeetingActions } from "./MeetingActions";
 import { WorkRecap, canViewWorkRecap } from "./WorkRecap";
 import { PRESENTATION_KIND_LABELS } from "./presentation-kind";
 import {
@@ -126,6 +127,7 @@ export function PresentationDetailPage({ presentationId }: { presentationId: str
   }, []);
   const [savingBody, setSavingBody] = React.useState(false);
   const [publishingRecap, setPublishingRecap] = React.useState(false);
+  const [decisionRevision, setDecisionRevision] = React.useState(0);
 
   // Score state
   const [scoreDraft, setScoreDraft] = React.useState<number>(3);
@@ -446,6 +448,14 @@ export function PresentationDetailPage({ presentationId }: { presentationId: str
             }
           }}
           onConflict={refreshAfterRecapConflict}
+          decisionRevision={decisionRevision}
+        />}
+
+        {canViewWorkRecap(session, detail) && <MeetingActions
+          key={`${session?.real.accountId}:${session?.effective.accountId}:${detail.id}`}
+          detail={detail}
+          advisor={session?.effective.kind === "advisor"}
+          onSaved={() => setDecisionRevision((revision) => revision + 1)}
         />}
 
         {detail.score !== undefined && (

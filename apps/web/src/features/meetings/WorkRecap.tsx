@@ -1,10 +1,11 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Alert, Button, Card, Checkbox, DatePicker, Dialog, Empty, Link, Spinner, Tag, Text, useToast } from "@bixlab/mtone";
 import type { components } from "@labtrack/api-client";
 import { api, errorMessage, originHeader, type SessionInfo } from "../../lib/api";
 import { useRoute } from "../../lib/navigation";
 import { reportHref } from "../reports/queries";
 import { confirmationLabels, dispositionLabels, statusLabels } from "../tasks/TaskFields";
+import { MeetingDecisionList } from "./MeetingActions";
 import type { PresentationDetail } from "./queries";
 
 type Recap = components["schemas"]["MeetingResearchRecap"];
@@ -27,17 +28,19 @@ function send(presentationId: string, body: ExcerptInput) {
   });
 }
 
-export function WorkRecap({ detail, author, blocked, onPublishing, onPublished, onConflict }: {
+export function WorkRecap({ detail, author, blocked, onPublishing, onPublished, onConflict, decisionRevision }: {
   detail: PresentationDetail;
   author: boolean;
   blocked: boolean;
   onPublishing: (pending: boolean) => void;
   onPublished: (detail: PresentationDetail) => void;
   onConflict: () => Promise<void>;
+  decisionRevision: number;
 }) {
   const { hash } = useRoute();
   const toast = useToast();
   const [filter, setFilter] = useState<Partial<Dates>>({});
+  const loadedScope = useRef<{ presentationId: string; filter: Partial<Dates> }>(undefined);
   const [recap, setRecap] = useState<Recap>();
   const [dates, setDates] = useState<Dates>({ from: "", to: "" });
   const [selection, setSelection] = useState<string[]>([]);
@@ -51,10 +54,13 @@ export function WorkRecap({ detail, author, blocked, onPublishing, onPublished, 
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
-    setLoading(true);
+    const scopeChanged = loadedScope.current?.presentationId !== presentationId || loadedScope.current?.filter !== filter;
+    if (scopeChanged) {
+      setLoading(true);
+      setSelection([]);
+      setPreview(undefined);
+    }
     setLoadError("");
-    setSelection([]);
-    setPreview(undefined);
     const fail = (message: string) => {
       if (signal.aborted) return;
       setRecap(undefined);
@@ -69,12 +75,13 @@ export function WorkRecap({ detail, author, blocked, onPublishing, onPublished, 
         fail(errorMessage(error, "无法读取会前回顾"));
         return;
       }
+      loadedScope.current = { presentationId, filter };
       setRecap(data);
-      setDates({ from: data.from, to: data.to });
+      if (scopeChanged) setDates({ from: data.from, to: data.to });
       setLoading(false);
     }).catch(() => fail("无法读取会前回顾"));
     return () => controller.abort();
-  }, [presentationId, filter]);
+  }, [presentationId, filter, decisionRevision]);
 
   useEffect(() => {
     if (hash === "#work-recap") document.getElementById("work-recap")?.scrollIntoView();
@@ -157,8 +164,12 @@ export function WorkRecap({ detail, author, blocked, onPublishing, onPublished, 
         {loading && <Spinner label="加载会前回顾" />}
         {shareError && <Alert tone="error" title={shareError} />}
         {!loading && recap && <>
-          {recap.previousWorkId && <div>
+          {recap.previousWorkId && <div className="lt-stack">
             <Link href={`/presentations/${recap.previousWorkId}`}>上次有效工作汇报</Link>
+            {recap.previousDecisions.length > 0 && <section aria-label="上次决定" className="lt-stack">
+              <Text strong>上次决定</Text>
+              <MeetingDecisionList decisions={recap.previousDecisions} />
+            </section>}
           </div>}
           <div className="lt-stack">
             <Text strong>未结任务</Text>

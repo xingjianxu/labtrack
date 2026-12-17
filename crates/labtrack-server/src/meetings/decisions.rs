@@ -363,13 +363,13 @@ async fn apply_decision(
     let access = Access::for_principal(principal)?;
     let task_id = input.task_id.ok_or_else(ApiError::invalid)?;
     let mut task = tasks::lock_task(tx, task_id, access).await?;
-    if task.assignee_id != student {
+    tasks::require_assignee(tx, student).await?;
+    if !tasks::can_execute_task(tx, student, task_id).await? {
         return Err(ApiError::conflict(
             "MEETING_TASK_ASSIGNEE_MISMATCH",
             "请选择由汇报学生当前执行的任务",
         ));
     }
-    tasks::require_assignee(tx, student).await?;
     let version = input.version.unwrap_or(task.version);
     if task.version != version {
         return Err(ApiError::stale());
@@ -401,5 +401,11 @@ async fn apply_decision(
         }
         Action::Assign => return Err(ApiError::invalid()),
     };
+    if !notified && !matches!(input.decision, Action::Link | Action::FollowUp) {
+        return Err(ApiError::conflict(
+            "MEETING_DECISION_NO_CHANGE",
+            "任务状态或截止日期未变化，可选择继续跟进",
+        ));
+    }
     Ok((task_id, notified))
 }

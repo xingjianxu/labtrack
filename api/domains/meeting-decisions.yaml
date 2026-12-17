@@ -133,6 +133,7 @@ decisions:
               changedRequest: {value: {code: MEETING_DECISION_REQUEST_REUSED, message: 此请求标识已用于其他决定}}
               inactivePresentation: {value: {code: MEETING_WORK_REQUIRED, message: 只能在已举行且有有效材料的工作汇报中记录决定}}
               changedAssignee: {value: {code: MEETING_TASK_ASSIGNEE_MISMATCH, message: 请选择由汇报学生当前执行的任务}}
+              noChange: {value: {code: MEETING_DECISION_NO_CHANGE, message: 任务状态或截止日期未变化，可选择继续跟进}}
       '422':
         description: 字段无效，未提供或同时提供两种任务来源，或者执行学生或目标课题不符合资格。
         content:
