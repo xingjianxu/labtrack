@@ -2511,6 +2511,113 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/reports": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 查阅某周的个人周报名册
+         * @description 北京时间周一至周日计为一周。省略 weekStart 时查询本周。
+         *     学生只能查阅本人。导师可查阅该周在组学生及指定学生的历史。纯管理员、秘书和其他学生无权查阅。
+         *     启用周或入组周与在组期间相交即可填写。从启用后且全周在组的首周起计应报，整周到期后才标记缺报。
+         *     上线前、未来周和在组期间之外的日期不生成草稿。既有提交保留供导师回顾。
+         */
+        get: operations["listWeeklyReports"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/reports/{studentId}/{weekStart}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                studentId: components["schemas"]["PersonId"];
+                weekStart: components["schemas"]["WeekStart"];
+            };
+            cookie?: never;
+        };
+        /**
+         * 查阅当周周报或一份已提交的历史版本
+         * @description 未保存的草稿返回版本 1。草稿自动区实时计算本人当周的计划、任务事实、实验日志与私密指导。
+         *     任务按事实发生时的执行人或作者及课题归属汇总。单篇日志只出现一次。
+         *     提交后按版本读取快照。自动来源和保留的历史版本都按当前来源权限裁剪。
+         *     草稿中失去来源权限的条目以 unavailable 标记，保留该草稿手填文字。
+         *     eligibleTopics 仅在本人可编辑的当前版本提供当周可选的进展归属课题。
+         */
+        get: operations["getWeeklyReport"];
+        /**
+         * 用修订号保护并保存周报手填内容
+         * @description 仅在组学生可保存本人草稿。省略的字段沿用当前手填内容，空字符串或空数组清除对应字段。
+         *     自动区域由服务端读取。保存时不生效关键进展，也不创建下周计划。
+         *     保存无关字段时可以暂时保留失权条目。修改对应数组时以有效来源替换或移除失权条目。
+         */
+        put: operations["saveWeeklyReportDraft"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/reports/{studentId}/{weekStart}/submit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                studentId: components["schemas"]["PersonId"];
+                weekStart: components["schemas"]["WeekStart"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 提交当周周报、确认关键进展并保存下周计划
+         * @description 仅在组学生可提交本人草稿。可同时填写手动内容。总结、关键进展或暂无原因以及下周计划或暂无安排的原因须齐全。
+         *     在同一事务固定周报快照，创建选填的下周计划并生效属于本人的新进展。
+         *     已存在的下周事项直接纳入快照。按相同版本和内容重试返回原提交结果，且按当前授权裁剪。
+         *     草稿若仍含失权的进展或下周计划，须先替换或移除相应条目。
+         */
+        post: operations["submitWeeklyReport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/reports/{studentId}/{weekStart}/revisions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                studentId: components["schemas"]["PersonId"];
+                weekStart: components["schemas"]["WeekStart"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 补充已提交周报并保留此前快照
+         * @description 仅在组学生可修订本人周报。要求当前提交版本。省略字段保留原有内容，补充的下周安排沿用周计划。
+         *     修订保留首次提交时的自动汇总。保留或引用已有进展使用原进展 id 和原发生周。
+         *     按相同版本和内容重试返回原修订结果。历史周报可通过详情的 version 参数读取。
+         */
+        post: operations["reviseWeeklyReport"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/weekly-items": {
         parameters: {
             query?: never;
@@ -4782,6 +4889,85 @@ export interface components {
             state: "resolved";
             result: string;
         };
+        WeeklyReportRow: {
+            studentId: components["schemas"]["PersonId"];
+            studentName: string;
+            weekStart: components["schemas"]["WeekStart"];
+            version: components["schemas"]["Revision"];
+            /** @enum {string} */
+            state: "draft" | "submitted";
+            /** @description 启用且整周均在组的应报周。 */
+            required: boolean;
+            /** @description 已到期的应报周仍未提交。 */
+            missing: boolean;
+            /** @description 访问者可保存或修订当前周报。查询旧版本时为 false。 */
+            canEdit: boolean;
+        };
+        WeeklyReportList: {
+            currentWeek: components["schemas"]["WeekStart"];
+            enabledWeek: components["schemas"]["WeekStart"];
+            items: components["schemas"]["WeeklyReportRow"][];
+        };
+        WeeklyProgressInput: {
+            /** Format: uuid */
+            id: string;
+        } | {
+            conclusion: string;
+            /** Format: uuid */
+            topicId?: string;
+            /** Format: uuid */
+            taskId?: string;
+            /**
+             * Format: uuid
+             * @description 可选的本人实验日志、任务事实或任务日志标识，按来源日期记发生周。
+             */
+            sourceId?: string;
+        };
+        /**
+         * @example {
+         *       "unavailable": true,
+         *       "conclusion": "已确认样本偏移。"
+         *     }
+         * @example {
+         *       "unavailable": true
+         *     }
+         */
+        WeeklyReportUnavailableProgress: {
+            /** @constant */
+            unavailable: true;
+            conclusion?: string;
+        };
+        WeekItemNewTask: {
+            title: components["schemas"]["TaskTitle"];
+            /** @default  */
+            description: string;
+            /** @default  */
+            expectedOutcome: string;
+            /** @default medium */
+            priority: components["schemas"]["TaskPriority"];
+            dueDate?: components["schemas"]["TaskDueDate"];
+        };
+        WeeklyReportPlanInput: {
+            goal: string;
+            /** Format: date */
+            dueDate?: string | null;
+            /** Format: uuid */
+            taskId?: string;
+            newTask?: components["schemas"]["WeekItemNewTask"];
+        };
+        /**
+         * @example {
+         *       "unavailable": true,
+         *       "goal": "复核下一批样本"
+         *     }
+         */
+        WeeklyReportUnavailablePlan: {
+            /** @constant */
+            unavailable: true;
+            goal: string;
+            /** Format: date */
+            dueDate?: string | null;
+        };
         /**
          * @description 完成、部分完成、未完成、取消或尚未记录。
          * @enum {string|null}
@@ -4835,15 +5021,106 @@ export interface components {
             originalDueDate: string | null;
             adjustments: components["schemas"]["WeekItemAdjustment"][];
         };
-        WeekItemNewTask: {
-            title: components["schemas"]["TaskTitle"];
-            /** @default  */
-            description: string;
-            /** @default  */
-            expectedOutcome: string;
-            /** @default medium */
-            priority: components["schemas"]["TaskPriority"];
-            dueDate?: components["schemas"]["TaskDueDate"];
+        WeeklyReportJournal: {
+            /** Format: uuid */
+            id: string;
+            /** Format: date */
+            date: string;
+            summary: string;
+            taskIds: string[];
+        };
+        WeeklyReportTask: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            taskId: string;
+            /** Format: uuid */
+            topicId: string | null;
+            topicTitle: string | null;
+            title: string;
+            kind: string;
+            /** Format: date-time */
+            occurredAt: string;
+            status: components["schemas"]["TaskStatus"];
+            /** Format: date */
+            dueDate: string | null;
+            summary: string | null;
+            /** @description 此事实可作为周报作者本人进展的来源。 */
+            canCite: boolean;
+        };
+        WeeklyReportRequest: {
+            /** Format: uuid */
+            id: string;
+            /** Format: uuid */
+            taskId: string | null;
+            /** Format: date */
+            journalDate: string | null;
+            question: string | null;
+            state: components["schemas"]["GuidanceState"];
+        };
+        WeeklyProgress: {
+            /** Format: uuid */
+            id: string;
+            weekStart: components["schemas"]["WeekStart"];
+            /** Format: uuid */
+            topicId: string | null;
+            /** Format: uuid */
+            taskId: string | null;
+            conclusion: string;
+            /** Format: uuid */
+            sourceId: string | null;
+            /** @enum {string|null} */
+            sourceKind: "report" | "journal" | "task_event" | "task_log" | null;
+            /** @description 当前有效性。引用同一条进展沿用其发生周与有效性。 */
+            valid: boolean;
+        };
+        WeeklyReport: {
+            studentId: components["schemas"]["PersonId"];
+            studentName: string;
+            weekStart: components["schemas"]["WeekStart"];
+            version: components["schemas"]["Revision"];
+            /** @enum {string} */
+            state: "draft" | "submitted";
+            /** @description 启用且整周均在组的应报周。 */
+            required: boolean;
+            /** @description 已到期的应报周仍未提交。 */
+            missing: boolean;
+            /** @description 访问者可保存或修订当前周报。查询旧版本时为 false。 */
+            canEdit: boolean;
+            summary: string;
+            difficulties: string;
+            noProgressReason: string;
+            nextPlanReason: string;
+            progressDraft: (components["schemas"]["WeeklyProgressInput"] | components["schemas"]["WeeklyReportUnavailableProgress"])[];
+            nextPlans: (components["schemas"]["WeeklyReportPlanInput"] | components["schemas"]["WeeklyReportUnavailablePlan"])[];
+            items: components["schemas"]["WeekItem"][];
+            journals: components["schemas"]["WeeklyReportJournal"][];
+            tasks: components["schemas"]["WeeklyReportTask"][];
+            requests: components["schemas"]["WeeklyReportRequest"][];
+            progress: components["schemas"]["WeeklyProgress"][];
+            /** @description 周报作者在本周参与且当前可访问的课题。引用任务或较早周的依据时使用来源的发生周及归属。 */
+            eligibleTopics: {
+                /** Format: uuid */
+                id: string;
+                title: string;
+            }[];
+            nextItems: components["schemas"]["WeekItem"][];
+            /** Format: date-time */
+            submittedAt: string | null;
+            history: {
+                version: components["schemas"]["Revision"];
+                /** Format: date-time */
+                submittedAt: string;
+            }[];
+        };
+        WeeklyReportWrite: {
+            version: components["schemas"]["Revision"];
+            summary?: string;
+            difficulties?: string;
+            noProgressReason?: string;
+            nextPlanReason?: string;
+            progress?: components["schemas"]["WeeklyProgressInput"][];
+            nextPlans?: components["schemas"]["WeeklyReportPlanInput"][];
         };
         JournalStudent: {
             id: components["schemas"]["PersonId"];
@@ -5824,6 +6101,24 @@ export interface components {
         };
         /** @description 暂缓、终止、已合并或已转周计划时锁定材料。学生写入还要求任务处于进行中。 */
         MaterialsLocked: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["ApiError"];
+            };
+        };
+        /** @description 手填内容的版本已改变，或操作与当前周报的提交状态冲突。拒绝时周报、进展与计划保持原状。 */
+        ReportConflict: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["ApiError"];
+            };
+        };
+        /** @description 字段无效，或草稿中仍有需处理的失权来源。 */
+        InvalidSubmission: {
             headers: {
                 [name: string]: unknown;
             };
@@ -12854,6 +13149,415 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    listWeeklyReports: {
+        parameters: {
+            query?: {
+                weekStart?: components["schemas"]["WeekStart"];
+                studentId?: components["schemas"]["PersonId"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 按名册顺序返回当前可阅读的周报状态。未保存的草稿也会列出。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "currentWeek": "2027-01-04",
+                     *       "enabledWeek": "2026-12-14",
+                     *       "items": [
+                     *         {
+                     *           "studentId": "7e20680e-e8f4-4a08-a3ba-f3c4d318f721",
+                     *           "studentName": "林宁",
+                     *           "weekStart": "2026-12-28",
+                     *           "version": 1,
+                     *           "state": "draft",
+                     *           "required": true,
+                     *           "missing": true,
+                     *           "canEdit": true
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["WeeklyReportList"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    getWeeklyReport: {
+        parameters: {
+            query?: {
+                version?: components["schemas"]["Revision"];
+            };
+            header?: never;
+            path: {
+                studentId: components["schemas"]["PersonId"];
+                weekStart: components["schemas"]["WeekStart"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 当前周报或指定的已提交快照。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "studentId": "7e20680e-e8f4-4a08-a3ba-f3c4d318f721",
+                     *       "studentName": "林宁",
+                     *       "weekStart": "2026-12-21",
+                     *       "version": 2,
+                     *       "state": "draft",
+                     *       "required": true,
+                     *       "missing": false,
+                     *       "canEdit": true,
+                     *       "summary": "已复现第二组实验。",
+                     *       "difficulties": "仪器背景噪声较高。",
+                     *       "noProgressReason": "",
+                     *       "nextPlanReason": "",
+                     *       "progressDraft": [
+                     *         {
+                     *           "conclusion": "校准偏移导致重复实验误差。",
+                     *           "sourceId": "2955f039-2f90-48d4-906e-fa19802244ba"
+                     *         }
+                     *       ],
+                     *       "nextPlans": [
+                     *         {
+                     *           "goal": "复核下一批样本"
+                     *         }
+                     *       ],
+                     *       "items": [],
+                     *       "journals": [
+                     *         {
+                     *           "id": "2955f039-2f90-48d4-906e-fa19802244ba",
+                     *           "date": "2026-12-22",
+                     *           "summary": "已复现第二组实验。",
+                     *           "taskIds": []
+                     *         }
+                     *       ],
+                     *       "tasks": [],
+                     *       "requests": [],
+                     *       "progress": [],
+                     *       "eligibleTopics": [],
+                     *       "nextItems": [],
+                     *       "submittedAt": null,
+                     *       "history": []
+                     *     }
+                     */
+                    "application/json": components["schemas"]["WeeklyReport"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    saveWeeklyReportDraft: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path: {
+                studentId: components["schemas"]["PersonId"];
+                weekStart: components["schemas"]["WeekStart"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "version": 1,
+                 *       "summary": "已复现第二组实验。",
+                 *       "difficulties": "仪器背景噪声较高。",
+                 *       "progress": [
+                 *         {
+                 *           "conclusion": "校准偏移导致重复实验误差。",
+                 *           "sourceId": "2955f039-2f90-48d4-906e-fa19802244ba"
+                 *         }
+                 *       ],
+                 *       "nextPlans": [
+                 *         {
+                 *           "goal": "复核下一批样本"
+                 *         }
+                 *       ]
+                 *     }
+                 */
+                "application/json": components["schemas"]["WeeklyReportWrite"];
+            };
+        };
+        responses: {
+            /** @description 已保存的草稿与新版本。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "studentId": "7e20680e-e8f4-4a08-a3ba-f3c4d318f721",
+                     *       "studentName": "林宁",
+                     *       "weekStart": "2026-12-21",
+                     *       "version": 2,
+                     *       "state": "draft",
+                     *       "required": true,
+                     *       "missing": false,
+                     *       "canEdit": true,
+                     *       "summary": "已复现第二组实验。",
+                     *       "difficulties": "仪器背景噪声较高。",
+                     *       "noProgressReason": "",
+                     *       "nextPlanReason": "",
+                     *       "progressDraft": [
+                     *         {
+                     *           "conclusion": "校准偏移导致重复实验误差。",
+                     *           "sourceId": "2955f039-2f90-48d4-906e-fa19802244ba"
+                     *         }
+                     *       ],
+                     *       "nextPlans": [
+                     *         {
+                     *           "goal": "复核下一批样本"
+                     *         }
+                     *       ],
+                     *       "items": [],
+                     *       "journals": [
+                     *         {
+                     *           "id": "2955f039-2f90-48d4-906e-fa19802244ba",
+                     *           "date": "2026-12-22",
+                     *           "summary": "已复现第二组实验。",
+                     *           "taskIds": []
+                     *         }
+                     *       ],
+                     *       "tasks": [],
+                     *       "requests": [],
+                     *       "progress": [],
+                     *       "eligibleTopics": [],
+                     *       "nextItems": [],
+                     *       "submittedAt": null,
+                     *       "history": []
+                     *     }
+                     */
+                    "application/json": components["schemas"]["WeeklyReport"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["ReportConflict"];
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    submitWeeklyReport: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path: {
+                studentId: components["schemas"]["PersonId"];
+                weekStart: components["schemas"]["WeekStart"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "version": 2,
+                 *       "nextPlanReason": "下周仪器维护，恢复后再安排。",
+                 *       "nextPlans": []
+                 *     }
+                 */
+                "application/json": components["schemas"]["WeeklyReportWrite"];
+            };
+        };
+        responses: {
+            /** @description 已提交的快照。关键进展立即生效。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "studentId": "7e20680e-e8f4-4a08-a3ba-f3c4d318f721",
+                     *       "studentName": "林宁",
+                     *       "weekStart": "2026-12-21",
+                     *       "version": 3,
+                     *       "state": "submitted",
+                     *       "required": true,
+                     *       "missing": false,
+                     *       "canEdit": true,
+                     *       "summary": "已复现第二组实验。",
+                     *       "difficulties": "仪器背景噪声较高。",
+                     *       "noProgressReason": "",
+                     *       "nextPlanReason": "下周仪器维护，恢复后再安排。",
+                     *       "progressDraft": [],
+                     *       "nextPlans": [],
+                     *       "items": [],
+                     *       "journals": [
+                     *         {
+                     *           "id": "2955f039-2f90-48d4-906e-fa19802244ba",
+                     *           "date": "2026-12-22",
+                     *           "summary": "已复现第二组实验。",
+                     *           "taskIds": []
+                     *         }
+                     *       ],
+                     *       "tasks": [],
+                     *       "requests": [],
+                     *       "progress": [
+                     *         {
+                     *           "id": "41eb08ee-e6f7-4adc-b164-a3bce6961285",
+                     *           "weekStart": "2026-12-21",
+                     *           "topicId": null,
+                     *           "taskId": null,
+                     *           "conclusion": "校准偏移导致重复实验误差。",
+                     *           "sourceId": "2955f039-2f90-48d4-906e-fa19802244ba",
+                     *           "sourceKind": "journal",
+                     *           "valid": true
+                     *         }
+                     *       ],
+                     *       "eligibleTopics": [],
+                     *       "nextItems": [],
+                     *       "submittedAt": "2026-12-23T02:00:00Z",
+                     *       "history": [
+                     *         {
+                     *           "version": 3,
+                     *           "submittedAt": "2026-12-23T02:00:00Z"
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["WeeklyReport"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["ReportConflict"];
+            422: components["responses"]["InvalidSubmission"];
+        };
+    };
+    reviseWeeklyReport: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path: {
+                studentId: components["schemas"]["PersonId"];
+                weekStart: components["schemas"]["WeekStart"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "version": 3,
+                 *       "summary": "已复现第二组实验，并复核了校准记录。"
+                 *     }
+                 */
+                "application/json": components["schemas"]["WeeklyReportWrite"];
+            };
+        };
+        responses: {
+            /** @description 修订后的快照及各提交版本的时间。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "studentId": "7e20680e-e8f4-4a08-a3ba-f3c4d318f721",
+                     *       "studentName": "林宁",
+                     *       "weekStart": "2026-12-21",
+                     *       "version": 4,
+                     *       "state": "submitted",
+                     *       "required": true,
+                     *       "missing": false,
+                     *       "canEdit": true,
+                     *       "summary": "已复现第二组实验，并复核了校准记录。",
+                     *       "difficulties": "仪器背景噪声较高。",
+                     *       "noProgressReason": "",
+                     *       "nextPlanReason": "下周仪器维护，恢复后再安排。",
+                     *       "progressDraft": [],
+                     *       "nextPlans": [],
+                     *       "items": [],
+                     *       "journals": [
+                     *         {
+                     *           "id": "2955f039-2f90-48d4-906e-fa19802244ba",
+                     *           "date": "2026-12-22",
+                     *           "summary": "已复现第二组实验。",
+                     *           "taskIds": []
+                     *         }
+                     *       ],
+                     *       "tasks": [],
+                     *       "requests": [],
+                     *       "progress": [
+                     *         {
+                     *           "id": "41eb08ee-e6f7-4adc-b164-a3bce6961285",
+                     *           "weekStart": "2026-12-21",
+                     *           "topicId": null,
+                     *           "taskId": null,
+                     *           "conclusion": "校准偏移导致重复实验误差。",
+                     *           "sourceId": "2955f039-2f90-48d4-906e-fa19802244ba",
+                     *           "sourceKind": "journal",
+                     *           "valid": true
+                     *         }
+                     *       ],
+                     *       "eligibleTopics": [],
+                     *       "nextItems": [],
+                     *       "submittedAt": "2026-12-24T02:00:00Z",
+                     *       "history": [
+                     *         {
+                     *           "version": 3,
+                     *           "submittedAt": "2026-12-23T02:00:00Z"
+                     *         },
+                     *         {
+                     *           "version": 4,
+                     *           "submittedAt": "2026-12-24T02:00:00Z"
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["WeeklyReport"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["ReportConflict"];
             422: components["responses"]["InvalidFields"];
         };
     };
