@@ -208,6 +208,7 @@ schemas:
     required: [scopeVersion, memberIds, members, inactiveMembers, taskIds, tasks, handoffTaskIds, logCount, logVersionCount, attachmentCount, discussionCount]
     properties:
       scopeVersion: *scopeVersion
+      topicTitle: {type: string, description: 任务转入时返回目标课题当前生效的名称。}
       memberIds:
         type: array
         items: *student

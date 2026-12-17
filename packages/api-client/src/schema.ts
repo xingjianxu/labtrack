@@ -2059,7 +2059,7 @@ export interface paths {
         put?: never;
         /**
          * 导师预览转入课题后将开放的范围
-         * @description 仅在组导师可预览待处理申请。返回接收人、仍有关系但暂不可访问的成员、选定任务及其版本、任务日志、保留版本、附件和已发布讨论的数量。
+         * @description 仅在组导师可预览待处理申请。返回目标课题当前名称、接收人、仍有关系但暂不可访问的成员、选定任务及其版本、任务日志、保留版本、附件和已发布讨论的数量。
          *     预览版本绑定本次申请、当前有效和实际操作身份及接收人、任务与材料。预览期间原归属和读权保持原状。
          */
         post: operations["previewTaskTopicRequest"];
@@ -3791,6 +3791,8 @@ export interface components {
         };
         ScopePreview: {
             scopeVersion: components["schemas"]["TopicScopeVersion"];
+            /** @description 任务转入时返回目标课题当前生效的名称。 */
+            topicTitle?: string;
             /** @description 成员变更后的成员 ID，或任务转入的当前接收成员 ID，按 ID 排序。 */
             memberIds: components["schemas"]["PersonId"][];
             /** @description 与 memberIds 对应的成员和姓名。 */
@@ -11549,6 +11551,7 @@ export interface operations {
                     /**
                      * @example {
                      *       "scopeVersion": "0dee92cb00bc19c8c2e48ed100ca0db87c3338ffe22147d2080e3f1820493252",
+                     *       "topicTitle": "多语言文本检索",
                      *       "memberIds": [
                      *         "7e20680e-e8f4-4a08-a3ba-f3c4d318f721",
                      *         "cd880242-29c4-4009-a835-e0854ceef612"
