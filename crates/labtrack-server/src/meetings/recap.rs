@@ -145,9 +145,6 @@ async fn first_day(
                 UNION ALL
                 SELECT w.week_start FROM labtrack.weekly_item w WHERE w.student_id = p.id
                 UNION ALL
-                SELECT (g.created_at AT TIME ZONE 'Asia/Shanghai')::date
-                FROM labtrack.guidance g WHERE g.student_id = p.id
-                UNION ALL
                 SELECT (e.occurred_at AT TIME ZONE 'Asia/Shanghai')::date
                 FROM labtrack.task_event e JOIN labtrack.task t ON t.id = e.task_id
                 WHERE e.assignee_id = p.id
@@ -263,36 +260,6 @@ async fn plans(db: &mut PgConnection, student: Uuid, period: Period) -> ApiResul
     .bind(week_start(period.from))
     .bind(week_start(period.to))
     .bind(period.meeting_day)
-    .bind(period.before)
-    .fetch_all(db)
-    .await?)
-}
-
-#[derive(Serialize, sqlx::FromRow)]
-#[serde(rename_all = "camelCase")]
-struct GuidanceRequest {
-    id: Uuid,
-    question: String,
-    state: String,
-    created_at: DateTime<Utc>,
-    review_on: Option<NaiveDate>,
-}
-
-async fn requests(
-    db: &mut PgConnection,
-    student: Uuid,
-    period: Period,
-) -> ApiResult<Vec<GuidanceRequest>> {
-    Ok(sqlx::query_as(
-        "SELECT id, question, state, created_at, review_on
-         FROM labtrack.guidance
-         WHERE student_id = $1 AND state IN ('open', 'following')
-           AND (created_at AT TIME ZONE 'Asia/Shanghai')::date <= $2
-           AND ($3::timestamptz IS NULL OR created_at < $3)
-         ORDER BY created_at DESC, id",
-    )
-    .bind(student)
-    .bind(period.to)
     .bind(period.before)
     .fetch_all(db)
     .await?)
@@ -433,7 +400,6 @@ struct Recap {
     open_tasks: Vec<OpenTask>,
     progress: Vec<Conclusion>,
     plans: Vec<Plan>,
-    requests: Vec<GuidanceRequest>,
 }
 
 async fn read(
@@ -475,7 +441,6 @@ async fn read(
         open_tasks: open_tasks(&mut tx, &principal, student, period).await?,
         progress: conclusions(&mut tx, &principal, student, period, None).await?,
         plans: plans(&mut tx, student, period).await?,
-        requests: requests(&mut tx, student, period).await?,
     }))
 }
 
@@ -567,7 +532,6 @@ fn has_jump(text: &str) -> bool {
             "/api/",
             "/journals",
             "/reports",
-            "/guidance",
             "/tasks",
             "/planning",
             "/topics",

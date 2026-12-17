@@ -151,26 +151,22 @@ async fn deliver_assigned(
     locked: Option<&[Uuid]>,
 ) -> ApiResult<()> {
     sqlx::query(
-        "WITH events (event_id, source_id, student_id, source_kind, message, occurred_at) AS (
-            SELECT g.id, g.id, g.student_id, 'guidance', '收到一条私密指导消息', g.created_at
-            FROM labtrack.guidance g
-            WHERE g.created_by = g.student_id AND g.state <> 'resolved'
-            UNION ALL
-            SELECT a.id, a.id, a.student_id, 'research_alert', '有科研进展提醒待跟进', a.activated_at
+        "WITH events (event_id, source_id, student_id, message, occurred_at) AS (
+            SELECT a.id, a.id, a.student_id, '有科研进展提醒待跟进', a.activated_at
             FROM labtrack.research_inbox_alert a WHERE a.state = 'active'
             UNION ALL
-            SELECT a.followup_id, a.id, a.student_id, 'research_alert', '科研进展提醒复查已到期', transaction_timestamp()
+            SELECT a.followup_id, a.id, a.student_id, '科研进展提醒复查已到期', transaction_timestamp()
             FROM labtrack.research_inbox_alert a WHERE a.state = 'active' AND a.review_on IS NOT NULL
          )
          INSERT INTO labtrack.notification
             (event_id, recipient_account_id, source_kind, source_id, message, created_at)
-         SELECT e.event_id, account.id, e.source_kind, e.source_id, e.message, e.occurred_at
+         SELECT e.event_id, account.id, 'research_alert', e.source_id, e.message, e.occurred_at
          FROM events e JOIN labtrack.research_advising assignment ON assignment.student_id = e.student_id
          JOIN labtrack.person advisor ON advisor.kind = 'advisor' AND advisor.in_group
               AND (assignment.advisor_id IS NULL OR assignment.advisor_id = advisor.id)
          JOIN labtrack.account account ON account.person_id = advisor.id AND account.enabled
          WHERE ($1::uuid IS NULL OR e.student_id = $1)
-           AND (e.source_kind <> 'research_alert' OR $2::uuid[] IS NULL OR e.student_id = ANY($2))
+           AND ($2::uuid[] IS NULL OR e.student_id = ANY($2))
          ON CONFLICT (event_id, recipient_account_id) DO NOTHING",
     )
     .bind(student)

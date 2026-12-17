@@ -44,7 +44,6 @@ pub(super) struct Page {
 #[sqlx(type_name = "text", rename_all = "snake_case")]
 enum TodoFilter {
     All,
-    Guidance,
     TopicConfirmation,
     TaskConfirmation,
     TaskTopicRequest,
@@ -166,8 +165,7 @@ pub(super) async fn list(
                        bool_or(active) AS has_active
                 FROM task_facts GROUP BY assignee_id
             ), calendar AS (
-                SELECT date_trunc('week', transaction_timestamp() AT TIME ZONE 'Asia/Shanghai')::date AS week,
-                       (transaction_timestamp() AT TIME ZONE 'Asia/Shanghai')::date AS today
+                SELECT date_trunc('week', transaction_timestamp() AT TIME ZONE 'Asia/Shanghai')::date AS week
             ), reports AS (
                 SELECT DISTINCT ON (r.student_id) r.*
                 FROM labtrack.research_required_report r
@@ -189,12 +187,7 @@ pub(super) async fn list(
                 JOIN students s ON s.id = a.student_id AND s.assigned
                 WHERE a.assessment = 'active'
             ), todos (student_id, kind, id, title, owner, task_id, date) AS (
-                SELECT g.student_id, 'guidance', g.id, '请求指导', 'advisor', NULL::uuid, g.journal_date
-                FROM labtrack.guidance g JOIN students s ON s.id = g.student_id CROSS JOIN calendar c
-                WHERE s.assigned AND ((g.state = 'open' AND g.created_by = g.student_id)
-                                      OR (g.state = 'following' AND g.review_on <= c.today))
-                UNION ALL
-                SELECT t.owner_id, 'topic_confirmation', t.id, t.title, 'advisor', NULL, NULL
+                SELECT t.owner_id, 'topic_confirmation', t.id, t.title, 'advisor', NULL::uuid, NULL::date
                 FROM labtrack.research_topic t JOIN students s ON s.id = t.owner_id WHERE t.state = 'proposed'
                 UNION ALL
                 SELECT t.assignee_id, item.kind, COALESCE(item.id, t."taskId"), t.title, item.owner,
@@ -313,7 +306,7 @@ pub(super) async fn list(
                            SELECT jsonb_agg(jsonb_strip_nulls(jsonb_build_object(
                                'kind', t.kind, 'id', t.id, 'title', t.title, 'owner', t.owner,
                                'taskId', t.task_id, 'date', t.date
-                           )) ORDER BY (t.kind <> 'guidance'), t.kind, t.date, t.id) AS items
+                           )) ORDER BY t.kind, t.date, t.id) AS items
                            FROM todos t WHERE t.student_id = s.id
                        ) todo ON true
                        LEFT JOIN LATERAL (

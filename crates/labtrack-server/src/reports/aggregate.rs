@@ -66,23 +66,12 @@ struct FactRecord {
     log_version: Option<i64>,
 }
 
-#[derive(Deserialize, Serialize, sqlx::FromRow)]
-#[serde(rename_all = "camelCase")]
-struct Request {
-    id: Uuid,
-    task_id: Option<Uuid>,
-    journal_date: Option<NaiveDate>,
-    question: Option<String>,
-    state: String,
-}
-
 #[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct Aggregate {
     items: Vec<planning::WeekItem>,
     journals: Vec<Journal>,
     tasks: Vec<TaskFact>,
-    requests: Vec<Request>,
     pub(super) next_items: Vec<planning::WeekItem>,
 }
 
@@ -250,22 +239,10 @@ pub(super) async fn load(
             }
         })
         .collect();
-    let requests = sqlx::query_as(
-        "SELECT g.id, g.task_id, g.journal_date, g.question, g.state FROM labtrack.guidance g
-         WHERE g.student_id = $1 AND g.created_at < ($3::date::timestamp AT TIME ZONE 'Asia/Shanghai')
-           AND (g.state <> 'resolved' OR g.updated_at >= ($2::date::timestamp AT TIME ZONE 'Asia/Shanghai'))
-         ORDER BY g.created_at, g.id",
-    )
-    .bind(student)
-    .bind(week)
-    .bind(next)
-    .fetch_all(db)
-    .await?;
     Ok(Aggregate {
         items,
         journals,
         tasks,
-        requests,
         next_items,
     })
 }
@@ -376,7 +353,6 @@ impl Aggregate {
                 .flat_map(|journal| journal.task_ids.iter().copied()),
         );
         tasks.extend(self.tasks.iter().map(|fact| fact.task_id));
-        tasks.extend(self.requests.iter().filter_map(|request| request.task_id));
         topics.extend(self.tasks.iter().filter_map(|fact| fact.topic_id));
         logs.extend(self.tasks.iter().filter_map(|fact| fact.log_version));
     }
@@ -404,12 +380,6 @@ impl Aggregate {
             if fact.topic_id.is_some_and(|id| !visible.topic(id)) {
                 fact.topic_id = None;
                 fact.topic_title = None;
-            }
-        }
-        for request in &mut self.requests {
-            if request.task_id.is_some_and(|id| !visible.task(id)) {
-                request.task_id = None;
-                request.question = None;
             }
         }
     }
