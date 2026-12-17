@@ -42,6 +42,8 @@ BROWSER_ACCEPT_TITLE = "R13 浏览器已确认且待验收的任务"
 BROWSER_SECOND_PENDING_TITLE = "R13 浏览器第二项需要确认的任务"
 MEMBER_ASSIGNMENT_TITLE = "R13 交办给协作成员：复查空白对照"
 MEMBER_ASSIGNMENT_FEEDBACK = "R13 协作交办前的私密反馈：原记录仍待核查"
+REVOCATION_CONCLUSION = "R13 退出协作课题后仍能查到的本人实验结论"
+TASK_ONLY_CONCLUSION = "R13 仅引用任务的结论：标记出现渐进漂移"
 
 
 def report_path(student, week):
@@ -443,6 +445,57 @@ def check_collaborator_assignment(accounts, old, first_version, owned_topic):
           flush=True)
 
 
+def check_task_only_identity(accounts, week):
+    member = accounts.other
+    student, advisor = member.client, accounts.advisor.client
+    path = report_path(member, week)
+    original = create_topic(advisor, member, "R13 仅引用任务的原课题")
+    changed = create_topic(advisor, member, "R13 同任务改归的新课题")
+    task = create_task(advisor, member, "R13 无来源版本的进展任务", topicId=original["id"])
+    report = student.request("GET", path)
+    keep = [{"id": item["id"]} for item in report["progress"]]
+    counted_before = set(effective(advisor, member, week))
+    task_conclusion = {"taskId": task["id"], "conclusion": TASK_ONLY_CONCLUSION}
+    recorded = revise(student, path, report["version"], progress=[*keep, task_conclusion])
+    entry, = [item for item in recorded["progress"] if item["conclusion"] == TASK_ONLY_CONCLUSION]
+    assert (entry["taskId"], entry["topicId"], entry["sourceKind"], entry["valid"]) == (
+        task["id"], original["id"], "report", True,
+    )
+    assert set(effective(advisor, member, week, topic=original)) == {entry["id"]}
+    reason = "R13 仅引用任务的进展缺少有效复核"
+    invalidated = advisor.request("POST", f"progress/{entry['id']}/corrections", {
+        "version": entry["version"], "reason": reason, "valid": False, "topicId": original["id"],
+    })
+    assert invalidated["valid"] is False
+    assert set(effective(advisor, member, week)) == counted_before
+
+    for target in (None, changed["id"]):
+        task = advisor.request("POST", task_path(task) + "/topic", {
+            "version": task["version"], "topicId": target,
+        })["task"]
+        assert task["topicId"] == target
+        recorded = revise(student, path, recorded["version"], progress=[*keep, task_conclusion])
+        repeated, = [item for item in recorded["progress"] if item["conclusion"] == TASK_ONLY_CONCLUSION]
+        assert (repeated["id"], repeated["topicId"], repeated["valid"], repeated["version"]) == (
+            entry["id"], original["id"], False, invalidated["version"],
+        ), "changing the task topic revived a previously corrected conclusion"
+        assert repeated["corrections"][0]["reason"] == reason
+        assert set(effective(advisor, member, week)) == counted_before
+        assert effective(advisor, member, week, topic=changed) == {}
+
+    withdrawn = revise(student, path, recorded["version"], progress=keep)
+    assert entry["id"] not in {item["id"] for item in withdrawn["progress"]}
+    restored = revise(student, path, withdrawn["version"], progress=[*keep, task_conclusion])
+    recovered, = [item for item in restored["progress"] if item["conclusion"] == TASK_ONLY_CONCLUSION]
+    assert (recovered["id"], recovered["topicId"], recovered["valid"], recovered["version"]) == (
+        entry["id"], original["id"], False, invalidated["version"] + 2,
+    )
+    assert recovered["corrections"][0]["reason"] == reason
+    assert set(effective(advisor, member, week)) == counted_before
+    assert effective(advisor, member, week, topic=original) == effective(advisor, member, week, topic=changed) == {}
+    print("R13 HTTP: a task-only conclusion retains its identity and invalid correction after topic changes", flush=True)
+
+
 def prepare_browser(accounts, current):
     member = accounts.student
     student, advisor = member.client, accounts.advisor.client
@@ -463,7 +516,12 @@ def prepare_browser(accounts, current):
     first = submit_report(member, current, summary=BROWSER_SUMMARY, progress=[
         {"conclusion": BROWSER_CONCLUSION, "topicId": topic["id"]},
     ])
-    submit_report(other, current, summary=BROWSER_NEXT_SUMMARY)
+    original = create_topic(advisor, other, "R13 阅报纠正前的原课题")
+    revocable = create_topic(advisor, member, "R13 退出后不可显示的协作课题")
+    add_collaborator(advisor, revocable, other)
+    next_report = submit_report(other, current, summary=BROWSER_NEXT_SUMMARY, progress=[
+        {"conclusion": REVOCATION_CONCLUSION, "topicId": original["id"]},
+    ])
     submitted = [row["studentId"] for row in listing(advisor, current)["items"] if row["state"] == "submitted"]
     assert submitted == [member.id, other.id]
     return {
@@ -473,6 +531,13 @@ def prepare_browser(accounts, current):
         "progressId": first["progress"][0]["id"], "sharedTopic": {"id": topic["id"], "title": topic["title"]},
         "pendingTasks": [{"id": task["id"], "title": task["title"]} for task in (pending, second_pending)],
         "acceptTask": {"id": accept["id"], "title": accept["title"]},
+        "revocation": {
+            "studentId": other.id, "version": next_report["version"],
+            "conclusion": REVOCATION_CONCLUSION,
+            "progressId": next_report["progress"][0]["id"],
+            "original": {"id": original["id"], "title": original["title"]},
+            "target": {"id": revocable["id"], "title": revocable["title"]},
+        },
     }
 
 
@@ -507,4 +572,6 @@ def test_r13(db, origin, accounts):
     print("R13 HTTP: per-revision reads, private feedback, one concurrent correction, and actual-week progress", flush=True)
     check_history_and_privacy(accounts, old, first, latest, original, changed, task, evidence, files, main)
     check_collaborator_assignment(accounts, old, first["version"], changed)
-    return prepare_browser(accounts, current)
+    browser = prepare_browser(accounts, current)
+    check_task_only_identity(accounts, current)
+    return browser

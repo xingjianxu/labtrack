@@ -146,6 +146,20 @@ def task_records(report, task):
     return [row for row in report["tasks"] if row["taskId"] == task["id"]]
 
 
+def check_reviewer_progress(advisor, endpoint, author_report, eligible_topics):
+    review = advisor.request("GET", endpoint)
+    assert review["canReview"]
+    expected_topics = sorted(eligible_topics, key=lambda topic: topic["id"])
+    for item in review["progress"]:
+        assert sorted(item["correctionTopics"], key=lambda topic: topic["id"]) == expected_topics
+    assert all(item["correctionTopics"] == [] for item in author_report["progress"])
+    assert [{**item, "correctionTopics": []} for item in review["progress"]] == author_report["progress"]
+
+    historical = advisor.request("GET", f"{endpoint}?version={author_report['version']}")
+    assert not historical["canReview"]
+    assert historical["progress"] == author_report["progress"]
+
+
 def backdate_task(db, task, instant):
     task_id = UUID(task["id"])
     query(db, f"""
@@ -401,7 +415,8 @@ def check_first_submission(db, origin, accounts, old, middle):
     assert set(progress) == {task_a["id"], task_b["id"]}
     for task, topic, log, text in ((task_a, topic_a, log_a, RESULT_A), (task_b, topic_b, log_b, RESULT_B)):
         row = progress[task["id"]]
-        assert row["valid"] and row["weekStart"] == str(old)
+        assert row["valid"] and row["weekStart"] == row["reportWeekStart"] == str(old)
+        assert row["version"] == 1 and row["corrections"] == []
         assert (row["sourceId"], row["sourceKind"], row["topicId"], row["conclusion"]) == (
             log["id"], "task_log", topic["id"], text,
         )
@@ -413,7 +428,9 @@ def check_first_submission(db, origin, accounts, old, middle):
         str(middle), task_a["id"], next_plan["dueDate"],
     )
     assert student.request("GET", report_path(member, middle))["items"] == tomorrow
-    assert advisor.request("GET", endpoint)["progress"] == saved["progress"]
+    check_reviewer_progress(advisor, endpoint, saved, [
+        {"id": topic["id"], "title": topic["title"]} for topic in (topic_a, topic_b)
+    ])
     advisor_row, = listing(advisor, old, member)["items"]
     assert advisor_row["state"] == "submitted" and not advisor_row["missing"] and not advisor_row["canEdit"]
     student.request("PUT", endpoint, {"version": saved["version"], "summary": "R11 试图覆盖已提交总结"},
@@ -450,6 +467,10 @@ def check_first_submission(db, origin, accounts, old, middle):
     assert len(restored["progress"]) == 2
     assert {item["id"] for item in restored["progress"]} == {kept_id, removed_id}
     assert all(item["valid"] and item["weekStart"] == str(old) for item in restored["progress"])
+    assert {item["id"]: item for item in restored["progress"]} == {
+        kept_id: progress[task_a["id"]],
+        removed_id: {**progress[task_b["id"]], "version": progress[task_b["id"]]["version"] + 2},
+    }
     withdrawn_version = student.request("GET", f"{endpoint}?version={withdrawal['version']}")
     assert withdrawn_version["version"] == withdrawal["version"] and not withdrawn_version["canEdit"]
     assert [item["id"] for item in withdrawn_version["progress"]] == [kept_id]
@@ -496,7 +517,8 @@ def check_old_reference(accounts, old, middle, evidence, boundary_evidence):
     restored = student.request("POST", path + "/revisions", {
         "version": withdrawn["version"], "progress": [*carried, first_published_in_b],
     })
-    assert len(restored["progress"]) == 4 and new in restored["progress"] and boundary in restored["progress"]
+    assert len(restored["progress"]) == 4 and boundary in restored["progress"]
+    assert {**new, "version": new["version"] + 2} in restored["progress"]
     assert all(item["weekStart"] == str(old) and item["valid"]
                for item in restored["progress"] if item["id"] != boundary["id"])
     assert restored["tasks"] == saved["tasks"] and restored["weekStart"] == str(middle)
@@ -799,7 +821,7 @@ def check_long_conclusion(accounts, current, evidence):
                for item in same_text_entries)
     assert student.request("GET", path)["progress"] == saved["progress"]
     advisor = accounts.advisor.client
-    assert advisor.request("GET", path)["progress"] == saved["progress"]
+    check_reviewer_progress(advisor, path, saved, draft["eligibleTopics"])
     third = create_topic(advisor, member, "R11 修订后结论的新归属课题")
     kept, = [item for item in same_text_entries if item["topicId"] == topics[0]]
     revised = student.request("POST", path + "/revisions", {

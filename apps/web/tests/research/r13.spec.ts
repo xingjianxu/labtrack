@@ -15,6 +15,14 @@ type ReviewFixture = {
   sharedTopic: { id: string; title: string };
   pendingTasks: TaskRef[];
   acceptTask: TaskRef;
+  revocation: {
+    studentId: string;
+    version: number;
+    conclusion: string;
+    progressId: string;
+    original: { id: string; title: string };
+    target: { id: string; title: string };
+  };
 };
 
 const feedbackText = "R13 浏览器私密反馈：请检查仪器编号";
@@ -196,4 +204,105 @@ test("导师按待阅顺序处理周报，第二位导师和学生各自按当�
     await expect(reviewLink(firstAdvisor, data.path)).toHaveCount(0);
     await expect(reviewLink(firstAdvisor, data.nextPath)).toHaveCount(1);
   });
+});
+
+test("退出协作课题后，周报纠正记录仍可查且不显示独立进展", async ({ researchPage }) => {
+  const data = researchData<ReviewFixture>();
+  const { conclusion, original, progressId, studentId, target, version } = data.revocation;
+  const reason = "R13 纠正归属：结论在合作课题的范围内取得";
+  const advisor = await researchPage("advisor");
+  const author = await researchPage("other");
+  const reportPath = data.nextPath;
+  const historical = `${reportPath}?version=${version}`;
+  const origin = new URL(researchUrl("/")).origin;
+  const targetTopicHref = `/topics/${target.id}`;
+
+  await advisor.goto(researchUrl(reportPath));
+  const entry = advisor.getByRole("listitem").filter({ has: advisor.getByText(conclusion, { exact: true }) });
+  await entry.getByRole("button", { name: "纠正进展", exact: true }).click();
+  const dialog = advisor.getByRole("dialog", { name: "纠正进展", exact: true });
+  await dialog.getByRole("combobox", { name: "归属课题", exact: true }).click();
+  await advisor.getByRole("option", { name: target.title, exact: true }).click();
+  await dialog.getByRole("textbox", { name: "纠正理由", exact: true }).fill(reason);
+  const correcting = waitForWrite(advisor, `/progress/${progressId}/corrections`);
+  await dialog.getByRole("button", { name: "保存纠正", exact: true }).click();
+  const corrected = await correcting;
+  expect(corrected.status()).toBe(200);
+  expect(await corrected.json()).toMatchObject({ id: progressId, topicId: target.id, valid: true });
+
+  const getProgress = async (page: Page, path: string) => {
+    const response = await page.request.get(researchUrl(`/api${path}`));
+    expect(response.status()).toBe(200);
+    const report = await response.json();
+    const item = report.progress.find((progress: { id: string }) => progress.id === progressId);
+    expect(item).toBeDefined();
+    return item;
+  };
+
+  const originalAttribution = { kind: "topic", ...original };
+  const correctedAttribution = { kind: "topic", ...target };
+  const hiddenAttribution = { kind: "unavailable" };
+  expect(await getProgress(author, reportPath)).toMatchObject({
+    conclusion, topicId: target.id, valid: true, attribution: correctedAttribution,
+    corrections: [{
+      reason, previousTopicId: original.id, topicId: target.id, attributionChanged: true,
+      previousAttribution: originalAttribution, attribution: correctedAttribution,
+    }],
+  });
+  expect(await getProgress(author, historical)).toMatchObject({
+    conclusion, topicId: original.id, valid: true, attribution: originalAttribution,
+  });
+  await author.goto(researchUrl(reportPath));
+  await expect(author.getByRole("link", { name: target.title, exact: true }).first()).toBeVisible();
+  await expect(author.getByText(reason, { exact: true })).toBeVisible();
+
+  const members = `/api/topics/${target.id}/members`;
+  const removal = { action: "remove", studentId };
+  const preview = await advisor.request.post(researchUrl(`${members}/preview`), {
+    headers: { Origin: origin }, data: removal,
+  });
+  expect(preview.status()).toBe(200);
+  const { scopeVersion } = await preview.json();
+  const removed = await advisor.request.post(researchUrl(members), {
+    headers: { Origin: origin }, data: { ...removal, scopeVersion, handoffs: [] },
+  });
+  expect(removed.status()).toBe(200);
+  const blocked = await author.request.get(researchUrl(`/api${targetTopicHref}`));
+  expect(blocked.status()).toBe(404);
+
+  for (const { path, topicId, attribution } of [
+    { path: reportPath, topicId: null, attribution: hiddenAttribution },
+    { path: historical, topicId: original.id, attribution: originalAttribution },
+  ]) {
+    const progress = await getProgress(author, path);
+    expect(progress).toMatchObject({
+      conclusion, topicId, valid: true, attribution,
+      corrections: [{
+        reason, previousTopicId: original.id, topicId: null, attributionChanged: true,
+        previousAttribution: originalAttribution, attribution: hiddenAttribution,
+      }],
+    });
+    expect(JSON.stringify(progress)).not.toContain(target.id);
+    expect(JSON.stringify(progress)).not.toContain(target.title);
+    await author.goto(researchUrl(path));
+    await expect(author.getByText(conclusion, { exact: true })).toBeVisible();
+    await expect(author.getByText(reason, { exact: true })).toBeVisible();
+    await expect(author.getByText("归属课题不可查看", { exact: true }).first()).toBeVisible();
+    await expect(author.getByText(/^(归为)?独立进展$/)).toHaveCount(0);
+    await expect(author.locator(`a[href="${targetTopicHref}"]`)).toHaveCount(0);
+    await expect(author.getByText(target.title, { exact: true })).toHaveCount(0);
+  }
+
+  expect(await getProgress(advisor, reportPath)).toMatchObject({
+    topicId: target.id, valid: true, attribution: correctedAttribution,
+  });
+  expect(await getProgress(advisor, historical)).toMatchObject({
+    topicId: original.id, valid: true, attribution: originalAttribution,
+    corrections: [{ reason, attribution: correctedAttribution }],
+  });
+  const progress = await advisor.request.get(researchUrl(
+    `/api/people/${studentId}/progress?from=${data.week}&to=${data.week}&topicId=${target.id}`,
+  ));
+  expect(progress.status()).toBe(200);
+  expect(await progress.json()).toEqual([expect.objectContaining({ id: progressId, topicId: target.id, valid: true })]);
 });
