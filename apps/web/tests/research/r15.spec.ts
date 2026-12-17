@@ -191,7 +191,14 @@ test("导师核对缺报和两周证据，补交及逐条纠正后刷新提醒",
     await expect(outsider.getByText(data.difficulty, { exact: true })).toHaveCount(0);
     await outsider.goto(researchUrl(`/research?studentId=${data.studentId}`));
     await expect(outsider.getByRole("alert")).toContainText("仅在组导师");
-    await expect(outsider.getByText("科研工作台", { exact: true })).toHaveCount(0);
+    const breadcrumb = outsider.getByRole("navigation", { name: "面包屑导航" });
+    await expect(breadcrumb.getByText("科研工作台", { exact: true })).toBeVisible();
+    const navigation = outsider.getByRole("navigation", { name: "主导航" });
+    await expect(navigation.getByText("科研工作台", { exact: true })).toHaveCount(0);
+    await expect(outsider.getByRole("table")).toHaveCount(0);
+    await expect(outsider.locator(`[data-board-student="${data.studentId}"]`)).toHaveCount(0);
+    await expect(outsider.getByRole("region", { name: "两周进展提醒", exact: true })).toHaveCount(0);
+    await expect(outsider.getByText(data.privateSummary, { exact: true })).toHaveCount(0);
     const alertResponse = await outsider.request.get(researchUrl(`/api/research/alerts?studentId=${data.studentId}`));
     expect(alertResponse.status()).toBe(403);
     expect(await alertResponse.json()).toMatchObject({ code: "FORBIDDEN" });
