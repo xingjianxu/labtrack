@@ -696,13 +696,6 @@ pub(super) async fn trim_progress(
 }
 
 impl Progress {
-    pub(crate) fn visible_topic(&self) -> Option<(Uuid, &str)> {
-        match &self.attribution {
-            Attribution::Topic { id, title } => Some((*id, title)),
-            _ => None,
-        }
-    }
-
     pub(super) fn restore_snapshot(&mut self, snapshot: &AtSubmission) {
         self.topic_id = snapshot.topic_id;
         self.historical_topic_title

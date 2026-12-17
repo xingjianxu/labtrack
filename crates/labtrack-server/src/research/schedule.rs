@@ -1,6 +1,6 @@
 use std::{sync::Arc, time::Duration};
 
-use crate::api::ApiResult;
+use crate::{api::ApiResult, identity::lock_authorization, reports::progress};
 use chrono::NaiveDate;
 use sqlx::{PgConnection, PgPool};
 use tokio::sync::RwLock;
@@ -35,26 +35,49 @@ async fn tick(pool: &PgPool, last_day: &mut Option<NaiveDate>) -> ApiResult<()> 
         .await?;
         for student in students {
             let mut tx = pool.begin().await?;
-            alerts::refresh_student(&mut tx, student).await?;
+            lock_authorization(&mut tx).await?;
+            let enrolled: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT FROM labtrack.research_advising WHERE student_id = $1)",
+            )
+            .bind(student)
+            .fetch_one(&mut *tx)
+            .await?;
+            if enrolled {
+                alerts::refresh_student(&mut tx, student).await?;
+            }
             tx.commit().await?;
         }
         *last_day = Some(today);
     }
     let mut tx = pool.begin().await?;
+    lock_authorization(&mut tx).await?;
     let running: bool = sqlx::query_scalar(
         "SELECT pg_try_advisory_xact_lock(hashtextextended('research reminders', 0))",
     )
     .fetch_one(&mut *tx)
     .await?;
     if running {
-        reports(&mut tx).await?;
-        deliver_assigned(&mut tx, None).await?;
+        let students: Vec<Uuid> = sqlx::query_scalar(
+            "SELECT student_id FROM labtrack.research_required_report
+             WHERE NOT submitted AND (transaction_timestamp() AT TIME ZONE 'Asia/Shanghai')
+                 >= week_start + interval '4 days 9 hours'
+             UNION
+             SELECT student_id FROM labtrack.research_inbox_alert WHERE state = 'active'
+             ORDER BY student_id",
+        )
+        .fetch_all(&mut *tx)
+        .await?;
+        for &student in &students {
+            progress::lock_student(&mut tx, student).await?;
+        }
+        reports(&mut tx, &students).await?;
+        deliver_assigned(&mut tx, None, Some(&students)).await?;
     }
     tx.commit().await?;
     Ok(())
 }
 
-async fn reports(db: &mut PgConnection) -> ApiResult<()> {
+async fn reports(db: &mut PgConnection, students: &[Uuid]) -> ApiResult<()> {
     sqlx::query(
         "WITH calendar AS (
             SELECT transaction_timestamp() AT TIME ZONE 'Asia/Shanghai' AS local,
@@ -63,15 +86,17 @@ async fn reports(db: &mut PgConnection) -> ApiResult<()> {
             SELECT CASE WHEN r.week_start < c.week THEN 'report_unsubmitted' ELSE 'report_due' END,
                    r.student_id, r.week_start
             FROM labtrack.research_required_report r CROSS JOIN calendar c
-            WHERE NOT r.submitted AND (r.week_start < c.week OR c.local >= c.week + interval '4 days 9 hours')
+            WHERE r.student_id = ANY($1) AND NOT r.submitted
+              AND (r.week_start < c.week OR c.local >= c.week + interval '4 days 9 hours')
             UNION
             SELECT 'report_missing_digest', NULL, r.week_start
             FROM labtrack.research_required_report r CROSS JOIN calendar c
-            WHERE NOT r.submitted AND r.week_start < c.week
+            WHERE r.student_id = ANY($1) AND NOT r.submitted AND r.week_start < c.week
          )
          INSERT INTO labtrack.research_schedule_event (kind, student_id, week_start)
          SELECT kind, student_id, week_start FROM events ON CONFLICT DO NOTHING",
     )
+    .bind(students)
     .execute(&mut *db)
     .await?;
     sqlx::query(
@@ -83,17 +108,18 @@ async fn reports(db: &mut PgConnection) -> ApiResult<()> {
          FROM labtrack.research_schedule_event e
          JOIN labtrack.research_required_report r ON r.week_start = e.week_start AND r.student_id = e.student_id
          JOIN labtrack.account account ON account.person_id = r.student_id AND account.enabled
-         WHERE NOT r.submitted AND
+         WHERE r.student_id = ANY($1) AND NOT r.submitted AND
                (e.kind = 'report_unsubmitted' OR e.week_start = date_trunc('week',
                     transaction_timestamp() AT TIME ZONE 'Asia/Shanghai')::date)
          ON CONFLICT (event_id, recipient_account_id) DO NOTHING",
     )
+    .bind(students)
     .execute(&mut *db)
     .await?;
-    deliver_report_digests(db, None).await
+    deliver_report_digests(db, students).await
 }
 
-async fn deliver_report_digests(db: &mut PgConnection, student: Option<Uuid>) -> ApiResult<()> {
+async fn deliver_report_digests(db: &mut PgConnection, students: &[Uuid]) -> ApiResult<()> {
     sqlx::query(
         "INSERT INTO labtrack.notification
             (event_id, recipient_account_id, source_kind, source_id, message, created_at)
@@ -105,21 +131,25 @@ async fn deliver_report_digests(db: &mut PgConnection, student: Option<Uuid>) ->
          JOIN labtrack.person advisor ON advisor.kind = 'advisor' AND advisor.in_group
              AND (assignment.advisor_id IS NULL OR assignment.advisor_id = advisor.id)
          JOIN labtrack.account account ON account.person_id = advisor.id AND account.enabled
-         WHERE e.kind = 'report_missing_digest' AND ($1::uuid IS NULL OR r.student_id = $1)
+         WHERE e.kind = 'report_missing_digest' AND r.student_id = ANY($1)
          ON CONFLICT (event_id, recipient_account_id) DO NOTHING",
     )
-    .bind(student)
+    .bind(students)
     .execute(db)
     .await?;
     Ok(())
 }
 
 pub(crate) async fn transfer(db: &mut PgConnection, student: Uuid) -> ApiResult<()> {
-    deliver_assigned(db, Some(student)).await?;
-    deliver_report_digests(db, Some(student)).await
+    deliver_report_digests(db, &[student]).await?;
+    deliver_assigned(db, Some(student), None).await
 }
 
-async fn deliver_assigned(db: &mut PgConnection, student: Option<Uuid>) -> ApiResult<()> {
+async fn deliver_assigned(
+    db: &mut PgConnection,
+    student: Option<Uuid>,
+    locked: Option<&[Uuid]>,
+) -> ApiResult<()> {
     sqlx::query(
         "WITH events (event_id, source_id, student_id, source_kind, message, occurred_at) AS (
             SELECT g.id, g.id, g.student_id, 'guidance', '收到一条私密指导消息', g.created_at
@@ -140,9 +170,11 @@ async fn deliver_assigned(db: &mut PgConnection, student: Option<Uuid>) -> ApiRe
               AND (assignment.advisor_id IS NULL OR assignment.advisor_id = advisor.id)
          JOIN labtrack.account account ON account.person_id = advisor.id AND account.enabled
          WHERE ($1::uuid IS NULL OR e.student_id = $1)
+           AND (e.source_kind <> 'research_alert' OR $2::uuid[] IS NULL OR e.student_id = ANY($2))
          ON CONFLICT (event_id, recipient_account_id) DO NOTHING",
     )
     .bind(student)
+    .bind(locked)
     .execute(db)
     .await?;
     Ok(())

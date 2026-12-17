@@ -1,17 +1,15 @@
 use super::inbox::{ALERT_VIEW, advisor};
-use std::collections::BTreeSet;
 
 use crate::{
     api::{ApiError, ApiResult, Params, Search},
-    identity::{App, Principal},
+    identity::App,
     meetings::EFFECTIVE_PRESENTATION,
-    reports::progress,
     tasks::business_time_zone,
 };
 use axum::{Json, extract::State, http::HeaderMap};
 use serde::{Deserialize, Serialize};
-use serde_json::{Value, json};
-use sqlx::{AssertSqlSafe, PgConnection};
+use serde_json::Value;
+use sqlx::AssertSqlSafe;
 use uuid::Uuid;
 
 #[derive(Deserialize)]
@@ -84,6 +82,22 @@ const TASK_FACTS: &str = r#"
     WHERE work.active OR r.task_id IS NOT NULL
 "#;
 
+// The workbench only admits in-group advisers, who may read any student's submitted
+// progress and topic titles. Select effective attribution with the conclusion itself.
+const PROGRESS_FACTS: &str = r#"
+    SELECT p.id, p.student_id, p.effective_topic_id AS topic_id, p.week_start, p.report_week_start,
+           p.created_at, p.conclusion, COALESCE(thesis.current_title, t.title) AS title
+    FROM labtrack.weekly_report_effective_progress p
+    LEFT JOIN labtrack.research_topic t ON t.id = p.effective_topic_id
+    LEFT JOIN labtrack.research_topic_main main ON main.topic_id = t.id AND main.ended_at IS NULL
+    LEFT JOIN labtrack.thesis_record thesis ON thesis.student_id = main.student_id
+"#;
+
+const PROGRESS_VIEW: &str = r#"jsonb_build_object(
+    'id', p.id, 'weekStart', p.week_start, 'reportWeekStart', p.report_week_start,
+    'conclusion', p.conclusion, 'topicId', p.topic_id, 'title', p.title
+)"#;
+
 fn recent_sources() -> String {
     format!(
         "LEFT JOIN LATERAL (
@@ -131,7 +145,7 @@ pub(super) async fn list(
         .unwrap_or(false)
         .then_some(principal.effective.person_id);
     let recent_sources = recent_sources();
-    let (total, people, items, mut rows): (i64, i64, i64, Value) =
+    let (total, people, items, rows): (i64, i64, i64, Value) =
         sqlx::query_as(AssertSqlSafe(format!(
             r#"WITH students AS (
                 SELECT p.id, p.name, p.advisor_id, p.degree,
@@ -169,7 +183,7 @@ pub(super) async fn list(
             ), visible_alerts AS (
                 SELECT a.* FROM labtrack.research_inbox_alert a
                 JOIN students s ON s.id = a.student_id AND s.assigned
-                WHERE a.assessment = 'active' OR a.sequence > 0
+                WHERE a.assessment = 'active'
             ), todos (student_id, kind, id, title, owner, task_id, date) AS (
                 SELECT g.student_id, 'guidance', g.id, '请求指导', 'advisor', NULL::uuid, g.journal_date
                 FROM labtrack.guidance g JOIN students s ON s.id = g.student_id CROSS JOIN calendar c
@@ -248,15 +262,17 @@ pub(super) async fn list(
                     s.name COLLATE pg_catalog."zh-x-icu", s.id) AS roster_position
                 FROM matched s LEFT JOIN labtrack.person a ON a.id = s.advisor_id
                 ORDER BY roster_position OFFSET $7 LIMIT $8
-            )
-            SELECT count(*), count(*) FILTER (WHERE amount > 0), COALESCE(sum(amount), 0)::bigint,
+            ), progress_facts AS NOT MATERIALIZED ({PROGRESS_FACTS})
+            SELECT count(*), count(*) FILTER (WHERE amount > 0),
+                   (SELECT count(DISTINCT (t.kind, t.id)) FROM todos t JOIN matched s ON s.id = t.student_id)
+                   + (SELECT count(*) FROM visible_alerts a JOIN matched s ON s.id = a.student_id WHERE a.state = 'active'),
+
                    COALESCE((
                        SELECT jsonb_agg(jsonb_build_object(
                            'studentId', s.id, 'name', s.name, 'enrollmentYear', s.enrollment_year,
                            'thesisTitle', thesis.current_title, 'nextTask', next_task.item,
                            'lastJournalDate', journal.date, 'lastWorkDate', work.date,
-                           'progress', NULL, 'mainProgress', NULL,
-                           'progressId', progress.id, 'mainProgressId', main_progress.id,
+                           'progress', progress.item, 'mainProgress', main_progress.item,
                            'report', CASE WHEN report.week_start IS NOT NULL THEN jsonb_build_object(
                                'weekStart', report.week_start, 'state', CASE WHEN report.submitted THEN 'submitted' ELSE 'missing' END,
                                'version', CASE WHEN report.submitted THEN report.version END, 'readAt', report_seen.read_at
@@ -276,12 +292,12 @@ pub(super) async fn list(
                            AND report_seen.version = report.version AND report_seen.advisor_account_id = $10
                        LEFT JOIN labtrack.research_topic_main main ON main.student_id = s.id AND main.ended_at IS NULL
                        LEFT JOIN LATERAL (
-                           SELECT p.id FROM labtrack.weekly_report_effective_progress p WHERE p.student_id = s.id
+                           SELECT {PROGRESS_VIEW} AS item FROM progress_facts p WHERE p.student_id = s.id
                            ORDER BY p.week_start DESC, p.created_at DESC, p.id LIMIT 1
                        ) progress ON true
                        LEFT JOIN LATERAL (
-                           SELECT p.id FROM labtrack.weekly_report_effective_progress p
-                           WHERE p.student_id = s.id AND p.effective_topic_id = main.topic_id
+                           SELECT {PROGRESS_VIEW} AS item FROM progress_facts p
+                           WHERE p.student_id = s.id AND p.topic_id = main.topic_id
                            ORDER BY p.week_start DESC, p.created_at DESC, p.id LIMIT 1
                        ) main_progress ON true
                        LEFT JOIN LATERAL (
@@ -300,7 +316,7 @@ pub(super) async fn list(
                            SELECT jsonb_agg({ALERT_VIEW} ORDER BY a.state, a.reason, a.id) AS items
                            FROM visible_alerts a
                            LEFT JOIN labtrack.research_alert_read seen ON seen.alert_id = a.id AND seen.account_id = $10
-                           WHERE a.student_id = s.id
+                           WHERE a.student_id = s.id AND a.state <> 'resolved'
                        ) alert ON true
                        {recent_sources}
                    ), '[]'::jsonb)
@@ -321,9 +337,6 @@ pub(super) async fn list(
         .bind(principal.is_admin())
         .fetch_one(&mut *tx)
         .await?;
-    for row in rows.as_array_mut().ok_or_else(ApiError::internal)? {
-        project_progress(&mut tx, &principal, row).await?;
-    }
     tx.commit().await?;
     Ok(Json(Page {
         rows,
@@ -332,56 +345,33 @@ pub(super) async fn list(
     }))
 }
 
-async fn project_progress(
-    db: &mut PgConnection,
-    principal: &Principal,
-    row: &mut Value,
-) -> ApiResult<()> {
-    let row = row.as_object_mut().ok_or_else(ApiError::internal)?;
-    let latest = row
-        .remove("progressId")
-        .and_then(|v| serde_json::from_value::<Uuid>(v).ok());
-    let main = row
-        .remove("mainProgressId")
-        .and_then(|v| serde_json::from_value::<Uuid>(v).ok());
-    let ids: BTreeSet<_> = latest.into_iter().chain(main).collect();
-    if ids.is_empty() {
-        return Ok(());
-    }
-    let student =
-        serde_json::from_value(row["studentId"].clone()).map_err(|_| ApiError::internal())?;
-    for item in
-        progress::read_evidence(db, principal, student, &ids.into_iter().collect::<Vec<_>>())
-            .await?
-    {
-        let (topic, title) = item.visible_topic().unzip();
-        let value = json!({
-            "id": item.id, "weekStart": item.week_start, "reportWeekStart": item.report_week_start,
-            "conclusion": item.conclusion, "topicId": topic, "title": title,
-        });
-        if Some(item.id) == latest {
-            row.insert("progress".into(), value.clone());
-        }
-        if Some(item.id) == main && topic.is_some() {
-            row.insert("mainProgress".into(), value);
-        }
-    }
-    Ok(())
-}
-
 pub(super) async fn detail(
     State(app): State<App>,
     headers: HeaderMap,
     Params(student_id): Params<Uuid>,
 ) -> ApiResult<Json<Value>> {
-    let (mut tx, principal) = advisor(&app, &headers).await?;
+    let (mut tx, _) = advisor(&app, &headers).await?;
     let recent_sources = recent_sources();
-    let mut student: Value = sqlx::query_scalar(AssertSqlSafe(format!(
+    let student: Value = sqlx::query_scalar(AssertSqlSafe(format!(
         r#"WITH students AS (
             SELECT id FROM labtrack.person WHERE id = $2 AND kind = 'student' AND in_group
-        ), task_facts AS ({TASK_FACTS})
+        ), task_facts AS ({TASK_FACTS}), progress_facts AS NOT MATERIALIZED ({PROGRESS_FACTS})
         SELECT jsonb_build_object(
             'studentId', s.id,
+            'otherTopicProgress', COALESCE((
+                SELECT jsonb_agg(p.item ORDER BY p.week_start DESC, p.created_at DESC, p.id)
+                FROM (
+                    SELECT DISTINCT ON (p.topic_id) p.id, p.week_start, p.created_at,
+                           jsonb_build_object('topicId', p.topic_id, 'title', p.title, 'weekStart', p.week_start,
+                               'reportWeekStart', p.report_week_start, 'conclusion', p.conclusion) AS item
+                    FROM progress_facts p
+                    WHERE p.student_id = s.id AND p.topic_id IS NOT NULL AND NOT EXISTS (
+                        SELECT FROM labtrack.research_topic_main m
+                        WHERE m.student_id = s.id AND m.topic_id = p.topic_id AND m.ended_at IS NULL
+                    )
+                    ORDER BY p.topic_id, p.week_start DESC, p.created_at DESC, p.id
+                ) p
+            ), '[]'::jsonb),
             'tasks', COALESCE((SELECT jsonb_agg(to_jsonb(t) - ARRAY['assignee_id', 'closed', 'paused', 'active', 'confirmation', 'request_id']
                                               ORDER BY t."dueDate" NULLS LAST, t."taskId")
                                FROM task_facts t WHERE t.active), '[]'::jsonb),
@@ -410,32 +400,6 @@ pub(super) async fn detail(
     .fetch_optional(&mut *tx)
     .await?
     .ok_or_else(ApiError::missing)?;
-    progress::lock_student(&mut tx, student_id).await?;
-    let ids: Vec<Uuid> = sqlx::query_scalar(
-        "SELECT p.id FROM labtrack.weekly_report_effective_progress p
-         LEFT JOIN labtrack.research_topic_main m ON m.student_id = $1
-           AND m.ended_at IS NULL AND m.topic_id = p.effective_topic_id
-         WHERE p.student_id = $1 AND p.effective_topic_id IS NOT NULL AND m.id IS NULL
-         ORDER BY p.week_start DESC, p.created_at DESC, p.id",
-    )
-    .bind(student_id)
-    .fetch_all(&mut *tx)
-    .await?;
-    let mut shown = BTreeSet::new();
-    let other_topics: Vec<_> = progress::read_evidence(&mut tx, &principal, student_id, &ids)
-        .await?
-        .into_iter()
-        .filter_map(|item| {
-            let (topic, title) = item.visible_topic()?;
-            shown.insert(topic).then(|| {
-                json!({
-                    "topicId": topic, "title": title, "weekStart": item.week_start,
-                    "reportWeekStart": item.report_week_start, "conclusion": item.conclusion,
-                })
-            })
-        })
-        .collect();
-    student["otherTopicProgress"] = json!(other_topics);
     tx.commit().await?;
     Ok(Json(student))
 }

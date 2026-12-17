@@ -1,5 +1,5 @@
 use crate::{
-    api::{ApiError, ApiResult, Body, Params},
+    api::{ApiError, ApiResult, Body, Params, present},
     audit,
     identity::{App, Principal},
     reports::{self, progress},
@@ -81,21 +81,21 @@ enum Action {
 pub(super) struct Input {
     version: i64,
     action: Action,
+    #[serde(default, deserialize_with = "present")]
     review_on: Option<String>,
+    #[serde(default, deserialize_with = "present")]
     note: Option<String>,
 }
 
-async fn lock_assignment(
+async fn assigned_student(
     tx: &mut Transaction<'static, Postgres>,
     principal: &Principal,
     id: Uuid,
 ) -> ApiResult<Uuid> {
     let student = sqlx::query_scalar(
-        "SELECT s.id FROM labtrack.research_progress_alert a
-         JOIN labtrack.person s ON s.id = a.student_id
-         JOIN labtrack.research_advising assignment ON assignment.student_id = s.id
-         WHERE a.id = $1 AND (assignment.advisor_id IS NULL OR assignment.advisor_id = $2)
-         FOR SHARE OF s",
+        "SELECT a.student_id FROM labtrack.research_progress_alert a
+         JOIN labtrack.research_advising assignment ON assignment.student_id = a.student_id
+         WHERE a.id = $1 AND (assignment.advisor_id IS NULL OR assignment.advisor_id = $2)",
     )
     .bind(id)
     .bind(principal.effective.person_id)
@@ -112,7 +112,7 @@ pub(super) async fn follow_up(
     Body(input): Body<Input>,
 ) -> ApiResult<Json<Value>> {
     let (mut tx, principal) = advisor(&app, &headers).await?;
-    let student = lock_assignment(&mut tx, &principal, id).await?;
+    let student = assigned_student(&mut tx, &principal, id).await?;
     let review_on = input.review_on.as_deref().map(reports::date).transpose()?;
     let note = input
         .note
@@ -124,7 +124,10 @@ pub(super) async fn follow_up(
             .fetch_one(&mut *tx)
             .await?;
     if input.version < 1
-        || note.is_some_and(|note| note.contains('\0') || note.chars().count() > 1000)
+        || input
+            .note
+            .as_ref()
+            .is_some_and(|note| note.contains('\0') || note.chars().count() > 1000)
         || review_on.is_some_and(|date| date <= today)
         || (input.action == Action::Snooze && review_on.is_none())
         || (input.action == Action::Resolve && review_on.is_some())
@@ -182,7 +185,7 @@ pub(super) async fn read(
     Params(id): Params<Uuid>,
 ) -> ApiResult<Json<Value>> {
     let (mut tx, principal) = advisor(&app, &headers).await?;
-    lock_assignment(&mut tx, &principal, id).await?;
+    assigned_student(&mut tx, &principal, id).await?;
     let account = principal.effective.account_id;
     let changed = sqlx::query(
         "INSERT INTO labtrack.research_alert_read (alert_id, account_id)

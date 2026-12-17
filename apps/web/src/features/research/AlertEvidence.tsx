@@ -58,9 +58,14 @@ function AlertHeading({ alert }: { alert: ResearchAlert }) {
   </div>;
 }
 
-function AlertHistory({ alert }: { alert: ResearchAlert }) {
+function OpenFollowUp({ alertId, open }: { alertId: string; open?: (id: string) => void }) {
+  return open && <Button type="button" variant="ghost" size="sm" onClick={() => open(alertId)}>查看跟进</Button>;
+}
+
+function AlertHistory({ alert, onFollowUp }: { alert: ResearchAlert; onFollowUp?: (id: string) => void }) {
   return <article className="lt-stack lt-stack--sm">
     <AlertHeading alert={alert} />
+    <OpenFollowUp alertId={alert.id} open={onFollowUp} />
     {alert.history.map((event, index) => (
       <div key={event.version} className="lt-stack lt-stack--sm">
         <div className="lt-row">
@@ -124,7 +129,9 @@ function ExemptionDialog({ studentId, close, saved }: {
   </TaskDialog>;
 }
 
-export function AlertEvidence({ studentId }: { studentId: string }) {
+export function AlertEvidence({ studentId, onChange, onFollowUp }: {
+  studentId: string; onChange?: () => void; onFollowUp?: (id: string) => void;
+}) {
   const toast = useToast();
   const [result, setResult] = useState<{ studentId: string; alerts?: ResearchAlert[]; error?: string }>();
   const [expanded, setExpanded] = useState(false);
@@ -164,12 +171,13 @@ export function AlertEvidence({ studentId }: { studentId: string }) {
         <section id={evidenceId} aria-label="两周证据" className="lt-stack">
           {current.map((alert) => <article key={alert.id} className="lt-stack lt-stack--sm">
             <AlertHeading alert={alert} />
+            <OpenFollowUp alertId={alert.id} open={onFollowUp} />
             <Weeks studentId={studentId} weeks={alert.evidence} />
           </article>)}
           {history.length > 0 && <details>
             <summary>提醒历史</summary>
             <div className="lt-stack">
-              {history.map((alert) => <AlertHistory key={alert.id} alert={alert} />)}
+              {history.map((alert) => <AlertHistory key={alert.id} alert={alert} onFollowUp={onFollowUp} />)}
             </div>
           </details>}
         </section>
@@ -177,6 +185,7 @@ export function AlertEvidence({ studentId }: { studentId: string }) {
       {exemptionOpen && <ExemptionDialog studentId={studentId} close={() => setExemptionOpen(false)} saved={() => {
         setReload((value) => value + 1);
         toast.success({ title: "豁免已登记" });
+        onChange?.();
       }} />}
     </section>
   );
