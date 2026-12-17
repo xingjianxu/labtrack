@@ -28,6 +28,7 @@ reports:
                   required: true
                   missing: true
                   canEdit: true
+                  readAt: null
       '401': &unauthorized {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
       '403': &forbidden {$ref: '../openapi.yaml#/components/responses/Forbidden'}
       '404': &missing {$ref: '../openapi.yaml#/components/responses/NotFound'}
@@ -46,6 +47,8 @@ report:
       提交后按版本读取快照。自动来源和保留的历史版本都按当前来源权限裁剪。
       草稿中失去来源权限的条目以 unavailable 标记，保留该草稿手填文字。
       eligibleTopics 仅在本人可编辑的当前版本提供当周可选的进展归属课题。
+      已阅时间对应当前访问导师和所查修订。旧周报保留当时的进展归属及有效性，纠正历史可继续查阅。
+      当前周报同时显示此前修订的反馈及可访问的后续任务。查阅指定修订时显示截至该修订的留言和后续任务。
     parameters:
       - {in: query, name: version, schema: &version {$ref: '../openapi.yaml#/components/schemas/Revision'}}
     responses:
@@ -64,6 +67,11 @@ report:
                 required: true
                 missing: false
                 canEdit: true
+                readAt: null
+                canReview: false
+                canCreateTask: false
+                feedback: []
+                followUpTasks: []
                 summary: 已复现第二组实验。
                 difficulties: 仪器背景噪声较高。
                 noProgressReason: ''
@@ -158,12 +166,16 @@ submitReport:
               progress:
                 - id: &progress 41eb08ee-e6f7-4adc-b164-a3bce6961285
                   weekStart: '2026-12-21'
+                  reportWeekStart: '2026-12-21'
                   topicId: null
                   taskId: null
                   conclusion: 校准偏移导致重复实验误差。
                   sourceId: *journal
                   sourceKind: journal
                   valid: true
+                  version: 1
+                  corrections: []
+                  correctionTopics: []
               submittedAt: '2026-12-23T02:00:00Z'
               history: [{version: 3, submittedAt: '2026-12-23T02:00:00Z'}]
       '401': *unauthorized
@@ -219,7 +231,7 @@ schemas:
       items: {type: array, items: {$ref: '#/schemas/WeeklyReportRow'}}
   WeeklyReportRow:
     type: object
-    required: [studentId, studentName, weekStart, version, state, required, missing, canEdit]
+    required: [studentId, studentName, weekStart, version, state, required, missing, canEdit, readAt]
     properties: &row
       studentId: *person
       studentName: {type: string}
@@ -229,15 +241,24 @@ schemas:
       required: {type: boolean, description: 启用且整周均在组的应报周。}
       missing: {type: boolean, description: 已到期的应报周仍未提交。}
       canEdit: {type: boolean, description: 访问者可保存或修订当前周报。查询旧版本时为 false。}
+      readAt:
+        type: [string, 'null']
+        format: date-time
+        description: 当前导师已阅该修订的时间。待阅、草稿和学生视角为空。
   WeeklyReport:
     type: object
     additionalProperties: false
     required:
-      [studentId, studentName, weekStart, version, state, required, missing, canEdit, summary, difficulties,
+      [studentId, studentName, weekStart, version, state, required, missing, canEdit, readAt,
+       canReview, canCreateTask, feedback, followUpTasks, summary, difficulties,
        noProgressReason, nextPlanReason, progressDraft, nextPlans, items, journals, tasks, requests,
        progress, eligibleTopics, nextItems, submittedAt, history]
     properties:
       <<: *row
+      canReview: {type: boolean, description: 当前在组导师可对最新的已提交修订执行阅报操作。}
+      canCreateTask: {type: boolean, description: 当前导师可在该修订中为该生交办任务。}
+      feedback: {type: array, items: {$ref: './report-review.yaml#/schemas/ReportFeedback'}}
+      followUpTasks: {type: array, items: {$ref: './report-review.yaml#/schemas/ReportFollowUpTask'}}
       summary: &text {type: string, maxLength: 4000}
       difficulties: *text
       noProgressReason: *text
@@ -264,7 +285,7 @@ schemas:
       eligibleTopics:
         type: array
         description: 周报作者在本周参与且当前可访问的课题。引用任务或较早周的依据时使用来源的发生周及归属。
-        items:
+        items: &topicOption
           type: object
           additionalProperties: false
           required: [id, title]
@@ -343,10 +364,15 @@ schemas:
   WeeklyProgress:
     type: object
     additionalProperties: false
-    required: [id, weekStart, topicId, taskId, conclusion, sourceId, sourceKind, valid]
+    required:
+      [id, weekStart, reportWeekStart, topicId, taskId, conclusion, sourceId, sourceKind, valid,
+       version, corrections, correctionTopics]
     properties:
       id: *uuid
       weekStart: *week
+      reportWeekStart:
+        $ref: './weekly-items.yaml#/schemas/WeekStart'
+        description: 首次填报此进展的周报所属周，与实际发生周可以不同。
       topicId: &uuidOrNull {type: [string, 'null'], format: uuid}
       taskId: *uuidOrNull
       conclusion: *nonempty
@@ -354,7 +380,16 @@ schemas:
       sourceKind:
         type: [string, 'null']
         enum: [report, journal, task_event, task_log, null]
-      valid: {type: boolean, description: 当前有效性。引用同一条进展沿用其发生周与有效性。}
+      valid: {type: boolean, description: 当前有效性。查阅旧修订时保留该次提交时的有效性。}
+      version: *version
+      corrections:
+        type: array
+        description: 按版本正序排列并按当前来源权限裁剪的导师纠正历史。
+        items: {$ref: './report-review.yaml#/schemas/ProgressCorrection'}
+      correctionTopics:
+        type: array
+        description: 导师阅报时可改选的归属课题，按该生在进展实际发生周及当前的参与资格确定。
+        items: *topicOption
   WeeklyReportJournal:
     type: object
     additionalProperties: false
