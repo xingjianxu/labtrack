@@ -3,6 +3,15 @@ tasks:
     operationId: listTasks
     summary: 按当前权限列出任务
     description: 在组导师和管理员读取全组任务。在组学生读取当前分配给本人的任务。最近变更的任务排在前面。
+    parameters:
+      - in: query
+        name: topicId
+        description: 按当前归属的课题筛选。只能查询当前有权读取的课题。
+        schema: {type: string, format: uuid}
+      - in: query
+        name: independent
+        description: 为 true 时仅返回当前响应中课题归属为空的任务，此时不能同时按课题筛选。
+        schema: {type: boolean, default: false}
     responses:
       '200':
         description: 可见任务及当前身份可执行的操作。
@@ -11,6 +20,8 @@ tasks:
             schema: {type: array, items: {$ref: '#/schemas/TaskView'}}
       '401': {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
       '403': {$ref: '../openapi.yaml#/components/responses/Forbidden'}
+      '404': {$ref: '../openapi.yaml#/components/responses/NotFound'}
+      '422': {$ref: '../openapi.yaml#/components/responses/InvalidFields'}
   post:
     operationId: createTask
     summary: 导师或管理员交办任务，学生自建任务
@@ -19,6 +30,7 @@ tasks:
       学生省略执行人或填写本人，选其他执行人时返回 403。
       新任务的初始状态为待开始，省略优先级时使用中等优先级。
       导师或管理员交办时直接确认。学生自建任务待确认，可开始、记录材料和提交验收。
+      在组导师交办及学生自建时，可选择执行人已开展的个人课题。省略课题或填写 null 时创建独立任务。
       创建与事件、通知一并提交。每次实际操作广播给除操作者外、账号已启用的全体在组导师。
       交办及导师或管理员进行的任务变更另提醒执行人，同一事件对同一账号只发一条。
     parameters:
@@ -40,11 +52,14 @@ tasks:
                 default: medium
               dueDate: {$ref: '#/schemas/TaskDueDate'}
               assigneeId: {$ref: '../openapi.yaml#/components/schemas/PersonId'}
+              topicId: {$ref: './task-topics.yaml#/schemas/TaskTopicId'}
           examples:
             assigned:
               value: {title: 整理实验记录, dueDate: '2026-12-08', assigneeId: 7e20680e-e8f4-4a08-a3ba-f3c4d318f721}
             selfCreated:
               value: {title: 复现实验, description: 记录用于复现的参数, expectedOutcome: 可复现的参数表}
+            inTopic:
+              value: {title: 比较检索效果, assigneeId: 7e20680e-e8f4-4a08-a3ba-f3c4d318f721, topicId: cd880242-29c4-4009-a835-e0854ceef612}
     responses:
       '201':
         description: 已创建任务及首条事件。
@@ -62,6 +77,7 @@ tasks:
                 originalDueDate: '2026-12-08'
                 status: not_started
                 confirmation: confirmed
+                topicId: null
                 completedAt: null
                 dueToday: false
                 overdue: false
@@ -69,7 +85,7 @@ tasks:
                 assignee: {id: 7e20680e-e8f4-4a08-a3ba-f3c4d318f721, name: 林宁}
                 updatedAt: '2026-12-01T10:00:00Z'
                 version: 1
-                permissions: {edit: true, editDueDate: true, confirm: false, confirmAndAccept: false, transitions: [in_progress, pending_review, returned, completed]}
+                permissions: {edit: true, editDueDate: true, editTopic: true, confirm: false, confirmAndAccept: false, transitions: [in_progress, pending_review, returned, completed]}
               timeline:
                 - id: a645f68f-3bb3-42d4-8026-60f34c252484
                   kind: created
@@ -80,16 +96,20 @@ tasks:
                   afterStatus: not_started
                   changedFields: []
                   note: null
+                  topicId: null
               submissions: []
+              topicPeriods: []
       '401': {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
       '403': {$ref: '../openapi.yaml#/components/responses/Forbidden'}
+      '404': {$ref: '../openapi.yaml#/components/responses/NotFound'}
       '422':
-        description: 字段无效，或执行人不存在、已离组、未开户或账号禁用。拒绝时不写任务、事件或通知。
+        description: 字段无效、目标课题尚未开展，或执行人不存在、已离组、未开户或账号禁用。拒绝时不写任务、事件或通知。
         content:
           application/json:
             schema: {$ref: '../openapi.yaml#/components/schemas/ApiError'}
             examples:
               candidate: {value: {code: ASSIGNEE_INELIGIBLE, message: 请选择已开户且账号启用的在组学生}}
+              topic: {value: {code: TASK_TOPIC_INELIGIBLE, message: 请选择已开展的个人课题}}
               fields: {value: {code: INVALID_FIELDS, message: 请核对填写的字段}}
 task:
   parameters:
@@ -271,6 +291,7 @@ confirmations:
                   originalDueDate: '2026-12-08'
                   status: completed
                   confirmation: confirmed
+                  topicId: null
                   completedAt: '2026-12-09T02:00:02Z'
                   dueToday: false
                   overdue: false
@@ -278,7 +299,7 @@ confirmations:
                   assignee: *exampleStudent
                   updatedAt: '2026-12-09T02:00:02Z'
                   version: 5
-                  permissions: {edit: true, editDueDate: true, confirm: false, confirmAndAccept: false, transitions: [not_started, in_progress, pending_review, returned]}
+                  permissions: {edit: true, editDueDate: true, editTopic: true, confirm: false, confirmAndAccept: false, transitions: [not_started, in_progress, pending_review, returned]}
                 timeline:
                   - id: 85b50329-5fdc-4d94-84ca-31cf9382b614
                     kind: created
@@ -330,6 +351,7 @@ confirmations:
                     submittedAt: '2026-12-08T09:00:00Z'
                     acceptedAt: '2026-12-09T02:00:02Z'
                     onTime: true
+                topicPeriods: []
       '401': {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
       '403': {$ref: '../openapi.yaml#/components/responses/Forbidden'}
       '404': {$ref: '../openapi.yaml#/components/responses/NotFound'}
@@ -356,7 +378,7 @@ parameters:
     schema: {type: string, format: uuid}
 responses:
   TaskDetail:
-    description: 当前任务、按事件写入先后排列的时间线及历次学生提交。
+    description: 当前任务、课题归属期间、按事件写入先后排列的时间线及历次学生提交。
     content:
       application/json:
         schema: {$ref: '#/schemas/TaskDetail'}
@@ -380,10 +402,11 @@ schemas:
   TaskPermissions:
     type: object
     additionalProperties: false
-    required: [edit, editDueDate, confirm, confirmAndAccept, transitions]
+    required: [edit, editDueDate, editTopic, confirm, confirmAndAccept, transitions]
     properties:
       edit: {type: boolean}
       editDueDate: {type: boolean}
+      editTopic: {type: boolean, description: 当前有效导师可调整任务的个人课题归属。}
       confirm: {type: boolean, description: 当前有效导师可裁决待确认任务。}
       confirmAndAccept: {type: boolean, description: 当前导师可一次确认并验收学生提交。}
       transitions:
@@ -394,7 +417,7 @@ schemas:
   TaskView:
     type: object
     additionalProperties: false
-    required: [id, title, description, expectedOutcome, priority, dueDate, originalDueDate, status, confirmation, completedAt, dueToday, overdue, createdBy, assignee, updatedAt, version, permissions]
+    required: [id, title, description, expectedOutcome, priority, dueDate, originalDueDate, status, confirmation, topicId, completedAt, dueToday, overdue, createdBy, assignee, updatedAt, version, permissions]
     properties:
       id: {type: string, format: uuid}
       title: {$ref: '#/schemas/TaskTitle'}
@@ -407,6 +430,7 @@ schemas:
         description: 创建时的截止日期。未设或无可核实的旧数据时为空。
       status: {$ref: '#/schemas/TaskStatus'}
       confirmation: {$ref: '#/schemas/TaskConfirmation'}
+      topicId: {$ref: './task-topics.yaml#/schemas/TaskTopicId'}
       completedAt: {type: [string, 'null'], format: date-time}
       dueToday:
         type: boolean
@@ -427,12 +451,15 @@ schemas:
       id: {type: string, format: uuid}
       kind:
         type: string
-        enum: [created, updated, status_changed, confirmed, declined, log_created, log_updated, log_deleted, log_version_deleted, attachment_added, attachment_replaced, attachment_unlinked, deadline_requested, deadline_approved, deadline_rejected, reassigned]
+        enum: [created, updated, status_changed, confirmed, declined, topic_changed, log_created, log_updated, log_deleted, log_version_deleted, attachment_added, attachment_replaced, attachment_unlinked, deadline_requested, deadline_approved, deadline_rejected, reassigned]
       actor: {$ref: './people.yaml#/schemas/PersonRef'}
       assignee:
         $ref: './people.yaml#/schemas/PersonRef'
         description: 事件发生时的执行人，用于追溯和活动归属。
       occurredAt: {type: string, format: date-time}
+      topicId:
+        $ref: './task-topics.yaml#/schemas/TaskTopicId'
+        description: 事件发生时的课题归属。独立任务的事件为 null。当前无课题读取权限时省略。
       beforeStatus:
         oneOf:
           - {$ref: '#/schemas/TaskStatus'}
@@ -459,7 +486,7 @@ schemas:
   TaskDetail:
     type: object
     additionalProperties: false
-    required: [task, timeline, submissions]
+    required: [task, timeline, submissions, topicPeriods]
     properties:
       task: {$ref: '#/schemas/TaskView'}
       pendingDeadlineRequest:
@@ -467,6 +494,10 @@ schemas:
         description: 当前待审时提供。已结案申请保留在时间线中。
       timeline: {type: array, items: {$ref: '#/schemas/TaskEvent'}}
       submissions: {type: array, items: {$ref: '#/schemas/TaskSubmission'}}
+      topicPeriods:
+        type: array
+        description: 按开始时间排列的可见课题归属期间。仅列出当前有权读取的课题。
+        items: {$ref: './task-topics.yaml#/schemas/TaskTopicPeriod'}
   TaskSubmission:
     type: object
     additionalProperties: false
