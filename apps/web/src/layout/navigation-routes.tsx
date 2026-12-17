@@ -2,6 +2,7 @@ import { Icon } from "@bixlab/mtone";
 import {
   BookOpen,
   BookText,
+  CalendarCheck,
   CalendarDays,
   ChartColumn,
   ClipboardList,
@@ -30,6 +31,7 @@ export const navigationRoutes = {
   research: { label: "科研工作台", href: "/research", icon: <Icon icon={ClipboardList} /> },
   topics: { label: "研究课题", href: "/topics", icon: <Icon icon={Target} /> },
   tasks: { label: "任务", href: "/tasks", icon: <Icon icon={ListTodo} /> },
+  planning: { label: "周计划", href: "/planning", icon: <Icon icon={CalendarCheck} /> },
   journals: { label: "实验日志", href: "/journals", icon: <Icon icon={NotebookPen} /> },
   meetings: { label: "组会", href: "/meetings", icon: <Icon icon={CalendarDays} /> },
   meetingStats: { label: "汇报统计", href: "/meeting-stats", icon: <Icon icon={ChartColumn} /> },

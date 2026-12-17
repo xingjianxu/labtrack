@@ -185,6 +185,12 @@ paths:
     $ref: './domains/task-materials.yaml#/versions'
   /api/tasks/{taskId}/logs/{logId}/versions/{version}:
     $ref: './domains/task-materials.yaml#/version'
+  /api/weekly-items:
+    $ref: './domains/weekly-items.yaml#/weeklyItems'
+  /api/weekly-items/{itemId}:
+    $ref: './domains/weekly-items.yaml#/weeklyItem'
+  /api/weekly-items/{itemId}/carry:
+    $ref: './domains/weekly-items.yaml#/carry'
   /api/journals:
     $ref: './domains/journals.yaml#/journals'
   /api/journals/{studentId}/{date}:

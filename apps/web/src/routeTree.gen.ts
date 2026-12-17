@@ -21,6 +21,7 @@ import { Route as LoginRouteImport } from './routes/login'
 import { Route as MeetingStatsRouteImport } from './routes/meeting-stats'
 import { Route as NotificationsRouteImport } from './routes/notifications'
 import { Route as PasswordRouteImport } from './routes/password'
+import { Route as PlanningRouteImport } from './routes/planning'
 import { Route as ProfileRouteImport } from './routes/profile'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as SetPasswordRouteImport } from './routes/set-password'
@@ -114,6 +115,11 @@ const NotificationsRoute = NotificationsRouteImport.update({
 const PasswordRoute = PasswordRouteImport.update({
   id: '/password',
   path: '/password',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PlanningRoute = PlanningRouteImport.update({
+  id: '/planning',
+  path: '/planning',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ProfileRoute = ProfileRouteImport.update({
@@ -303,6 +309,7 @@ export interface FileRoutesByFullPath {
   '/meeting-stats': typeof MeetingStatsRoute
   '/notifications': typeof NotificationsRoute
   '/password': typeof PasswordRoute
+  '/planning': typeof PlanningRoute
   '/profile': typeof ProfileRoute
   '/reset-password': typeof ResetPasswordRoute
   '/set-password': typeof SetPasswordRoute
@@ -351,6 +358,7 @@ export interface FileRoutesByTo {
   '/meeting-stats': typeof MeetingStatsRoute
   '/notifications': typeof NotificationsRoute
   '/password': typeof PasswordRoute
+  '/planning': typeof PlanningRoute
   '/profile': typeof ProfileRoute
   '/reset-password': typeof ResetPasswordRoute
   '/set-password': typeof SetPasswordRoute
@@ -399,6 +407,7 @@ export interface FileRoutesById {
   '/meeting-stats': typeof MeetingStatsRoute
   '/notifications': typeof NotificationsRoute
   '/password': typeof PasswordRoute
+  '/planning': typeof PlanningRoute
   '/profile': typeof ProfileRoute
   '/reset-password': typeof ResetPasswordRoute
   '/set-password': typeof SetPasswordRoute
@@ -449,6 +458,7 @@ export interface FileRouteTypes {
     | '/meeting-stats'
     | '/notifications'
     | '/password'
+    | '/planning'
     | '/profile'
     | '/reset-password'
     | '/set-password'
@@ -497,6 +507,7 @@ export interface FileRouteTypes {
     | '/meeting-stats'
     | '/notifications'
     | '/password'
+    | '/planning'
     | '/profile'
     | '/reset-password'
     | '/set-password'
@@ -544,6 +555,7 @@ export interface FileRouteTypes {
     | '/meeting-stats'
     | '/notifications'
     | '/password'
+    | '/planning'
     | '/profile'
     | '/reset-password'
     | '/set-password'
@@ -593,6 +605,7 @@ export interface RootRouteChildren {
   MeetingStatsRoute: typeof MeetingStatsRoute
   NotificationsRoute: typeof NotificationsRoute
   PasswordRoute: typeof PasswordRoute
+  PlanningRoute: typeof PlanningRoute
   ProfileRoute: typeof ProfileRoute
   ResetPasswordRoute: typeof ResetPasswordRoute
   SetPasswordRoute: typeof SetPasswordRoute
@@ -709,6 +722,13 @@ declare module '@tanstack/react-router' {
       path: '/password'
       fullPath: '/password'
       preLoaderRoute: typeof PasswordRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/planning': {
+      id: '/planning'
+      path: '/planning'
+      fullPath: '/planning'
+      preLoaderRoute: typeof PlanningRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/profile': {
@@ -981,6 +1001,7 @@ const rootRouteChildren: RootRouteChildren = {
   MeetingStatsRoute: MeetingStatsRoute,
   NotificationsRoute: NotificationsRoute,
   PasswordRoute: PasswordRoute,
+  PlanningRoute: PlanningRoute,
   ProfileRoute: ProfileRoute,
   ResetPasswordRoute: ResetPasswordRoute,
   SetPasswordRoute: SetPasswordRoute,

@@ -1,0 +1,254 @@
+weeklyItems:
+  get:
+    operationId: listWeeklyItems
+    summary: 读取学生某周的计划事项
+    description: |
+      在组学生可读取本人计划，在组导师可读取指定学生的计划。课题共享权限不开放个人计划。
+      学生省略 studentId 时使用本人，导师须指定学生。省略 weekStart 时使用北京时间本周周一。
+    parameters:
+      - in: query
+        name: studentId
+        schema: {$ref: '../openapi.yaml#/components/schemas/PersonId'}
+      - in: query
+        name: weekStart
+        schema: {$ref: '#/schemas/WeekStart'}
+    responses:
+      '200':
+        description: 按创建顺序返回该周计划及各事项的调整和结果。没有计划时返回空数组。
+        content:
+          application/json:
+            schema: {type: array, items: {$ref: '#/schemas/WeekItem'}}
+      '401': &unauthorized {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
+      '403': &forbidden {$ref: '../openapi.yaml#/components/responses/Forbidden'}
+      '404': &missing {$ref: '../openapi.yaml#/components/responses/NotFound'}
+      '422': &invalid {$ref: '../openapi.yaml#/components/responses/InvalidFields'}
+  post:
+    operationId: createWeeklyItem
+    summary: 建立独立事项、关联任务或同时创建任务和事项
+    description: |
+      在组学生可为本人制定计划，在组导师可为指定在组学生制定计划。学生省略 studentId 时使用本人。
+      同时省略 taskId 和 newTask 时创建独立事项。提供 taskId 时只可关联当前分配给该学生且未完成、未被不采纳的任务。
+      提供 newTask 时由任务域创建正式任务，并与事项在同一事务提交。学生自建的任务待确认，导师交办的任务直接确认。
+    parameters:
+      - &origin {$ref: '../openapi.yaml#/components/parameters/Origin'}
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [weekStart, goal]
+            properties:
+              studentId: {$ref: '../openapi.yaml#/components/schemas/PersonId'}
+              weekStart: {$ref: '#/schemas/WeekStart'}
+              goal: &goal {type: string, minLength: 1, maxLength: 4000, pattern: '\S'}
+              dueDate: &date {type: [string, 'null'], format: date}
+              taskId: &taskId {type: string, format: uuid}
+              newTask: &newTask {$ref: '#/schemas/WeekItemNewTask'}
+            not: &twoTaskInputs
+              required: [taskId, newTask]
+              properties: {taskId: *taskId, newTask: *newTask}
+          examples:
+            standalone: {value: {weekStart: '2026-12-21', goal: 复核两组数据}}
+            linked:
+              value: {weekStart: '2026-12-21', goal: 复现基线, taskId: 532b7e93-af36-48f3-b0be-397b2dbd514b}
+            withNewTask:
+              value:
+                weekStart: '2026-12-21'
+                goal: 完成首轮实验
+                newTask: {title: 提交对比实验报告, expectedOutcome: 包含分析和结论的实验报告, dueDate: '2027-01-08'}
+    responses:
+      '201': &item {$ref: '#/responses/WeekItem'}
+      '401': *unauthorized
+      '403': *forbidden
+      '404': *missing
+      '422': &writeInvalid {$ref: '#/responses/InvalidWrite'}
+
+weeklyItem:
+  parameters:
+    - &itemId {in: path, name: itemId, required: true, schema: {type: string, format: uuid}}
+  patch:
+    operationId: updateWeeklyItem
+    summary: 调整计划、记录结果或为独立事项建立任务关联
+    description: |
+      用 version 检查并发修改。省略字段保留当前值，dueDate、result、reason 可用 null 清除。
+      修改目标或计划日期时保留原始值及周中各次调整。不更新正式任务的状态或截止日期。
+      未完成、未取消且无后继的独立事项可用 taskId 关联已有任务，或用 newTask 在同一事务中新建正式任务。
+      已有关联的事项保留原关联。deferred 表示暂缓，暂缓不生成后继，事项仍可回顾或在以后延续。
+    parameters:
+      - *origin
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            minProperties: 2
+            required: [version]
+            not: *twoTaskInputs
+            properties:
+              version: &version {$ref: '../openapi.yaml#/components/schemas/Revision'}
+              goal: *goal
+              dueDate: *date
+              result: &result {$ref: '#/schemas/WeekItemResult'}
+              reason: &reason {type: [string, 'null'], maxLength: 4000}
+              deferred: {type: boolean}
+              taskId: *taskId
+              newTask: *newTask
+          examples:
+            review: {value: {version: 1, result: partial, reason: 第二组数据仍需核对}}
+            cancel: {value: {version: 2, result: cancelled, reason: 数据源已停用}}
+            convert: {value: {version: 1, newTask: {title: 提交模型比较记录}}}
+    responses:
+      '200': *item
+      '401': *unauthorized
+      '403': *forbidden
+      '404': *missing
+      '409': &conflict {$ref: '#/responses/Conflict'}
+      '422': *writeInvalid
+
+carry:
+  parameters:
+    - *itemId
+  post:
+    operationId: carryWeeklyItem
+    summary: 将未结事项延续到后续周
+    description: |
+      默认延续到下一周，使用当前目标，计划日期留空。可指定任一后续周的周一，或填写调整后的目标和日期。
+      可用 reason 为原事项补充原因。已有原因时可省略或传相同值，修改或清除须单独编辑原事项，否则返回 409。
+      后继通过 previousId 关联原事项。仅当任务仍由该学生执行，且尚未完成或被不采纳时可新建关联后继，否则返回 404。
+      正式任务不会因此被验收、重新创建或延期。完成或取消的事项不能生成后继。
+      每项至多一个后继。按首次延续的版本重试时，使用首次操作时的目标与原有原因作为默认值。
+      使用原事项的当前版本时，按当前目标及原因检查请求。相同的安排返回现有后继，不同的安排或其他过期版本返回 409。
+      重试不会改写原因，且保留首次延续成功时的任务关系。
+    parameters:
+      - *origin
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [version]
+            properties:
+              version: *version
+              weekStart: {$ref: '#/schemas/WeekStart'}
+              goal: *goal
+              dueDate: *date
+              reason: *reason
+          example: {version: 2, weekStart: '2027-01-04', goal: 复核第二组数据, reason: 数据需要重跑}
+    responses:
+      '200': *item
+      '201': *item
+      '401': *unauthorized
+      '403': *forbidden
+      '404': *missing
+      '409': *conflict
+      '422': *invalid
+
+schemas:
+  WeekStart:
+    type: string
+    format: date
+    description: 北京时间自然周的周一，格式 YYYY-MM-DD。不是周一的日期返回 422。
+  WeekItemResult:
+    type: [string, 'null']
+    enum: [completed, partial, incomplete, cancelled, null]
+    description: 完成、部分完成、未完成、取消或尚未记录。
+  WeekItemNewTask:
+    type: object
+    additionalProperties: false
+    required: [title]
+    properties:
+      title: {$ref: './tasks.yaml#/schemas/TaskTitle'}
+      description: {type: string, default: ''}
+      expectedOutcome: {type: string, default: ''}
+      priority: {$ref: './tasks.yaml#/schemas/TaskPriority', default: medium}
+      dueDate: {$ref: './tasks.yaml#/schemas/TaskDueDate'}
+  WeekItemAdjustment:
+    type: object
+    additionalProperties: false
+    required: [version, goal, dueDate, changedAt]
+    properties:
+      version: *version
+      goal: *goal
+      dueDate: *date
+      changedAt: {type: string, format: date-time}
+  WeekItem:
+    type: object
+    additionalProperties: false
+    required:
+      [id, studentId, weekStart, goal, dueDate, taskId, taskLinked, previousId, previousWeekStart, nextId,
+       nextWeekStart, carryCount, result, reason, deferred, version, originalGoal, originalDueDate, adjustments]
+    properties:
+      id: {type: string, format: uuid}
+      studentId: {$ref: '../openapi.yaml#/components/schemas/PersonId'}
+      weekStart: {$ref: '#/schemas/WeekStart'}
+      goal: *goal
+      dueDate: *date
+      taskId:
+        type: [string, 'null']
+        format: uuid
+        description: 当前有权读取的关联任务标识。无关联或已失去任务读权时为空。
+      taskLinked: {type: boolean, description: 是否已建立任务关联。}
+      previousId: {type: [string, 'null'], format: uuid}
+      previousWeekStart: {type: [string, 'null'], format: date, description: 前一项所在周的周一。无前项时为空。}
+      nextId: {type: [string, 'null'], format: uuid}
+      nextWeekStart: {type: [string, 'null'], format: date, description: 后继所在周的周一。无后继时为空。}
+      carryCount: {type: integer, minimum: 0, description: 延续至当前事项的次数。起始事项为零，跳过的周不计。}
+      result: *result
+      reason: *reason
+      deferred: {type: boolean}
+      version: *version
+      originalGoal: *goal
+      originalDueDate: *date
+      adjustments: {type: array, items: {$ref: '#/schemas/WeekItemAdjustment'}}
+
+responses:
+  WeekItem:
+    description: 已保存的计划事项及当前可读的任务关联。
+    content:
+      application/json:
+        schema: {$ref: '#/schemas/WeekItem'}
+        example:
+          id: f8dd96d9-d89a-45cc-bbef-40d53e2cdc51
+          studentId: 7e20680e-e8f4-4a08-a3ba-f3c4d318f721
+          weekStart: '2026-12-21'
+          goal: 复核两组数据
+          dueDate: null
+          taskId: null
+          taskLinked: false
+          previousId: null
+          previousWeekStart: null
+          nextId: null
+          nextWeekStart: null
+          carryCount: 0
+          result: null
+          reason: null
+          deferred: false
+          version: 1
+          originalGoal: 复核两组数据
+          originalDueDate: null
+          adjustments: []
+  Conflict:
+    description: 版本过期、事项已结或已有不同的后继、延续请求试图改写原原因，或独立事项已不能建立任务关联。
+    content:
+      application/json:
+        schema: {$ref: '../openapi.yaml#/components/schemas/ApiError'}
+        examples:
+          version: {value: {code: STALE_VERSION, message: 记录已更新，请刷新}}
+          carried: {value: {code: WEEK_ITEM_ALREADY_CARRIED, message: 事项已有跨周后继}}
+          reason: {value: {code: WEEK_ITEM_REASON_CONFLICT, message: 请先单独修改原事项的原因}}
+          closed: {value: {code: WEEK_ITEM_CLOSED, message: 已完成或取消的事项无法执行此操作}}
+          linked: {value: {code: WEEK_ITEM_LINK_LOCKED, message: 事项已有任务关联或已经跨周延续}}
+  InvalidWrite:
+    description: 字段无效或任务域建单校验失败。拒绝时不写入计划事项或任务。
+    content:
+      application/json:
+        schema: {$ref: '../openapi.yaml#/components/schemas/ApiError'}
+        examples:
+          fields: {value: {code: INVALID_FIELDS, message: 请核对填写的字段}}
+          candidate: {value: {code: ASSIGNEE_INELIGIBLE, message: 请选择已开户且账号启用的在组学生}}

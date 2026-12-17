@@ -8,6 +8,7 @@ mod journals;
 mod meetings;
 mod notifications;
 mod people;
+mod planning;
 mod research;
 mod results;
 mod tasks;
@@ -73,6 +74,7 @@ fn router(
         .merge(wiki::routes(identity.clone()))
         .merge(tasks::routes(identity.clone()))
         .merge(journals::routes(identity.clone()))
+        .merge(planning::routes(identity.clone()))
         .merge(research::routes(identity.clone()))
         .merge(thesis::routes(identity.clone()))
         .merge(topics::routes(identity.clone()))
