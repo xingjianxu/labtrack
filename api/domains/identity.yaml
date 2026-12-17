@@ -217,7 +217,7 @@ schemas:
       access:
         type: string
         enum: [full, change_password, complete_profile, departed_read_only]
-        description: 必须改密时仅可读取会话、退出和修改本人密码，其他需认证的操作返回 403 PASSWORD_CHANGE_REQUIRED。改密后按有效身份计算访问范围。离组成员可查看本人成果、下载本人定稿和导出本人佐证。在组学生资料未齐时仅可读取会话、退出和读取或提交本人首登资料。
+        description: 必须改密时仅可读取会话、退出和修改本人密码，其他需认证的操作返回 403 PASSWORD_CHANGE_REQUIRED；此门槛仅作用于真实账号本人会话，管理员代办待改密目标时按有效身份的业务资格计算访问范围。改密后按有效身份计算访问范围。离组成员可查看本人成果、下载本人定稿和导出本人佐证。在组学生资料未齐时仅可读取会话、退出和读取或提交本人首登资料。
 examples:
   pendingSession:
     value:

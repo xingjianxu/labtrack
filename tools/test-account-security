@@ -77,7 +77,20 @@ def mandatory_password_change(admin):
         client.request(method, path, body, status=403, code="PASSWORD_CHANGE_REQUIRED")
     client.request("GET", f"jobs/{account_id}", status=403, code="PASSWORD_CHANGE_REQUIRED")
     client.request("GET", f"files/{account_id}", status=403, code="PASSWORD_CHANGE_REQUIRED")
-    admin.request("POST", switch, {"targetAccountId": account_id}, status=403)
+    switched = admin.request("POST", switch, {"targetAccountId": account_id})
+    assert switched["access"] == "complete_profile"
+    assert switched["effective"]["accountId"] == account_id
+    assert admin.request("GET", "session")["access"] == "complete_profile"
+    admin.request("GET", "people", status=403, code="PROFILE_REQUIRED")
+    for method, path, body in [
+        ("PUT", "me/password", {"currentPassword": initial, "newPassword": secrets.token_urlsafe(24)}),
+        ("POST", "password-resets", {"token": "unused", "newPassword": "example-only"}),
+        ("POST", "password-setup", {"token": "unused", "personId": person["id"], "password": "example-only"}),
+        ("POST", "invitations/accept", {"token": "unused", "personId": person["id"], "password": "example-only"}),
+    ]:
+        admin.request(method, path, body, status=403)
+    assert query(db, f"SELECT must_change_password FROM labtrack.account WHERE id='{account_id}'") == "t"
+    assert admin.request("DELETE", switch)["access"] == "full"
 
     for reuse in (initial, initial.swapcase()):
         client.request(
@@ -229,7 +242,13 @@ with identity["running"](binary, origin) as sha:
 
     admin.request("POST", switch, request)
     query(db, f"UPDATE labtrack.account SET must_change_password=true WHERE id='{aid}'")
-    invalidated()
+    assert admin.request("GET", "session")["access"] == "full"
+    admin.request("GET", "meetings")
+    admin.request("PUT", "me/password", {"currentPassword": password, "newPassword": secrets.token_urlsafe(24)}, status=403)
+    assert admin.request("DELETE", switch)["real"]["accountId"] == admin_id
+    assert admin.request("POST", switch, request)["access"] == "full"
+    assert admin.request("DELETE", switch)["real"]["accountId"] == admin_id
+    assert query(db, f"SELECT must_change_password FROM labtrack.account WHERE id='{aid}'") == "t"
     query(db, f"UPDATE labtrack.account SET must_change_password=false WHERE id='{aid}'")
 
     admin.request("POST", switch, request)
@@ -287,6 +306,8 @@ with identity["running"](binary, origin) as sha:
     login_body = {"email": "student@example.test", "password": password}
     second = Client(origin)
     query(db, f"UPDATE labtrack.account SET must_change_password=true WHERE id='{aid}'")
+    assert admin.request("POST", switch, request)["access"] == "departed_read_only"
+    admin.request("DELETE", switch)
     for browser in (student, second):
         assert browser.request("POST", "session", login_body)["access"] == "change_password"
     new_password = secrets.token_urlsafe(24).lower()

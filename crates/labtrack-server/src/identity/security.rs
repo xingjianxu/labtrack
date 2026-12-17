@@ -137,7 +137,6 @@ pub async fn start(
     }
     p.effective = super::load_actor(&mut tx, id)
         .await?
-        .filter(|actor| !actor.must_change_password)
         .ok_or_else(ApiError::forbidden)?;
     sqlx::query("UPDATE labtrack.identity_session SET target_account_id=$2,switch_invalid=false WHERE token_hash=$1")
         .bind(&p.digest).bind(id).execute(&mut *tx).await?;

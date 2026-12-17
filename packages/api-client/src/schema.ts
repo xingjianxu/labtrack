@@ -243,7 +243,7 @@ export interface paths {
         put?: never;
         /**
          * 管理员在当前真实会话内切换有效身份
-         * @description 仅本人持有 full 访问范围的在组管理员会话可发起切换。兼任管理员但首登资料未齐的在组学生收到 403 PROFILE_REQUIRED。仅服务端会话决定真实身份，切换绑定该会话。每次访问按目标当前资格授权，已离组目标只读。真实账号失去在组管理员资格，或目标被强制下线、禁用或获管理员角色，均使该切换失效。业务接口与 GET /api/session 返回 403 IMPERSONATION_INVALID，拒绝原请求，直到显式退出切换。真实会话本身过期、被撤销或禁用时返回 401。
+         * @description 仅本人持有 full 访问范围的在组管理员会话可发起切换。兼任管理员但首登资料未齐的在组学生收到 403 PROFILE_REQUIRED。仅服务端会话决定真实身份，切换绑定该会话。目标账号处于待修改初始密码状态不阻塞管理员切换；代办会话的访问范围按目标当前业务资格（在组状态与资料完整度）计算，不返回 change_password，已离组目标只读；目标本人登录仍受待改密门槛限制，且切换期间不可替目标修改密码。真实账号失去在组管理员资格，或目标被强制下线、禁用或获管理员角色，均使该切换失效。业务接口与 GET /api/session 返回 403 IMPERSONATION_INVALID，拒绝原请求，直到显式退出切换。真实会话本身过期、被撤销或禁用时返回 401。
          */
         post: operations["startImpersonation"];
         /**
@@ -3700,7 +3700,7 @@ export interface components {
             real: components["schemas"]["Actor"];
             effective: components["schemas"]["Actor"];
             /**
-             * @description 必须改密时仅可读取会话、退出和修改本人密码，其他需认证的操作返回 403 PASSWORD_CHANGE_REQUIRED。改密后按有效身份计算访问范围。离组成员可查看本人成果、下载本人定稿和导出本人佐证。在组学生资料未齐时仅可读取会话、退出和读取或提交本人首登资料。
+             * @description 必须改密时仅可读取会话、退出和修改本人密码，其他需认证的操作返回 403 PASSWORD_CHANGE_REQUIRED；此门槛仅作用于真实账号本人会话，管理员代办待改密目标时按有效身份的业务资格计算访问范围。改密后按有效身份计算访问范围。离组成员可查看本人成果、下载本人定稿和导出本人佐证。在组学生资料未齐时仅可读取会话、退出和读取或提交本人首登资料。
              * @enum {string}
              */
             access: "full" | "change_password" | "complete_profile" | "departed_read_only";

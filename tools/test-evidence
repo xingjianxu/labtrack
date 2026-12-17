@@ -172,6 +172,18 @@ if __name__ == "__main__":
         query(db, f"UPDATE labtrack.job SET result_expires_at=clock_timestamp() WHERE id='{job['id']}'")
         request_file(secretary, "GET", link, 410, error="JOB_RESULT_EXPIRED")
         wait_for(lambda: not list(Path(os.environ["LABTRACK_OUTPUT_DIR"]).glob("*/*.pdf")))
+        # Impersonating a pending-password-change secretary still previews, queues and downloads.
+        query(db, f"UPDATE labtrack.account SET must_change_password=true WHERE id='{account}'")
+        try:
+            secretary.request("GET", path, status=403, code="PASSWORD_CHANGE_REQUIRED")
+            assert admin.request("POST", "session/impersonation", {"targetAccountId": account})["access"] == "full"
+            pending_preview = admin.request("POST", "evidence/previews", selection)
+            pending_job = confirm(admin, pending_preview)
+            assert terminal(admin, pending_job, "succeeded")["error"] is None
+            assert request_file(admin, "GET", f"/api/jobs/{pending_job['id']}/download", 200)[0].startswith(b"%PDF-")
+            admin.request("DELETE", "session/impersonation")
+        finally:
+            query(db, f"UPDATE labtrack.account SET must_change_password=false WHERE id='{account}'")
         query(db, f"DELETE FROM labtrack.account_role WHERE account_id='{account}' AND role='secretary'")
         secretary.request("GET", path, status=404)
         request_file(secretary, "GET", link, 404)

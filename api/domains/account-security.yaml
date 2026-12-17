@@ -146,7 +146,7 @@ impersonation:
   post:
     operationId: startImpersonation
     summary: 管理员在当前真实会话内切换有效身份
-    description: 仅本人持有 full 访问范围的在组管理员会话可发起切换。兼任管理员但首登资料未齐的在组学生收到 403 PROFILE_REQUIRED。仅服务端会话决定真实身份，切换绑定该会话。每次访问按目标当前资格授权，已离组目标只读。真实账号失去在组管理员资格，或目标被强制下线、禁用或获管理员角色，均使该切换失效。业务接口与 GET /api/session 返回 403 IMPERSONATION_INVALID，拒绝原请求，直到显式退出切换。真实会话本身过期、被撤销或禁用时返回 401。
+    description: 仅本人持有 full 访问范围的在组管理员会话可发起切换。兼任管理员但首登资料未齐的在组学生收到 403 PROFILE_REQUIRED。仅服务端会话决定真实身份，切换绑定该会话。目标账号处于待修改初始密码状态不阻塞管理员切换；代办会话的访问范围按目标当前业务资格（在组状态与资料完整度）计算，不返回 change_password，已离组目标只读；目标本人登录仍受待改密门槛限制，且切换期间不可替目标修改密码。真实账号失去在组管理员资格，或目标被强制下线、禁用或获管理员角色，均使该切换失效。业务接口与 GET /api/session 返回 403 IMPERSONATION_INVALID，拒绝原请求，直到显式退出切换。真实会话本身过期、被撤销或禁用时返回 401。
     requestBody:
       required: true
       content:
