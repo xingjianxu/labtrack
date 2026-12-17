@@ -8,7 +8,7 @@ import { MyProfilePage } from "../features/people/MyProfilePage";
 import { StudentDirectoryProvider } from "../features/people/StudentDirectory";
 import { StudentsPage } from "../features/people/StudentsPage";
 import { SwitchBanner } from "../features/security/AccountSecurity";
-import { canUseGuidance, canUseJournals, canUseMyResearch, canUsePlanning, canUseReports, canUseResearchBoard, canUseTopics, routeRedirect } from "../lib/route-access";
+import { canUseJournals, canUseMyResearch, canUsePlanning, canUseReports, canUseResearchBoard, canUseTopics, routeRedirect } from "../lib/route-access";
 import { backups, profile } from "../lib/route-meta";
 import { navigationRoutes } from "../layout/navigation-routes";
 import { businessPage, RouteBreadcrumbs } from "../layout/breadcrumbs";
@@ -57,9 +57,6 @@ function RootLayout() {
     useFlush = false;
   } else if (access === "reports" && !canUseReports(session)) {
     view = businessPage(<Alert tone="error" title="仅在组学生和导师可使用周报" />, navigationRoutes.reports);
-    useFlush = false;
-  } else if (access === "guidance" && !canUseGuidance(session)) {
-    view = businessPage(<Alert tone="error" title="仅在组学生和导师可使用指导" />, navigationRoutes.guidance);
     useFlush = false;
   } else if (access === "research" && !canUseResearchBoard(session)) {
     view = businessPage(<Alert tone="error" title="仅在组导师可使用科研工作台" />, navigationRoutes.research);

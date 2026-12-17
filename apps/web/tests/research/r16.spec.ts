@@ -15,7 +15,6 @@ type Fixture = Presentation & {
   pausedTask: string;
   published: string;
   unpublished: string;
-  request: string;
   plan: string;
   note: string;
   filterWeek: string;
@@ -70,14 +69,12 @@ test("只有本人和导师能从议程打开私人回顾，选中的结论单�
   await expect(attendee.getByText("会前回顾", { exact: true })).toHaveCount(0);
   const response = await attendee.request.get(researchUrl(`/api${presentation}/research-recap`));
   expect(response.status()).toBe(403);
-  expect(await response.text()).not.toContain(data.request);
-  for (const privateText of [data.unpublished, data.laterProgress, data.request, data.plan, data.note]) {
+  for (const privateText of [data.unpublished, data.laterProgress, data.plan, data.note]) {
     await expect(attendee.getByText(privateText, { exact: true })).toHaveCount(0);
   }
 
   await openAgenda(advisor, data);
   await recapEntry(advisor).click();
-  await expect(advisor.getByText(data.request, { exact: true })).toBeVisible();
   await expect(advisor.getByText(data.plan, { exact: true })).toBeVisible();
   await expect(advisor.getByText(data.unpublished, { exact: true })).toBeVisible();
   await expect(advisor.getByRole("button", { name: "预览公开摘录", exact: true })).toHaveCount(0);
@@ -87,7 +84,6 @@ test("只有本人和导师能从议程打开私人回顾，选中的结论单�
   const recap = student.getByRole("region", { name: "会前回顾", exact: true });
   await expect(recap.getByRole("link", { name: data.oldTask, exact: true })).toBeVisible();
   await expect(recap.getByRole("link", { name: data.pausedTask, exact: true })).toBeVisible();
-  await expect(recap.getByRole("link", { name: data.request, exact: true })).toBeVisible();
   await expect(student.getByText(data.note, { exact: true })).toHaveCount(0);
   await expect(recap.getByRole("link", { name: "上次有效工作汇报" }))
     .toHaveAttribute("href", `/presentations/${data.previous.presentationId}`);
@@ -110,7 +106,7 @@ test("只有本人和导师能从议程打开私人回顾，选中的结论单�
     await expect(dialog).toHaveCount(0);
   };
   await expect(dialog.getByText(data.unpublished, { exact: true })).toBeVisible();
-  for (const privateText of [data.laterProgress, data.request, data.plan, data.note]) {
+  for (const privateText of [data.laterProgress, data.plan, data.note]) {
     await expect(dialog.getByText(privateText, { exact: true })).toHaveCount(0);
   }
   await attendee.reload();
@@ -149,7 +145,7 @@ test("只有本人和导师能从议程打开私人回顾，选中的结论单�
   await expect(attendee.getByText(concurrentEdit, { exact: true })).toBeVisible();
   await expect(attendee.getByText(data.question, { exact: true })).toBeVisible();
   await expect(attendee.getByText(data.answer, { exact: true })).toBeVisible();
-  for (const privateText of [data.laterProgress, data.request, data.plan, data.note]) {
+  for (const privateText of [data.laterProgress, data.plan, data.note]) {
     await expect(attendee.getByText(privateText, { exact: true })).toHaveCount(0);
   }
 

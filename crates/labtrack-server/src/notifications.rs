@@ -121,8 +121,7 @@ impl Receipt {
             "journal" => self
                 .journal_student
                 .is_some_and(|student| journals::can_read(p, student)),
-            "guidance"
-            | "weekly_report"
+            "weekly_report"
             | "weekly_report_reminder"
             | "weekly_report_missing"
             | "research_alert" => self.research_visible,
@@ -182,9 +181,6 @@ async fn receipts(
                 COALESCE(r.student_id, event.student_id, alert.student_id) AS research_student,
                 COALESCE(r.week_start, event.week_start) AS research_date,
                 COALESCE(CASE n.source_kind
-                    WHEN 'guidance' THEN g.student_id = $3
-                        OR ($5 AND assignment.student_id IS NOT NULL
-                              AND (assignment.advisor_id IS NULL OR assignment.advisor_id = $4))
                     WHEN 'weekly_report' THEN r.student_id = $3 OR ($5 AND r.id IS NOT NULL)
                     WHEN 'weekly_report_reminder' THEN event.student_id = $3
                     WHEN 'weekly_report_missing' THEN $5 AND EXISTS (
@@ -202,13 +198,12 @@ async fn receipts(
          LEFT JOIN labtrack.person s ON s.id=c.student_id
          LEFT JOIN labtrack.journal j ON n.source_kind='journal' AND j.id=n.source_id
          LEFT JOIN labtrack.person jp ON jp.id=j.student_id AND jp.kind='student'
-         LEFT JOIN labtrack.guidance g ON n.source_kind = 'guidance' AND g.id = n.source_id
          LEFT JOIN labtrack.weekly_report r ON n.source_kind = 'weekly_report' AND r.id = n.source_id
          LEFT JOIN labtrack.research_schedule_event event
              ON n.source_kind IN ('weekly_report_reminder', 'weekly_report_missing') AND event.id = n.source_id
          LEFT JOIN labtrack.research_progress_alert alert ON n.source_kind = 'research_alert' AND alert.id = n.source_id
          LEFT JOIN labtrack.research_advising assignment
-             ON assignment.student_id = COALESCE(g.student_id, alert.student_id)
+             ON assignment.student_id = alert.student_id
          WHERE n.recipient_account_id = $1 AND ($6::uuid IS NULL OR n.id = $6)
          ORDER BY n.created_at DESC, n.id",
     )

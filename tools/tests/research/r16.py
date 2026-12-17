@@ -39,12 +39,10 @@ INVALID_PROGRESS = "R16 已被导师纠正为无效的旧推断。"
 REVOKED_PROGRESS = "R16 后来失去来源权限的实验结论。"
 AFTER_MEETING_PROGRESS = "R16 本场后才手填的同周结论。"
 PRIVATE_PLAN = "R16 私人周计划：复测两组样本。"
-PRIVATE_QUESTION = "R16 私下求助：如何验证新一批样本的重复性？"
-PRIVATE_ATTEMPTS = "R16 私密指导中的尝试和未公开原始数据"
 PRIVATE_NOTE = "R16 导师内部备注中的姓名和材料"
 PRIVATE_LOG = "R16 私有任务日志保存的原始读数"
 PRIVATE_MARKERS = (PROGRESS, PRIVATE_PROGRESS, LATE_PROGRESS, INVALID_PROGRESS, REVOKED_PROGRESS,
-                   PRIVATE_PLAN, PRIVATE_QUESTION, PRIVATE_ATTEMPTS, PRIVATE_NOTE, PRIVATE_LOG)
+                   PRIVATE_PLAN, PRIVATE_NOTE, PRIVATE_LOG)
 
 # Configure only the policies needed by fixtures before the runner starts its server.
 file_policies = json.loads(os.environ.get("LABTRACK_FILE_POLICIES", "{}"))
@@ -226,24 +224,8 @@ def prepare_private_facts(db, accounts, week, meeting_day):
     REPORTS["create_plan"](student, week, goal="R16 本场以后的新一周计划")
     REPORTS["create_plan"](accounts.other.client, report_week, goal="R16 他人的周计划")
 
-    def ask(question, day, time, **fields):
-        thread = student.request("POST", "guidance", {"question": question, **fields}, status=201)
-        key = UUID(thread["id"])
-        instant = f"{day} {time}+08"
-        query(db, f"""
-            UPDATE labtrack.guidance SET created_at = '{instant}'::timestamptz, updated_at = '{instant}'::timestamptz
-            WHERE id = '{key}';
-            UPDATE labtrack.guidance_history SET occurred_at = '{instant}'::timestamptz WHERE guidance_id = '{key}';
-        """)
-        return thread
-
-    opened = ask(PRIVATE_QUESTION, meeting_day, "10:30:00", attempts=PRIVATE_ATTEMPTS)
-    ask("R16 本场结束后的新求助", meeting_day, "15:00:00")
-    resolved = ask("R16 已处理的求助", evidence_day, "11:00:00")
-    student.request("PATCH", f"guidance/{resolved['id']}", {"version": resolved["version"], "state": "resolved",
-                                                           "result": "R16 复查完毕"})
     return {"shared": shared, "private": private, "late": late, "revoked": revoked, "outside": outside, "linked": linked,
-            "corrected": corrected, "plan": plan, "opened": opened, "evidenceWeek": evidence_week,
+            "corrected": corrected, "plan": plan, "evidenceWeek": evidence_week,
             "reportWeek": report_week, "revokedTask": revoked_task, "files": files, "journal": journal_path,
             "journalId": journal["id"],
             "otherProgress": other_report["progress"][0]}
@@ -360,7 +342,7 @@ def check_journal_publication_race(db, origin, accounts, today, upcoming, facts)
 def check_aggregation(accounts, current, last, tasks, facts):
     student, advisor = accounts.student.client, accounts.advisor.client
     value = recap(student, current)
-    assert set(value) == {"previousWorkId", "from", "to", "previousDecisions", "openTasks", "progress", "plans", "requests"}
+    assert set(value) == {"previousWorkId", "from", "to", "previousDecisions", "openTasks", "progress", "plans"}
     assert value["previousDecisions"] == []
     assert (value["previousWorkId"], value["from"], value["to"]) == (last["presentationId"], last["date"], current["date"])
     assert value == recap(advisor, current)
@@ -375,9 +357,7 @@ def check_aggregation(accounts, current, last, tasks, facts):
     assert (late["weekStart"], late["reportWeekStart"]) == (str(facts["evidenceWeek"]), str(facts["reportWeek"]))
     [plan] = value["plans"]
     assert (plan["id"], plan["goal"], plan["result"]) == (facts["plan"]["id"], PRIVATE_PLAN, "partial")
-    [opened] = value["requests"]
-    assert (opened["id"], opened["question"], opened["state"]) == (facts["opened"]["id"], PRIVATE_QUESTION, "open")
-    REPORTS["assert_absent"](value, INVALID_PROGRESS, AFTER_MEETING_PROGRESS, PRIVATE_NOTE, PRIVATE_ATTEMPTS,
+    REPORTS["assert_absent"](value, INVALID_PROGRESS, AFTER_MEETING_PROGRESS, PRIVATE_NOTE,
                              PRIVATE_LOG, CURRENT_BODY, facts["journal"], *(path for path, _ in facts["files"]))
 
     end = facts["reportWeek"] + timedelta(days=2)
@@ -386,7 +366,7 @@ def check_aggregation(accounts, current, last, tasks, facts):
     assert (filtered["from"], filtered["to"]) == (str(facts["reportWeek"]), str(end))
     assert {item["id"] for item in filtered["progress"]} == {facts["revoked"]["id"]}
     assert [item["id"] for item in filtered["plans"]] == [plan["id"]]
-    assert filtered["requests"] == [] and {item["id"] for item in filtered["openTasks"]} == set(open_tasks)
+    assert {item["id"] for item in filtered["openTasks"]} == set(open_tasks)
     wider = recap(student, current, **{"from": facts["evidenceWeek"] - timedelta(days=14)})
     assert facts["outside"] in {item["conclusion"] for item in wider["progress"]}
     recap(student, current, expected=INVALID, **{"from": "bad-date"})
@@ -520,7 +500,7 @@ def test_r16(db, origin, accounts):
     print("R16 HTTP: work boundaries, corrected progress, private sources and confirmed excerpts", flush=True)
     return {**current, "title": CURRENT_TITLE, "body": CURRENT_BODY, "minutes": CURRENT_MINUTES, "question": QUESTION,
             "answer": ANSWER, "previous": last, "literature": literature, "oldTask": OLD_TASK, "pausedTask": PAUSED_TASK,
-            "published": PROGRESS, "unpublished": PRIVATE_PROGRESS, "request": PRIVATE_QUESTION,
+            "published": PROGRESS, "unpublished": PRIVATE_PROGRESS,
             "plan": PRIVATE_PLAN, "note": PRIVATE_NOTE, "filterWeek": str(facts["reportWeek"]),
             "earlierWeek": str(facts["evidenceWeek"]), "laterProgress": LATE_PROGRESS,
             "revokedProgress": REVOKED_PROGRESS, "revokedTaskId": facts["revokedTask"]["id"], "otherId": accounts.other.id}

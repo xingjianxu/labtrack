@@ -9,11 +9,11 @@ type InboxFixture = {
   browserName: string;
   taskId: string;
   taskTitle: string;
-  helpId: string;
+  deadlineTaskId: string;
   oldNotificationId: string;
   newNotificationId: string;
-  oldHelpId: string;
-  oldQuestion: string;
+  handoffAlertId: string;
+  handoffNote: string;
   workDate: string;
   today: string;
   browserAlertId: string;
@@ -78,7 +78,7 @@ async function notificationAction(page: Page, id: string, kind: string, label: s
   return page.getByRole("button", { name: label, exact: true }).nth(index);
 }
 
-test("快捷筛选后在窄屏验收任务，返回仍保留页码、学生行和未处理求助", async ({ researchPage }) => {
+test("快捷筛选后在窄屏验收任务，返回仍保留页码、学生行和待审改期", async ({ researchPage }) => {
   const data = researchData<InboxFixture>();
   const page = await researchPage("peer");
   await openBoard(page);
@@ -104,8 +104,8 @@ test("快捷筛选后在窄屏验收任务，返回仍保留页码、学生行�
   await page.setViewportSize({ width: 390, height: 750 });
   const detail = await expand(page, row, data);
   const task = detail.getByRole("link", { name: data.taskTitle, exact: true }).first();
-  const help = detail.locator(`a[href="/guidance?id=${data.helpId}"]`);
-  await expect(help).toBeVisible();
+  const deadline = detail.locator(`a[href="/tasks/${data.deadlineTaskId}"]`);
+  await expect(deadline).toBeVisible();
   await task.scrollIntoViewIfNeeded();
   await expect(task).toBeInViewport();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
@@ -119,7 +119,7 @@ test("快捷筛选后在窄屏验收任务，返回仍保留页码、学生行�
     && url.searchParams.get("studentId") === data.browserId);
   await expect(row).toBeInViewport();
   await expect(task).toHaveCount(0);
-  await expect(help).toBeVisible();
+  await expect(deadline).toBeVisible();
 });
 
 test("外部任务页处理唯一命中项，返回筛选后展开下一名学生", async ({ researchPage }) => {
@@ -260,24 +260,19 @@ test("到期复查重新出现，已读保留提醒并展开周报与最近结�
   await expect(closed.getByText(otherNote, { exact: true })).toBeVisible();
 });
 
-test("通知重新鉴权，换导师后的旧来源拒绝，新导师打开仍在处理的求助", async ({ researchPage }) => {
+test("更换导师后旧提醒来源失权，新导师可重试打开跟进记录", async ({ researchPage }) => {
   const data = researchData<InboxFixture>();
   const oldMentor = await researchPage("advisor");
-  await oldMentor.goto(researchUrl("/notifications"));
-  const oldGuidance = oldMentor.getByRole("listitem").filter({ hasText: "收到一条私密指导消息" });
-  await expect(oldGuidance.first()).toBeVisible();
-  await expect(oldGuidance.getByRole("button", { name: "查看指导", exact: true })).toHaveCount(0);
-  await expect(oldMentor.getByText(data.oldQuestion, { exact: true })).toHaveCount(0);
   const denied = await oldMentor.request.get(researchUrl(`/api/notifications/${data.oldNotificationId}/source`));
   expect(denied.status()).toBe(404);
   expect(await denied.json()).toMatchObject({ code: "NOT_FOUND" });
-  expect(await denied.text()).not.toContain(data.oldQuestion);
+  expect(await denied.text()).not.toContain(data.handoffNote);
   await oldMentor.goto(researchUrl(`/notifications?source=${data.oldNotificationId}`));
   await expect(oldMentor.getByRole("alert")).toContainText("记录不存在");
-  await expect(oldMentor.getByText(data.oldQuestion, { exact: true })).toHaveCount(0);
+  await expect(oldMentor.getByText(data.handoffNote, { exact: true })).toHaveCount(0);
 
   const newMentor = await researchPage("peer");
-  const currentSource = await notificationAction(newMentor, data.newNotificationId, "guidance", "查看指导");
+  const currentSource = await notificationAction(newMentor, data.newNotificationId, "research_alert", "查看提醒");
   const path = researchUrl(`/api/notifications/${data.newNotificationId}/source`);
   await newMentor.route(path, (route) => route.abort("failed"), { times: 1 });
   await currentSource.click();
@@ -286,15 +281,11 @@ test("通知重新鉴权，换导师后的旧来源拒绝，新导师打开仍�
   const recheck = requestTo(newMentor, "GET", `notifications/${data.newNotificationId}/source`);
   await currentSource.click();
   expect((await recheck).status()).toBe(200);
-  await expect(newMentor).toHaveURL((url) => url.pathname === "/guidance" && url.searchParams.get("id") === data.oldHelpId);
-  await expect(newMentor.getByText(data.oldQuestion, { exact: true }).first()).toBeVisible();
-  await openBoard(newMentor);
-  await newMentor.getByRole("button", { name: "我的待办", exact: true }).click();
-  const student = studentRow(newMentor, data.studentId);
-  await student.getByRole("button", { name: "展开 学生甲", exact: true }).click();
-  await newMentor.locator(`a[href="/guidance?id=${data.oldHelpId}"]`).click();
-  await expect(newMentor).toHaveURL((url) => url.pathname === "/guidance" && url.searchParams.get("id") === data.oldHelpId);
-  await expect(newMentor.getByText(data.oldQuestion, { exact: true }).first()).toBeVisible();
+  await expect(newMentor).toHaveURL((url) => url.pathname === "/research" && url.searchParams.get("alertId") === data.handoffAlertId);
+  const followup = newMentor.getByRole("region", { name: "提醒跟进", exact: true });
+  await expect(followup.getByText("已解决", { exact: true })).toBeVisible();
+  await followup.getByText("跟进记录", { exact: true }).click();
+  await expect(followup.getByText(data.handoffNote, { exact: true })).toBeVisible();
 });
 
 test("缺报通知打开选定周的当前导师催报名册", async ({ researchPage }) => {

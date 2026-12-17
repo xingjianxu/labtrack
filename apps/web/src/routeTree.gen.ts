@@ -16,7 +16,6 @@ import { Route as AuditRouteImport } from './routes/audit'
 import { Route as ChangePasswordRouteImport } from './routes/change-password'
 import { Route as CompleteProfileRouteImport } from './routes/complete-profile'
 import { Route as EvidenceRouteImport } from './routes/evidence'
-import { Route as GuidanceRouteImport } from './routes/guidance'
 import { Route as JournalsRouteImport } from './routes/journals'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as MeetingStatsRouteImport } from './routes/meeting-stats'
@@ -94,11 +93,6 @@ const CompleteProfileRoute = CompleteProfileRouteImport.update({
 const EvidenceRoute = EvidenceRouteImport.update({
   id: '/evidence',
   path: '/evidence',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const GuidanceRoute = GuidanceRouteImport.update({
-  id: '/guidance',
-  path: '/guidance',
   getParentRoute: () => rootRouteImport,
 } as any)
 const JournalsRoute = JournalsRouteImport.update({
@@ -329,7 +323,6 @@ export interface FileRoutesByFullPath {
   '/change-password': typeof ChangePasswordRoute
   '/complete-profile': typeof CompleteProfileRoute
   '/evidence': typeof EvidenceRoute
-  '/guidance': typeof GuidanceRoute
   '/journals': typeof JournalsRoute
   '/login': typeof LoginRoute
   '/meeting-stats': typeof MeetingStatsRoute
@@ -382,7 +375,6 @@ export interface FileRoutesByTo {
   '/change-password': typeof ChangePasswordRoute
   '/complete-profile': typeof CompleteProfileRoute
   '/evidence': typeof EvidenceRoute
-  '/guidance': typeof GuidanceRoute
   '/journals': typeof JournalsRoute
   '/login': typeof LoginRoute
   '/meeting-stats': typeof MeetingStatsRoute
@@ -435,7 +427,6 @@ export interface FileRoutesById {
   '/change-password': typeof ChangePasswordRoute
   '/complete-profile': typeof CompleteProfileRoute
   '/evidence': typeof EvidenceRoute
-  '/guidance': typeof GuidanceRoute
   '/journals': typeof JournalsRoute
   '/login': typeof LoginRoute
   '/meeting-stats': typeof MeetingStatsRoute
@@ -490,7 +481,6 @@ export interface FileRouteTypes {
     | '/change-password'
     | '/complete-profile'
     | '/evidence'
-    | '/guidance'
     | '/journals'
     | '/login'
     | '/meeting-stats'
@@ -543,7 +533,6 @@ export interface FileRouteTypes {
     | '/change-password'
     | '/complete-profile'
     | '/evidence'
-    | '/guidance'
     | '/journals'
     | '/login'
     | '/meeting-stats'
@@ -595,7 +584,6 @@ export interface FileRouteTypes {
     | '/change-password'
     | '/complete-profile'
     | '/evidence'
-    | '/guidance'
     | '/journals'
     | '/login'
     | '/meeting-stats'
@@ -649,7 +637,6 @@ export interface RootRouteChildren {
   ChangePasswordRoute: typeof ChangePasswordRoute
   CompleteProfileRoute: typeof CompleteProfileRoute
   EvidenceRoute: typeof EvidenceRoute
-  GuidanceRoute: typeof GuidanceRoute
   JournalsRoute: typeof JournalsRoute
   LoginRoute: typeof LoginRoute
   MeetingStatsRoute: typeof MeetingStatsRoute
@@ -740,13 +727,6 @@ declare module '@tanstack/react-router' {
       path: '/evidence'
       fullPath: '/evidence'
       preLoaderRoute: typeof EvidenceRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/guidance': {
-      id: '/guidance'
-      path: '/guidance'
-      fullPath: '/guidance'
-      preLoaderRoute: typeof GuidanceRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/journals': {
@@ -1077,7 +1057,6 @@ const rootRouteChildren: RootRouteChildren = {
   ChangePasswordRoute: ChangePasswordRoute,
   CompleteProfileRoute: CompleteProfileRoute,
   EvidenceRoute: EvidenceRoute,
-  GuidanceRoute: GuidanceRoute,
   JournalsRoute: JournalsRoute,
   LoginRoute: LoginRoute,
   MeetingStatsRoute: MeetingStatsRoute,

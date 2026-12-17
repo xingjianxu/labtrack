@@ -32,7 +32,6 @@ enum HistoryKind {
     Journal,
     Presentation,
     Progress,
-    Guidance,
 }
 
 #[derive(Deserialize, Serialize)]
@@ -107,14 +106,6 @@ pub(super) async fn list(
             JOIN labtrack.meeting_decision d ON d.presentation_id = pr.id
             JOIN visible_tasks t ON t.id = d.task_id
             WHERE pr.kind = 'work' AND ($9::uuid IS NULL OR t.topic_id = $9)
-        ), guidance AS (
-            SELECT g.id, g.created_at
-            FROM labtrack.guidance g
-            LEFT JOIN visible_tasks t ON t.id = g.task_id
-            WHERE g.student_id = $1 AND ($9 IS NULL OR t.topic_id = $9 OR EXISTS (
-                SELECT 1 FROM labtrack.journal j JOIN topic_journals linked ON linked.journal_id = j.id
-                WHERE j.student_id = g.student_id AND j.journal_date = g.journal_date AND j.filled
-            ))
         ), progress AS (
             SELECT p.id, p.week_start, p.report_week_start, p.conclusion
             FROM labtrack.weekly_report_effective_progress p
@@ -156,10 +147,6 @@ pub(super) async fn list(
             UNION ALL
             SELECT 'progress', p.id, p.week_start, p.conclusion, jsonb_build_object('weekStart', p.report_week_start)
             FROM progress p
-            UNION ALL
-            SELECT 'guidance', g.id, (g.created_at AT TIME ZONE 'Asia/Shanghai')::date, '指导记录',
-                   jsonb_build_object('guidanceId', g.id)
-            FROM guidance g
         ), page AS (
             SELECT kind, id, date, title, source FROM history
             WHERE ($2::date IS NULL OR date >= $2) AND ($3::date IS NULL OR date <= $3)
@@ -176,22 +163,7 @@ pub(super) async fn list(
             WHERE labtrack.topic_has_membership(t.id, $1)
               AND ($5 OR labtrack.topic_has_member(t.id, $6))
         ), feedback AS (
-            SELECT 'guidance' AS kind, g.id, activity.occurred_at, '导师指导' AS title, NULL::date AS week_start
-            FROM guidance g
-            CROSS JOIN LATERAL (
-                SELECT max(av.occurred_at) AS occurred_at FROM (
-                    SELECT h.occurred_at
-                    FROM labtrack.guidance_history h JOIN labtrack.person p ON p.id = h.actor_id
-                    WHERE h.guidance_id = g.id AND p.kind = 'advisor'
-                    UNION ALL
-                    SELECT r.created_at
-                    FROM labtrack.guidance_reply r JOIN labtrack.person p ON p.id = r.author_id
-                    WHERE r.guidance_id = g.id AND p.kind = 'advisor'
-                ) av
-            ) activity
-            WHERE activity.occurred_at IS NOT NULL
-            UNION ALL
-            SELECT 'weekly_report', f.id, f.created_at, '周报留言', r.week_start
+            SELECT 'weekly_report' AS kind, f.id, f.created_at AS occurred_at, '周报留言' AS title, r.week_start
             FROM labtrack.weekly_report_feedback f
             JOIN labtrack.weekly_report r ON r.id = f.report_id
             JOIN labtrack.weekly_report_revision v ON v.report_id = f.report_id AND v.version = f.version

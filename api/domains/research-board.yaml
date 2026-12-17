@@ -6,7 +6,7 @@ board:
       仅在组导师可按有效身份访问。先按人筛选、汇总并按名册默认顺序排列，再分页。
       未开户学生同样列出。姓名为子串匹配，省略或仅含空白时不筛选。所有筛选条件同时成立才能入选。
       counts 和 total 针对筛选后的所有学生，页面以外的记录同样计入。
-      每行保留所有可见事项。导师待办和学生超期分别标记处理方。求助、待阅及进展提醒按当前导师分派。
+      每行保留所有可见事项。导师待办和学生超期分别标记处理方。待阅及进展提醒按当前导师分派。
       今日或更早到期且仍未解决的复查为待关注，尚未到期的暂缓和已解决提醒留在跟进历史。
     parameters:
       - in: query
@@ -37,7 +37,7 @@ board:
         name: todo
         schema: {$ref: './research-inbox.yaml#/schemas/BoardTodoFilter'}
         description: 只列有匹配导师待办的学生。all 匹配任何一项导师待办。
-        example: guidance
+        example: pending_review
       - in: query
         name: attention
         schema: {$ref: './research-inbox.yaml#/schemas/BoardAttentionFilter'}

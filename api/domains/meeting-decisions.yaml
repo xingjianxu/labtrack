@@ -20,7 +20,6 @@ decisions:
                 decision: assign
                 note: null
                 reviewOn: null
-                guidanceId: null
                 then: &then
                   title: 核对校准参数
                   description: 补做一组采用原仪器设置的实验。
@@ -44,7 +43,7 @@ decisions:
             schema: &error {$ref: '../openapi.yaml#/components/schemas/ApiError'}
             example: {code: FORBIDDEN, message: 无权执行此操作}
       '404': &missing
-        description: 工作汇报、可读的任务或关联指导不存在。
+        description: 工作汇报或可读的任务不存在。
         content:
           application/json:
             schema: *error
@@ -57,8 +56,7 @@ decisions:
       汇报学生须仍符合任务执行资格。选择关联该生当前执行的任务或新建任务，二者只能选一。
       assign 新建独立任务或在该生参与的已开展课题内建单。link 只关联已有任务，不改变课题归属或读权。
       confirm 和 confirm_and_accept 沿用任务确认；accept 和 return 沿用验收与退回；adjust_due_date 沿用导师编辑截止日期。
-      follow_up 记录私人谈话或复查安排；所有决定可留私人说明和复查日期，也可引用同一学生有权查看的既有指导。
-      私人说明和指导来源不写入公共纪要、汇报正文或共享任务讨论。
+      follow_up 记录私人谈话或复查安排。所有决定均可记录私人说明和复查日期。私人说明仅在受限的决定入口可见。
       任务写入、决定证据和收件记录在同一事务内提交。同一有效导师在同一汇报使用同一 requestId 和相同内容重试，
       返回原决定及按当前权限读取的现状；不会重新办理任务、写事件或发通知。
     parameters:
@@ -89,7 +87,6 @@ decisions:
                 decision: follow_up
                 note: 讨论可能的误差来源，下次核对参数表。
                 reviewOn: '2026-12-29'
-                guidanceId: 74b91a21-6e3a-44b5-92cb-6e4012749a44
     responses:
       '200':
         description: 同一命令已成功处理，返回原决定及当前任务信息。
@@ -103,7 +100,6 @@ decisions:
               decision: assign
               note: null
               reviewOn: null
-              guidanceId: null
               then: *then
               current:
                 title: 核对校准参数
@@ -154,7 +150,7 @@ schemas:
     required: [requestId, decision]
     description: |
       assign 必须提供 newTask；其他操作必须提供 taskId。任务修改须携带 version。
-      adjust_due_date 必须提供 dueDate，null 表示清除截止日期。follow_up 至少提供说明、复查日期或指导来源。
+      adjust_due_date 必须提供 dueDate，null 表示清除截止日期。follow_up 至少提供说明或复查日期。
     properties:
       requestId: &uuid {type: string, format: uuid}
       taskId: *uuid
@@ -164,7 +160,6 @@ schemas:
       dueDate: &dueDate {$ref: './tasks.yaml#/schemas/TaskDueDate'}
       note: {type: string, maxLength: 4000}
       reviewOn: {type: string, format: date}
-      guidanceId: *uuid
   MeetingNewTask:
     type: object
     additionalProperties: false
@@ -179,7 +174,7 @@ schemas:
   MeetingDecision:
     type: object
     additionalProperties: false
-    required: [id, taskId, recordedAt, decision, note, reviewOn, guidanceId, then, current]
+    required: [id, taskId, recordedAt, decision, note, reviewOn, then, current]
     properties:
       id: *uuid
       taskId: *uuid
@@ -187,7 +182,6 @@ schemas:
       decision: {$ref: '#/schemas/MeetingDecisionAction'}
       note: {type: [string, 'null']}
       reviewOn: {type: [string, 'null'], format: date}
-      guidanceId: {type: [string, 'null'], format: uuid}
       then: {$ref: '#/schemas/MeetingDecisionSnapshot'}
       current: {$ref: '#/schemas/MeetingDecisionCurrent'}
   MeetingDecisionSnapshot:

@@ -225,7 +225,7 @@ function TransferDecision({ request, advisor, close, onChanged }: {
             {scope.inactiveMembers.map((member) => <StudentProfileCard key={member.id} personId={member.id} name={member.name} />)}
           </InlineList>
         </>}
-        <Text>{scope.logCount} 条日志 · {scope.logVersionCount} 份日志版本 · {scope.attachmentCount} 份附件 · {scope.discussionCount} 条讨论</Text>
+        <Text>{scope.logCount} 条日志 · {scope.logVersionCount} 份日志版本 · {scope.attachmentCount} 份附件</Text>
         <ul aria-label="转入任务">
           {scope.tasks.map((task) => <li key={task.id}>{task.title} · v{task.version}</li>)}
         </ul>

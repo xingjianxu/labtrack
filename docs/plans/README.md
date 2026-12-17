@@ -34,3 +34,4 @@
 | 我的科研与跨模块联查 | [#288](https://github.com/xingjianxu/labtrack/issues/288) | [#283](https://github.com/xingjianxu/labtrack/issues/283)、[#286](https://github.com/xingjianxu/labtrack/issues/286)、[#287](https://github.com/xingjianxu/labtrack/issues/287) |
 | 空库与全流程验收 | [#289](https://github.com/xingjianxu/labtrack/issues/289) | [#288](https://github.com/xingjianxu/labtrack/issues/288)、[#309](https://github.com/xingjianxu/labtrack/issues/309) |
 | 交办时可选执行人参与的协作课题 | [#309](https://github.com/xingjianxu/labtrack/issues/309) | [#288](https://github.com/xingjianxu/labtrack/issues/288) |
+| 下线私密指导与任务讨论 | [#312](https://github.com/xingjianxu/labtrack/issues/312) | [#289](https://github.com/xingjianxu/labtrack/issues/289) |

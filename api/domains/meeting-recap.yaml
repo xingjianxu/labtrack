@@ -18,7 +18,7 @@ researchRecap:
       - {in: query, name: to, schema: *date, example: '2026-12-17'}
     responses:
       '200':
-        description: 当前身份有权回顾的任务、有效进展、周计划及求助。
+        description: 当前身份有权回顾的任务、有效进展和周计划。
         content:
           application/json:
             schema: {$ref: '#/schemas/MeetingResearchRecap'}
@@ -33,7 +33,6 @@ researchRecap:
                   decision: link
                   note: null
                   reviewOn: null
-                  guidanceId: null
                   then:
                     title: 核对校准参数
                     description: 补做一组采用原仪器设置的实验。
@@ -70,12 +69,6 @@ researchRecap:
                   dueDate: '2026-12-16'
                   result: completed
                   deferred: false
-              requests:
-                - id: 74b91a21-6e3a-44b5-92cb-6e4012749a44
-                  question: 如何验证下一批样本的重复性？
-                  state: following
-                  createdAt: '2026-12-16T08:00:00Z'
-                  reviewOn: '2026-12-23'
       '401': &unauthorized {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
       '403':
         description: 当前有效身份不是在组导师或汇报学生本人。
@@ -138,7 +131,7 @@ schemas:
   MeetingResearchRecap:
     type: object
     additionalProperties: false
-    required: [previousWorkId, from, to, previousDecisions, openTasks, progress, plans, requests]
+    required: [previousWorkId, from, to, previousDecisions, openTasks, progress, plans]
     properties:
       previousWorkId: &optionalUuid {type: [string, 'null'], format: uuid}
       from: *date
@@ -147,7 +140,6 @@ schemas:
       openTasks: {type: array, items: {$ref: '#/schemas/RecapTask'}}
       progress: {type: array, items: {$ref: '#/schemas/RecapProgress'}}
       plans: {type: array, items: {$ref: '#/schemas/RecapPlan'}}
-      requests: {type: array, items: {$ref: '#/schemas/RecapRequest'}}
   RecapTask:
     type: object
     additionalProperties: false
@@ -178,19 +170,9 @@ schemas:
       id: *uuid
       weekStart: *date
       goal: *text
-      dueDate: &optionalDate {type: [string, 'null'], format: date}
+      dueDate: {type: [string, 'null'], format: date}
       result: {$ref: './weekly-items.yaml#/schemas/WeekItemResult'}
       deferred: {type: boolean}
-  RecapRequest:
-    type: object
-    additionalProperties: false
-    required: [id, question, state, createdAt, reviewOn]
-    properties:
-      id: *uuid
-      question: *text
-      state: {$ref: './guidance.yaml#/schemas/GuidanceState'}
-      createdAt: &time {type: string, format: date-time}
-      reviewOn: *optionalDate
   RecapExcerptInput:
     oneOf:
       - type: object
@@ -215,4 +197,4 @@ schemas:
     properties:
       previewId: *uuid
       excerpts: {type: array, minItems: 1, maxItems: 20, items: *text}
-      expiresAt: *time
+      expiresAt: {type: string, format: date-time}

@@ -223,14 +223,6 @@ paths:
     $ref: './domains/task-materials.yaml#/version'
   /api/tasks/{taskId}/journal-links:
     $ref: './domains/journal-links.yaml#/taskJournalLinks'
-  /api/tasks/{taskId}/discussion:
-    $ref: './domains/guidance.yaml#/taskDiscussion'
-  /api/guidance:
-    $ref: './domains/guidance.yaml#/guidance'
-  /api/guidance/{id}:
-    $ref: './domains/guidance.yaml#/guidanceItem'
-  /api/guidance/{id}/replies:
-    $ref: './domains/guidance.yaml#/guidanceReplies'
   /api/reports:
     $ref: './domains/weekly-reports.yaml#/reports'
   /api/reports/{studentId}/{weekStart}:

@@ -64,8 +64,9 @@ struct Input {
     note: Option<String>,
     #[serde(default, deserialize_with = "present")]
     review_on: Option<String>,
-    #[serde(default, deserialize_with = "present")]
-    guidance_id: Option<Uuid>,
+    // Keep the trailing null in request hashes recorded before migration 0045.
+    #[serde(skip_deserializing, rename = "guidanceId")]
+    _legacy_guidance_id: (),
 }
 
 impl Input {
@@ -88,10 +89,7 @@ impl Input {
             || self.version.is_some_and(|version| version < 1)
             || (self.decision == Action::AdjustDueDate) != self.due_date.is_some()
             || note.is_some_and(|text| text.contains('\0') || text.chars().count() > 4000)
-            || (self.decision == Action::FollowUp
-                && note.is_none()
-                && review_on.is_none()
-                && self.guidance_id.is_none())
+            || (self.decision == Action::FollowUp && note.is_none() && review_on.is_none())
         {
             return Err(ApiError::invalid());
         }
@@ -136,7 +134,6 @@ pub(super) struct MeetingDecision {
     decision: Action,
     note: Option<String>,
     review_on: Option<NaiveDate>,
-    guidance_id: Option<Uuid>,
     #[sqlx(rename = "snapshot")]
     then: Value,
     current: Value,
@@ -159,7 +156,6 @@ async fn decision_query(
 ) -> ApiResult<Vec<MeetingDecision>> {
     Ok(sqlx::query_as(
         "SELECT d.id, d.task_id, d.recorded_at, d.decision, d.note, d.review_on, d.snapshot,
-                g.id AS guidance_id,
                 jsonb_build_object(
                     'title', t.title, 'description', t.description, 'expectedOutcome', t.expected_outcome,
                     'assignee', jsonb_build_object('id', p.id, 'name', p.name), 'dueDate', t.due_date,
@@ -169,7 +165,6 @@ async fn decision_query(
          JOIN labtrack.presentation pr ON pr.id = d.presentation_id
          JOIN labtrack.task t ON t.id = d.task_id
          JOIN labtrack.person p ON p.id = t.assignee_id
-         LEFT JOIN labtrack.guidance g ON g.id = d.guidance_id AND g.student_id = pr.presenter_id
          WHERE d.presentation_id = $1 AND pr.kind = 'work'
            AND ($4::uuid IS NULL OR d.id = $4)
            AND ($2 OR (pr.presenter_id = $3 AND labtrack.task_student_can_read(t.topic_id, t.assignee_id, $3)))
@@ -279,27 +274,17 @@ async fn record(
                 "只能在已举行且有有效材料的工作汇报中记录决定",
             ));
         }
-        if let Some(guidance) = input.guidance_id {
-            sqlx::query_scalar::<_, Uuid>(
-                "SELECT id FROM labtrack.guidance WHERE id = $1 AND student_id = $2 FOR SHARE",
-            )
-            .bind(guidance)
-            .bind(student)
-            .fetch_optional(&mut *tx)
-            .await?
-            .ok_or_else(ApiError::missing)?;
-        }
         let (task, notified) = apply_decision(&mut tx, &principal, student, &input).await?;
         let (id, at): (Uuid, DateTime<Utc>) = sqlx::query_as(
             "INSERT INTO labtrack.meeting_decision
-               (presentation_id, recorded_by, request_id, request_hash, decision, note, review_on, guidance_id, task_id, snapshot)
-             SELECT $1, $2, $3, $4, $5, $6, $7, $8, t.id,
+               (presentation_id, recorded_by, request_id, request_hash, decision, note, review_on, task_id, snapshot)
+             SELECT $1, $2, $3, $4, $5, $6, $7, t.id,
                     jsonb_build_object(
                        'title', t.title, 'description', t.description, 'expectedOutcome', t.expected_outcome,
                        'assignee', jsonb_build_object('id', p.id, 'name', p.name), 'dueDate', t.due_date
                     )
              FROM labtrack.task t JOIN labtrack.person p ON p.id = t.assignee_id
-             WHERE t.id = $9
+             WHERE t.id = $8
              RETURNING id, recorded_at",
         )
         .bind(presentation)
@@ -309,7 +294,6 @@ async fn record(
         .bind(input.decision)
         .bind(note)
         .bind(review_on)
-        .bind(input.guidance_id)
         .bind(task)
         .fetch_one(&mut *tx)
         .await?;

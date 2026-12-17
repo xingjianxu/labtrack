@@ -24,8 +24,6 @@ struct Materials {
     logs: Value,
     log_versions: Value,
     file_references: Value,
-    discussion_posts: Value,
-    discussion_count: i64,
     log_count: i64,
     log_version_count: i64,
     attachment_count: i64,
@@ -55,7 +53,6 @@ pub(crate) struct Preview {
     log_count: i64,
     log_version_count: i64,
     attachment_count: i64,
-    discussion_count: i64,
 }
 
 impl Snapshot {
@@ -79,13 +76,12 @@ impl Snapshot {
             log_count: self.materials.log_count,
             log_version_count: self.materials.log_version_count,
             attachment_count: self.materials.attachment_count,
-            discussion_count: self.materials.discussion_count,
         }
     }
 }
 
 // The caller holds the topic lock. All code changing task scope takes the topic
-// lock before task locks. Material edits and discussion posts hold the task lock through commit.
+// lock before task locks. Material edits hold the task lock through commit.
 pub(super) async fn load(
     db: &mut PgConnection,
     topic: Uuid,
@@ -278,9 +274,6 @@ async fn materials(db: &mut PgConnection, tasks: &[Uuid]) -> ApiResult<Materials
             UNION ALL
             SELECT 'version', r.log_id, r.version, r.file_id
               FROM labtrack.task_log_version_file r JOIN logs l ON l.id = r.log_id
-         ), posts AS (
-            SELECT id, task_id, author_id, created_at, encode(sha256(convert_to(body, 'UTF8')), 'hex') AS body_digest
-              FROM labtrack.task_discussion_post WHERE task_id = ANY($1)
          )
          SELECT
             (SELECT COALESCE(jsonb_agg(to_jsonb(l) ORDER BY l.id), '[]') FROM logs l) AS logs,
@@ -290,10 +283,7 @@ async fn materials(db: &mut PgConnection, tasks: &[Uuid]) -> ApiResult<Materials
                 FROM refs r) AS file_references,
             (SELECT count(*) FROM logs) AS log_count,
             (SELECT count(*) FROM versions) AS log_version_count,
-            (SELECT count(DISTINCT file_id) FROM refs) AS attachment_count,
-            (SELECT COALESCE(jsonb_agg(to_jsonb(d) ORDER BY d.created_at, d.id), '[]') FROM posts d)
-                AS discussion_posts,
-            (SELECT count(*) FROM posts) AS discussion_count",
+            (SELECT count(DISTINCT file_id) FROM refs) AS attachment_count",
     )
     .bind(tasks)
     .fetch_one(db)

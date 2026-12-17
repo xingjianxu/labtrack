@@ -18,7 +18,6 @@ type Fixture = {
   plan: string;
   progress: string;
   feedback: string;
-  guidance: string;
   journalBody: string;
   journalComment: string;
   reportBody: string;
@@ -29,7 +28,7 @@ type Fixture = {
   oldDue: string;
   newDue: string;
   meetings: Meeting[];
-  discussionTask: { topic: Titled; historical: TaskMaterial & { oldLog: string }; ongoing: TaskMaterial };
+  collaboration: { topic: Titled; historical: TaskMaterial & { oldLog: string }; ongoing: TaskMaterial };
   boardIndex: number;
 };
 
@@ -152,7 +151,6 @@ async function receiveAssignment(student: Page, data: Fixture, taskId: string, t
   await expect(student.getByRole("region", { name: "到期任务", exact: true }).getByRole("link", declinedName)).toHaveCount(0);
   for (const [name, path] of [
     ["写实验日志", "/journals"],
-    ["请求导师帮助", "/guidance?compose=1"],
     ["填写周报", reportPath(data)],
   ]) {
     const shortcut = student.getByRole("link", { name, exact: true });
@@ -255,7 +253,7 @@ async function expectPrivateSourcesDenied(reader: Page, data: Fixture, newTaskId
   await expect(reader.getByRole("heading", { name: data.student.name, exact: true })).toBeVisible();
   await expect(reader.getByText("工作动态", { exact: true })).toBeVisible();
   await expect(reader.getByRole("region", { name: "科研档案", exact: true })).toHaveCount(0);
-  for (const privateText of [data.privateTaskTitle, data.plan, data.progress, data.feedback, data.guidance, title]) {
+  for (const privateText of [data.privateTaskTitle, data.plan, data.progress, data.feedback, title]) {
     await expect(reader.getByText(privateText, { exact: true })).toHaveCount(0);
   }
   for (const source of [
@@ -305,9 +303,9 @@ async function switchAndCheck(admin: Page, data: Fixture, newTaskId: string, tit
     await impersonate(admin, data.other);
     expect((await readIdentity(admin)).effective.personId).toBe(data.other.id);
     await enterMyResearch(admin, data.other);
-    const topic = data.discussionTask.topic;
+    const topic = data.collaboration.topic;
     await expect(admin.getByRole("link", { name: topic.title, exact: true })).toHaveAttribute("href", `/topics/${topic.id}`);
-    for (const stale of [data.privateTaskTitle, title, data.plan, data.progress, data.feedback, data.guidance]) {
+    for (const stale of [data.privateTaskTitle, title, data.plan, data.progress, data.feedback]) {
       await expect(admin.getByText(stale, { exact: true })).toHaveCount(0);
     }
     await expectPrivateSourcesDenied(admin, data, newTaskId, title);
@@ -415,7 +413,7 @@ test("无任务学生从我的科研进入协作课题，查看加入前后的�
   const reader = await researchPage("other");
   await reader.goto(researchUrl("/students"));
   await enterMyResearch(reader, data.other);
-  const { topic, historical, ongoing } = data.discussionTask;
+  const { topic, historical, ongoing } = data.collaboration;
   const collaboration = reader.getByRole("region", { name: "协作课题", exact: true })
     .getByRole("link", { name: topic.title, exact: true });
   await expect(reader.getByRole("region", { name: "到期任务", exact: true })).toContainText("暂无未结任务");

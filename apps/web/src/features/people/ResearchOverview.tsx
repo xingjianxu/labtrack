@@ -47,8 +47,8 @@ export function ResearchOverview({ personId, overview }: {
         </Card>
         <Card role="region" aria-label="导师反馈" title="导师反馈">
           {feedback.length ? <ul className="lt-stack lt-stack--sm">
-            {feedback.map((item) => <li key={`${item.kind}-${item.id}`} className="lt-row">
-              <Link href={item.weekStart ? reportHref(personId, item.weekStart) : `/guidance?id=${item.id}`}>{item.title}</Link>
+            {feedback.map((item) => <li key={item.id} className="lt-row">
+              <Link href={reportHref(personId, item.weekStart)}>{item.title}</Link>
               <time dateTime={item.date}>{item.date}</time>
             </li>)}
           </ul> : <Text muted>暂无反馈</Text>}

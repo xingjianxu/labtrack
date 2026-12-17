@@ -15,11 +15,6 @@ import type { PresentationDetail } from "./queries";
 type Decision = components["schemas"]["MeetingDecision"];
 type Action = components["schemas"]["MeetingDecisionAction"];
 type Command = Omit<components["schemas"]["MeetingDecisionInput"], "requestId">;
-type Guidance = Pick<components["schemas"]["Guidance"], "id" | "question" | "createdAt">;
-
-const guidanceTime = new Intl.DateTimeFormat("zh-CN", {
-  timeZone: "Asia/Shanghai", dateStyle: "medium", timeStyle: "short",
-});
 
 export const meetingDecisionLabels: Record<Action, string> = {
   assign: "交办任务",
@@ -81,7 +76,7 @@ async function assignableTopics(studentId: string, signal: AbortSignal) {
 
 export function MeetingDecisionList({ decisions }: { decisions: Decision[] }) {
   if (!decisions.length) return <Empty title="暂无组会决定" />;
-  return decisions.map(({ id, taskId, decision, then, current, note, reviewOn, guidanceId }) => (
+  return decisions.map(({ id, taskId, decision, then, current, note, reviewOn }) => (
     <div key={id} className="lt-stack">
       <div className="lt-row">
         <Link href={`/tasks/${taskId}`}>{current.title}</Link>
@@ -105,10 +100,7 @@ export function MeetingDecisionList({ decisions }: { decisions: Decision[] }) {
       {current.description !== then.description && <Text>当前说明 {current.description || "未填写"}</Text>}
       {current.expectedOutcome !== then.expectedOutcome && <Text>当前预期成果 {current.expectedOutcome || "未填写"}</Text>}
       {note && <Text>{note}</Text>}
-      {(reviewOn || guidanceId) && <div className="lt-row">
-        {reviewOn && <Text muted>复查日期 {reviewOn}</Text>}
-        {guidanceId && <Link href={`/guidance?id=${guidanceId}`}>查看私人指导</Link>}
-      </div>}
+      {reviewOn && <Text muted>复查日期 {reviewOn}</Text>}
     </div>
   ));
 }
@@ -226,9 +218,7 @@ function DecisionDialog({ detail, mode, close, saved }: {
   const assigning = mode === "assign";
   const [tasks, setTasks] = useState<Task[]>();
   const [topics, setTopics] = useState<Topic[]>();
-  const [guidance, setGuidance] = useState<Guidance[]>();
   const [sourceError, setSourceError] = useState("");
-  const [guidanceError, setGuidanceError] = useState("");
   const [taskId, setTaskId] = useState("");
   const [action, setAction] = useState<Action>(assigning ? "assign" : "link");
   const [draft, setDraft] = useState(emptyTask);
@@ -236,16 +226,12 @@ function DecisionDialog({ detail, mode, close, saved }: {
   const [dueDate, setDueDate] = useState("");
   const [reviewOn, setReviewOn] = useState("");
   const [note, setNote] = useState("");
-  const [guidanceId, setGuidanceId] = useState("");
   const lastSubmission = useRef<{ fingerprint: string; requestId: string }>(undefined);
 
   const task = tasks?.find(({ id }) => id === taskId);
   const actions = taskActions(task);
   const taskOptions = decisionOptions((tasks ?? []).map(({ id, title, dueDate }) => ({
     id, label: title, context: `截止 ${dueDate ?? "未设置"}`,
-  })));
-  const guidanceOptions = decisionOptions((guidance ?? []).map(({ id, question, createdAt }) => ({
-    id, label: question, context: guidanceTime.format(new Date(createdAt)),
   })));
 
   useEffect(() => {
@@ -257,20 +243,14 @@ function DecisionDialog({ detail, mode, close, saved }: {
     void items.catch((failure) => {
       if (!signal.aborted) setSourceError(errorMessage(failure, assigning ? "无法读取课题" : "无法读取已有任务"));
     });
-    void api.GET("/api/guidance", { params: { query: { studentId: presenterId } }, signal })
-      .then(({ data, error }) => {
-        if (signal.aborted) return;
-        if (data) setGuidance(data);
-        else setGuidanceError(errorMessage(error, "无法读取私人指导"));
-      }).catch(() => { if (!signal.aborted) setGuidanceError("无法读取私人指导"); });
     return () => controller.abort();
   }, [assigning, presenterId]);
 
   async function save() {
     if (assigning && !draft.title.trim()) throw new Error("请填写任务标题");
     if (!assigning && (!task || !actions.includes(action))) throw new Error("请选择任务及决定");
-    if (action === "follow_up" && !note.trim() && !reviewOn && !guidanceId) {
-      throw new Error("请填写私人说明、复查日期或选择指导来源");
+    if (action === "follow_up" && !note.trim() && !reviewOn) {
+      throw new Error("请填写私人说明或复查日期");
     }
     const command: Command = {
       decision: action,
@@ -278,7 +258,6 @@ function DecisionDialog({ detail, mode, close, saved }: {
       ...(action === "adjust_due_date" && { dueDate: dueDate || null }),
       ...(note.trim() && { note: note.trim() }),
       ...(reviewOn && { reviewOn }),
-      ...(guidanceId && { guidanceId }),
     };
     const fingerprint = JSON.stringify(command);
     if (lastSubmission.current?.fingerprint !== fingerprint) {
@@ -344,12 +323,6 @@ function DecisionDialog({ detail, mode, close, saved }: {
           onChange={(event) => setNote(event.target.value)} />
       </Form.Item>
       <DatePicker label="复查日期" clearable value={reviewOn} disabled={saving} onValueChange={setReviewOn} />
-      {guidanceError && <Alert tone="error" title={guidanceError} />}
-      {Boolean(guidance?.length) && <Form.Item label="私人指导来源">
-        <Select label="私人指导来源" searchable disabled={saving} value={guidanceId || "none"}
-          options={[{ value: "none", label: "不关联" }, ...guidanceOptions]}
-          onValueChange={(id) => setGuidanceId(id === "none" ? "" : id ?? "")} />
-      </Form.Item>}
     </>}
   </TaskDialog>;
 }

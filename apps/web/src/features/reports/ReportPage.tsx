@@ -521,13 +521,5 @@ function ReportSources({ report }: { report: Report }) {
         </li>)}
       </ul>
     </section>}
-    {!!report.requests.length && <section className="lt-stack lt-stack--sm" aria-label="私密指导">
-      <Text strong>私密指导</Text>
-      <ul className="lt-stack lt-stack--sm">
-        {report.requests.map((request) => <li key={request.id}>
-          <Link href={`/guidance?id=${request.id}`}>{request.question ?? "查看指导"}</Link>
-        </li>)}
-      </ul>
-    </section>}
   </>;
 }

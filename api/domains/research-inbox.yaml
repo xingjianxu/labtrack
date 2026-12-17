@@ -116,10 +116,10 @@ read:
 schemas:
   BoardTodoKind:
     type: string
-    enum: [guidance, topic_confirmation, task_confirmation, task_topic_request, pending_review, deadline_change, report_review, thesis_request, journal_edit, overdue, missing_report]
+    enum: [topic_confirmation, task_confirmation, task_topic_request, pending_review, deadline_change, report_review, thesis_request, journal_edit, overdue, missing_report]
   BoardTodoFilter:
     type: string
-    enum: [all, guidance, topic_confirmation, task_confirmation, task_topic_request, pending_review, deadline_change, report_review, thesis_request, journal_edit]
+    enum: [all, topic_confirmation, task_confirmation, task_topic_request, pending_review, deadline_change, report_review, thesis_request, journal_edit]
   BoardAttentionFilter:
     type: string
     enum: [all, overdue, no_progress, missing_report, verify_progress, repeated_plan, no_arrangement]
