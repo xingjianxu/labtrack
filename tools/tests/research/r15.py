@@ -38,7 +38,10 @@ EXEMPTION_BROWSER_MAIN = "R15 豁免场景主课题"
 def seed(binary, origin):
     journals = runpy.run_path(str(HERE.parents[1] / "test-journals"))
     accounts = journals["seed"](binary, origin)
-    for role, name in (("browser", BROWSER_NAME), ("exemption_browser", EXEMPTION_BROWSER_NAME)):
+    for role, name in (
+        ("browser", BROWSER_NAME), ("exemption_browser", EXEMPTION_BROWSER_NAME),
+        ("gap_student", "R15 跨周豁免学生"), ("source_student", "R15 历史来源学生"),
+    ):
         person = accounts.admin.request("POST", "people", {
             "name": name, "kind": "student", "advisorId": accounts.advisor.id,
         }, status=201)
@@ -106,7 +109,7 @@ def prepare_weeks(db, accounts):
     older, newer = current - timedelta(days=14), current - timedelta(days=7)
     since = older - timedelta(days=7)
     query(db, f"UPDATE labtrack.weekly_report_settings SET enabled_at = '{since} 12:00:00+08'::timestamptz")
-    for member in (student, accounts.other, accounts.browser, accounts.exemption_browser):
+    for member in (student, accounts.other, accounts.browser, accounts.exemption_browser, accounts.source_student):
         REVIEWS["earlier_membership"](db, member, since)
     return older, newer, current
 
@@ -382,6 +385,127 @@ def prepare_exemption_browser(db, accounts, older, newer):
     return {"studentId": member.id, "studentName": EXEMPTION_BROWSER_NAME, "topicId": main["id"]}
 
 
+def check_exemption_between_reads(db, accounts, older, newer):
+    member, advisor = accounts.gap_student, accounts.advisor.client
+    title = "R15 一直在研的主课题"
+    TOPICS["set_title"](advisor, member, title)
+    main = TOPICS["main_topic"](member, title)
+    student_id, topic_id = UUID(member.id), UUID(main["id"])
+    first, second, exempt_week = (older - timedelta(days=days) for days in (21, 14, 7))
+    since = first - timedelta(days=7)
+    main_start(db, main, since)
+    REVIEWS["earlier_membership"](db, member, since)
+    previous = {
+        ("student", "missing_report"): uuid4(),
+        ("student", "verify_progress"): uuid4(),
+        ("main", "verify_progress"): uuid4(),
+    }
+    records = ", ".join(
+        f"('{alert_id}'::uuid, '{topic_id}'::uuid, '{reason}')" if scope == "main"
+        else f"('{alert_id}'::uuid, NULL::uuid, '{reason}')"
+        for (scope, reason), alert_id in previous.items()
+    )
+    # W1/W2 triggered before W3's personal exemption. The service was next queried in W6.
+    query(db, f"""
+        BEGIN;
+        UPDATE labtrack.weekly_report_settings SET enabled_at = '{since} 12:00:00+08'::timestamptz;
+        INSERT INTO labtrack.research_progress_exemption (student_id, starts_on, ends_on, reason)
+        VALUES ('{student_id}', '{exempt_week}', '{exempt_week + timedelta(days=6)}', 'R15 整周豁免');
+        WITH alerts AS (
+            INSERT INTO labtrack.research_progress_alert (id, student_id, topic_id, reason, state, version)
+            SELECT id, '{student_id}', topic_id, reason, 'active', 1
+            FROM (VALUES {records}) AS seeded(id, topic_id, reason)
+            RETURNING id
+        )
+        INSERT INTO labtrack.research_progress_alert_event (alert_id, version, state, occurred_at, evidence)
+        SELECT id, 1, 'active', '{exempt_week} 00:00:00+08'::timestamptz, (
+            SELECT jsonb_agg(jsonb_build_object('week_start', week, 'required', true, 'exempt', false,
+                'report_version', NULL, 'progress_ids', '[]'::jsonb) ORDER BY week)
+            FROM (VALUES ('{first}'::date), ('{second}'::date)) AS weeks(week)
+        ) FROM alerts;
+        COMMIT;
+    """)
+
+    alerts = fetch_alerts(advisor, member)
+    active = active_alerts(alerts)
+    assert set(active) == set(previous), active.keys()
+    for key, item in active.items():
+        assert_weeks(item, older, newer, submitted=(False, False))
+        prior_id = str(previous[key])
+        [prior] = [alert for alert in alerts if alert["id"] == prior_id]
+        trigger = prior["history"][0]
+        assert (trigger["state"], trigger["weeks"], trigger["version"]) == ("active", [str(first), str(second)], 1)
+        if key[0] == "main":
+            assert prior["id"] == item["id"] and prior["version"] > 1
+        else:
+            assert (prior["state"], prior["id"] == item["id"], item["version"]) == ("resolved", False, 1), (
+                f"{key[1]} retained old ID {prior['id']} in state {prior['state']} across exempt week {exempt_week}"
+            )
+            assert prior["history"][-1]["state"] == "resolved"
+            assert any(week["weekStart"] == str(exempt_week) and week["exempt"] for week in prior["evidence"]), prior
+    assert fetch_alerts(advisor, member) == alerts
+    print("R15 HTTP: unobserved personal exemption closes earlier IDs and retains the uninterrupted main ID", flush=True)
+
+
+def check_deleted_log_evidence(db, accounts, older, newer):
+    member, advisor = accounts.source_student, accounts.advisor.client
+    topic = REVIEWS["create_topic"](advisor, member, "R15 独立协作方向")
+    REVIEWS["backdate_topic"](db, topic, older - timedelta(days=7))
+    first_text, latest_text = "R15 较早校准结论", "R15 较新校准结论"
+    deleted_text, revised_text = "R15 已删除旧日志的原始系数", "R15 任务日志第二版内容"
+    REVIEWS["submit_report"](member, older, progress=[{"conclusion": first_text, "topicId": topic["id"]}])
+    missing = active_alerts(fetch_alerts(advisor, member))["student", "missing_report"]
+
+    task = REVIEWS["create_task"](advisor, member, "R15 双版本校准日志", topicId=topic["id"])
+    log = REVIEWS["add_log"](member.client, task, deleted_text)
+    REVIEWS["backdate_task"](db, task, f"{newer + timedelta(days=2)} 11:00:00+08")
+    report = REVIEWS["submit_report"](member, newer, progress=[
+        {"conclusion": latest_text, "sourceId": log["id"], "taskId": task["id"]},
+    ])
+    [latest] = report["progress"]
+    assert (latest["sourceId"], latest["topicId"], latest["conclusion"]) == (log["id"], topic["id"], latest_text)
+    alerts = fetch_alerts(advisor, member)
+    resolved = assert_resolved(alerts, missing)
+    assert [item["conclusion"] for item in resolved["evidence"][0]["progress"]] == [first_text]
+    expected_evidence = [{"id": latest["id"], "reportWeekStart": str(newer), "conclusion": latest_text}]
+    assert resolved["evidence"][1]["progress"] == expected_evidence
+    board_path = f"research/board/{member.id}"
+    expected_board = [{
+        "topicId": topic["id"], "title": topic["title"], "weekStart": str(newer),
+        "reportWeekStart": str(newer), "conclusion": latest_text,
+    }]
+    assert advisor.request("GET", board_path)["otherTopicProgress"] == expected_board
+
+    log_path = REVIEWS["task_path"](task) + f"/logs/{log['id']}"
+    edited = member.client.request("PATCH", log_path, {
+        "version": log["version"], "blocks": REVIEWS["REPORTS"]["document"](revised_text),
+    })
+    versions = log_path + "/versions"
+    assert [item["version"] for item in advisor.request("GET", versions)] == [log["version"], edited["version"]]
+    advisor.request("DELETE", versions + f"/{log['version']}", status=204)
+    assert [item["version"] for item in advisor.request("GET", versions)] == [edited["version"]]
+
+    path = REVIEWS["report_path"](member, newer)
+    for actor in (advisor, member.client):
+        for url in (path, f"{path}?version={report['version']}"):
+            historical = actor.request("GET", url)
+            [projected] = historical["progress"]
+            assert (projected["id"], projected["topicId"], projected["conclusion"], projected["valid"]) == (
+                latest["id"], topic["id"], latest_text, True,
+            )
+            assert projected["sourceId"] is None and projected["sourceKind"] is None
+            REVIEWS["assert_absent"](historical, deleted_text)
+    visible_board = advisor.request("GET", board_path)["otherTopicProgress"]
+    [retained] = [alert for alert in fetch_alerts(advisor, member) if alert["id"] == resolved["id"]]
+    visible_history = retained["history"][-1]["evidence"][1]["progress"]
+    assert (visible_board, visible_history) == (expected_board, expected_evidence), {
+        "board": visible_board, "resolved evidence": visible_history,
+    }
+    assert retained == resolved
+    REVIEWS["assert_absent"](retained, deleted_text, log["id"])
+    print("R15 HTTP: latest conclusion and resolved evidence survive deletion of an old task log version", flush=True)
+
+
 def test_r15(db, origin, accounts):
     older, newer, current = prepare_weeks(db, accounts)
     main, shared, reports = prepare_collaboration(db, accounts, older, newer)
@@ -400,5 +524,7 @@ def test_r15(db, origin, accounts):
     check_missing_and_partial_weeks(db, accounts, older, newer)
     active_main = check_corrections(db, origin, accounts, main, shared, reports, older, newer, current, before)
     check_main_change_and_pause(db, accounts, main, older, newer, active_main)
+    check_deleted_log_evidence(db, accounts, older, newer)
+    check_exemption_between_reads(db, accounts, older, newer)
     data = prepare_browser(db, accounts, older, newer)
     return {**data, "exemption": prepare_exemption_browser(db, accounts, older, newer)}

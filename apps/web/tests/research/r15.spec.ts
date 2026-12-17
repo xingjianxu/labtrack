@@ -86,16 +86,24 @@ test("导师核对缺报和两周证据，补交及逐条纠正后刷新提醒",
   const alertsRegion = detail.getByRole("region", { name: "两周进展提醒", exact: true });
   const evidence = alertsRegion.getByRole("button", { name: "两周证据", exact: true });
   const evidenceRegion = alertsRegion.getByRole("region", { name: "两周证据", exact: true });
+  const currentEvidence = evidenceRegion.locator(":scope > article");
   const noProgress = alertsRegion.getByText("两周暂无关键进展", { exact: true });
 
   await test.step("查看缺报证据中的两周日期与提交状态", async () => {
     await expect(alertsRegion.getByText("待核实进展", { exact: true })).toBeVisible();
     await expect(noProgress).toHaveCount(0);
     await evidence.click();
-    await expect(evidenceRegion.getByText(older, { exact: true }).first()).toBeVisible();
-    await expect(evidenceRegion.getByText(newer, { exact: true }).first()).toBeVisible();
-    await expect(evidenceRegion.getByText("已提交", { exact: true }).first()).toBeVisible();
-    await expect(evidenceRegion.getByText("缺周报", { exact: true }).first()).toBeVisible();
+    await expect(currentEvidence).toHaveCount(2);
+    for (const item of await currentEvidence.all()) {
+      const submitted = item.getByRole("listitem").filter({
+        has: advisor.getByRole("link", { name: older, exact: true }),
+      });
+      const missing = item.getByRole("listitem").filter({
+        has: advisor.getByText(newer, { exact: true }),
+      });
+      await expect(submitted.getByText("已提交", { exact: true })).toBeVisible();
+      await expect(missing.getByText("缺周报", { exact: true })).toBeVisible();
+    }
   });
 
   await test.step("学生补交后，导师只看到主课题提醒，并打开对应周报", async () => {
@@ -118,11 +126,17 @@ test("导师核对缺报和两周证据，补交及逐条纠正后刷新提醒",
     await expect(noProgress).toBeVisible();
     await expect(alertsRegion.getByText("待核实进展", { exact: true })).toHaveCount(0);
     await evidence.click();
-    await expect(evidenceRegion.getByText(older, { exact: true }).first()).toBeVisible();
-    await expect(evidenceRegion.getByText(newer, { exact: true }).first()).toBeVisible();
-    await expect(evidenceRegion.getByText(data.difficulty, { exact: true }).first()).toBeVisible();
-    const archived = evidenceRegion.locator(`a[href="${oldReport}?version=${data.olderVersion}"]`);
+    await expect(currentEvidence).toHaveCount(1);
+    await expect(currentEvidence.getByRole("link", { name: "主课题", exact: true })).toBeVisible();
+    for (const week of [older, newer]) {
+      const byWeek = currentEvidence.getByRole("listitem").filter({
+        has: advisor.getByRole("link", { name: week, exact: true }),
+      });
+      await expect(byWeek.getByText(data.difficulty, { exact: true })).toBeVisible();
+    }
+    const archived = currentEvidence.getByRole("link", { name: older, exact: true });
     await expect(archived).toHaveCount(1);
+    await expect(archived).toHaveAttribute("href", `${oldReport}?version=${data.olderVersion}`);
     await archived.click();
     await expect(advisor).toHaveURL(researchUrl(`${oldReport}?version=${data.olderVersion}`));
     await expect(advisor.getByText(data.privateSummary, { exact: true })).toBeVisible();
@@ -245,10 +259,14 @@ test("导师登记有效期内的主课题豁免，个人提醒仍可核对", as
   const toggleEvidence = alerts.getByRole("button", { name: "两周证据", exact: true });
   await toggleEvidence.click();
   const evidence = alerts.getByRole("region", { name: "两周证据", exact: true });
-  await expect(evidence.getByText(older, { exact: true })).toBeVisible();
-  await expect(evidence.getByText(newer, { exact: true })).toBeVisible();
-  await evidence.getByText("提醒历史", { exact: true }).click();
-  const resolvedMain = evidence.getByRole("article").filter({
+  const currentEvidence = evidence.locator(":scope > article");
+  await expect(currentEvidence).toHaveCount(1);
+  await expect(currentEvidence.getByText("个人", { exact: true })).toBeVisible();
+  await expect(currentEvidence.getByRole("link", { name: older, exact: true })).toBeVisible();
+  await expect(currentEvidence.getByRole("link", { name: newer, exact: true })).toBeVisible();
+  const history = evidence.locator("details");
+  await history.getByText("提醒历史", { exact: true }).click();
+  const resolvedMain = history.getByRole("article").filter({
     has: advisor.getByRole("link", { name: "主课题", exact: true }),
   }).filter({ has: advisor.getByText("两周暂无关键进展", { exact: true }) });
   await expect(resolvedMain.getByText("已解除", { exact: true })).toBeVisible();
