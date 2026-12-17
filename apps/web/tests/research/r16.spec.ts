@@ -39,8 +39,9 @@ async function openAgenda(page: Page, data: Fixture) {
 
 async function changeStart(page: Page, data: Fixture, date: string) {
   const recap = page.getByRole("region", { name: "会前回顾", exact: true });
-  const start = recap.getByLabel("开始日期", { exact: true });
+  const start = recap.getByRole("combobox", { name: "开始日期", exact: true });
   await start.fill(date);
+  await start.press("Enter");
   const refreshed = page.waitForResponse((response) => {
     const url = new URL(response.url());
     return url.pathname === `/api/presentations/${data.presentationId}/research-recap`
