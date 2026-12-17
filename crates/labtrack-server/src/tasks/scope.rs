@@ -223,7 +223,9 @@ async fn validate_transfer(
         ));
     }
     if tasks.is_empty()
-        || tasks.iter().any(|task| task.topic_id == Some(target))
+        || tasks
+            .iter()
+            .any(|task| task.topic_id == Some(target) || task.disposition_state.is_terminal())
         || !members::has_open_collaborators(db, target).await?
     {
         return Err(ApiError::conflict(

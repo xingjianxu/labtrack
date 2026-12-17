@@ -197,6 +197,7 @@ pub(super) async fn change_in_tx(
     row: &mut TaskRow,
     topic_id: Option<Uuid>,
 ) -> ApiResult<()> {
+    disposition::require_unsettled(row)?;
     let actor = principal.effective.person_id;
     (row.updated_at, row.version) = sqlx::query_as(
         "UPDATE labtrack.task SET topic_id = $2, version = version + 1,

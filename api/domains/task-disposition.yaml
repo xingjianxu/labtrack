@@ -101,6 +101,9 @@ schemas:
       state: &state {$ref: '#/schemas/TaskDispositionState'}
       reviewOn: &reviewOn {type: string, format: date, description: 暂缓所用的复查日期。}
       targetTaskId: &targetTaskId {type: string, format: uuid, description: 仅在当前可读取合并目标时返回。}
+      targetTitle:
+        $ref: './tasks.yaml#/schemas/TaskTitle'
+        description: 当前有权读取的合并目标标题。
       itemId: &itemId {type: string, format: uuid, description: 仅在当前可读取计划事项时返回。}
       weekStart: &weekStart {$ref: './weekly-items.yaml#/schemas/WeekStart'}
   TaskDispositionEvent:

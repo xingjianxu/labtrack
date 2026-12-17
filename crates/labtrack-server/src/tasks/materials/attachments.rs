@@ -1,6 +1,6 @@
 use super::{
     super::{Access as TaskAccess, PersonRef, TaskRow, can_access_task, lock_task},
-    MaterialPermissions, is_advisor, record_change, require_student_edit,
+    MaterialPermissions, is_advisor, record_change, require_student_edit, require_writable,
 };
 use crate::{
     api::{ApiError, ApiResult},
@@ -42,7 +42,7 @@ impl Purpose {
     fn require_write(self, actor: &Principal, task: &TaskRow) -> ApiResult<()> {
         match self {
             Self::StudentMaterial => require_student_edit(actor, task),
-            Self::AdvisorReference if is_advisor(actor) => Ok(()),
+            Self::AdvisorReference if is_advisor(actor) => require_writable(task),
             Self::AdvisorReference => Err(ApiError::forbidden()),
         }
     }

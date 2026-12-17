@@ -66,7 +66,7 @@ impl LogRow {
             permissions: LogPermissions {
                 edit: self.author_id == principal.effective.person_id
                     && require_student_edit(principal, task).is_ok(),
-                delete: manager,
+                delete: manager && task.is_active(),
             },
         }
     }
@@ -322,6 +322,7 @@ pub(super) async fn delete_log(
     if !access.manager {
         return Err(ApiError::forbidden());
     }
+    super::require_writable(&task)?;
     if expected.version < 1 {
         return Err(ApiError::invalid());
     }
@@ -357,6 +358,7 @@ pub(super) async fn delete_version(
     if !access.manager {
         return Err(ApiError::forbidden());
     }
+    super::require_writable(&task)?;
     if version < 1 {
         return Err(ApiError::invalid());
     }

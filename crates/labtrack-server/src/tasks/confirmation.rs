@@ -132,6 +132,7 @@ async fn decide(
         if item.version != task.version {
             return Err(ApiError::stale());
         }
+        disposition::require_active(&task)?;
         if task.confirmation != Confirmation::Pending {
             return Err(ApiError::conflict(
                 "TASK_CONFIRMATION_RESOLVED",

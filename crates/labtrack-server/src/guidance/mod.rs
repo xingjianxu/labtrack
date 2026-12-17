@@ -615,10 +615,9 @@ async fn list_discussion(
     Params(task_id): Params<Uuid>,
 ) -> ApiResult<Json<Discussion>> {
     let (mut tx, principal) = actor(&app, &headers).await?;
-    if !tasks::can_access_task(&mut tx, &principal, task_id).await? {
-        return Err(ApiError::missing());
-    }
-    let can_post = may_post(&mut tx, &principal, task_id).await?;
+    let access = Access::for_principal(&principal).map_err(|_| ApiError::missing())?;
+    let task = tasks::read_task(&mut tx, task_id, access).await?;
+    let can_post = task.is_active() && (is_advisor(&principal) || access.executes(&task));
     let items = sqlx::query_as(
         "SELECT d.id, d.body, d.created_at,
              jsonb_build_object('id', p.id, 'name', p.name, 'kind', p.kind) AS author
@@ -632,24 +631,21 @@ async fn list_discussion(
     Ok(Json(Discussion { can_post, items }))
 }
 
-async fn may_post(db: &mut PgConnection, principal: &Principal, task_id: Uuid) -> ApiResult<bool> {
-    if is_advisor(principal) {
-        return Ok(true);
-    }
-    if principal.own_student().is_err() {
-        return Ok(false);
-    }
-    tasks::can_execute_task(db, principal.effective.person_id, task_id).await
-}
-
 async fn lock_discussion_task(
     db: &mut PgConnection,
     principal: &Principal,
     task_id: Uuid,
 ) -> ApiResult<i64> {
-    let task = tasks::lock_task(db, task_id, Access::for_principal(principal)?).await?;
-    if !may_post(db, principal, task_id).await? {
+    let access = Access::for_principal(principal)?;
+    let task = tasks::lock_task(db, task_id, access).await?;
+    if !is_advisor(principal) && !access.executes(&task) {
         return Err(ApiError::forbidden());
+    }
+    if !task.is_active() {
+        return Err(ApiError::conflict(
+            "TASK_MATERIALS_LOCKED",
+            "当前任务处置状态不允许修改材料",
+        ));
     }
     Ok(task.version)
 }

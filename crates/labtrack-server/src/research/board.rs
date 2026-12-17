@@ -56,7 +56,8 @@ const TASK_FACTS: &str = r#"
            r.task_id IS NOT NULL AS "deadlineChangePending"
     FROM labtrack.task t JOIN students s ON s.id = t.assignee_id
     LEFT JOIN labtrack.task_deadline_request r ON r.task_id = t.id AND r.outcome = 'pending'
-    CROSS JOIN LATERAL (SELECT t.status <> 'completed' AND t.confirmation <> 'declined' AS active) AS fact
+    CROSS JOIN LATERAL (SELECT t.status <> 'completed' AND t.confirmation <> 'declined'
+                               AND t.disposition_state = 'active' AS active) AS fact
     WHERE fact.active OR r.task_id IS NOT NULL
 "#;
 
