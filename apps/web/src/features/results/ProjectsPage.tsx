@@ -7,6 +7,7 @@ import { errorMessage } from "../../lib/api";
 import { useSession } from "../auth/session";
 import { AdvisorStudentSelect } from "../people/AdvisorStudentSelect";
 import { StudentProfileCard } from "../people/StudentDirectory";
+import { ResultTopics } from "../topics/TopicResults";
 import { navigate } from "../../lib/navigation";
 import { canManageResults } from "./access";
 import { ProjectDialog } from "./ProjectDialog";
@@ -268,6 +269,7 @@ export function ProjectDetailPage({ projectId }: { projectId: string }) {
               </Table>
             ) : <Empty title="暂无关联论文" />}
           </Card>
+          {project.id === projectId && <ResultTopics key={projectId} kind="project" recordId={projectId} />}
           {project.canManage && project.materials && (
             <ResultMaterials domain="project" editable ownerId={project.id} purposes={projectPurposes}
               files={project.materials} refresh={load} />

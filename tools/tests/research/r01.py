@@ -305,13 +305,13 @@ def test_r01(db, origin, accounts):
     detail = advisor.request("GET", f"{BOARD}/{student.id}")
     assert detail == {
         "studentId": student.id, "tasks": [*expected_tasks, undated[0]], "completedDeadlineChanges": [],
-        "sources": {"journal": {"date": journal}, "workPresentation": work},
+        "sources": {"journal": {"date": journal}, "workPresentation": work}, "otherTopicProgress": [],
     }
     for person in (accounts.unopened, accounts.unassigned):
         empty = advisor.request("GET", f"{BOARD}/{person['id']}")
         assert empty == {
             "studentId": person["id"], "tasks": [], "completedDeadlineChanges": [],
-            "sources": {"journal": None, "workPresentation": None},
+            "sources": {"journal": None, "workPresentation": None}, "otherTopicProgress": [],
         }
     for person_id in (accounts.departed["id"], accounts.advisor.id, uuid4()):
         advisor.request("GET", f"{BOARD}/{person_id}", status=404, code="NOT_FOUND")

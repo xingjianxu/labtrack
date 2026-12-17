@@ -1,0 +1,137 @@
+topicResults:
+  parameters:
+    - &topicId {in: path, name: topicId, required: true, schema: {type: string, format: uuid}}
+  get:
+    operationId: listTopicResults
+    summary: 从课题查看可读论文与项目
+    description: |
+      校验当前课题读取权限，再按原成果详情的读取权限筛选关联。
+      只返回双方均可读的标题和标识，不提供总数、未授权条目或材料。没有可读关联时返回空数组。
+    responses:
+      '200':
+        description: 可读关联，按成果种类、标题和关联 ID 排序。
+        content:
+          application/json:
+            schema: {type: array, items: {$ref: '#/schemas/ResultLink'}}
+            examples:
+              collaborator:
+                summary: 课题协作者只读到已录用论文
+                value:
+                  - &paper {id: d99ca366-a97f-4958-ba9e-f8251549bdda, kind: publication, recordId: d021a181-19b8-44d8-939c-132f12676403, title: 多语言文本检索}
+              empty:
+                value: []
+      '401': &unauthorized {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
+      '403': &forbidden {$ref: '../openapi.yaml#/components/responses/Forbidden'}
+      '404': &missing
+        description: 对象不存在，或当前身份无权读取指定的课题、成果或关联。
+        content:
+          application/json:
+            schema: {$ref: '../openapi.yaml#/components/schemas/ApiError'}
+            examples:
+              hidden: {value: {code: NOT_FOUND, message: 记录不存在}}
+      '422': &invalid {$ref: '../openapi.yaml#/components/responses/InvalidFields'}
+  post:
+    operationId: linkTopicResult
+    summary: 导师为课题关联一篇论文或一个项目
+    description: |
+      在组导师可为有权管理的课题关联当前可读的成果，含有权读取的论文草稿。
+      同一课题、成果种类和成果 ID 只保留一条关联。重复请求返回已有的关联 ID。
+      写入只建立关联。署名、项目参与关系和材料权限沿用原成果模块。
+    parameters:
+      - &origin {$ref: '../openapi.yaml#/components/parameters/Origin'}
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [kind, recordId]
+            properties:
+              kind: {$ref: '#/schemas/ResultKind'}
+              recordId: &recordId {type: string, format: uuid}
+          examples:
+            publication: {value: {kind: publication, recordId: d021a181-19b8-44d8-939c-132f12676403}}
+            project: {value: {kind: project, recordId: f1d4648e-2e00-4105-9b05-3eb23392eb74}}
+    responses:
+      '201':
+        description: 新建的关联。
+        content: &linkContent
+          application/json:
+            schema: {$ref: '#/schemas/ResultLink'}
+            example: *paper
+      '200':
+        description: 同一课题已关联此成果，返回原关联 ID 和当前成果标题。
+        content: *linkContent
+      '401': *unauthorized
+      '403': *forbidden
+      '404': *missing
+      '422': *invalid
+
+topicResult:
+  parameters:
+    - *topicId
+    - {in: path, name: linkId, required: true, schema: *recordId}
+  delete:
+    operationId: unlinkTopicResult
+    summary: 导师解除课题与论文或项目的关联
+    description: |
+      在组导师须能管理课题并读取关联的成果。关联须属于路径指定的课题。
+      解绑只删除此关联，原成果继续按各自规则访问。成果被原流程删除时自动清理关联。
+    parameters:
+      - *origin
+    responses:
+      '204':
+        description: 已解除关联。
+      '401': *unauthorized
+      '403': *forbidden
+      '404': *missing
+      '422': *invalid
+
+resultTopics:
+  get:
+    operationId: listResultTopics
+    summary: 从论文或项目查看可读课题
+    description: |
+      按原成果详情的读取权限校验来源，并按当前课题读取权限筛选关联。
+      来源无权读取时沿用成果详情的拒绝。已获权读取来源且没有可读课题时返回空数组。
+    parameters:
+      - {in: query, name: kind, required: true, schema: {$ref: '#/schemas/ResultKind'}}
+      - {in: query, name: recordId, required: true, schema: *recordId}
+    responses:
+      '200':
+        description: 按当前课题标题和 ID 排序的可读课题。主课题返回当前已生效题目。
+        content:
+          application/json:
+            schema: {type: array, items: {$ref: '#/schemas/ResultTopic'}}
+            examples:
+              readable:
+                value: [{id: 6e92c7b5-04cb-4fc5-95e1-7aa826a9b6a8, title: 建立跨语言检索基线}]
+              notAMember:
+                summary: 可读已发表论文的非课题成员
+                value: []
+      '401': *unauthorized
+      '403': *forbidden
+      '404': *missing
+      '422': *invalid
+
+schemas:
+  ResultKind:
+    type: string
+    enum: [publication, project]
+  ResultLink:
+    type: object
+    additionalProperties: false
+    required: [id, kind, recordId, title]
+    properties:
+      id: *recordId
+      kind: {$ref: '#/schemas/ResultKind'}
+      recordId: *recordId
+      title: {type: string}
+  ResultTopic:
+    type: object
+    additionalProperties: false
+    required: [id, title]
+    properties:
+      id: *recordId
+      title: {type: string}

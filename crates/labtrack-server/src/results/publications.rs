@@ -165,6 +165,7 @@ async fn list(
 #[derive(sqlx::FromRow)]
 struct Record {
     status: String,
+    title: String,
     journal_id: Option<Uuid>,
     edition_id: Option<Uuid>,
     publication_month: Option<String>,
@@ -176,6 +177,22 @@ struct Record {
     version: i64,
     first_author: Uuid,
     signed: bool,
+}
+
+const AUTHOR_ACCESS: &str = "
+    (SELECT person_id FROM labtrack.publication_author WHERE publication_id=p.id AND position=1) first_author,
+    EXISTS(SELECT FROM labtrack.publication_author WHERE publication_id=p.id AND person_id=$2) signed";
+
+fn visible_to(actor: &Principal, status: &str, first_author: Uuid, signed: bool) -> bool {
+    if actor.access() == "departed_read_only" {
+        return signed && matches!(status, "accepted" | "published");
+    }
+    actor.access() == "full"
+        && match status {
+            "draft" => first_author == actor.effective.person_id || can_manage(actor),
+            "accepted" | "published" => true,
+            _ => false,
+        }
 }
 
 impl Record {
@@ -194,28 +211,24 @@ impl Record {
         .fetch_optional(&mut *db)
         .await?
         .ok_or_else(ApiError::missing)?;
-        Ok(sqlx::query_as("SELECT p.status,p.journal_id,p.edition_id,p.publication_month,
-           CASE WHEN lower(btrim(p.language)) IN ('zh', 'en') THEN lower(btrim(p.language)) END AS language,
-           nullif(btrim(p.volume),'') AS volume,
-           nullif(btrim(p.issue),'') AS issue,
-           nullif(btrim(p.pages),'') AS pages,
-           nullif(btrim(p.doi),'') AS doi,
-           p.version,
-           (SELECT person_id FROM labtrack.publication_author WHERE publication_id=p.id AND position=1) first_author,
-           EXISTS(SELECT FROM labtrack.publication_author WHERE publication_id=p.id AND person_id=$2) signed
-           FROM labtrack.publication p WHERE p.id=$1").bind(id).bind(actor.effective.person_id).fetch_one(db).await?)
+        Ok(sqlx::query_as(AssertSqlSafe(format!(
+            "SELECT p.status,p.title,p.journal_id,p.edition_id,p.publication_month,
+               CASE WHEN lower(btrim(p.language)) IN ('zh', 'en') THEN lower(btrim(p.language)) END AS language,
+               nullif(btrim(p.volume),'') AS volume,
+               nullif(btrim(p.issue),'') AS issue,
+               nullif(btrim(p.pages),'') AS pages,
+               nullif(btrim(p.doi),'') AS doi,
+               p.version,{AUTHOR_ACCESS}
+             FROM labtrack.publication p WHERE p.id=$1"
+        )))
+        .bind(id)
+        .bind(actor.effective.person_id)
+        .fetch_one(db)
+        .await?)
     }
 
     fn visible(&self, actor: &Principal) -> bool {
-        if actor.access() == "departed_read_only" {
-            return self.signed && matches!(self.status.as_str(), "accepted" | "published");
-        }
-        actor.access() == "full"
-            && match self.status.as_str() {
-                "draft" => self.first_author == actor.effective.person_id || can_manage(actor),
-                "accepted" | "published" => true,
-                _ => false,
-            }
+        visible_to(actor, &self.status, self.first_author, self.signed)
     }
 
     fn editable(&self, actor: &Principal) -> bool {
@@ -288,11 +301,48 @@ struct Detail {
     actions: Vec<&'static str>,
 }
 
-async fn detail(db: &mut PgConnection, id: Uuid, actor: &Principal) -> ApiResult<Detail> {
+async fn readable_record(db: &mut PgConnection, id: Uuid, actor: &Principal) -> ApiResult<Record> {
+    if actor.access() != "departed_read_only" {
+        actor.full()?;
+    }
     let record = Record::load(db, id, actor, false).await?;
     if !record.visible(actor) {
         return Err(ApiError::missing());
     }
+    Ok(record)
+}
+
+pub(crate) async fn readable_title(
+    db: &mut PgConnection,
+    id: Uuid,
+    actor: &Principal,
+) -> ApiResult<String> {
+    Ok(readable_record(db, id, actor).await?.title)
+}
+
+pub(crate) async fn readable_titles(
+    db: &mut PgConnection,
+    ids: &[Uuid],
+    actor: &Principal,
+) -> ApiResult<Vec<(Uuid, String)>> {
+    let rows: Vec<(Uuid, String, String, Uuid, bool)> = sqlx::query_as(AssertSqlSafe(format!(
+        "SELECT p.id,p.title,p.status,{AUTHOR_ACCESS}
+         FROM labtrack.publication p WHERE p.id=ANY($1)"
+    )))
+    .bind(ids)
+    .bind(actor.effective.person_id)
+    .fetch_all(db)
+    .await?;
+    Ok(rows
+        .into_iter()
+        .filter_map(|(id, title, status, first_author, signed)| {
+            visible_to(actor, &status, first_author, signed).then_some((id, title))
+        })
+        .collect())
+}
+
+async fn detail(db: &mut PgConnection, id: Uuid, actor: &Principal) -> ApiResult<Detail> {
+    let record = readable_record(db, id, actor).await?;
     let summary = sqlx::query_as(AssertSqlSafe(format!("SELECT {SUMMARY} WHERE p.id=$1")))
         .bind(id)
         .fetch_one(&mut *db)
@@ -361,9 +411,6 @@ async fn get_paper(
 ) -> ApiResult<Json<Detail>> {
     let mut tx = app.pool.begin().await?;
     let actor = Principal::load(&mut tx, &headers).await?;
-    if actor.access() != "departed_read_only" {
-        actor.full()?;
-    }
     let paper = detail(&mut tx, id, &actor).await?;
     tx.commit().await?;
     Ok(Json(paper))

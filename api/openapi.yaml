@@ -85,6 +85,12 @@ paths:
     $ref: './domains/research-board.yaml#/board'
   /api/research/board/{studentId}:
     $ref: './domains/research-board.yaml#/boardStudent'
+  /api/research/alerts:
+    $ref: './domains/research-alerts.yaml#/alerts'
+  /api/research/alerts/exemptions:
+    $ref: './domains/research-alerts.yaml#/exemptions'
+  /api/research/result-topics:
+    $ref: './domains/topic-results.yaml#/resultTopics'
   /api/topics:
     $ref: './domains/research-topics.yaml#/topics'
   /api/topics/{topicId}:
@@ -97,6 +103,10 @@ paths:
     $ref: './domains/topic-members.yaml#/management'
   /api/topics/{topicId}/members/preview:
     $ref: './domains/topic-members.yaml#/preview'
+  /api/topics/{topicId}/results:
+    $ref: './domains/topic-results.yaml#/topicResults'
+  /api/topics/{topicId}/results/{linkId}:
+    $ref: './domains/topic-results.yaml#/topicResult'
   /api/people/student-candidates:
     $ref: './domains/people.yaml#/candidates'
   /api/people/contributor-candidates:

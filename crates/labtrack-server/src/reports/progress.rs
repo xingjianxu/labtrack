@@ -552,6 +552,22 @@ pub(super) async fn read(
     .await?)
 }
 
+pub(crate) async fn read_evidence(
+    db: &mut PgConnection,
+    principal: &Principal,
+    student: Uuid,
+    ids: &[Uuid],
+) -> ApiResult<Vec<Progress>> {
+    principal.full()?;
+    if principal.effective.kind != "advisor" {
+        principal.own_student()?;
+        super::student_scope(principal, Some(student))?;
+    }
+    let mut items = read(db, student, ids).await?;
+    trim_progress(db, principal, &mut items).await?;
+    Ok(items)
+}
+
 pub(super) async fn capture_at_submission(
     db: &mut PgConnection,
     student: Uuid,
@@ -680,6 +696,13 @@ pub(super) async fn trim_progress(
 }
 
 impl Progress {
+    pub(crate) fn visible_topic(&self) -> Option<(Uuid, &str)> {
+        match &self.attribution {
+            Attribution::Topic { id, title } => Some((*id, title)),
+            _ => None,
+        }
+    }
+
     pub(super) fn restore_snapshot(&mut self, snapshot: &AtSubmission) {
         self.topic_id = snapshot.topic_id;
         self.historical_topic_title

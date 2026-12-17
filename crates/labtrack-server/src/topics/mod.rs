@@ -1,4 +1,5 @@
 pub(crate) mod members;
+mod results;
 pub(crate) mod scope;
 pub(crate) mod thesis;
 
@@ -26,6 +27,7 @@ pub fn routes(app: App) -> Router {
             .route("/topics/{topicId}", get(get_topic).patch(update))
             .route("/topics/{topicId}/decision", post(decide))
             .merge(members::routes())
+            .merge(results::routes())
             .with_state(app.clone()),
         app,
     )
@@ -533,6 +535,9 @@ async fn decide(
     .execute(&mut *tx)
     .await?;
     insert_period(&mut tx, id, next, p.effective.person_id, note).await?;
+    if topic.main_for.is_some() {
+        crate::research::alerts::refresh_student(&mut tx, topic.owner_id).await?;
+    }
     audit::record(
         &mut tx,
         Some(p.actors()),

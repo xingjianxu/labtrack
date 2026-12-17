@@ -7,7 +7,9 @@ import { ChevronDown, ChevronRight } from "lucide-react";
 import { navigate } from "../../lib/navigation";
 import { journalHref } from "../journals/queries";
 import { StudentProfileCard, useStudentDirectory } from "../people/StudentDirectory";
+import { reportHref } from "../reports/queries";
 import { statusLabels } from "../tasks/TaskFields";
+import { AlertEvidence } from "./AlertEvidence";
 import {
   useResearchBoard, useResearchBoardStudent, type BoardQuery, type BoardTask, type StudentRow,
 } from "./queries";
@@ -113,6 +115,21 @@ function StudentDetails({ row }: { row: StudentRow }) {
               <Link href={`/presentations/${data.sources.workPresentation.presentationId}`}>{data.sources.workPresentation.date}</Link>
             ) : "尚无工作汇报"}</dd>
           </dl>
+          <AlertEvidence studentId={studentId} />
+          {data.otherTopicProgress.length > 0 && (
+            <section className="lt-stack lt-stack--sm" aria-label="其他课题最近结论">
+              <Text strong>其他课题最近结论</Text>
+              <ul className="lt-stack lt-stack--sm">
+                {data.otherTopicProgress.map((item) => (
+                  <li key={item.topicId} className="lt-row">
+                    <Link href={`/topics/${item.topicId}`}>{item.title}</Link>
+                    <Link href={reportHref(studentId, item.reportWeekStart)}>{item.weekStart}</Link>
+                    <Text>{item.conclusion}</Text>
+                  </li>
+                ))}
+              </ul>
+            </section>
+          )}
           {data.tasks.length > 0 ? (
             <section className="lt-stack lt-stack--sm" aria-label="未结任务">
               <Text strong>未结任务</Text>

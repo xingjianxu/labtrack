@@ -1,0 +1,199 @@
+alerts:
+  get:
+    operationId: listResearchAlerts
+    summary: 查看学生的两周进展提醒和历史
+    description: |
+      仅在组导师可以按有效身份查看。使用服务端当前时刻，取最近已截止的两个相邻应报周。
+      每周截至北京时间下一周周一零点。个人与在研主课题分别判断。
+      缺报作为个人提醒。当相应对象两周均无有效结论时，缺报提示核实，已交齐提示暂无关键进展。
+      当前提醒优先，已解除的提醒保留。相同对象和原因连续成立时沿用原记录，解除后再次发生时建立新记录。
+      周报来源及进展内容按当前权限提供。
+    parameters:
+      - in: query
+        name: studentId
+        required: true
+        schema: {$ref: '../openapi.yaml#/components/schemas/PersonId'}
+    responses:
+      '200':
+        description: 当前及已解除的提醒。
+        content:
+          application/json:
+            schema: {type: array, items: {$ref: '#/schemas/Alert'}}
+            example:
+              - id: 9600545d-0bd5-47fd-9d67-a464655f180a
+                studentId: &studentId 7e20680e-e8f4-4a08-a3ba-f3c4d318f721
+                scope: main
+                topicId: &topicId 532b7e93-af36-48f3-b0be-397b2dbd514b
+                reason: no_progress
+                weeks: &exampleWeeks ['2026-12-21', '2026-12-28']
+                evidence: &exampleEvidence
+                  - weekStart: '2026-12-21'
+                    dueAt: '2026-12-27T16:00:00Z'
+                    required: true
+                    exempt: false
+                    submitted: true
+                    reportVersion: 3
+                    noProgressReason: 等候仪器时段
+                    difficulties: 样本尚待复核
+                    progress: []
+                  - weekStart: '2026-12-28'
+                    dueAt: '2027-01-03T16:00:00Z'
+                    required: true
+                    exempt: false
+                    submitted: true
+                    reportVersion: 2
+                    noProgressReason: 仍在补充样本
+                    difficulties: null
+                    progress: []
+                state: active
+                version: 1
+                history:
+                  - version: 1
+                    state: active
+                    occurredAt: '2027-01-04T01:00:00Z'
+                    weeks: *exampleWeeks
+                    evidence: *exampleEvidence
+      '401': &unauthorized {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
+      '403': &forbidden
+        description: 当前身份无权查看或维护导师提醒。
+        content:
+          application/json:
+            schema: {$ref: '../openapi.yaml#/components/schemas/ApiError'}
+            example: {code: FORBIDDEN, message: 无权执行此操作}
+      '404': &missing
+        description: 学生不存在，或课题不属于请求所指期间内该生的主课题。
+        content:
+          application/json:
+            schema: {$ref: '../openapi.yaml#/components/schemas/ApiError'}
+            example: {code: NOT_FOUND, message: 记录不存在}
+      '422': &invalid
+        description: 参数不合法，或豁免结束日期早于开始日期。
+        content:
+          application/json:
+            schema: {$ref: '../openapi.yaml#/components/schemas/ApiError'}
+            example: {code: INVALID_FIELDS, message: 请核对填写的字段}
+
+exemptions:
+  post:
+    operationId: createResearchAlertExemption
+    summary: 登记进展提醒豁免
+    description: |
+      仅在组导师可以按有效身份登记。课题留空时登记学生个人豁免，指定课题时登记该生的主课题豁免。
+      北京日期区间含起止日，与区间重叠的应报周切断连续性。保存后立即重算。
+    parameters:
+      - {$ref: '../openapi.yaml#/components/parameters/Origin'}
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema: {$ref: '#/schemas/AlertExemptionInput'}
+          example: {studentId: *studentId, topicId: *topicId, from: '2026-12-25', to: '2026-12-30', reason: 等待设备检修}
+    responses:
+      '201':
+        description: 已登记的豁免。
+        content:
+          application/json:
+            schema: {$ref: '#/schemas/AlertExemption'}
+            example: {id: 44538a68-087a-4cf2-a4ca-112bef7ac388, studentId: *studentId, topicId: *topicId, from: '2026-12-25', to: '2026-12-30', reason: 等待设备检修}
+      '401': *unauthorized
+      '403': *forbidden
+      '404': *missing
+      '422': *invalid
+
+schemas:
+  AlertScope:
+    type: string
+    enum: [student, main]
+  AlertReason:
+    type: string
+    enum: [no_progress, missing_report, verify_progress]
+  AlertState:
+    type: string
+    enum: [active, resolved]
+  Alert:
+    type: object
+    additionalProperties: false
+    required: [id, studentId, scope, topicId, reason, weeks, evidence, state, version, history]
+    properties:
+      id: &uuid {type: string, format: uuid}
+      studentId: &person {$ref: '../openapi.yaml#/components/schemas/PersonId'}
+      scope: {$ref: '#/schemas/AlertScope'}
+      topicId: &topic {type: [string, 'null'], format: uuid}
+      reason: {$ref: '#/schemas/AlertReason'}
+      weeks: &weeks
+        type: array
+        minItems: 2
+        maxItems: 2
+        items: &date {type: string, format: date}
+        description: 从早到晚的两个北京时间周一日期。
+      evidence: &evidence
+        type: array
+        minItems: 2
+        maxItems: 2
+        items: {$ref: '#/schemas/AlertWeekEvidence'}
+      state: &state {$ref: '#/schemas/AlertState'}
+      version: &version {$ref: '../openapi.yaml#/components/schemas/Revision'}
+      history:
+        type: array
+        items: {$ref: '#/schemas/AlertEvent'}
+        description: 从触发开始的判断版本，包括证据变化和解除。
+  AlertEvent:
+    type: object
+    additionalProperties: false
+    required: [version, state, occurredAt, weeks, evidence]
+    properties:
+      version: *version
+      state: *state
+      occurredAt: &timestamp {type: string, format: date-time}
+      weeks: *weeks
+      evidence: *evidence
+  AlertWeekEvidence:
+    type: object
+    additionalProperties: false
+    required: [weekStart, dueAt, required, exempt, submitted, reportVersion, noProgressReason, difficulties, progress]
+    properties:
+      weekStart: *date
+      dueAt: *timestamp
+      required: &boolean {type: boolean}
+      exempt: *boolean
+      submitted: *boolean
+      reportVersion:
+        type: [integer, 'null']
+        minimum: 2
+        description: 当次判断所依据的周报修订。周报未提交时为空。
+      noProgressReason: &optionalText {type: [string, 'null']}
+      difficulties: *optionalText
+      progress:
+        type: array
+        items: {$ref: '#/schemas/AlertProgressEvidence'}
+  AlertProgressEvidence:
+    type: object
+    additionalProperties: false
+    required: [id, reportWeekStart, conclusion]
+    properties:
+      id: *uuid
+      reportWeekStart:
+        <<: *date
+        description: 首次填报该结论的周报。此日期可以晚于进展发生周。
+      conclusion: {type: string}
+  AlertExemptionInput:
+    type: object
+    additionalProperties: false
+    required: [studentId, from, to, reason]
+    properties:
+      studentId: *person
+      topicId: *topic
+      from: *date
+      to: *date
+      reason: &exemptionReason {type: string, minLength: 1, maxLength: 1000, pattern: '\S'}
+  AlertExemption:
+    type: object
+    additionalProperties: false
+    required: [id, studentId, topicId, from, to, reason]
+    properties:
+      id: *uuid
+      studentId: *person
+      topicId: *topic
+      from: *date
+      to: *date
+      reason: *exemptionReason
