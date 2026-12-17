@@ -2513,6 +2513,7 @@ export interface paths {
          *     任务按事实发生时的执行人或作者及课题归属汇总。单篇日志只出现一次。
          *     提交后按版本读取快照。自动来源和保留的历史版本都按当前来源权限裁剪。
          *     草稿中失去来源权限的条目以 unavailable 标记，保留该草稿手填文字。
+         *     eligibleTopics 仅在本人可编辑的当前版本提供当周可选的进展归属课题。
          */
         get: operations["getWeeklyReport"];
         /**
@@ -4967,6 +4968,12 @@ export interface components {
             tasks: components["schemas"]["WeeklyReportTask"][];
             requests: components["schemas"]["WeeklyReportRequest"][];
             progress: components["schemas"]["WeeklyProgress"][];
+            /** @description 周报作者在本周参与且当前可访问的课题。引用任务或较早周的依据时使用来源的发生周及归属。 */
+            eligibleTopics: {
+                /** Format: uuid */
+                id: string;
+                title: string;
+            }[];
             nextItems: components["schemas"]["WeekItem"][];
             /** Format: date-time */
             submittedAt: string | null;
@@ -13070,6 +13077,7 @@ export interface operations {
                      *       "tasks": [],
                      *       "requests": [],
                      *       "progress": [],
+                     *       "eligibleTopics": [],
                      *       "nextItems": [],
                      *       "submittedAt": null,
                      *       "history": []
@@ -13167,6 +13175,7 @@ export interface operations {
                      *       "tasks": [],
                      *       "requests": [],
                      *       "progress": [],
+                     *       "eligibleTopics": [],
                      *       "nextItems": [],
                      *       "submittedAt": null,
                      *       "history": []
@@ -13256,6 +13265,7 @@ export interface operations {
                      *           "valid": true
                      *         }
                      *       ],
+                     *       "eligibleTopics": [],
                      *       "nextItems": [],
                      *       "submittedAt": "2026-12-23T02:00:00Z",
                      *       "history": [
@@ -13349,6 +13359,7 @@ export interface operations {
                      *           "valid": true
                      *         }
                      *       ],
+                     *       "eligibleTopics": [],
                      *       "nextItems": [],
                      *       "submittedAt": "2026-12-24T02:00:00Z",
                      *       "history": [
