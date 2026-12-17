@@ -12,6 +12,7 @@ mod research;
 mod results;
 mod tasks;
 mod thesis;
+mod topics;
 mod wiki;
 
 use std::{env, net::SocketAddr, path::PathBuf, time::Duration};
@@ -74,6 +75,7 @@ fn router(
         .merge(journals::routes(identity.clone()))
         .merge(research::routes(identity.clone()))
         .merge(thesis::routes(identity.clone()))
+        .merge(topics::routes(identity.clone()))
         .merge(results::routes(identity.clone()))
         .merge(notifications::routes(identity.clone()))
         .merge(files::routes(identity, store))

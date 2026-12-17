@@ -24,14 +24,14 @@ import {
   type MenuEntry,
 } from "@bixlab/mtone";
 import { KIND_LABELS, ROLE_LABELS } from "../lib/api";
-import { canUseJournals, canUseResearchBoard } from "../lib/route-access";
+import { canUseJournals, canUseResearchBoard, canUseTopics } from "../lib/route-access";
 import { useSession } from "../features/auth/session";
 import { canBrowseTasks } from "../features/tasks/TaskFields";
 import { WikiBreadcrumb } from "./breadcrumbs";
 import { navigationRoutes, personalHomeRoute } from "./navigation-routes";
 import { navigate, useRoute } from "../lib/navigation";
 
-const { audit, backups, books, directions, evidence, journals, meetings, meetingStats, people, projects, publications, research, students, tasks, venues, wiki } = navigationRoutes;
+const { audit, backups, books, directions, evidence, journals, meetings, meetingStats, people, projects, publications, research, students, tasks, topics, venues, wiki } = navigationRoutes;
 
 function useAutoExpand(active: boolean, defaultOpen = true) {
   const [expanded, setExpanded] = useState(defaultOpen || active);
@@ -202,6 +202,15 @@ export function AppShell({
                     onClick={() => navigate(research.href)}
                   >
                     {research.label}
+                  </NavItem>
+                )}
+                {canUseTopics(session) && (
+                  <NavItem
+                    icon={topics.icon}
+                    active={normalizedPath === topics.href || normalizedPath.startsWith(`${topics.href}/`)}
+                    onClick={() => navigate(topics.href)}
+                  >
+                    {topics.label}
                   </NavItem>
                 )}
                 {canBrowseTasks(actor) && (

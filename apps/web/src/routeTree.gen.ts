@@ -43,6 +43,8 @@ import { Route as ResearchIndexRouteImport } from './routes/research.index'
 import { Route as StudentsIndexRouteImport } from './routes/students.index'
 import { Route as TasksIndexRouteImport } from './routes/tasks.index'
 import { Route as TasksTaskIdRouteImport } from './routes/tasks.$taskId'
+import { Route as TopicsIndexRouteImport } from './routes/topics.index'
+import { Route as TopicsTopicIdRouteImport } from './routes/topics.$topicId'
 import { Route as VenuesIndexRouteImport } from './routes/venues.index'
 import { Route as VenuesVenueIdRouteImport } from './routes/venues.$venueId'
 import { Route as WikiIndexRouteImport } from './routes/wiki.index'
@@ -226,6 +228,16 @@ const TasksTaskIdRoute = TasksTaskIdRouteImport.update({
   path: '/tasks/$taskId',
   getParentRoute: () => rootRouteImport,
 } as any)
+const TopicsIndexRoute = TopicsIndexRouteImport.update({
+  id: '/topics/',
+  path: '/topics/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const TopicsTopicIdRoute = TopicsTopicIdRouteImport.update({
+  id: '/topics/$topicId',
+  path: '/topics/$topicId',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const VenuesIndexRoute = VenuesIndexRouteImport.update({
   id: '/venues/',
   path: '/venues/',
@@ -303,6 +315,7 @@ export interface FileRoutesByFullPath {
   '/projects/$projectId': typeof ProjectsProjectIdRoute
   '/publications/$publicationId': typeof PublicationsPublicationIdRoute
   '/tasks/$taskId': typeof TasksTaskIdRoute
+  '/topics/$topicId': typeof TopicsTopicIdRoute
   '/venues/$venueId': typeof VenuesVenueIdRoute
   '/backups/': typeof BackupsIndexRoute
   '/books/': typeof BooksIndexRoute
@@ -314,6 +327,7 @@ export interface FileRoutesByFullPath {
   '/research/': typeof ResearchIndexRoute
   '/students/': typeof StudentsIndexRoute
   '/tasks/': typeof TasksIndexRoute
+  '/topics/': typeof TopicsIndexRoute
   '/venues/': typeof VenuesIndexRoute
   '/wiki/': typeof WikiIndexRoute
   '/backups/jobs/$jobId': typeof BackupsJobsJobIdRoute
@@ -348,6 +362,7 @@ export interface FileRoutesByTo {
   '/projects/$projectId': typeof ProjectsProjectIdRoute
   '/publications/$publicationId': typeof PublicationsPublicationIdRoute
   '/tasks/$taskId': typeof TasksTaskIdRoute
+  '/topics/$topicId': typeof TopicsTopicIdRoute
   '/venues/$venueId': typeof VenuesVenueIdRoute
   '/backups': typeof BackupsIndexRoute
   '/books': typeof BooksIndexRoute
@@ -359,6 +374,7 @@ export interface FileRoutesByTo {
   '/research': typeof ResearchIndexRoute
   '/students': typeof StudentsIndexRoute
   '/tasks': typeof TasksIndexRoute
+  '/topics': typeof TopicsIndexRoute
   '/venues': typeof VenuesIndexRoute
   '/wiki': typeof WikiIndexRoute
   '/backups/jobs/$jobId': typeof BackupsJobsJobIdRoute
@@ -395,6 +411,7 @@ export interface FileRoutesById {
   '/projects/$projectId': typeof ProjectsProjectIdRoute
   '/publications/$publicationId': typeof PublicationsPublicationIdRoute
   '/tasks/$taskId': typeof TasksTaskIdRoute
+  '/topics/$topicId': typeof TopicsTopicIdRoute
   '/venues/$venueId': typeof VenuesVenueIdRoute
   '/backups/': typeof BackupsIndexRoute
   '/books/': typeof BooksIndexRoute
@@ -406,6 +423,7 @@ export interface FileRoutesById {
   '/research/': typeof ResearchIndexRoute
   '/students/': typeof StudentsIndexRoute
   '/tasks/': typeof TasksIndexRoute
+  '/topics/': typeof TopicsIndexRoute
   '/venues/': typeof VenuesIndexRoute
   '/wiki/': typeof WikiIndexRoute
   '/backups/jobs/$jobId': typeof BackupsJobsJobIdRoute
@@ -443,6 +461,7 @@ export interface FileRouteTypes {
     | '/projects/$projectId'
     | '/publications/$publicationId'
     | '/tasks/$taskId'
+    | '/topics/$topicId'
     | '/venues/$venueId'
     | '/backups/'
     | '/books/'
@@ -454,6 +473,7 @@ export interface FileRouteTypes {
     | '/research/'
     | '/students/'
     | '/tasks/'
+    | '/topics/'
     | '/venues/'
     | '/wiki/'
     | '/backups/jobs/$jobId'
@@ -488,6 +508,7 @@ export interface FileRouteTypes {
     | '/projects/$projectId'
     | '/publications/$publicationId'
     | '/tasks/$taskId'
+    | '/topics/$topicId'
     | '/venues/$venueId'
     | '/backups'
     | '/books'
@@ -499,6 +520,7 @@ export interface FileRouteTypes {
     | '/research'
     | '/students'
     | '/tasks'
+    | '/topics'
     | '/venues'
     | '/wiki'
     | '/backups/jobs/$jobId'
@@ -534,6 +556,7 @@ export interface FileRouteTypes {
     | '/projects/$projectId'
     | '/publications/$publicationId'
     | '/tasks/$taskId'
+    | '/topics/$topicId'
     | '/venues/$venueId'
     | '/backups/'
     | '/books/'
@@ -545,6 +568,7 @@ export interface FileRouteTypes {
     | '/research/'
     | '/students/'
     | '/tasks/'
+    | '/topics/'
     | '/venues/'
     | '/wiki/'
     | '/backups/jobs/$jobId'
@@ -581,6 +605,7 @@ export interface RootRouteChildren {
   ProjectsProjectIdRoute: typeof ProjectsProjectIdRoute
   PublicationsPublicationIdRoute: typeof PublicationsPublicationIdRoute
   TasksTaskIdRoute: typeof TasksTaskIdRoute
+  TopicsTopicIdRoute: typeof TopicsTopicIdRoute
   VenuesVenueIdRoute: typeof VenuesVenueIdRoute
   BackupsIndexRoute: typeof BackupsIndexRoute
   BooksIndexRoute: typeof BooksIndexRoute
@@ -592,6 +617,7 @@ export interface RootRouteChildren {
   ResearchIndexRoute: typeof ResearchIndexRoute
   StudentsIndexRoute: typeof StudentsIndexRoute
   TasksIndexRoute: typeof TasksIndexRoute
+  TopicsIndexRoute: typeof TopicsIndexRoute
   VenuesIndexRoute: typeof VenuesIndexRoute
   BackupsJobsJobIdRoute: typeof BackupsJobsJobIdRoute
   PeoplePersonIdAccountRoute: typeof PeoplePersonIdAccountRoute
@@ -839,6 +865,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof TasksTaskIdRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/topics/': {
+      id: '/topics/'
+      path: '/topics'
+      fullPath: '/topics/'
+      preLoaderRoute: typeof TopicsIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/topics/$topicId': {
+      id: '/topics/$topicId'
+      path: '/topics/$topicId'
+      fullPath: '/topics/$topicId'
+      preLoaderRoute: typeof TopicsTopicIdRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/venues/': {
       id: '/venues/'
       path: '/venues'
@@ -953,6 +993,7 @@ const rootRouteChildren: RootRouteChildren = {
   ProjectsProjectIdRoute: ProjectsProjectIdRoute,
   PublicationsPublicationIdRoute: PublicationsPublicationIdRoute,
   TasksTaskIdRoute: TasksTaskIdRoute,
+  TopicsTopicIdRoute: TopicsTopicIdRoute,
   VenuesVenueIdRoute: VenuesVenueIdRoute,
   BackupsIndexRoute: BackupsIndexRoute,
   BooksIndexRoute: BooksIndexRoute,
@@ -964,6 +1005,7 @@ const rootRouteChildren: RootRouteChildren = {
   ResearchIndexRoute: ResearchIndexRoute,
   StudentsIndexRoute: StudentsIndexRoute,
   TasksIndexRoute: TasksIndexRoute,
+  TopicsIndexRoute: TopicsIndexRoute,
   VenuesIndexRoute: VenuesIndexRoute,
   BackupsJobsJobIdRoute: BackupsJobsJobIdRoute,
   PeoplePersonIdAccountRoute: PeoplePersonIdAccountRoute,

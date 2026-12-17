@@ -8,7 +8,7 @@ import { MyProfilePage } from "../features/people/MyProfilePage";
 import { StudentDirectoryProvider } from "../features/people/StudentDirectory";
 import { StudentsPage } from "../features/people/StudentsPage";
 import { SwitchBanner } from "../features/security/AccountSecurity";
-import { canUseJournals, canUseResearchBoard, routeRedirect } from "../lib/route-access";
+import { canUseJournals, canUseResearchBoard, canUseTopics, routeRedirect } from "../lib/route-access";
 import { backups, profile } from "../lib/route-meta";
 import { navigationRoutes } from "../layout/navigation-routes";
 import { businessPage, RouteBreadcrumbs } from "../layout/breadcrumbs";
@@ -56,6 +56,9 @@ function RootLayout() {
     useFlush = false;
   } else if (access === "research" && !canUseResearchBoard(session)) {
     view = businessPage(<Alert tone="error" title="仅在组导师可使用科研工作台" />, navigationRoutes.research);
+    useFlush = false;
+  } else if (access === "topics" && !canUseTopics(session)) {
+    view = businessPage(<Alert tone="error" title="仅在组学生和导师可使用研究课题" />, navigationRoutes.topics);
     useFlush = false;
   } else if ((access === "admin" && !admin) || (access === "own" && !own)) {
     view = session.access === "departed_read_only"

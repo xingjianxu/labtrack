@@ -1,0 +1,217 @@
+topics:
+  get:
+    operationId: listTopics
+    summary: 按当前权限列出研究课题
+    description: 在组导师可查看全组课题。在组学生可查看本人课题。可按负责人筛选，主课题标题取当前生效的学位论文题目。
+    parameters:
+      - in: query
+        name: ownerId
+        schema: {$ref: '../openapi.yaml#/components/schemas/PersonId'}
+    responses:
+      '200':
+        description: 当前可见的研究课题。
+        content:
+          application/json:
+            schema: {type: array, items: {$ref: '#/schemas/Topic'}}
+      '401': &unauthorized {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
+      '403': &forbidden {$ref: '../openapi.yaml#/components/responses/Forbidden'}
+      '422': &invalid {$ref: '../openapi.yaml#/components/responses/InvalidFields'}
+  post:
+    operationId: createTopic
+    summary: 导师建立课题或学生提交课题提议
+    description: |
+      在组学生提交本人提议时省略 ownerId 或填本人，状态为 proposed。
+      在组导师指定一名在组学生作为负责人，状态为 active。课题权限按有效人员类别判断。
+    parameters:
+      - &origin {$ref: '../openapi.yaml#/components/parameters/Origin'}
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [title]
+            properties:
+              ownerId: {$ref: '../openapi.yaml#/components/schemas/PersonId'}
+              title: &title {type: string, minLength: 1, maxLength: 300, pattern: '\S'}
+              goal: &description {type: [string, 'null'], maxLength: 4000}
+              expected: *description
+              dueDate: &date {type: [string, 'null'], format: date}
+          examples:
+            proposal: {value: {title: 多语言文本检索, goal: 比较语料规模对召回率的影响}}
+            direct: {value: {ownerId: 7e20680e-e8f4-4a08-a3ba-f3c4d318f721, title: 建立检索基线, dueDate: '2027-03-15'}}
+    responses:
+      '201': &detail {$ref: '#/responses/TopicDetail'}
+      '401': *unauthorized
+      '403': *forbidden
+      '422': *invalid
+
+topic:
+  parameters:
+    - &topicId {in: path, name: topicId, required: true, schema: {type: string, format: uuid}}
+  get:
+    operationId: getTopic
+    summary: 查看课题与状态历史
+    description: 本人和在组导师可按当前权限查看。在组学生查看其他学生的课题时返回 404。
+    responses:
+      '200': *detail
+      '401': *unauthorized
+      '403': *forbidden
+      '404': &missing {$ref: '../openapi.yaml#/components/responses/NotFound'}
+      '422': *invalid
+  patch:
+    operationId: updateTopic
+    summary: 修改课题资料
+    description: |
+      导师可补充或编辑课题资料。学生仅可编辑本人待确认或退补的提议。
+      主课题名称通过学位论文的生效题目维护。省略字段保留旧值，可空字段填写 null 可清除。
+      版本过期返回 409。编辑退补提议后可用 resubmit 再次提交。
+    parameters:
+      - *origin
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [version]
+            properties:
+              version: &version {$ref: '../openapi.yaml#/components/schemas/Revision'}
+              title: *title
+              goal: *description
+              expected: *description
+              dueDate: *date
+          example: {version: 1, expected: 比较表与评估记录, dueDate: null}
+    responses:
+      '200': *detail
+      '401': *unauthorized
+      '403': *forbidden
+      '404': *missing
+      '409': &conflict {$ref: '#/responses/Conflict'}
+      '422': *invalid
+
+decision:
+  parameters:
+    - *topicId
+  post:
+    operationId: decideTopic
+    summary: 裁决提议、处理课题状态或重提退补提议
+    description: |
+      导师可确认、退补或不采纳待确认提议，也可暂停、恢复、完成或终止已开展课题。学生本人提交的提议由导师确认。
+      退补后由学生本人补充并重新提交。每次实际状态变化关闭上一状态期间，记录新状态、意见和操作者。
+      版本过期或当前状态不允许提交的动作时返回 409。可见但无裁决权限时返回 403。
+    parameters:
+      - *origin
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema:
+            type: object
+            additionalProperties: false
+            required: [version, action]
+            properties:
+              version: *version
+              action: {$ref: '#/schemas/TopicDecision'}
+              note: &note {type: [string, 'null'], maxLength: 1000}
+          examples:
+            approve: {value: {version: 2, action: approve, note: 已核对目标和预期成果}}
+            reject: {value: {version: 2, action: reject, note: 暂无所需数据}}
+    responses:
+      '200': *detail
+      '401': *unauthorized
+      '403':
+        description: 当前身份无权执行该动作。
+        content:
+          application/json:
+            schema: {$ref: '../openapi.yaml#/components/schemas/ApiError'}
+            example: {code: FORBIDDEN, message: 无权执行此操作}
+      '404': *missing
+      '409': *conflict
+      '422': *invalid
+
+schemas:
+  TopicState:
+    type: string
+    enum: [proposed, revision, active, paused, completed, terminated, rejected]
+  TopicDecision:
+    type: string
+    enum: [approve, request_revision, reject, resubmit, pause, resume, complete, terminate]
+  Topic:
+    type: object
+    required: [id, ownerId, ownerName, mainFor, title, goal, expected, dueDate, state, version]
+    properties:
+      id: {type: string, format: uuid}
+      ownerId: {$ref: '../openapi.yaml#/components/schemas/PersonId'}
+      ownerName: {type: string}
+      mainFor: {type: [string, 'null'], format: uuid}
+      title: *title
+      goal: *description
+      expected: *description
+      dueDate: *date
+      state: {$ref: '#/schemas/TopicState'}
+      version: *version
+  TopicDetail:
+    allOf:
+      - {$ref: '#/schemas/Topic'}
+      - type: object
+        required: [permissions, periods]
+        properties:
+          permissions:
+            type: object
+            additionalProperties: false
+            required: [edit, decisions]
+            properties:
+              edit: {type: boolean}
+              decisions: {type: array, items: {$ref: '#/schemas/TopicDecision'}}
+          periods:
+            type: array
+            items: {$ref: '#/schemas/TopicPeriod'}
+  TopicPeriod:
+    type: object
+    additionalProperties: false
+    required: [state, startedAt, endedAt, actorId, note]
+    properties:
+      state: {$ref: '#/schemas/TopicState'}
+      startedAt: {type: string, format: date-time}
+      endedAt: {type: [string, 'null'], format: date-time}
+      actorId:
+        type: [string, 'null']
+        format: uuid
+        description: 生效的操作者。旧题目迁移而来的首个期间为空。
+      note: *note
+
+responses:
+  TopicDetail:
+    description: 课题、当前可执行的操作及从初始状态开始的期间。
+    content:
+      application/json:
+        schema: {$ref: '#/schemas/TopicDetail'}
+        example:
+          id: 532b7e93-af36-48f3-b0be-397b2dbd514b
+          ownerId: 7e20680e-e8f4-4a08-a3ba-f3c4d318f721
+          ownerName: 林宁
+          mainFor: null
+          title: 多语言文本检索
+          goal: 比较语料规模对召回率的影响
+          expected: null
+          dueDate: null
+          state: proposed
+          version: 1
+          permissions: {edit: true, decisions: []}
+          periods:
+            - state: proposed
+              startedAt: '2026-12-17T08:00:00Z'
+              endedAt: null
+              actorId: 7e20680e-e8f4-4a08-a3ba-f3c4d318f721
+              note: null
+  Conflict:
+    description: 版本过期或当前状态不允许该动作。
+    content:
+      application/json:
+        schema: {$ref: '../openapi.yaml#/components/schemas/ApiError'}
+        examples:
+          version: {value: {code: STALE_VERSION, message: 记录已更新，请刷新}}
+          action: {value: {code: TOPIC_INVALID_TRANSITION, message: 当前课题状态无法执行该操作}}
