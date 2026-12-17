@@ -1,0 +1,142 @@
+#!/usr/bin/env -S python3 -B
+"""Run a research acceptance suite over HTTP and Playwright in one test lease.
+
+A suite may provide seed(binary, origin) and prepare_previous(db, origin, accounts).
+The latter returns a callable to verify its fixtures against the upgraded server.
+EXPECTED_MIGRATION requires that migration on a normal run and checks the
+latest migration against it in upgrade mode. PREVIOUS_MIGRATION can override
+the default of the immediately preceding migration.
+"""
+
+import argparse
+from http.cookiejar import CookieJar
+import json
+import os
+from pathlib import Path
+import re
+import runpy
+import subprocess
+
+from lease import resources
+
+TOOLS = Path(__file__).resolve().parent
+ROOT = TOOLS.parent
+
+
+def check_version(identity, origin, sha):
+    assert identity["Client"](origin).request("GET", "version") == {"sha": sha}
+
+
+def check_migration(checksums, expected, version):
+    actual = max(checksums, default=0)
+    if expected is not None and actual != expected:
+        raise AssertionError(f"{version} server has migration {actual}, expected {expected}")
+
+
+def prepare_legacy_task(_db, _origin, accounts):
+    task = accounts.advisor.client.request("POST", "tasks", {
+        "assigneeId": accounts.other.id, "title": "升级前原始任务",
+    }, status=201)["task"]
+
+    def verify():
+        existing = accounts.other.client.request("GET", f"tasks/{task['id']}")["task"]
+        for field in ("id", "title", "status", "dueDate"):
+            assert existing.get(field) == task.get(field), f"existing task changed across the upgrade: {field}"
+
+    return verify
+
+
+def browser_tests(spec, output, accounts, data):
+    sessions = {}
+    for actor, member in vars(accounts).items():
+        client = getattr(member, "client", member)
+        cookies = getattr(client, "cookies", None)
+        if isinstance(cookies, CookieJar):
+            cookie, = (cookie for cookie in cookies if cookie.name == "labtrack_session")
+            sessions[actor] = cookie.value
+
+    subprocess.run(
+        ["pnpm", "--filter", "@labtrack/web", "exec", "playwright", "test", str(spec),
+         "--workers=1", "--reporter=list", "--output", str(output)],
+        cwd=ROOT,
+        env={
+            **os.environ,
+            "LABTRACK_RESEARCH_SESSIONS": json.dumps(sessions),
+            "LABTRACK_RESEARCH_DATA": json.dumps(data),
+        },
+        check=True,
+    )
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("case", help="lowercase research card number, for example r01")
+    parser.add_argument("--previous", type=Path, help="absolute path to a retained prior server binary")
+    args = parser.parse_args()
+    if not re.fullmatch(r"r[0-9]{2}", args.case):
+        parser.error("case must use the lowercase form r01")
+    case_file = TOOLS / "tests" / "research" / f"{args.case}.py"
+    web_dir = ROOT / "apps" / "web"
+    spec = Path("tests") / "research" / f"{args.case}.spec.ts"
+    for file in (case_file, web_dir / spec):
+        if not file.is_file():
+            parser.error(f"missing research test {file.relative_to(ROOT)}")
+
+    suite = runpy.run_path(str(case_file))
+    exercise = suite.get(f"test_{args.case}")
+    if not callable(exercise):
+        parser.error(f"missing test_{args.case}(db, origin, accounts) in {case_file.relative_to(ROOT)}")
+
+    binary = (ROOT / "bin" / "labtrack-server").resolve()
+    previous = args.previous
+    if previous is not None:
+        if not previous.is_absolute() or not previous.is_file() or not os.access(previous, os.X_OK):
+            parser.error("--previous requires an absolute path to a retained executable server")
+        if binary.is_file() and previous.samefile(binary):
+            parser.error("--previous must be separate from the current bin/labtrack-server")
+
+    journals = runpy.run_path(str(TOOLS / "test-journals"))
+    identity = journals["identity"]
+    db, origin = identity["lease_config"]()
+    run_dir, _ = resources(os.environ["LABTRACK_RUN_ID"])
+    output = run_dir / "output" / "research-browser-results"
+    expected_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
+    seed = suite.get("seed", journals["seed"])
+    migrations = journals["migrations"]
+    expected_migration = suite.get("EXPECTED_MIGRATION")
+    previous_migration = suite.get(
+        "PREVIOUS_MIGRATION", expected_migration - 1 if expected_migration is not None else None,
+    )
+    if previous is not None:
+        with identity["running"](previous, origin) as sha:
+            check_version(identity, origin, sha)
+            if sha == expected_sha:
+                parser.error(f"--previous reports the candidate commit {expected_sha}")
+            prior_checksums = migrations(db)
+            check_migration(prior_checksums, previous_migration, "prior")
+            accounts = seed(previous, origin)
+            verify_previous = suite.get("prepare_previous", prepare_legacy_task)(db, origin, accounts)
+            print(f"Prepared prior server {sha} through migration {max(prior_checksums)}", flush=True)
+
+    with identity["running"](binary, origin) as sha:
+        check_version(identity, origin, sha)
+        assert sha == expected_sha, f"running build {sha} differs from worktree HEAD {expected_sha}"
+        print(f"Research {args.case}: {sha} at {origin}", flush=True)
+        if previous is not None:
+            upgraded = migrations(db)
+            check_migration(upgraded, expected_migration, "candidate")
+            assert {version: upgraded.get(version) for version in prior_checksums} == prior_checksums
+            subprocess.run([binary, "migrate"], check=True)
+            assert migrations(db) == upgraded, "repeated migration changed applied checksums"
+            verify_previous()
+            print("Verified prior checksums, repeated migration, and existing data", flush=True)
+        else:
+            if expected_migration is not None:
+                assert expected_migration in migrations(db), f"candidate is missing migration {expected_migration}"
+            accounts = seed(binary, origin)
+        data = exercise(db, origin, accounts)
+        browser_tests(spec, output, accounts, data)
+
+
+if __name__ == "__main__":
+    main()

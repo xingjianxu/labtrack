@@ -1,0 +1,44 @@
+import { useCallback } from "react";
+import { createFileRoute } from "@tanstack/react-router";
+import { AdvisorBoard, type BoardSearch } from "../features/research/AdvisorBoard";
+import { navigationRoutes } from "../layout/navigation-routes";
+
+function uuid(value: unknown) {
+  return typeof value === "string" && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value)
+    ? value.toLowerCase() : undefined;
+}
+
+function integer(value: unknown, min: number, max: number) {
+  return typeof value === "number" && Number.isSafeInteger(value) && value >= min && value <= max
+    ? value : undefined;
+}
+
+export const Route = createFileRoute("/research/")({
+  staticData: { access: "research", title: navigationRoutes.research },
+  validateSearch(search: Record<string, unknown>): BoardSearch {
+    const rawName = search.name;
+    const name = (typeof rawName === "string" || typeof rawName === "number" || typeof rawName === "boolean")
+      ? String(rawName).trim() : "";
+    return {
+      offset: integer(search.offset, 0, Number.MAX_SAFE_INTEGER),
+      limit: integer(search.limit, 1, 100),
+      name: name && Array.from(name).length <= 200 && !name.includes("\0") ? name : undefined,
+      advisorId: uuid(search.advisorId),
+      directionId: uuid(search.directionId),
+      year: integer(search.year, 1, 9999),
+      mine: search.mine === true ? true : undefined,
+      studentId: uuid(search.studentId),
+      position: uuid(search.position),
+    };
+  },
+  component: ResearchRoute,
+});
+
+function ResearchRoute() {
+  const search = Route.useSearch();
+  const navigate = Route.useNavigate();
+  const changeSearch = useCallback((next: BoardSearch, replace = false) => {
+    void navigate({ search: next, replace, resetScroll: false });
+  }, [navigate]);
+  return <AdvisorBoard search={search} changeSearch={changeSearch} />;
+}

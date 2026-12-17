@@ -75,6 +75,10 @@ tools/test-run tools/test-runtime
 
 实验日志在完成上述构建并加载测试配置后，使用 `tools/test-run tools/test-journals` 验证接口、编辑期限和历史版本，使用 `tools/test-run tools/test-web-journals` 验证学生与导师的浏览器操作。浏览器可执行文件沿用 `LABTRACK_CHROMIUM` 配置。验证从迁移 28 升级时，运行 `tools/test-run tools/test-journals --previous /path/to/previous/labtrack-server`。脚本在同一租约内先用旧版建立会话、任务和通知，再用新版迁移并复核原记录。
 
+科研用例按小写卡号运行。构建候选版本并加载测试配置后，使用 `tools/test-run tools/test-research r01` 在同一租约执行 HTTP 和 Playwright 用例。启动器分别在 `tools/tests/research/` 和 `apps/web/tests/research/` 按编号查找用例，缺任一用例时失败。
+
+验证旧版升级时，先把相邻旧版可执行文件保留在独立路径，再构建候选版本。运行 `tools/test-run tools/test-research r01 --previous /path/to/previous/labtrack-server`。启动器在同一隔离库先用旧版建立记录，再启动当前 Git 版本，核对保留的迁移校验和、重复迁移和旧记录，随后执行所选卡的 HTTP 和浏览器用例。
+
 ```bash
 tools/deploy "$target_sha" --require "$merge_sha" --build-only
 tools/deploy "$target_sha" --require "$merge_sha"
