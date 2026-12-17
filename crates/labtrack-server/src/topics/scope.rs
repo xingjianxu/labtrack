@@ -69,10 +69,10 @@ impl Snapshot {
     pub(crate) fn preview(self, token: String) -> Preview {
         Preview {
             scope_version: token,
-            topic_title: self.topic_title,
             member_ids: self.members.iter().map(|member| member.id).collect(),
             task_ids: self.tasks.iter().map(|task| task.id).collect(),
             handoff_task_ids: self.handoff_task_ids().collect(),
+            topic_title: self.topic_title,
             members: self.members,
             inactive_members: self.inactive_members,
             tasks: self.tasks,
