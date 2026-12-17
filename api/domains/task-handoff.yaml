@@ -99,6 +99,7 @@ reassign:
     summary: 在组导师或管理员转派未结任务
     description: |
       复核任务版本及新执行人的在组学生、已开户和账号启用资格。新执行人必须与原执行人不同。
+      有个人课题归属的任务须由导师先解除课题归属，再转派给其他学生。
       转派事件记录双方及因转派结束的待审申请。截止日、任务状态、完成时间和材料作者保持原值。
       事务提交后，前任失去任务和文件访问权，新执行人可读前任材料，仍受原有材料写权限约束。
       交接、待审终结、任务版本、时间线及收件同事务生效。导师广播和旧新执行人提醒按同一转派事件去重。
@@ -122,13 +123,14 @@ reassign:
       '403': *forbidden
       '404': *notFound
       '409':
-        description: 任务已完成或版本已变更。
+        description: 任务已完成、版本已变更或个人课题归属需要先解除。
         content:
           application/json:
             schema: *error
             examples:
               closed: {value: {code: TASK_COMPLETED, message: 只能转派未结任务}}
               stale: *stale
+              topic: {value: {code: TASK_TOPIC_DETACH_REQUIRED, message: 请先解除任务的个人课题归属再转派}}
       '422':
         description: 目标执行人不存在、无资格、与原执行人相同或字段无效。
         content:

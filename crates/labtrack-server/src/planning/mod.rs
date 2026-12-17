@@ -294,6 +294,7 @@ async fn associate_task(
                     priority: input.priority,
                     due_date: input.due_date,
                     assignee_id: Some(student_id),
+                    topic_id: None,
                 },
             )
             .await?

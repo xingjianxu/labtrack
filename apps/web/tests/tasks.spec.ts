@@ -18,7 +18,7 @@ test("管理员任务列表使用带 Toolbar 的 DataList，支持分页、搜�
   const pagination = list.getByRole("navigation", { name: "分页" });
   const search = toolbar.getByRole("textbox", { name: "搜索任务标题" });
   const assignee = toolbar.getByRole("combobox", { name: "执行人" });
-  const status = toolbar.getByRole("combobox", { name: "状态" });
+  const status = toolbar.getByRole("combobox", { name: "状态", exact: true });
   const priority = toolbar.getByRole("combobox", { name: "优先级" });
 
   await expect(rows).toHaveCount(10);
@@ -113,7 +113,7 @@ test("学生视角仅显示本人任务，不显示执行人筛选，并可在�
   await pagination.getByRole("button", { name: "下一页" }).click();
   await expect(rows).toHaveCount(1);
 
-  await toolbar.getByRole("combobox", { name: "状态" }).click();
+  await toolbar.getByRole("combobox", { name: "状态", exact: true }).click();
   await page.getByRole("option", { name: "待开始", exact: true }).click();
   await expect(rows).toHaveCount(2);
   await expect(pagination).toContainText("1 / 1");
@@ -182,7 +182,7 @@ test("任务列表区分无任务、任务读取失败和执行人选项失败",
 
   await expect(page.getByRole("alert")).toContainText("无法读取执行人");
   await expect(page.getByRole("combobox", { name: "执行人" })).toBeDisabled();
-  await expect(page.getByRole("combobox", { name: "状态" })).toBeEnabled();
+  await expect(page.getByRole("combobox", { name: "状态", exact: true })).toBeEnabled();
   await page.getByRole("textbox", { name: "搜索任务标题" }).fill("List task 04");
   await expect(page.getByRole("link", { name: "List task 04", exact: true })).toBeVisible();
 });

@@ -9,6 +9,7 @@ import { useSession } from "../auth/session";
 import { StudentProfileCard } from "../people/StudentDirectory";
 import { TaskDialog } from "../tasks/TaskDialog";
 import { TopicEditor, TopicState } from "./TopicsPage";
+import { TopicTasks } from "./TopicTasks";
 import { decideTopic, getTopic, updateTopic, type TopicDecision, type TopicDetail } from "./queries";
 
 const decisionLabels: Record<TopicDecision, string> = {
@@ -94,6 +95,7 @@ export function TopicDetailPage({ topicId }: { topicId: string }) {
           {topic.dueDate && <PropertyItem label="计划完成日期">{topic.dueDate}</PropertyItem>}
         </PropertyList>
       </Card>
+      <TopicTasks key={topic.id} topic={topic} />
       <Card title="状态历史">
         <Timeline items={topic.periods.slice().reverse().map((period) => ({
           time: timeFormat.format(new Date(period.startedAt)),

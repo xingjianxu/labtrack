@@ -23,10 +23,13 @@ import { TaskConfirmationDialog } from "./TaskConfirmation";
 import {
   canManageTasks,
   confirmationOptions,
+  independentTopicOption,
   priorityLabels,
   priorityOptions,
   statusOptions,
+  taskTopicOptions,
   TaskState,
+  useTaskTopics,
   type Task,
   type TaskConfirmationState,
   type TaskPriority,
@@ -38,6 +41,8 @@ export function TasksPage() {
   const toast = useToast();
   const manager = canManageTasks(session?.effective);
   const canCreate = manager || session?.effective.kind === "student";
+  const canFilterTopic = session?.effective.kind === "advisor" || session?.effective.kind === "student";
+  const topicResult = useTaskTopics(canFilterTopic, session?.effective.kind === "student" ? session.effective.personId : undefined);
   const [tasks, setTasks] = useState<Task[] | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [search, setSearch] = useState("");
@@ -46,6 +51,7 @@ export function TasksPage() {
   const [confirmation, setConfirmation] = useState<TaskConfirmationState | null>(null);
   const [deadline, setDeadline] = useState<string | null>(null);
   const [assigneeId, setAssigneeId] = useState<string | null>(null);
+  const [topicFilter, setTopicFilter] = useState<string | null>(null);
   const [students, setStudents] = useState<PersonView[] | null>(null);
   const [studentError, setStudentError] = useState<string | null>(null);
   const [page, setPage] = useState(1);
@@ -69,6 +75,7 @@ export function TasksPage() {
   useEffect(() => {
     setSelectedIds([]);
     setBatch(undefined);
+    setTopicFilter(null);
   }, [session?.effective.personId, manager]);
 
   useEffect(() => {
@@ -152,6 +159,7 @@ export function TasksPage() {
           (!priority || task.priority === priority) &&
           (!confirmation || task.confirmation === confirmation) &&
           (!deadline || (deadline === "today" && task.dueToday) || (deadline === "overdue" && task.overdue)) &&
+          (!topicFilter || task.topicId === (topicFilter === independentTopicOption.value ? null : topicFilter)) &&
           (!manager || !assigneeId || task.assignee.id === assigneeId)
         }
         pagination={tasks ? { page, pageSize: 10, onPageChange: setPage } : undefined}
@@ -180,6 +188,18 @@ export function TasksPage() {
                       }}
                     />
                   )}
+                  {canFilterTopic && <Select
+                    label="课题"
+                    placeholder="课题"
+                    options={[independentTopicOption, ...taskTopicOptions(topicResult?.topics ?? [])]}
+                    searchable
+                    clearable
+                    value={topicFilter}
+                    onValueChange={(value) => {
+                      setTopicFilter(value);
+                      resetFilteredSelection();
+                    }}
+                  />}
                   <Select
                     className="lt-task-status-filter"
                     label="状态"
@@ -241,6 +261,7 @@ export function TasksPage() {
               }
             />
             {manager && studentError && <Alert tone="error" title={studentError} />}
+            {topicResult?.error && <Alert tone="error" title={topicResult.error} />}
           </>
         }
         renderItem={(task) => (

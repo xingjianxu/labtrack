@@ -5,12 +5,14 @@ import { api, errorMessage, originHeader } from "../../lib/api";
 import { useSession } from "../auth/session";
 import { listStudentCandidates } from "../people/queries";
 import { TaskDialog } from "./TaskDialog";
-import { canManageTasks, emptyTask, TaskFields, type TaskDetail } from "./TaskFields";
+import { canManageTasks, emptyTask, TaskFields, TaskTopicField, useTaskTopics, type TaskDetail } from "./TaskFields";
 
 type Candidate = components["schemas"]["PersonRef"];
 
-export function CreateTaskDialog({ assigneeId, onSaved, onClose }: {
+export function CreateTaskDialog({ assigneeId, topicId, preferMainTopic = false, onSaved, onClose }: {
   assigneeId?: string;
+  topicId?: string;
+  preferMainTopic?: boolean;
   onSaved: (detail: TaskDetail) => void;
   onClose: () => void;
 }) {
@@ -20,6 +22,15 @@ export function CreateTaskDialog({ assigneeId, onSaved, onClose }: {
   const [candidates, setCandidates] = useState<Candidate[]>([]);
   const [selectedAssignee, setSelectedAssignee] = useState<string | null>(assigneeId ?? null);
   const [candidateError, setCandidateError] = useState("");
+  const [topicChoice, setTopicChoice] = useState<string | null | undefined>(topicId);
+  const ownerId = (manager ? selectedAssignee : session?.effective.personId) ?? undefined;
+  const canChooseTopic = Boolean(ownerId) && (session?.effective.kind === "advisor" || session?.effective.kind === "student");
+  const topicResult = useTaskTopics(canChooseTopic, ownerId);
+  const topics = topicResult?.topics?.filter((topic) => topic.state === "active") ?? [];
+  const defaultMainTopic = preferMainTopic && ownerId === assigneeId;
+  const selectedTopic = topicChoice === undefined
+    ? (defaultMainTopic ? topics.find((topic) => topic.mainFor === ownerId)?.id ?? null : null)
+    : topicChoice;
 
   useEffect(() => {
     if (!manager) return;
@@ -41,9 +52,10 @@ export function CreateTaskDialog({ assigneeId, onSaved, onClose }: {
   async function save() {
     if (!draft.title.trim()) throw new Error("请填写任务标题");
     if (manager && !selectedAssignee) throw new Error("请选择执行人");
+    if (canChooseTopic && !topicResult && (defaultMainTopic || selectedTopic)) throw new Error("正在加载课题，请稍候");
     const result = await api.POST("/api/tasks", {
       params: { header: originHeader() },
-      body: { ...draft, ...(manager && selectedAssignee && { assigneeId: selectedAssignee }) },
+      body: { ...draft, ...(manager && selectedAssignee && { assigneeId: selectedAssignee }), topicId: selectedTopic },
     });
     if (!result.data) throw new Error(errorMessage(result.error, "无法创建任务"));
     onSaved(result.data);
@@ -59,7 +71,10 @@ export function CreateTaskDialog({ assigneeId, onSaved, onClose }: {
             label="执行人"
             placeholder="选择执行人"
             value={selectedAssignee}
-            onValueChange={setSelectedAssignee}
+            onValueChange={(id) => {
+              setSelectedAssignee(id);
+              setTopicChoice(null);
+            }}
             options={candidates.map((person) => ({
               value: person.id,
               label: candidates.some((other) => other.id !== person.id && other.name === person.name)
@@ -69,6 +84,10 @@ export function CreateTaskDialog({ assigneeId, onSaved, onClose }: {
           />
         </Form.Item>
       )}
+      {canChooseTopic && <>
+        {topicResult?.error && <Alert tone="error" title={topicResult.error} />}
+        <TaskTopicField topics={topics} value={selectedTopic} onChange={setTopicChoice} loading={!topicResult} />
+      </>}
       <TaskFields value={draft} onChange={setDraft} showDueDate />
     </TaskDialog>
   );
