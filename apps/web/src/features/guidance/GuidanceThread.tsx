@@ -58,7 +58,8 @@ function GuidancePageContent({ id, taskId, journalDate, studentId, compose, advi
       if (controller.signal.aborted) return;
       if (data) {
         setThreads(data);
-        if (composeOnFirstRead.current && data.length === 0) setCreating(true);
+        const personalRequest = !advisor && !studentId && !taskId && !journalDate;
+        if (composeOnFirstRead.current && (personalRequest || data.length === 0)) setCreating(true);
         composeOnFirstRead.current = false;
       } else {
         fail(errorMessage(error, "无法读取私密指导"));
@@ -67,7 +68,7 @@ function GuidancePageContent({ id, taskId, journalDate, studentId, compose, advi
       if (!controller.signal.aborted) setRefreshing(false);
     });
     return () => controller.abort();
-  }, [id, studentId, taskId, journalDate, reload]);
+  }, [advisor, id, studentId, taskId, journalDate, reload]);
 
   const shown = threads?.filter((thread) => filter === "all"
     || (filter === "resolved" ? thread.state === "resolved" : thread.state !== "resolved"));
