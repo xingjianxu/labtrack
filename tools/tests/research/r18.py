@@ -535,10 +535,18 @@ def test_r18(db, origin, accounts):
     student.request("POST", R16["presentation_path"](browser_report) + "/qa", {
         "question": PUBLIC_QUESTION, "answer": PUBLIC_ANSWER,
     }, status=201)
-    R03["create"](student, "R18 浏览器待确认任务")
+    pending_title = "R18 浏览器同名待确认任务"
+    pending = R03["create"](student, pending_title)
+    sibling = R03["create"](student, pending_title)
+    record(advisor, report, existing(pending, "link"))
+    question = "R18 浏览器同题私人指导"
+    intended_guidance = student.request("POST", "guidance", {"question": question}, status=201)
+    sibling_guidance = student.request("POST", "guidance", {"question": question}, status=201)
     print("R18 HTTP: concurrent create and review, one delivery per recipient, timeline and submission history, "
           "links and private follow-up, topic scope, current and original deadlines, reassignment clipping", flush=True)
     return {
         "report": browser_report, "nextReport": browser_next, "oldDue": due, "newDue": new_due,
-        "pendingTitle": "R18 浏览器待确认任务", "assignedTitle": "R18 浏览器现场交办",
+        "pendingTitle": pending_title, "pendingId": pending["task"]["id"], "siblingId": sibling["task"]["id"],
+        "guidanceQuestion": question, "guidanceId": intended_guidance["id"], "siblingGuidanceId": sibling_guidance["id"],
+        "assignedTitle": "R18 浏览器现场交办",
     }
