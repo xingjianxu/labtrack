@@ -1,5 +1,6 @@
 """Verify private work recaps and explicit publication through the leased HTTP service."""
 
+from concurrent.futures import ThreadPoolExecutor
 from datetime import date, datetime, timedelta
 import json
 import os
@@ -36,6 +37,7 @@ PRIVATE_PROGRESS = "R16 私人结论：新批次的所有初始读数。"
 LATE_PROGRESS = "R16 后一周才整理出前一周的独立结论。"
 INVALID_PROGRESS = "R16 已被导师纠正为无效的旧推断。"
 REVOKED_PROGRESS = "R16 后来失去来源权限的实验结论。"
+AFTER_MEETING_PROGRESS = "R16 本场后才手填的同周结论。"
 PRIVATE_PLAN = "R16 私人周计划：复测两组样本。"
 PRIVATE_QUESTION = "R16 私下求助：如何验证新一批样本的重复性？"
 PRIVATE_ATTEMPTS = "R16 私密指导中的尝试和未公开原始数据"
@@ -205,6 +207,7 @@ def prepare_private_facts(db, accounts, week, meeting_day):
     later = REVIEW["submit_report"](owner, report_week, progress=[
         {"id": shared["id"]}, {"conclusion": LATE_PROGRESS, "sourceId": journal["id"]},
         {"conclusion": REVOKED_PROGRESS, "sourceId": evidence["id"], "taskId": revoked_task["id"]},
+        {"conclusion": AFTER_MEETING_PROGRESS},
     ])
     late = next(entry for entry in later["progress"] if entry["conclusion"] == LATE_PROGRESS)
     revoked = next(entry for entry in later["progress"] if entry["conclusion"] == REVOKED_PROGRESS)
@@ -212,8 +215,14 @@ def prepare_private_facts(db, accounts, week, meeting_day):
     other_report = REVIEW["submit_report"](accounts.other, report_week, progress=[{"conclusion": "R16 他人的独立结论"}])
     plan = REPORTS["create_plan"](student, report_week, goal=PRIVATE_PLAN)
     plan = student.request("PATCH", f"weekly-items/{plan['id']}", {"version": plan["version"], "result": "partial"})
-    query(db, f"UPDATE labtrack.weekly_item SET created_at = '{report_week} 10:00:00+08'::timestamptz "
-              f"WHERE id = '{UUID(plan['id'])}'")
+    after_meeting = REPORTS["create_plan"](student, report_week, goal="R16 本场结束后才补建的同周计划")
+    friday = report_week + timedelta(days=4)
+    query(db, f"""
+        UPDATE labtrack.weekly_item SET created_at = '{friday} 10:00:00+08'::timestamptz
+        WHERE id = '{UUID(plan['id'])}';
+        UPDATE labtrack.weekly_item SET created_at = '{meeting_day} 15:00:00+08'::timestamptz
+        WHERE id = '{UUID(after_meeting['id'])}';
+    """)
     REPORTS["create_plan"](student, week, goal="R16 本场以后的新一周计划")
     REPORTS["create_plan"](accounts.other.client, report_week, goal="R16 他人的周计划")
 
@@ -236,6 +245,7 @@ def prepare_private_facts(db, accounts, week, meeting_day):
     return {"shared": shared, "private": private, "late": late, "revoked": revoked, "outside": outside, "linked": linked,
             "corrected": corrected, "plan": plan, "opened": opened, "evidenceWeek": evidence_week,
             "reportWeek": report_week, "revokedTask": revoked_task, "files": files, "journal": journal_path,
+            "journalId": journal["id"],
             "otherProgress": other_report["progress"][0]}
 
 
@@ -276,6 +286,77 @@ def public_snapshot(actor, report):
     return actor.request("GET", presentation_path(report)), actor.request("GET", f"meetings/{report['meetingId']}")
 
 
+def check_journal_publication_race(db, origin, accounts, today, upcoming, facts):
+    holder, advisor, other = accounts.student.client, accounts.advisor.client, accounts.other.client
+    editor = type(holder)(origin)
+    for cookie in holder.cookies:
+        editor.cookies.set_cookie(cookie)
+    journal_path = facts["journal"]
+    request = editor.request("POST", journal_path + "/requests", {"reason": "R16 复核实验日志内容"})["requests"][-1]
+    editable = advisor.request("POST", journal_path + "/decision", {"requestId": request["id"], "approve": True})
+    path = presentation_path(upcoming)
+    endpoint = path + "/research-recap/excerpts"
+    before = public_snapshot(other, upcoming)
+    detail = holder.request("GET", path)
+    preview = holder.request("POST", endpoint, {
+        "kind": "preview", "version": detail["version"], "from": str(facts["evidenceWeek"]), "to": str(today),
+        "progressIds": [facts["shared"]["id"]],
+    })
+    assert preview["excerpts"] == [PROGRESS]
+
+    # The real edit holds the journal row while paused. A second trigger holds any
+    # attempted publication until after that edit commits, even on an unlocked implementation.
+    query(db, f"""
+        CREATE FUNCTION labtrack.r16_wait_for_clear() RETURNS trigger LANGUAGE plpgsql
+            AS $$BEGIN PERFORM pg_sleep(3.5); RETURN NEW; END$$;
+        CREATE TRIGGER r16_wait_for_clear BEFORE UPDATE OF filled ON labtrack.journal FOR EACH ROW
+            WHEN (OLD.id = '{UUID(facts['journalId'])}' AND OLD.filled AND NOT NEW.filled)
+            EXECUTE FUNCTION labtrack.r16_wait_for_clear();
+        CREATE FUNCTION labtrack.r16_wait_for_append() RETURNS trigger LANGUAGE plpgsql
+            AS $$BEGIN PERFORM pg_sleep(4.5); RETURN NEW; END$$;
+        CREATE TRIGGER r16_wait_for_append BEFORE UPDATE OF body_blocks ON labtrack.presentation FOR EACH ROW
+            WHEN (OLD.id = '{UUID(upcoming['presentationId'])}') EXECUTE FUNCTION labtrack.r16_wait_for_append();
+    """)
+    clearing = "wait_event = 'PgSleep' AND query LIKE 'UPDATE labtrack.journal SET blocks=%'"
+    waiting = """(wait_event_type = 'Lock' AND lower(query) LIKE '%labtrack.journal%')
+                 OR (wait_event = 'PgSleep' AND query LIKE 'UPDATE labtrack.presentation%')"""
+    active = """SELECT EXISTS(SELECT 1 FROM pg_stat_activity
+                 WHERE datname = current_database() AND pid <> pg_backend_pid() AND ({}))"""
+    try:
+        with ThreadPoolExecutor(max_workers=2) as pool:
+            clear = pool.submit(editor.request, "PUT", journal_path, {
+                "revision": editable["revision"], "blocks": paragraph(" "),
+            })
+            REPORTS["await_activity"](db, active.format(clearing), "journal edit did not lock the source row")
+            confirm = pool.submit(holder.request, "POST", endpoint, {
+                "kind": "confirm", "previewId": preview["previewId"],
+            }, status=(201, 409))
+            REPORTS["await_activity"](db, active.format(waiting), "confirmation did not overlap the journal edit")
+            locked = query(db, active.format("wait_event_type = 'Lock' AND lower(query) LIKE '%labtrack.journal%'"))
+            blank = clear.result(timeout=7)
+            assert blank["filled"] is False
+            if locked == "f":
+                assert not confirm.done(), "unlocked confirmation completed before the journal edit"
+            result = confirm.result(timeout=7)
+        assert holder.status == 409 and result["code"] == STALE_PREVIEW["code"], (
+            f"journal cleared before confirmation completed, expected HTTP 409, received {holder.status}; "
+            f"confirmation waited on journal row: {locked}")
+        assert public_snapshot(other, upcoming) == before
+        visible = recap(holder, upcoming, **{"from": facts["evidenceWeek"], "to": today})
+        assert facts["shared"]["id"] not in {item["id"] for item in visible["progress"]}
+        restored = editor.request("PUT", journal_path, {"revision": blank["revision"], "blocks": paragraph(PRIVATE_LOG)})
+        assert restored["filled"] is True
+        editor.request("POST", journal_path + "/finish", {"revision": restored["revision"]})
+        print(f"R16 concurrent journal clearing: edit committed first, recap publish 409, source lock observed: {locked}",
+              flush=True)
+    finally:
+        query(db, """SET lock_timeout = '5s';
+            DROP TRIGGER r16_wait_for_clear ON labtrack.journal;
+            DROP TRIGGER r16_wait_for_append ON labtrack.presentation;
+            DROP FUNCTION labtrack.r16_wait_for_clear(), labtrack.r16_wait_for_append();
+        """)
+
+
 def check_aggregation(accounts, current, last, tasks, facts):
     student, advisor = accounts.student.client, accounts.advisor.client
     value = recap(student, current)
@@ -295,10 +376,10 @@ def check_aggregation(accounts, current, last, tasks, facts):
     assert (plan["id"], plan["goal"], plan["result"]) == (facts["plan"]["id"], PRIVATE_PLAN, "partial")
     [opened] = value["requests"]
     assert (opened["id"], opened["question"], opened["state"]) == (facts["opened"]["id"], PRIVATE_QUESTION, "open")
-    REPORTS["assert_absent"](value, INVALID_PROGRESS, PRIVATE_NOTE, PRIVATE_ATTEMPTS, PRIVATE_LOG, CURRENT_BODY,
-                             facts["journal"], *(path for path, _ in facts["files"]))
+    REPORTS["assert_absent"](value, INVALID_PROGRESS, AFTER_MEETING_PROGRESS, PRIVATE_NOTE, PRIVATE_ATTEMPTS,
+                             PRIVATE_LOG, CURRENT_BODY, facts["journal"], *(path for path, _ in facts["files"]))
 
-    end = facts["reportWeek"] + timedelta(days=4)
+    end = facts["reportWeek"] + timedelta(days=2)
     filtered = recap(student, current, **{"from": facts["reportWeek"], "to": end})
     assert filtered["previousWorkId"] == last["presentationId"]
     assert (filtered["from"], filtered["to"]) == (str(facts["reportWeek"]), str(end))
@@ -338,6 +419,12 @@ def check_permissions(origin, accounts, current, facts):
     recap(advisor, absent, expected=MISSING)
 
 
+def reassign(advisor, task, member):
+    path = f"tasks/{task['id']}"
+    latest = advisor.request("GET", path)["task"]
+    return advisor.request("POST", path + "/reassign", {"version": latest["version"], "assigneeId": member.id})
+
+
 def check_publication(origin, accounts, current, value, facts):
     holder, advisor, other = accounts.student.client, accounts.advisor.client, accounts.other.client
     path = presentation_path(current)
@@ -367,10 +454,7 @@ def check_publication(origin, accounts, current, value, facts):
     other.request("POST", endpoint, confirm, **FORBIDDEN)
 
     task = facts["revokedTask"]
-    task_detail = advisor.request("GET", f"tasks/{task['id']}")["task"]
-    advisor.request("POST", f"tasks/{task['id']}/reassign", {
-        "version": task_detail["version"], "assigneeId": accounts.other.id,
-    })
+    reassign(advisor, task, accounts.other)
     holder.request("GET", f"tasks/{task['id']}", **MISSING)
     for file, payload in facts["files"]:
         raw_request(holder, "GET", file, 404, code="NOT_FOUND")
@@ -380,6 +464,21 @@ def check_publication(origin, accounts, current, value, facts):
     after = recap(holder, current)
     assert task["id"] not in {item["id"] for item in after["openTasks"]}
     REPORTS["assert_absent"](after, task["id"], task["title"], PRIVATE_LOG, *(file for file, _ in facts["files"]))
+
+    reassign(advisor, task, accounts.student)
+    for file, payload in facts["files"]:
+        assert raw_request(holder, "GET", file, 200)[0] == payload
+        raw_request(other, "GET", file, 404, code="NOT_FOUND")
+    holder.request("POST", endpoint, confirm, **STALE_PREVIEW)
+    assert public_snapshot(other, current) == public_before
+    new_preview = holder.request("POST", endpoint, request)
+    assert new_preview["previewId"] != preview["previewId"]
+    assert new_preview["excerpts"] == [PROGRESS, REVOKED_PROGRESS]
+    assert public_snapshot(other, current) == public_before
+    reassign(advisor, task, accounts.other)
+    reassign(advisor, task, accounts.student)
+    holder.request("POST", endpoint, {"kind": "confirm", "previewId": new_preview["previewId"]}, **STALE_PREVIEW)
+    assert public_snapshot(other, current) == public_before
 
     selected = {**request, "progressIds": [facts["shared"]["id"]]}
     version_preview = holder.request("POST", endpoint, selected)
@@ -409,10 +508,11 @@ def test_r16(db, origin, accounts):
     today = date.fromisoformat(accounts.student.client.request("GET", "journals")["today"])
     week = REPORTS["week_of"](today)
     reports = prepare_presentations(db, accounts, today, week)
-    _, last, _, literature, _, current, _, _ = reports
+    _, last, _, literature, _, current, _, upcoming = reports
     tasks = prepare_tasks(db, accounts, week - timedelta(days=23), date.fromisoformat(current["date"]))
     facts = prepare_private_facts(db, accounts, week, date.fromisoformat(current["date"]))
     check_boundaries(db, accounts, today, reports)
+    check_journal_publication_race(db, origin, accounts, today, upcoming, facts)
     value = check_aggregation(accounts, current, last, tasks, facts)
     check_permissions(origin, accounts, current, facts)
     check_publication(origin, accounts, current, value, facts)
@@ -421,4 +521,5 @@ def test_r16(db, origin, accounts):
             "answer": ANSWER, "previous": last, "literature": literature, "oldTask": OLD_TASK, "pausedTask": PAUSED_TASK,
             "published": PROGRESS, "unpublished": PRIVATE_PROGRESS, "request": PRIVATE_QUESTION,
             "plan": PRIVATE_PLAN, "note": PRIVATE_NOTE, "filterWeek": str(facts["reportWeek"]),
-            "earlierWeek": str(facts["evidenceWeek"]), "laterProgress": LATE_PROGRESS}
+            "earlierWeek": str(facts["evidenceWeek"]), "laterProgress": LATE_PROGRESS,
+            "revokedProgress": REVOKED_PROGRESS, "revokedTaskId": facts["revokedTask"]["id"], "otherId": accounts.other.id}

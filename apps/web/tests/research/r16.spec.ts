@@ -21,6 +21,9 @@ type Fixture = Presentation & {
   filterWeek: string;
   earlierWeek: string;
   laterProgress: string;
+  revokedProgress: string;
+  revokedTaskId: string;
+  otherId: string;
 };
 
 function recapEntry(page: Page) {
@@ -97,6 +100,14 @@ test("只有本人和导师能从议程打开私人回顾，选中的结论单�
   const previewButton = recap.getByRole("button", { name: "预览公开摘录", exact: true });
   await previewButton.click();
   const dialog = student.getByRole("dialog", { name: "预览公开摘录", exact: true });
+  const confirm = async (status: number) => {
+    const submitted = student.waitForResponse((result) =>
+      new URL(result.url()).pathname === `/api${excerptUrl}` && result.request().method() === "POST"
+    );
+    await dialog.getByRole("button", { name: "确认发布", exact: true }).click();
+    expect((await submitted).status()).toBe(status);
+    await expect(dialog).toHaveCount(0);
+  };
   await expect(dialog.getByText(data.unpublished, { exact: true })).toBeVisible();
   for (const privateText of [data.laterProgress, data.request, data.plan, data.note]) {
     await expect(dialog.getByText(privateText, { exact: true })).toHaveCount(0);
@@ -113,20 +124,52 @@ test("只有本人和导师能从议程打开私人回顾，选中的结论单�
 
   await previewButton.click();
   await expect(dialog.getByText(data.unpublished, { exact: true })).toBeVisible();
-  const published = student.waitForResponse((result) =>
-    new URL(result.url()).pathname === `/api${excerptUrl}` && result.request().method() === "POST"
-  );
-  await dialog.getByRole("button", { name: "确认发布", exact: true }).click();
-  expect((await published).status()).toBe(201);
-  await expect(dialog).toHaveCount(0);
+  const headers = { Origin: new URL(researchUrl("/")).origin };
+  const detailUrl = researchUrl(`/api${presentation}`);
+  const advisorDetail = await advisor.request.get(detailUrl);
+  expect(advisorDetail.status()).toBe(200);
+  const { version, bodyBlocks } = await advisorDetail.json();
+  const concurrentEdit = "R16 导师在另一个会话新增的正文段落";
+  const saved = await advisor.request.put(`${detailUrl}/body`, {
+    headers,
+    data: { version, blocks: [...bodyBlocks, { type: "paragraph", content: [{ type: "text", text: concurrentEdit }] }] },
+  });
+  expect(saved.status()).toBe(200);
+  await confirm(409);
+  await expect(student.getByText(concurrentEdit, { exact: true })).toBeVisible();
+  await expect(recap.getByRole("checkbox", { name: data.unpublished, exact: true })).not.toBeChecked();
+  await recap.getByRole("checkbox", { name: data.unpublished, exact: true }).check();
+  await previewButton.click();
+  await expect(dialog.getByText(data.unpublished, { exact: true })).toBeVisible();
+  await confirm(201);
   await expect(student.getByText("4 / 5 分", { exact: true })).toBeVisible();
   await attendee.reload();
   await expect(attendee.getByText(data.unpublished, { exact: true })).toBeVisible();
+  await expect(attendee.getByText(concurrentEdit, { exact: true })).toBeVisible();
   await expect(attendee.getByText(data.question, { exact: true })).toBeVisible();
   await expect(attendee.getByText(data.answer, { exact: true })).toBeVisible();
   for (const privateText of [data.laterProgress, data.request, data.plan, data.note]) {
     await expect(attendee.getByText(privateText, { exact: true })).toHaveCount(0);
   }
+
+  const revoked = recap.getByRole("checkbox", { name: data.revokedProgress, exact: true });
+  await revoked.check();
+  await previewButton.click();
+  await expect(dialog.getByText(data.revokedProgress, { exact: true })).toBeVisible();
+  const taskUrl = researchUrl(`/api/tasks/${data.revokedTaskId}`);
+  const taskDetail = await advisor.request.get(taskUrl);
+  expect(taskDetail.status()).toBe(200);
+  const { task } = await taskDetail.json();
+  const transferred = await advisor.request.post(`${taskUrl}/reassign`, {
+    headers, data: { version: task.version, assigneeId: data.otherId },
+  });
+  expect(transferred.status()).toBe(200);
+  await confirm(409);
+  await expect(recap.getByRole("link", { name: data.oldTask, exact: true })).toBeVisible();
+  await expect(revoked).toHaveCount(0);
+  await attendee.reload();
+  await expect(attendee.getByText(concurrentEdit, { exact: true })).toBeVisible();
+  await expect(attendee.getByText(data.revokedProgress, { exact: true })).toHaveCount(0);
 });
 
 test("文献汇报仍在汇报统计并保留原评分", async ({ researchPage }) => {
