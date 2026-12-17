@@ -417,6 +417,35 @@ def check_reopen_race(accounts, week):
             assert active_ids == ({original["id"], reopened["id"]} if reopen_status == 200 else {original["id"]})
 
 
+def check_reopen_after_transfer(accounts, week):
+    advisor, original, successor = accounts.advisor.client, accounts.student, accounts.third
+    task = create_task(advisor, original, "R12 转派前只有原执行人可读的任务")
+    former = original.client.request("POST", WEEKLY, {
+        "weekStart": week, "goal": "原执行人仍能自行维护的周目标", "taskId": task["id"],
+    }, status=201)
+    former_path = f"{WEEKLY}/{former['id']}"
+    cancelled = original.client.request("PATCH", former_path, {"version": former["version"], "result": "cancelled"})
+    TRANSFER["reassign"](advisor, task, successor)
+    new_plan = disposition(advisor, task, "to_plan", weekStart=week)
+    assert new_plan["state"] == "planned" and new_plan["itemId"] != former["id"]
+    [hidden] = [item for item in plans(original.client, week) if item["id"] == former["id"]]
+    assert hidden == {**cancelled, "taskId": None} and hidden["taskLinked"]
+    original.client.request("GET", task_path(task), **MISSING)
+    GUIDANCE["expect_clipped"](hidden, task["id"], task["title"], new_plan["itemId"])
+
+    reopened = original.client.request("PATCH", former_path, {"version": hidden["version"], "result": None})
+    assert reopened == {**hidden, "version": hidden["version"] + 1, "result": None}
+    assert reopened in plans(original.client, week)
+    GUIDANCE["expect_clipped"](reopened, task["id"], task["title"], new_plan["itemId"])
+    original.client.request("GET", task_path(task), **MISSING)
+    denied_carry = original.client.request("POST", former_path + "/carry", {"version": reopened["version"]}, **MISSING)
+    GUIDANCE["expect_clipped"](denied_carry, task["id"], task["title"], new_plan["itemId"])
+    assert reopened in plans(original.client, week)
+    [retained] = open_items(successor.client, week, task)
+    assert retained["id"] == new_plan["itemId"] and retained["goal"] == task["title"]
+    print("R12 HTTP: 原执行人可重开已取消的个人事项，旧任务与新执行人的计划仍不可见", flush=True)
+
+
 def check_week_conversion(accounts, today, week):
     advisor, peer, owner = accounts.advisor.client, accounts.peer.client, accounts.student
     student, reader = owner.client, accounts.other.client
@@ -506,8 +535,11 @@ def check_report_disposition(db, accounts, today):
     sunday = current - timedelta(days=1)
     prior_membership = previous - timedelta(days=1)
     query(db, f"""
+        BEGIN;
+        UPDATE labtrack.weekly_report_settings SET enabled_at = '{prior_membership} 12:00:00+08';
         UPDATE labtrack.weekly_report_membership SET started_at = '{prior_membership} 12:00:00+08'
-        WHERE student_id = '{UUID(owner.id)}' AND ended_at IS NULL
+        WHERE student_id = '{UUID(owner.id)}' AND ended_at IS NULL;
+        COMMIT;
     """)
     target = create_task(advisor, owner, "R12 周报合并保留的目标")
 
@@ -611,4 +643,5 @@ def test_r12(db, _origin, accounts):
     check_merge_race(accounts)
     check_week_conversion(accounts, today, week)
     check_report_disposition(db, accounts, today)
+    check_reopen_after_transfer(accounts, week)
     return prepare_browser(accounts, today)
