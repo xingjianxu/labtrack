@@ -9,38 +9,48 @@ import { StudentProfileCard } from "../people/StudentDirectory";
 import { shiftPlanDate } from "../planning/queries";
 import { WeekPlan } from "../planning/WeekPlan";
 import { emptyTask, statusLabels, TaskFields, taskTopicOptions, type Task } from "../tasks/TaskFields";
+import { reportListHref, reviewReportHref } from "./ReportsPage";
+import { ProgressReview, ReviewActions, ReviewTasks } from "./ReviewActions";
 import {
-  getReport, reportHref, writeReport, type NextPlan, type ProgressInput, type Report,
-  type ReportTarget, type ReportWrite,
+  getReport, listReports, reportHref, writeReport, type NextPlan, type ProgressInput, type Report,
+  type ReportList, type ReportTarget, type ReportWrite,
 } from "./queries";
 
-type PageProps = ReportTarget & { version?: number };
+type PageProps = ReportTarget & { version?: number; review?: "unread" };
 type Action = "save" | "submit" | "revise";
 type DraftProgress = Report["progressDraft"][number];
 type DraftPlan = Report["nextPlans"][number];
 
 export function ReportPage(props: PageProps) {
   const { session } = useSession();
+  const showName = session?.effective.kind === "advisor";
   return <ReportDetail key={`${session?.effective.accountId}:${props.studentId}:${props.weekStart}:${props.version}`}
-    {...props} showName={session?.effective.kind === "advisor"} />;
+    {...props} review={showName ? props.review : undefined} showName={showName} />;
 }
 
-function ReportDetail({ studentId, weekStart, version, showName }: PageProps & { showName: boolean }) {
+function ReportDetail({ studentId, weekStart, version, review, showName }: PageProps & { showName: boolean }) {
   const [report, setReport] = useState<Report>();
+  const [roster, setRoster] = useState<ReportList["items"]>([]);
   const [error, setError] = useState("");
   const [reload, setReload] = useState(0);
   const [revising, setRevising] = useState(false);
 
+  const refreshReview = () => setReload((value) => value + 1);
   const refresh = () => {
     setReport(undefined);
     setError("");
-    setReload((value) => value + 1);
+    refreshReview();
   };
 
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
-    const fail = (message: string) => { if (!signal.aborted) setError(message); };
+    const fail = (message: string) => {
+      if (!signal.aborted) {
+        setReport(undefined);
+        setError(message);
+      }
+    };
     void getReport({ studentId, weekStart }, signal, version).then(({ data, error }) => {
       if (signal.aborted) return;
       if (data) setReport(data);
@@ -49,9 +59,25 @@ function ReportDetail({ studentId, weekStart, version, showName }: PageProps & {
     return () => controller.abort();
   }, [studentId, weekStart, version, reload]);
 
+  useEffect(() => {
+    if (!showName) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    void listReports(weekStart, signal).then(({ data }) => {
+      if (!signal.aborted) setRoster(data?.items ?? []);
+    }).catch(() => { if (!signal.aborted) setRoster([]); });
+    return () => controller.abort();
+  }, [showName, weekStart]);
+
+  const position = roster.findIndex((item) => item.studentId === studentId);
+  const next = position === -1 ? undefined : roster.slice(position + 1)
+    .find((item) => item.state === "submitted" && (!review || !item.readAt));
   const editing = report?.canEdit && (report.state === "draft" || revising);
   return <PageLayout title="周报详情" actions={
-    <Link href={`/reports?weekStart=${weekStart}`}>返回周报</Link>
+    <div className="lt-row">
+      <Link href={reportListHref(weekStart, review)}>返回周报</Link>
+      {next && <Link href={reviewReportHref(next.studentId, next.weekStart, review)}>下一人</Link>}
+    </div>
   }>
     <div className="lt-stack">
       {error && <Alert tone="error" title={error} action={<Button onClick={refresh}>重试</Button>} />}
@@ -66,18 +92,21 @@ function ReportDetail({ studentId, weekStart, version, showName }: PageProps & {
           {report.state === "submitted" && report.canEdit && !revising &&
             <Button onClick={() => setRevising(true)}>创建修订</Button>}
         </div>
+        <ReviewActions key={report.version} report={report} onChanged={refreshReview}
+          onRead={(readAt) => setReport((current) => current?.version === report.version ? { ...current, readAt } : current)} />
         {report.history.length > 0 && <div className="lt-row">
           <Text strong>提交版本</Text>
           {report.history.map((entry) => (
-            <Link key={entry.version} href={reportHref(studentId, weekStart, entry.version)}
+            <Link key={entry.version} href={reviewReportHref(studentId, weekStart, review, entry.version)}
               aria-current={entry.version === version ? "page" : undefined}>版本 {entry.version}</Link>
           ))}
-          {version && <Link href={reportHref(studentId, weekStart)}>返回当前版本</Link>}
+          {version && <Link href={reviewReportHref(studentId, weekStart, review)}>返回当前版本</Link>}
         </div>}
         {editing ? <ReportEditor key={report.version} report={report} refresh={refresh}
           cancel={revising ? () => setRevising(false) : undefined}
           saved={(data) => { setReport(data); setRevising(false); }} />
-          : <ReportContent report={report} />}
+          : <ReportContent report={report} refresh={refreshReview} />}
+        {report.canReview && <ReviewTasks studentId={studentId} />}
         <ReportSources report={report} />
       </>}
     </div>
@@ -375,7 +404,7 @@ function PlanItems({ items }: { items: Report["items"] }) {
   </ul>;
 }
 
-function ReportContent({ report }: { report: Report }) {
+function ReportContent({ report, refresh }: { report: Report; refresh: () => void }) {
   return <div className="lt-stack">
     {report.summary && <section><Text strong>工作总结</Text><p>{report.summary}</p></section>}
     {report.difficulties && <section><Text strong>困难与指导需求</Text><p>{report.difficulties}</p></section>}
@@ -388,11 +417,14 @@ function ReportContent({ report }: { report: Report }) {
             <Text>{progress.conclusion}</Text>
             {progress.weekStart !== report.weekStart && <time dateTime={progress.weekStart}>{progress.weekStart}</time>}
             {!progress.valid && <Tag tone="warning">已失效</Tag>}
+            {progress.reportWeekStart !== report.weekStart
+              && <Link href={reportHref(report.studentId, progress.reportWeekStart)}>首次填报周报</Link>}
             {progress.taskId && <Link href={`/tasks/${progress.taskId}`}>来源任务</Link>}
             {progress.sourceKind === "journal" && report.journals.find((journal) => journal.id === progress.sourceId)
               && <Link href={journalHref(report.studentId, report.journals.find(
                 (journal) => journal.id === progress.sourceId)!.date)}>来源日志</Link>}
           </div>
+          <ProgressReview progress={progress} canReview={report.canReview} onChanged={refresh} />
         </li>)}
       </ul>}
       {report.progressDraft.map((item, index) => <div className="lt-row" key={index}>

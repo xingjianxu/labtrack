@@ -1,15 +1,15 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
-use chrono::{Days, NaiveDate};
+use chrono::{DateTime, Days, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
-use sqlx::PgConnection;
+use sqlx::{AssertSqlSafe, PgConnection};
 use uuid::Uuid;
 
 use crate::{
     api::{ApiError, ApiResult, present},
     identity::Principal,
     planning::week_start,
-    tasks,
+    tasks, topics,
 };
 
 use super::aggregate::{LogVersion, Visible};
@@ -59,20 +59,58 @@ pub(super) enum Draft {
 
 #[derive(Serialize, sqlx::FromRow)]
 #[serde(rename_all = "camelCase")]
-pub(super) struct Progress {
-    id: Uuid,
-    week_start: NaiveDate,
-    topic_id: Option<Uuid>,
-    task_id: Option<Uuid>,
-    conclusion: String,
-    source_id: Option<Uuid>,
-    source_kind: Option<String>,
+pub(crate) struct Progress {
+    pub(crate) id: Uuid,
+    pub(crate) week_start: NaiveDate,
+    pub(crate) report_week_start: NaiveDate,
+    pub(crate) topic_id: Option<Uuid>,
+    pub(crate) task_id: Option<Uuid>,
+    pub(crate) conclusion: String,
+    pub(crate) source_id: Option<Uuid>,
+    pub(crate) source_kind: Option<String>,
     valid: bool,
+    version: i64,
+    #[sqlx(skip)]
+    corrections: Vec<Correction>,
+    #[sqlx(skip)]
+    correction_topics: Vec<EligibleTopic>,
+    #[serde(skip)]
+    authored_topic_id: Option<Uuid>,
     #[serde(skip)]
     source_log_id: Option<Uuid>,
     #[serde(skip)]
     source_log_version: Option<i64>,
 }
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct AtSubmission {
+    topic_id: Option<Uuid>,
+    valid: bool,
+    version: i64,
+}
+
+#[derive(Serialize, sqlx::FromRow)]
+#[serde(rename_all = "camelCase")]
+struct Correction {
+    #[serde(skip)]
+    progress_id: Uuid,
+    id: Uuid,
+    version: i64,
+    week_start: NaiveDate,
+    reason: String,
+    previous_topic_id: Option<Uuid>,
+    topic_id: Option<Uuid>,
+    previous_valid: bool,
+    valid: bool,
+    advisor_id: Uuid,
+    advisor_name: String,
+    created_at: DateTime<Utc>,
+}
+
+const COLUMNS: &str = "p.id, p.week_start, p.effective_topic_id AS topic_id,
+    p.topic_id AS authored_topic_id, p.task_id, p.conclusion, p.source_id, p.source_kind,
+    p.source_log_id, p.source_log_version, p.version, (p.valid AND p.withdrawn_at IS NULL) AS valid";
 
 #[derive(sqlx::FromRow)]
 struct Source {
@@ -146,7 +184,7 @@ async fn task_topic(
     .ok_or_else(ApiError::missing)
 }
 
-#[derive(Serialize, sqlx::FromRow)]
+#[derive(Clone, Serialize, sqlx::FromRow)]
 pub(super) struct EligibleTopic {
     id: Uuid,
     title: String,
@@ -212,7 +250,7 @@ impl Input {
                     return Err(ApiError::missing());
                 }
                 if item.task_id.is_none()
-                    && let Some(topic) = item.topic_id
+                    && let Some(topic) = item.authored_topic_id
                 {
                     let visible: bool =
                         sqlx::query_scalar("SELECT labtrack.topic_has_member($1, $2)")
@@ -303,6 +341,14 @@ pub(super) async fn validate(
     Ok(())
 }
 
+pub(super) async fn lock_student(db: &mut PgConnection, student: Uuid) -> ApiResult<()> {
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1::uuid::text, 280))")
+        .bind(student)
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
 pub(super) async fn publish(
     db: &mut PgConnection,
     principal: &Principal,
@@ -387,7 +433,7 @@ pub(super) async fn publish(
         }
     }
     sqlx::query(
-        "UPDATE labtrack.weekly_report_progress SET withdrawn_at = NULL
+        "UPDATE labtrack.weekly_report_progress SET withdrawn_at = NULL, version = version + 1
          WHERE origin_report_id = $1 AND id = ANY($2) AND withdrawn_at IS NOT NULL",
     )
     .bind(report)
@@ -403,7 +449,7 @@ pub(super) async fn withdraw(
     retained: &[Uuid],
 ) -> ApiResult<()> {
     sqlx::query(
-        "UPDATE labtrack.weekly_report_progress SET withdrawn_at = clock_timestamp()
+        "UPDATE labtrack.weekly_report_progress SET withdrawn_at = clock_timestamp(), version = version + 1
          WHERE origin_report_id = $1 AND NOT (id = ANY($2)) AND withdrawn_at IS NULL",
     )
     .bind(report)
@@ -421,21 +467,130 @@ pub(super) async fn read(
     if ids.is_empty() {
         return Ok(Vec::new());
     }
-    Ok(sqlx::query_as(
-        "SELECT p.id, p.week_start, p.topic_id, p.task_id, p.conclusion, p.source_id, p.source_kind,
-                p.source_log_id, p.source_log_version,
-                (p.valid AND p.withdrawn_at IS NULL) AS valid
+    Ok(sqlx::query_as(AssertSqlSafe(format!(
+        "SELECT {COLUMNS}, r.week_start AS report_week_start
          FROM unnest($2::uuid[]) WITH ORDINALITY selected(id, ord)
          JOIN labtrack.weekly_report_progress p ON p.id = selected.id AND p.student_id = $1
+         JOIN labtrack.weekly_report r ON r.id = p.origin_report_id
          ORDER BY selected.ord",
-    )
+    )))
     .bind(student)
     .bind(ids)
     .fetch_all(db)
     .await?)
 }
 
+pub(crate) async fn effective(
+    db: &mut PgConnection,
+    principal: &Principal,
+    student: Uuid,
+    from_week: Option<NaiveDate>,
+    to_week: Option<NaiveDate>,
+    topic: Option<Uuid>,
+) -> ApiResult<Vec<Progress>> {
+    principal.full()?;
+    if principal.effective.kind != "advisor" {
+        principal.own_student()?;
+        super::student_scope(principal, Some(student))?;
+    }
+    super::require_student(db, student).await?;
+    if let Some(topic) = topic {
+        topics::require_readable(db, principal, topic).await?;
+    }
+    let mut progress = sqlx::query_as(AssertSqlSafe(format!(
+        "SELECT {COLUMNS}, p.report_week_start
+         FROM labtrack.weekly_report_effective_progress p
+         WHERE p.student_id = $1 AND ($2::date IS NULL OR p.week_start >= $2)
+           AND ($3::date IS NULL OR p.week_start <= $3)
+           AND ($4::uuid IS NULL OR p.effective_topic_id = $4)
+         ORDER BY p.week_start DESC, p.created_at DESC, p.id",
+    )))
+    .bind(student)
+    .bind(from_week)
+    .bind(to_week)
+    .bind(topic)
+    .fetch_all(&mut *db)
+    .await?;
+    review_details(db, &mut progress, None).await?;
+    trim_progress(db, principal, &mut progress).await?;
+    progress.retain(|item| topic.is_none() || item.topic_id == topic);
+    Ok(progress)
+}
+
+pub(super) async fn review_details(
+    db: &mut PgConnection,
+    items: &mut [Progress],
+    reviewer_student: Option<Uuid>,
+) -> ApiResult<()> {
+    if items.is_empty() {
+        return Ok(());
+    }
+    let corrections: Vec<Correction> = sqlx::query_as(
+        "SELECT c.*, p.week_start, advisor.name AS advisor_name
+         FROM labtrack.weekly_progress_correction c
+         JOIN labtrack.weekly_report_progress p ON p.id = c.progress_id
+         JOIN labtrack.person advisor ON advisor.id = c.advisor_id
+         WHERE c.progress_id = ANY($1) ORDER BY c.version",
+    )
+    .bind(items.iter().map(|item| item.id).collect::<Vec<_>>())
+    .fetch_all(&mut *db)
+    .await?;
+    let mut by_progress = BTreeMap::<_, Vec<_>>::new();
+    for correction in corrections {
+        by_progress
+            .entry(correction.progress_id)
+            .or_default()
+            .push(correction);
+    }
+    let mut by_week = BTreeMap::new();
+    for item in items {
+        item.corrections = by_progress.remove(&item.id).unwrap_or_default();
+        item.corrections
+            .retain(|entry| entry.version <= item.version);
+        if let Some(student) = reviewer_student {
+            if let std::collections::btree_map::Entry::Vacant(week) = by_week.entry(item.week_start)
+            {
+                week.insert(eligible_topics(db, student, item.week_start, None).await?);
+            }
+            item.correction_topics = by_week[&item.week_start].clone();
+        }
+    }
+    Ok(())
+}
+
+pub(super) async fn trim_progress(
+    db: &mut PgConnection,
+    principal: &Principal,
+    items: &mut [Progress],
+) -> ApiResult<()> {
+    let mut tasks = BTreeSet::new();
+    let mut topics = BTreeSet::new();
+    let mut logs = BTreeSet::new();
+    for item in items.iter() {
+        item.references(&mut tasks, &mut topics, &mut logs);
+    }
+    let visible = Visible::load(db, principal, &tasks, &topics, &logs).await?;
+    for item in items {
+        item.trim(&visible);
+    }
+    Ok(())
+}
+
 impl Progress {
+    pub(super) fn at_submission(&self) -> AtSubmission {
+        AtSubmission {
+            topic_id: self.topic_id,
+            valid: self.valid,
+            version: self.version,
+        }
+    }
+
+    pub(super) fn restore_snapshot(&mut self, snapshot: &AtSubmission) {
+        self.topic_id = snapshot.topic_id;
+        self.valid = snapshot.valid;
+        self.version = snapshot.version;
+    }
+
     fn log_version(&self) -> Option<LogVersion> {
         self.source_log_id
             .zip(self.source_log_version)
@@ -450,18 +605,29 @@ impl Progress {
     ) {
         tasks.extend(self.task_id);
         topics.extend(self.topic_id);
+        topics.extend(self.authored_topic_id);
         logs.extend(self.log_version());
+        for entry in &self.corrections {
+            topics.extend(entry.previous_topic_id);
+            topics.extend(entry.topic_id);
+        }
     }
 
     pub(super) fn trim(&mut self, visible: &Visible) {
         if self.task_id.is_some_and(|id| !visible.task(id)) {
             self.task_id = None;
-            self.topic_id = None;
+            if self.topic_id == self.authored_topic_id {
+                self.topic_id = None;
+            }
             self.source_id = None;
             self.source_kind = None;
         }
         if self.topic_id.is_some_and(|id| !visible.topic(id)) {
             self.topic_id = None;
+        }
+        for entry in &mut self.corrections {
+            entry.previous_topic_id = entry.previous_topic_id.filter(|&id| visible.topic(id));
+            entry.topic_id = entry.topic_id.filter(|&id| visible.topic(id));
         }
         if self
             .log_version()
@@ -487,7 +653,7 @@ pub(super) async fn project_draft(
                 if item.is_some_and(|item| {
                     item.task_id.is_none_or(|id| visible.task(id))
                         && (item.task_id.is_some()
-                            || item.topic_id.is_none_or(|id| visible.topic(id)))
+                            || item.authored_topic_id.is_none_or(|id| visible.topic(id)))
                         && item
                             .log_version()
                             .is_none_or(|version| visible.log(version))

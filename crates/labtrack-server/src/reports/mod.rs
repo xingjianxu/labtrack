@@ -1,7 +1,8 @@
 mod aggregate;
-mod progress;
+pub(crate) mod progress;
+mod review;
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 
 use axum::{
     Json, Router,
@@ -31,6 +32,7 @@ pub fn routes(app: App) -> Router {
             .route("/reports/{studentId}/{weekStart}", get(detail).put(save))
             .route("/reports/{studentId}/{weekStart}/submit", post(submit))
             .route("/reports/{studentId}/{weekStart}/revisions", post(revise))
+            .merge(review::routes())
             .with_state(app.clone()),
         app,
     )
@@ -59,10 +61,17 @@ fn student_scope(principal: &Principal, requested: Option<Uuid>) -> ApiResult<Op
     Ok(Some(id))
 }
 
-fn monday(input: &str) -> ApiResult<NaiveDate> {
+fn date(input: &str) -> ApiResult<NaiveDate> {
     let date: NaiveDate = input.parse().map_err(|_| ApiError::invalid())?;
-    if input.len() != 10 || date.year() < 1 || date.to_string() != input || week_start(date) != date
-    {
+    if input.len() != 10 || date.year() < 1 || date.to_string() != input {
+        return Err(ApiError::invalid());
+    }
+    Ok(date)
+}
+
+fn monday(input: &str) -> ApiResult<NaiveDate> {
+    let date = date(input)?;
+    if week_start(date) != date {
         return Err(ApiError::invalid());
     }
     Ok(date)
@@ -87,6 +96,7 @@ struct Row {
     required: bool,
     missing: bool,
     can_edit: bool,
+    read_at: Option<DateTime<Utc>>,
 }
 
 #[derive(Serialize, sqlx::FromRow)]
@@ -117,6 +127,7 @@ async fn rows(
         return Ok(Vec::new());
     }
     let writer = (principal.effective.kind == "student").then_some(principal.effective.person_id);
+    let reader = review::advisor(principal).then_some(principal.effective.account_id);
     Ok(sqlx::query_as(
         "WITH bounds AS (
              SELECT $1::date::timestamp AT TIME ZONE 'Asia/Shanghai' AS starts,
@@ -137,10 +148,13 @@ async fn rows(
                 CASE WHEN r.submitted THEN 'submitted' ELSE 'draft' END AS state,
                 COALESCE(e.required, false) AS required,
                 COALESCE(e.required, false) AND $1::date < $2 AND NOT COALESCE(r.submitted, false) AS missing,
-                COALESCE(p.id = $4 AND p.in_group AND e.student_id IS NOT NULL, false) AS can_edit
+                COALESCE(p.id = $4 AND p.in_group AND e.student_id IS NOT NULL, false) AS can_edit,
+                seen.read_at
          FROM labtrack.person p LEFT JOIN eligible e ON e.student_id = p.id
          LEFT JOIN labtrack.person advisor ON advisor.id = p.advisor_id
          LEFT JOIN labtrack.weekly_report r ON r.student_id = p.id AND r.week_start = $1
+         LEFT JOIN labtrack.weekly_report_read seen
+             ON seen.report_id = r.id AND seen.version = r.version AND seen.advisor_account_id = $5
          WHERE p.kind = 'student' AND ($3::uuid IS NULL OR p.id = $3)
            AND (e.student_id IS NOT NULL OR r.id IS NOT NULL)
          ORDER BY NULLIF(left(p.enrollment_month, 4), '0000')::integer DESC NULLS LAST,
@@ -153,6 +167,7 @@ async fn rows(
     .bind(calendar.current_week)
     .bind(student)
     .bind(writer)
+    .bind(reader)
     .fetch_all(db)
     .await?)
 }
@@ -186,18 +201,20 @@ async fn list(
         .transpose()?
         .unwrap_or(calendar.current_week);
     if let Some(id) = filter.student_id {
-        let student_exists: bool = sqlx::query_scalar(
-            "SELECT EXISTS (SELECT 1 FROM labtrack.person WHERE id = $1 AND kind = 'student')",
-        )
-        .bind(id)
-        .fetch_one(&mut *tx)
-        .await?;
-        if !student_exists {
-            return Err(ApiError::missing());
-        }
+        require_student(&mut tx, id).await?;
     }
     let items = rows(&mut tx, &principal, student, &calendar, week).await?;
     Ok(Json(List { calendar, items }))
+}
+
+async fn require_student(db: &mut PgConnection, student: Uuid) -> ApiResult<()> {
+    let exists: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM labtrack.person WHERE id = $1 AND kind = 'student')",
+    )
+    .bind(student)
+    .fetch_one(db)
+    .await?;
+    exists.then_some(()).ok_or_else(ApiError::missing)
 }
 
 async fn require_row(
@@ -322,6 +339,8 @@ struct Snapshot {
     content: Content,
     aggregate: Aggregate,
     progress: Vec<Uuid>,
+    #[serde(default)]
+    progress_at_submission: BTreeMap<Uuid, progress::AtSubmission>,
 }
 
 #[derive(sqlx::FromRow)]
@@ -354,6 +373,11 @@ struct Report {
     next_plans: Vec<DraftPlan>,
     submitted_at: Option<DateTime<Utc>>,
     history: Vec<Version>,
+    can_review: bool,
+    can_create_task: bool,
+    task_topics: Vec<progress::EligibleTopic>,
+    feedback: Vec<review::Feedback>,
+    follow_up_tasks: Vec<review::FollowUpTask>,
 }
 
 #[derive(Serialize)]
@@ -436,6 +460,11 @@ async fn view(
     }
     let student = row.student_id;
     let mut history = Vec::new();
+    let mut feedback = Vec::new();
+    let mut follow_up_ids = Vec::new();
+    let can_review = review::advisor(principal)
+        && version.is_none()
+        && stored.as_ref().is_some_and(|record| record.submitted);
     row.version = stored.as_ref().map_or(1, |record| record.version);
     let (mut original, submitted_at) = if let Some(record) =
         stored.as_ref().filter(|record| record.submitted)
@@ -444,6 +473,7 @@ async fn view(
         row.state = ReportState::Submitted;
         row.missing = false;
         row.can_edit &= version.is_none();
+        row.read_at = review::read_at(db, principal, record.id, row.version).await?;
         let (snapshot, time) = snapshot(db, record.id, row.version).await?;
         history = sqlx::query_as(
             "SELECT version, submitted_at FROM labtrack.weekly_report_revision WHERE report_id = $1 ORDER BY version",
@@ -451,6 +481,8 @@ async fn view(
         .bind(record.id)
         .fetch_all(&mut *db)
         .await?;
+        feedback = review::feedback(db, record.id, row.version).await?;
+        follow_up_ids = review::follow_up_ids(db, record.id, row.version).await?;
         (snapshot, Some(time))
     } else {
         if version.is_some() {
@@ -465,12 +497,21 @@ async fn view(
                     aggregate::load(db, student, row.week_start).await?
                 },
                 progress: Vec::new(),
+                progress_at_submission: BTreeMap::new(),
             },
             None,
         )
     };
     let mut progress = progress::read(db, student, &original.progress).await?;
-    let references = References::load(
+    progress::review_details(db, &mut progress, can_review.then_some(student)).await?;
+    if version.is_some() {
+        for item in &mut progress {
+            if let Some(at_submission) = original.progress_at_submission.get(&item.id) {
+                item.restore_snapshot(at_submission);
+            }
+        }
+    }
+    let mut references = References::load(
         db,
         student,
         &original.aggregate,
@@ -478,6 +519,7 @@ async fn view(
         &progress,
     )
     .await?;
+    references.tasks.extend(&follow_up_ids);
     let visible = Visible::load(
         db,
         principal,
@@ -486,6 +528,8 @@ async fn view(
         &references.logs,
     )
     .await?;
+    follow_up_ids.retain(|&id| visible.task(id));
+    let follow_up_tasks = review::follow_up_tasks(db, &follow_up_ids).await?;
     original.aggregate.trim(&visible);
     for item in &mut progress {
         item.trim(&visible);
@@ -512,6 +556,16 @@ async fn view(
     } else {
         Vec::new()
     };
+    let can_create_task = can_review
+        && sqlx::query_scalar::<_, bool>("SELECT labtrack.active_task_student($1)")
+            .bind(student)
+            .fetch_one(&mut *db)
+            .await?;
+    let task_topics = if can_create_task {
+        review::task_topics(db, student).await?
+    } else {
+        Vec::new()
+    };
     Ok(Report {
         row,
         notes: original.content.notes,
@@ -522,6 +576,11 @@ async fn view(
         next_plans,
         submitted_at,
         history,
+        can_review,
+        can_create_task,
+        task_topics,
+        feedback,
+        follow_up_tasks,
     })
 }
 
@@ -638,10 +697,7 @@ async fn write(
         return Err(ApiError::invalid());
     }
     // A student may reference the same progress from multiple reports.
-    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1::uuid::text, 280))")
-        .bind(student)
-        .execute(&mut *tx)
-        .await?;
+    progress::lock_student(&mut tx, student).await?;
     sqlx::query(
         "INSERT INTO labtrack.weekly_report (student_id, week_start) VALUES ($1, $2)
          ON CONFLICT (student_id, week_start) DO NOTHING",
@@ -771,6 +827,7 @@ async fn submit_content(
             content: stored.draft.0,
             aggregate: aggregate::load(tx, student, week).await?,
             progress: Vec::new(),
+            progress_at_submission: BTreeMap::new(),
         }
     };
     let replaces_plans = input.next_plans.is_some();
@@ -822,6 +879,11 @@ async fn submit_content(
     if action == Action::Revise && replaces_progress {
         progress::withdraw(tx, id, &report.progress).await?;
     }
+    report.progress_at_submission = progress::read(tx, student, &report.progress)
+        .await?
+        .iter()
+        .map(|item| (item.id, item.at_submission()))
+        .collect();
     persist(tx, id, version, action, request, report).await
 }
 
