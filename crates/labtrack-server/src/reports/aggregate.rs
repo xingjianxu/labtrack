@@ -158,34 +158,34 @@ pub(super) async fn load(
             WHERE e.assignee_id = $1 AND e.occurred_at >= b.starts AND e.occurred_at < b.ends
               AND e.kind NOT IN ('log_created', 'log_updated', 'log_deleted', 'log_version_deleted')
             UNION ALL
-            SELECT l.id, l.task_id, period.topic_id, 'task_log', l.created_at,
+            SELECT l.id, l.task_id, period.topic_id, 'task_log', occurrence.saved_at,
                    COALESCE(event.after_status, 'not_started'),
                    labtrack.weekly_report_task_due_at(l.task_id, event.position),
                    version.blocks, l.id, 1, (version.log_id IS NOT NULL)
             FROM labtrack.task_log l
             CROSS JOIN bounds b
             LEFT JOIN labtrack.task_log_version version ON version.log_id = l.id AND version.version = 1
+            CROSS JOIN LATERAL (SELECT COALESCE(version.saved_at, l.created_at) AS saved_at) occurrence
             LEFT JOIN LATERAL (
                 SELECT p.topic_id FROM labtrack.task_topic_period p
-                WHERE p.task_id = l.task_id AND p.started_at <= l.created_at
-                  AND (p.ended_at IS NULL OR p.ended_at > l.created_at)
+                WHERE p.task_id = l.task_id AND p.started_at <= occurrence.saved_at
+                  AND (p.ended_at IS NULL OR p.ended_at > occurrence.saved_at)
                 ORDER BY p.started_at DESC LIMIT 1
             ) period ON true
             LEFT JOIN LATERAL (
                 SELECT e.position, e.after_status FROM labtrack.task_event e WHERE e.task_id = l.task_id
-                  AND e.occurred_at <= l.created_at ORDER BY e.position DESC LIMIT 1
+                  AND e.occurred_at <= occurrence.saved_at ORDER BY e.position DESC LIMIT 1
             ) event ON true
-            WHERE l.author_id = $1 AND l.created_at >= b.starts AND l.created_at < b.ends
+            WHERE l.author_id = $1 AND occurrence.saved_at >= b.starts AND occurrence.saved_at < b.ends
             UNION ALL
-            SELECT e.id, e.task_id, e.topic_id, e.kind, e.occurred_at, e.after_status,
+            SELECT e.id, e.task_id, e.topic_id, e.kind, v.saved_at, e.after_status,
                    labtrack.weekly_report_task_due_at(e.task_id, e.position),
-                   v.blocks, (e.material->>'logId')::uuid, (e.material->>'version')::bigint,
-                   (v.log_id IS NOT NULL)
+                   v.blocks, v.log_id, v.version, true
             FROM labtrack.task_event e CROSS JOIN bounds b
-            LEFT JOIN labtrack.task_log_version v
+            JOIN labtrack.task_log_version v
                 ON v.log_id = (e.material->>'logId')::uuid AND v.version = (e.material->>'version')::bigint
             WHERE e.kind = 'log_updated' AND e.actor_id = $1
-              AND e.occurred_at >= b.starts AND e.occurred_at < b.ends
+              AND v.saved_at >= b.starts AND v.saved_at < b.ends
             UNION ALL
             SELECT e.task_id, e.task_id, e.topic_id,
                    CASE WHEN e.due_date < cut.business_date THEN 'overdue' ELSE 'awaiting_review' END,
@@ -271,6 +271,16 @@ pub(super) struct Visible {
     logs: BTreeSet<LogVersion>,
 }
 
+pub(super) async fn lock_tasks(db: &mut PgConnection, ids: &[Uuid]) -> ApiResult<()> {
+    if !ids.is_empty() {
+        sqlx::query("SELECT id FROM labtrack.task WHERE id = ANY($1) ORDER BY id FOR SHARE")
+            .bind(ids)
+            .fetch_all(db)
+            .await?;
+    }
+    Ok(())
+}
+
 impl Visible {
     pub(super) async fn load(
         db: &mut PgConnection,
@@ -282,10 +292,7 @@ impl Visible {
         let advisor = principal.effective.kind == "advisor";
         let viewer = principal.effective.person_id;
         let ids: Vec<_> = tasks.iter().copied().collect();
-        sqlx::query("SELECT id FROM labtrack.task WHERE id = ANY($1) ORDER BY id FOR SHARE")
-            .bind(&ids)
-            .fetch_all(&mut *db)
-            .await?;
+        lock_tasks(db, &ids).await?;
         let tasks = sqlx::query_scalar(
             "SELECT id FROM labtrack.task WHERE id = ANY($1)
              AND ($2 OR labtrack.task_student_can_read(topic_id, assignee_id, $3))",

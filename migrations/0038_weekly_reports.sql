@@ -6,7 +6,7 @@ CREATE TABLE labtrack.weekly_report_settings (
 INSERT INTO labtrack.weekly_report_settings DEFAULT VALUES;
 
 CREATE TABLE labtrack.weekly_report_membership (
-    student_id uuid NOT NULL REFERENCES labtrack.person(id),
+    student_id uuid NOT NULL REFERENCES labtrack.person(id) ON DELETE CASCADE,
     started_at timestamptz NOT NULL,
     ended_at timestamptz CHECK (ended_at >= started_at),
     PRIMARY KEY (student_id, started_at)

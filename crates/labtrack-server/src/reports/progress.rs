@@ -91,7 +91,7 @@ async fn source(db: &mut PgConnection, student: Uuid, id: Uuid) -> ApiResult<Opt
                 NULL::uuid AS topic_id, NULL::uuid AS log_id, NULL::bigint AS log_version
          FROM labtrack.journal WHERE id = $2 AND student_id = $1 AND filled
          UNION ALL
-         SELECT e.id, 'task_event', (e.occurred_at AT TIME ZONE 'Asia/Shanghai')::date,
+         SELECT e.id, 'task_event', (COALESCE(v.saved_at, e.occurred_at) AT TIME ZONE 'Asia/Shanghai')::date,
                 e.task_id, e.topic_id, v.log_id, v.version
          FROM labtrack.task_event e
          LEFT JOIN labtrack.task_log_version v ON e.kind = 'log_updated'
@@ -102,12 +102,12 @@ async fn source(db: &mut PgConnection, student: Uuid, id: Uuid) -> ApiResult<Opt
                        THEN e.assignee_id = $1 AND e.actor_id = $1
                      ELSE e.assignee_id = $1 END)
          UNION ALL
-         SELECT l.id, 'task_log', (l.created_at AT TIME ZONE 'Asia/Shanghai')::date,
+         SELECT l.id, 'task_log', (v.saved_at AT TIME ZONE 'Asia/Shanghai')::date,
                 l.task_id, p.topic_id, l.id, v.version
          FROM labtrack.task_log l
          JOIN labtrack.task_log_version v ON v.log_id = l.id AND v.version = 1
-         LEFT JOIN labtrack.task_topic_period p ON p.task_id = l.task_id AND p.started_at <= l.created_at
-              AND (p.ended_at IS NULL OR p.ended_at > l.created_at)
+         LEFT JOIN labtrack.task_topic_period p ON p.task_id = l.task_id AND p.started_at <= v.saved_at
+              AND (p.ended_at IS NULL OR p.ended_at > v.saved_at)
          WHERE l.author_id = $1 AND (l.id = $2 OR EXISTS (
              SELECT 1 FROM labtrack.task_event e WHERE e.id = $2 AND e.kind = 'log_created'
                AND e.task_id = l.task_id AND e.material->>'logId' = l.id::text
@@ -144,6 +144,49 @@ async fn task_topic(
     .fetch_optional(db)
     .await?
     .ok_or_else(ApiError::missing)
+}
+
+#[derive(Serialize, sqlx::FromRow)]
+pub(super) struct EligibleTopic {
+    id: Uuid,
+    title: String,
+}
+
+pub(super) async fn eligible_topics(
+    db: &mut PgConnection,
+    student: Uuid,
+    week: NaiveDate,
+    topic: Option<Uuid>,
+) -> ApiResult<Vec<EligibleTopic>> {
+    Ok(sqlx::query_as(
+        "WITH bounds AS (
+            SELECT $2::date::timestamp AT TIME ZONE 'Asia/Shanghai' AS starts,
+                   ($2::date + 7)::timestamp AT TIME ZONE 'Asia/Shanghai' AS ends
+         )
+         SELECT t.id, COALESCE(th.current_title, t.title) AS title
+         FROM labtrack.research_topic t
+         LEFT JOIN labtrack.research_topic_main main ON main.topic_id = t.id AND main.ended_at IS NULL
+         LEFT JOIN labtrack.thesis_record th ON th.student_id = main.student_id
+         CROSS JOIN bounds b
+         WHERE ($3::uuid IS NULL OR t.id = $3) AND labtrack.topic_has_member(t.id, $1)
+           AND EXISTS (
+               SELECT 1 FROM labtrack.research_topic_period p
+               WHERE p.topic_id = t.id AND p.started_at < b.ends
+                 AND COALESCE(p.ended_at, b.ends) > GREATEST(p.started_at, b.starts)
+                 AND (t.owner_id = $1 OR EXISTS (
+                     SELECT 1 FROM labtrack.topic_membership m
+                     WHERE m.topic_id = t.id AND m.student_id = $1
+                       AND m.joined_at < LEAST(COALESCE(p.ended_at, b.ends), b.ends)
+                       AND COALESCE(m.ended_at, b.ends) > GREATEST(p.started_at, b.starts, m.joined_at)
+                 ))
+           )
+         ORDER BY title, t.id",
+    )
+    .bind(student)
+    .bind(week)
+    .bind(topic)
+    .fetch_all(db)
+    .await?)
 }
 
 impl Input {
@@ -235,28 +278,12 @@ impl Input {
                         return Err(ApiError::invalid());
                     }
                     *topic_id = historical;
-                } else if let Some(topic) = *topic_id {
-                    let related: bool = sqlx::query_scalar(
-                        "SELECT EXISTS(
-                            SELECT 1 FROM labtrack.research_topic t WHERE t.id = $1
-                              AND labtrack.topic_has_member(t.id, $2)
-                              AND (t.owner_id = $2 OR EXISTS (
-                                SELECT 1 FROM labtrack.topic_membership m
-                                WHERE m.topic_id = t.id AND m.student_id = $2
-                                  AND m.joined_at < ($4::date::timestamp AT TIME ZONE 'Asia/Shanghai')
-                                  AND (m.ended_at IS NULL OR m.ended_at > ($3::date::timestamp AT TIME ZONE 'Asia/Shanghai'))
-                              ))
-                        )",
-                    )
-                    .bind(topic)
-                    .bind(student)
-                    .bind(occurrence)
-                    .bind(occurrence + Days::new(7))
-                    .fetch_one(db)
-                    .await?;
-                    if !related {
-                        return Err(ApiError::missing());
-                    }
+                } else if let Some(topic) = *topic_id
+                    && eligible_topics(db, student, occurrence, Some(topic))
+                        .await?
+                        .is_empty()
+                {
+                    return Err(ApiError::missing());
                 }
                 Ok(evidence)
             }
@@ -522,10 +549,18 @@ pub(super) async fn draft_references(
         match input {
             Input::Reference { id } => refs.push(*id),
             Input::New {
-                task_id, topic_id, ..
+                task_id,
+                topic_id,
+                source_id,
+                ..
             } => {
                 tasks.extend(*task_id);
                 topics.extend(*topic_id);
+                if let Some(id) = source_id
+                    && let Some(evidence) = source(db, student, *id).await?
+                {
+                    tasks.extend(evidence.task_id);
+                }
             }
         }
     }

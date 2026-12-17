@@ -349,6 +349,7 @@ struct Report {
     #[serde(flatten)]
     aggregate: Aggregate,
     progress: Vec<progress::Progress>,
+    eligible_topics: Vec<progress::EligibleTopic>,
     progress_draft: Vec<progress::Draft>,
     next_plans: Vec<DraftPlan>,
     submitted_at: Option<DateTime<Utc>>,
@@ -384,7 +385,7 @@ async fn detail(
     let row = require_row(&mut tx, &principal, student, week).await?;
     let stored = fetch(&mut tx, student, week, false).await?;
     Ok(Json(
-        view(&mut tx, &principal, row, stored, filter.version).await?,
+        view(&mut tx, &principal, row, stored, filter.version, None).await?,
     ))
 }
 
@@ -428,6 +429,7 @@ async fn view(
     mut row: Row,
     stored: Option<Stored>,
     version: Option<i64>,
+    draft_aggregate: Option<Aggregate>,
 ) -> ApiResult<Report> {
     if version.is_some_and(|version| version < 1) {
         return Err(ApiError::invalid());
@@ -457,37 +459,33 @@ async fn view(
         (
             Snapshot {
                 content: stored.map_or_else(Content::default, |record| record.draft.0),
-                aggregate: aggregate::load(db, student, row.week_start).await?,
+                aggregate: if let Some(aggregate) = draft_aggregate {
+                    aggregate
+                } else {
+                    aggregate::load(db, student, row.week_start).await?
+                },
                 progress: Vec::new(),
             },
             None,
         )
     };
     let mut progress = progress::read(db, student, &original.progress).await?;
-    let (mut tasks, mut topics, mut logs) = (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
-    original
-        .aggregate
-        .references(&mut tasks, &mut topics, &mut logs);
-    for item in &progress {
-        item.references(&mut tasks, &mut topics, &mut logs);
-    }
-    progress::draft_references(
+    let references = References::load(
         db,
         student,
-        &original.content.progress,
-        &mut tasks,
-        &mut topics,
-        &mut logs,
+        &original.aggregate,
+        &original.content,
+        &progress,
     )
     .await?;
-    tasks.extend(
-        original
-            .content
-            .next_plans
-            .iter()
-            .filter_map(|plan| plan.task_id),
-    );
-    let visible = Visible::load(db, principal, &tasks, &topics, &logs).await?;
+    let visible = Visible::load(
+        db,
+        principal,
+        &references.tasks,
+        &references.topics,
+        &references.logs,
+    )
+    .await?;
     original.aggregate.trim(&visible);
     for item in &mut progress {
         item.trim(&visible);
@@ -509,16 +507,67 @@ async fn view(
             next_plans.push(DraftPlan::Ready(plan));
         }
     }
+    let eligible_topics = if row.can_edit {
+        progress::eligible_topics(db, student, row.week_start, None).await?
+    } else {
+        Vec::new()
+    };
     Ok(Report {
         row,
         notes: original.content.notes,
         aggregate: original.aggregate,
         progress,
+        eligible_topics,
         progress_draft,
         next_plans,
         submitted_at,
         history,
     })
+}
+
+#[derive(Default)]
+struct References {
+    tasks: BTreeSet<Uuid>,
+    topics: BTreeSet<Uuid>,
+    logs: BTreeSet<aggregate::LogVersion>,
+}
+
+impl References {
+    async fn load(
+        db: &mut PgConnection,
+        student: Uuid,
+        aggregate: &Aggregate,
+        content: &Content,
+        progress: &[progress::Progress],
+    ) -> ApiResult<Self> {
+        let mut references = Self::default();
+        let Self {
+            tasks,
+            topics,
+            logs,
+        } = &mut references;
+        aggregate.references(tasks, topics, logs);
+        for item in progress {
+            item.references(tasks, topics, logs);
+        }
+        progress::draft_references(db, student, &content.progress, tasks, topics, logs).await?;
+        tasks.extend(content.next_plans.iter().filter_map(|plan| plan.task_id));
+        Ok(references)
+    }
+}
+
+async fn lock_sources(
+    db: &mut PgConnection,
+    student: Uuid,
+    aggregate: &Aggregate,
+    content: &Content,
+    progress: &[Uuid],
+) -> ApiResult<()> {
+    let progress = progress::read(db, student, progress).await?;
+    let references = References::load(db, student, aggregate, content, &progress).await?;
+    // Batch task changes lock rows by ID. Acquire all existing sources in that order before
+    // progress validation or week-plan creation checks individual tasks.
+    aggregate::lock_tasks(db, &references.tasks.into_iter().collect::<Vec<_>>()).await
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -617,7 +666,7 @@ async fn write(
         .await?;
         if retry {
             let historical = (stored.version != version).then_some(version);
-            let report = view(&mut tx, &principal, row, Some(stored), historical).await?;
+            let report = view(&mut tx, &principal, row, Some(stored), historical, None).await?;
             tx.commit().await?;
             return Ok(Json(report));
         }
@@ -634,18 +683,19 @@ async fn write(
     }
 
     let id = stored.id;
-    let action_name = match action {
+    let (action_name, draft_aggregate) = match action {
         Action::Save => {
-            save_content(&mut tx, &principal, week, stored, input, version).await?;
-            "weekly_report_save"
+            let aggregate = save_content(&mut tx, &principal, week, stored, input, version).await?;
+            ("weekly_report_save", Some(aggregate))
         }
         Action::Submit | Action::Revise => {
             submit_content(&mut tx, &principal, week, stored, input, action, request).await?;
-            if action == Action::Revise {
+            let name = if action == Action::Revise {
                 "weekly_report_revise"
             } else {
                 "weekly_report_submit"
-            }
+            };
+            (name, None)
         }
     };
     audit::record(
@@ -659,7 +709,7 @@ async fn write(
     .await?;
     row.version = version;
     let updated = fetch(&mut tx, student, week, false).await?;
-    let report = view(&mut tx, &principal, row, updated, None).await?;
+    let report = view(&mut tx, &principal, row, updated, None, draft_aggregate).await?;
     tx.commit().await?;
     Ok(Json(report))
 }
@@ -671,14 +721,17 @@ async fn save_content(
     stored: Stored,
     input: Write,
     version: i64,
-) -> ApiResult<()> {
+) -> ApiResult<Aggregate> {
     let mut content = stored.draft.0;
     let changes_plans = input.next_plans.is_some();
-    if input.apply(&mut content)? {
+    let changes_progress = input.apply(&mut content)?;
+    let student = principal.effective.person_id;
+    let aggregate = aggregate::load(db, student, week).await?;
+    lock_sources(db, student, &aggregate, &content, &[]).await?;
+    if changes_progress {
         progress::validate(db, principal, week, &mut content.progress).await?;
     }
     if changes_plans {
-        let student = principal.effective.person_id;
         for task_id in content
             .next_plans
             .iter()
@@ -696,7 +749,7 @@ async fn save_content(
         .bind(SqlJson(content))
         .execute(db)
         .await?;
-    Ok(())
+    Ok(aggregate)
 }
 
 async fn submit_content(
@@ -722,6 +775,14 @@ async fn submit_content(
     };
     let replaces_plans = input.next_plans.is_some();
     let replaces_progress = input.apply(&mut report.content)?;
+    lock_sources(
+        tx,
+        student,
+        &report.aggregate,
+        &report.content,
+        &report.progress,
+    )
+    .await?;
     if action == Action::Submit || replaces_progress {
         let lines = std::mem::take(&mut report.content.progress);
         report.progress = progress::publish(tx, principal, id, week, lines)
@@ -750,15 +811,10 @@ async fn submit_content(
                     "部分下周计划关联任务已不可用，请移除或更换后再提交",
                 )
             })?;
-        if action == Action::Revise {
-            report
-                .aggregate
-                .next_items
-                .extend(planning::snapshots(tx, student, Some(next), Some(item_id)).await?);
-        }
-    }
-    if action == Action::Submit {
-        report.aggregate.next_items = planning::snapshots(tx, student, Some(next), None).await?;
+        report
+            .aggregate
+            .next_items
+            .extend(planning::snapshots(tx, student, Some(next), Some(item_id)).await?);
     }
     if report.aggregate.next_items.is_empty() && report.content.notes.next_plan_reason.is_empty() {
         return Err(ApiError::invalid());

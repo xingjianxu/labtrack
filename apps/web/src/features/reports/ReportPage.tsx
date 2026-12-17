@@ -8,7 +8,7 @@ import { journalHref } from "../journals/queries";
 import { StudentProfileCard } from "../people/StudentDirectory";
 import { shiftPlanDate } from "../planning/queries";
 import { WeekPlan } from "../planning/WeekPlan";
-import { emptyTask, statusLabels, TaskFields, taskTopicOptions, useTaskTopics, type Task } from "../tasks/TaskFields";
+import { emptyTask, statusLabels, TaskFields, taskTopicOptions, type Task } from "../tasks/TaskFields";
 import {
   getReport, reportHref, writeReport, type NextPlan, type ProgressInput, type Report,
   type ReportTarget, type ReportWrite,
@@ -113,7 +113,6 @@ function ReportEditor({ report, saved, refresh, cancel }: {
   const [conflict, setConflict] = useState(false);
   const [prior, setPrior] = useState<Report["progress"]>();
   const [priorError, setPriorError] = useState("");
-  const topics = useTaskTopics(true);
   const studentId = report.studentId;
 
   function changeProgress(value: DraftProgress[]) {
@@ -186,6 +185,7 @@ function ReportEditor({ report, saved, refresh, cancel }: {
     })),
   ];
   const allProgress = [...report.progress, ...prior ?? []];
+  const topicOptions = [{ value: "independent", label: "独立进展" }, ...taskTopicOptions(report.eligibleTopics)];
   return <div className="lt-stack">
     {error && <Alert tone="error" title={error}
       action={conflict ? <Button onClick={refresh}>重新读取周报</Button> : undefined} />}
@@ -221,16 +221,22 @@ function ReportEditor({ report, saved, refresh, cancel }: {
         const ref = item.sourceId && !sourceOptions.some((option) => option.value === item.sourceId)
           ? [...sourceOptions, { value: item.sourceId, label: "已选择的来源" }] : sourceOptions;
         const taskSource = item.taskId || report.tasks.some((task) => task.id === item.sourceId);
+        const currentWeekSource = !item.sourceId || report.journals.some((entry) => entry.id === item.sourceId);
+        const eligibleTopic = report.eligibleTopics.find(({ id }) => id === item.topicId);
         return <div className="lt-stack lt-stack--sm" key={index}>
           <ReportText label={index === 0 ? "关键进展" : `关键进展 ${index + 1}`} value={item.conclusion}
             disabled={busy} onChange={(conclusion) => update({ ...item, conclusion })} />
           <Select label="进展来源" value={item.sourceId ?? "none"} options={ref} disabled={busy}
-            onValueChange={(value) => update({
-              conclusion: item.conclusion, ...(value && value !== "none" && { sourceId: value }),
-              ...(!report.tasks.some((task) => task.id === value) && item.topicId && { topicId: item.topicId }),
-            })} />
-          {!taskSource && !!topics?.topics?.length && <Select label="进展归属课题" value={item.topicId ?? "independent"}
-            options={[{ value: "independent", label: "独立进展" }, ...taskTopicOptions(topics.topics)]} disabled={busy}
+            onValueChange={(value) => {
+              if (value === item.sourceId) return;
+              update({
+                conclusion: item.conclusion, ...(value && value !== "none" && { sourceId: value }),
+                ...(!report.tasks.some((task) => task.id === value) && eligibleTopic && { topicId: eligibleTopic.id }),
+              });
+            }} />
+          {!taskSource && currentWeekSource && topicOptions.length > 1 &&
+            <Select label="进展归属课题" value={eligibleTopic?.id ?? "independent"}
+            options={topicOptions} disabled={busy}
             onValueChange={(value) => {
               const { topicId: _topicId, ...remaining } = item;
               update({ ...remaining, ...(value && value !== "independent" && { topicId: value }) });
@@ -245,7 +251,6 @@ function ReportEditor({ report, saved, refresh, cancel }: {
         <Button disabled={busy} onClick={() => void previousProgress()}>引用上周进展</Button>
       </div>
       {priorError && <Alert tone="error" title={priorError} />}
-      {topics?.error && <Alert tone="error" title={topics.error} />}
       {prior && (prior.length ? <Select searchable label="选择上周进展" value="" disabled={busy}
         options={prior.filter((item) => !progress.some((current) => "id" in current && current.id === item.id))
           .map(({ id, conclusion }) => ({ value: id, label: conclusion }))}
