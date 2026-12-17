@@ -181,6 +181,8 @@ paths:
     $ref: './domains/task-scope.yaml#/decision'
   /api/tasks/{taskId}/status:
     $ref: './domains/tasks.yaml#/status'
+  /api/tasks/{taskId}/disposition:
+    $ref: './domains/task-disposition.yaml#/disposition'
   /api/tasks/{taskId}/deadline-requests:
     $ref: './domains/task-handoff.yaml#/requests'
   /api/tasks/{taskId}/deadline-requests/{requestId}/decision:

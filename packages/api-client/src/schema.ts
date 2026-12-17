@@ -1953,6 +1953,7 @@ export interface paths {
         /**
          * 导师批量确认、不采纳或确认并验收任务
          * @description 在组导师按有效身份裁决待确认的任务。confirm 保留执行状态，decline 要求填写原因并反馈给执行人。
+         *     暂缓、终止、已合并或已转周计划的任务不接受确认裁决。
          *     不采纳保留状态、期限、进度材料和已提交的改期申请，任务退出当日到期、超期和待验收催办。
          *     confirm_and_accept 仅适用于存在当前学生提交的待验收任务，依次记录确认与验收两个事件。
          *     采用任务 ID 稳定顺序锁定并检查各任务版本，所有裁决、事件和通知在同一事务内提交。
@@ -1988,6 +1989,7 @@ export interface paths {
          * 编辑任务资料
          * @description 导师和管理员可修改标题、说明、预期成果、优先级和截止日期。
          *     学生仅可修改本人自建、仍分配给本人且未完成任务的标题、说明、预期成果与优先级，提交截止日期返回 403。
+         *     暂缓、终止、已合并或已转周计划的任务锁定资料编辑。
          *     省略字段保留原值，截止日期填 null 表示清除。状态和执行人由独立操作管理。
          *     提交值与当前值相同且操作获权时返回当前详情，不追加事件或通知，也不递增版本。
          *     确有变更但版本过旧时返回 409。实际修改记录事件并派发通知。
@@ -2122,11 +2124,36 @@ export interface paths {
          *     有实际变更时检查版本，进入完成态写入完成时间，离开完成态清空完成时间。
          *     学生每次进入待验收都记录一次提交。按业务时区及提交当时的截止日期判定是否按期。
          *     从待验收进入完成态时记录本次学生提交的验收时间。退出待验收后重交会产生新记录。
-         *     已不采纳的任务拒绝实际流转。
+         *     已不采纳或处于非活跃处置状态的任务拒绝实际流转。
          *     日志及附件实际变更也递增任务版本。过期页面发起的实际流转返回 409 STALE_VERSION。
          *     状态、时间线和收件记录同事务提交。任何拒绝均不改变这些记录。
          */
         post: operations["changeTaskStatus"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tasks/{taskId}/disposition": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                taskId: components["parameters"]["TaskId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 暂缓、恢复、终止、合并任务或转入周计划
+         * @description 仅在组导师可办理。以任务 version 校验并发修改，保留正式执行状态、截止日和历次提交。
+         *     活跃的未结任务可暂缓、终止、合并或转周计划。暂缓须填写复查日，可在保留待审改期的情况下恢复或进行其他处置。终止、合并和转周计划之前须先裁决源任务的待审改期。
+         *     合并仅可选择同一课题的另一项活跃未结任务，或同一执行学生的另一项活跃未结独立任务。合并不复制材料和讨论，也不改变任何任务的归属或读权。目标任务存在待审改期时须先裁决。
+         *     转周计划在执行学生的个人计划中建立或复用指定周内唯一的开放关联事项。新建时以任务名称为目标，材料和原任务截止日不会写入计划。用同一版本和参数重试成功的转入时返回原事项。
+         */
+        post: operations["disposeTask"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2224,6 +2251,7 @@ export interface paths {
          * @description 独立任务的当前执行学生、课题任务的当前成员、在组导师或管理员可读取。无当前读取权限的学生请求返回 404。
          *     日志按创建时间从新到旧返回，历史快照通过版本接口读取。
          *     附件包含当前学生材料和导师参考文件，均通过受保护的下载接口读取。历史引用的附件也按当前任务读取权限下载。
+         *     暂缓、终止、已合并或已转周计划时锁定材料写入，历史材料仍按当前任务可见范围读取。
          */
         get: operations["getTaskMaterials"];
         put?: never;
@@ -2247,7 +2275,7 @@ export interface paths {
         put?: never;
         /**
          * 当前执行学生写进度日志
-         * @description 任务须处于进行中。校验块结构及正文中受保护的文件引用，引用须为当前任务附件。
+         * @description 任务须活跃且处于进行中。校验块结构及正文中受保护的文件引用，引用须为当前任务附件。
          *     首次保存同时写入现行正文和 v1 快照。实际材料变更递增任务版本，并与时间线、通知同事务提交。
          */
         post: operations["createTaskLog"];
@@ -2278,7 +2306,7 @@ export interface paths {
         post?: never;
         /**
          * 导师或管理员删除日志及其全部快照
-         * @description 仅有验收权的在组导师或管理员可在任意状态删除。须匹配现行日志版本。
+         * @description 仅有验收权的在组导师或管理员可在活跃任务中删除。须匹配现行日志版本。
          *     删除日志及其历史，保留任务附件关系，并同事务写操作事件与通知。
          */
         delete: operations["deleteTaskLog"];
@@ -2335,6 +2363,7 @@ export interface paths {
          * 导师或管理员删除单个历史快照
          * @description 只删除指定快照，保留现行正文、现行日志的版本号与其他快照。
          *     当前版本对应的快照也可删除。快照删除不会改变下一次保存所用的版本号。
+         *     任务须活跃。
          *     与任务版本递增、删除事件与通知同事务提交。
          */
         delete: operations["deleteTaskLogVersion"];
@@ -4224,11 +4253,39 @@ export interface components {
         TaskPriority: "low" | "medium" | "high";
         /** @enum {string} */
         TaskConfirmation: "pending" | "confirmed" | "declined";
+        /** @enum {string} */
+        TaskDispositionState: "active" | "paused" | "stopped" | "merged" | "planned";
+        /**
+         * Format: date
+         * @description 北京时间自然周的周一，格式 YYYY-MM-DD。不是周一的日期返回 422。
+         */
+        WeekStart: string;
+        TaskDispositionView: {
+            state: components["schemas"]["TaskDispositionState"];
+            /**
+             * Format: date
+             * @description 暂缓所用的复查日期。
+             */
+            reviewOn?: string;
+            /**
+             * Format: uuid
+             * @description 仅在当前可读取合并目标时返回。
+             */
+            targetTaskId?: string;
+            /**
+             * Format: uuid
+             * @description 仅在当前可读取计划事项时返回。
+             */
+            itemId?: string;
+            weekStart?: components["schemas"]["WeekStart"];
+        };
         /**
          * Format: uuid
          * @description 当前可见课题。独立任务或当前无课题读取权限时返回 null。
          */
         TaskTopicId: string | null;
+        /** @enum {string} */
+        TaskDispositionAction: "pause" | "resume" | "stop" | "merge" | "to_plan";
         TaskPermissions: {
             edit: boolean;
             editDueDate: boolean;
@@ -4240,6 +4297,8 @@ export interface components {
             confirmAndAccept: boolean;
             /** @description 按当前状态可发起的实际流转。 */
             transitions: components["schemas"]["TaskStatus"][];
+            /** @description 当前身份和处置状态可发起的动作。提交时复核改期与合并目标。 */
+            dispositionActions: components["schemas"]["TaskDispositionAction"][];
         };
         TaskView: {
             /** Format: uuid */
@@ -4253,6 +4312,7 @@ export interface components {
             originalDueDate: components["schemas"]["TaskDueDate"];
             status: components["schemas"]["TaskStatus"];
             confirmation: components["schemas"]["TaskConfirmation"];
+            disposition: components["schemas"]["TaskDispositionView"];
             topicId: components["schemas"]["TaskTopicId"];
             /** Format: date-time */
             completedAt: string | null;
@@ -4290,6 +4350,26 @@ export interface components {
             /** Format: date */
             requestedDueDate: string;
             note: string | null;
+        };
+        TaskDispositionEvent: {
+            action: components["schemas"]["TaskDispositionAction"];
+            state: components["schemas"]["TaskDispositionState"];
+            /**
+             * Format: date
+             * @description 暂缓所用的复查日期。
+             */
+            reviewOn?: string;
+            /**
+             * Format: uuid
+             * @description 仅在当前可读取合并目标时返回。
+             */
+            targetTaskId?: string;
+            /**
+             * Format: uuid
+             * @description 仅在当前可读取计划事项时返回。
+             */
+            itemId?: string;
+            weekStart?: components["schemas"]["WeekStart"];
         };
         /**
          * @description 事件发生时的申请日期目标与实际期限前后值。提交与驳回时前后值相同。
@@ -4355,7 +4435,7 @@ export interface components {
             /** Format: uuid */
             id: string;
             /** @enum {string} */
-            kind: "created" | "updated" | "status_changed" | "confirmed" | "declined" | "topic_changed" | "log_created" | "log_updated" | "log_deleted" | "log_version_deleted" | "attachment_added" | "attachment_replaced" | "attachment_unlinked" | "deadline_requested" | "deadline_approved" | "deadline_rejected" | "reassigned";
+            kind: "created" | "updated" | "status_changed" | "confirmed" | "declined" | "topic_changed" | "log_created" | "log_updated" | "log_deleted" | "log_version_deleted" | "attachment_added" | "attachment_replaced" | "attachment_unlinked" | "deadline_requested" | "deadline_approved" | "deadline_rejected" | "reassigned" | "disposition_changed";
             actor: components["schemas"]["PersonRef"];
             /** @description 事件发生时的执行人，用于追溯和活动归属。 */
             assignee: components["schemas"]["PersonRef"];
@@ -4369,6 +4449,8 @@ export interface components {
             /** @description 编辑任务资料时实际变更的字段。 */
             changedFields: ("title" | "description" | "expectedOutcome" | "priority" | "dueDate")[];
             note: string | null;
+            /** @description 处置事件必含该记录。合并目标或计划事项失权时省略对应链接与处置备注。 */
+            disposition?: components["schemas"]["TaskDispositionEvent"];
             /** @description 提交及裁决事件必含该记录，意见见事件 note。转派结束申请时由转派事件记录。 */
             deadline?: components["schemas"]["DeadlineEvent"];
             /** @description 转派事件必含交接记录，事件的 assignee 为新执行人。 */
@@ -4385,6 +4467,11 @@ export interface components {
             acceptedAt: string | null;
             /** @description 提交时冻结的按期结果。无截止日期或无可核实的旧数据时为空。 */
             onTime: boolean | null;
+        };
+        TaskMergeSource: {
+            /** Format: uuid */
+            id: string;
+            title: components["schemas"]["TaskTitle"];
         };
         TaskTopicPeriod: {
             /** Format: uuid */
@@ -4410,6 +4497,8 @@ export interface components {
             pendingDeadlineRequest?: components["schemas"]["PendingRequest"];
             timeline: components["schemas"]["TaskEvent"][];
             submissions: components["schemas"]["TaskSubmission"][];
+            /** @description 直接并入本任务的当前可读来源，按合并时间倒序。逐任务检查当前读权。 */
+            mergeSources: components["schemas"]["TaskMergeSource"][];
             /** @description 按开始时间排列的可见课题归属期间。仅列出当前有权读取的课题。 */
             topicPeriods: components["schemas"]["TaskTopicPeriod"][];
         };
@@ -4448,6 +4537,37 @@ export interface components {
             decision: "approve" | "reject" | "cancel";
             /** @description 批准时必须原样提交预览返回的范围版本，拒绝和取消可省略。 */
             scopeVersion?: components["schemas"]["TopicScopeVersion"];
+        };
+        TaskDispositionRequest: {
+            version: components["schemas"]["Revision"];
+            action: components["schemas"]["TaskDispositionAction"];
+            /**
+             * Format: uuid
+             * @description 合并时必填，其他动作省略。
+             */
+            targetTaskId?: string;
+            /** @description 转入周计划时必填，其他动作省略。 */
+            weekStart?: components["schemas"]["WeekStart"];
+            /**
+             * Format: date
+             * @description 暂缓时必填，其他动作省略。
+             */
+            reviewOn?: string;
+            /** @description 处置备注。终止时去除首尾空白后须非空。 */
+            note: string;
+        };
+        TaskDispositionResult: {
+            state: components["schemas"]["TaskDispositionState"];
+            /**
+             * Format: uuid
+             * @description 合并目标。
+             */
+            targetTaskId?: string;
+            /**
+             * Format: uuid
+             * @description 转入的周计划事项。
+             */
+            itemId?: string;
         };
         TaskLogBlock: {
             type: string;
@@ -4647,11 +4767,6 @@ export interface components {
             state: "resolved";
             result: string;
         };
-        /**
-         * Format: date
-         * @description 北京时间自然周的周一，格式 YYYY-MM-DD。不是周一的日期返回 422。
-         */
-        WeekStart: string;
         /**
          * @description 完成、部分完成、未完成、取消或尚未记录。
          * @enum {string|null}
@@ -5692,18 +5807,12 @@ export interface components {
                 "application/json": components["schemas"]["TaskLog"];
             };
         };
-        /** @description 当前执行学生只能在进行中状态修改材料。 */
+        /** @description 暂缓、终止、已合并或已转周计划时锁定材料。学生写入还要求任务处于进行中。 */
         MaterialsLocked: {
             headers: {
                 [name: string]: unknown;
             };
             content: {
-                /**
-                 * @example {
-                 *       "code": "TASK_MATERIALS_LOCKED",
-                 *       "message": "任务处于进行中时才能修改学生材料"
-                 *     }
-                 */
                 "application/json": components["schemas"]["ApiError"];
             };
         };
@@ -10878,6 +10987,9 @@ export interface operations {
                      *         "originalDueDate": "2026-12-08",
                      *         "status": "not_started",
                      *         "confirmation": "confirmed",
+                     *         "disposition": {
+                     *           "state": "active"
+                     *         },
                      *         "topicId": null,
                      *         "completedAt": null,
                      *         "dueToday": false,
@@ -10903,6 +11015,12 @@ export interface operations {
                      *             "pending_review",
                      *             "returned",
                      *             "completed"
+                     *           ],
+                     *           "dispositionActions": [
+                     *             "pause",
+                     *             "stop",
+                     *             "merge",
+                     *             "to_plan"
                      *           ]
                      *         }
                      *       },
@@ -10927,7 +11045,8 @@ export interface operations {
                      *         }
                      *       ],
                      *       "submissions": [],
-                     *       "topicPeriods": []
+                     *       "topicPeriods": [],
+                     *       "mergeSources": []
                      *     }
                      */
                     "application/json": components["schemas"]["TaskDetail"];
@@ -10996,6 +11115,9 @@ export interface operations {
                      *           "originalDueDate": "2026-12-08",
                      *           "status": "completed",
                      *           "confirmation": "confirmed",
+                     *           "disposition": {
+                     *             "state": "active"
+                     *           },
                      *           "topicId": null,
                      *           "completedAt": "2026-12-09T02:00:02Z",
                      *           "dueToday": false,
@@ -11021,7 +11143,8 @@ export interface operations {
                      *               "in_progress",
                      *               "pending_review",
                      *               "returned"
-                     *             ]
+                     *             ],
+                     *             "dispositionActions": []
                      *           }
                      *         },
                      *         "timeline": [
@@ -11119,7 +11242,8 @@ export interface operations {
                      *             "onTime": true
                      *           }
                      *         ],
-                     *         "topicPeriods": []
+                     *         "topicPeriods": [],
+                     *         "mergeSources": []
                      *       }
                      *     ]
                      */
@@ -11250,6 +11374,9 @@ export interface operations {
                      *         "originalDueDate": "2026-12-08",
                      *         "status": "not_started",
                      *         "confirmation": "confirmed",
+                     *         "disposition": {
+                     *           "state": "active"
+                     *         },
                      *         "completedAt": null,
                      *         "dueToday": false,
                      *         "overdue": false,
@@ -11274,6 +11401,12 @@ export interface operations {
                      *             "pending_review",
                      *             "returned",
                      *             "completed"
+                     *           ],
+                     *           "dispositionActions": [
+                     *             "pause",
+                     *             "stop",
+                     *             "merge",
+                     *             "to_plan"
                      *           ]
                      *         },
                      *         "topicId": "cd880242-29c4-4009-a835-e0854ceef612"
@@ -11317,6 +11450,7 @@ export interface operations {
                      *         }
                      *       ],
                      *       "submissions": [],
+                     *       "mergeSources": [],
                      *       "topicPeriods": [
                      *         {
                      *           "topicId": "cd880242-29c4-4009-a835-e0854ceef612",
@@ -11774,6 +11908,65 @@ export interface operations {
             422: components["responses"]["InvalidFields"];
         };
     };
+    disposeTask: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path: {
+                taskId: components["parameters"]["TaskId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TaskDispositionRequest"];
+            };
+        };
+        responses: {
+            /** @description 已记录任务处置结果。合并返回目标任务 ID，转周计划返回事项 ID。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskDispositionResult"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description 版本、任务当前状态、合并范围或未决改期与处置冲突。拒绝时不修改任务、改期或周计划。 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description 字段无效，例如合并目标为源任务、计划周不是周一、暂停缺少复查日或终止缺少原因。 */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "INVALID_FIELDS",
+                     *       "message": "请核对填写的字段"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+        };
+    };
     requestTaskDeadline: {
         parameters: {
             query?: never;
@@ -12208,6 +12401,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
+            409: components["responses"]["MaterialsLocked"];
             422: components["responses"]["InvalidFields"];
         };
     };
