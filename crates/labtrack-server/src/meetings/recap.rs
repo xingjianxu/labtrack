@@ -28,7 +28,8 @@ use crate::{
 };
 
 use super::{
-    EFFECTIVE_PRESENTATION, blocks, load_presentation_detail, parse_date, write_presentation_body,
+    EFFECTIVE_PRESENTATION, blocks, decisions, load_presentation_detail, parse_date,
+    write_presentation_body,
 };
 
 pub(super) fn routes() -> Router<App> {
@@ -428,6 +429,7 @@ struct Recap {
     previous_work_id: Option<Uuid>,
     from: NaiveDate,
     to: NaiveDate,
+    previous_decisions: Vec<decisions::MeetingDecision>,
     open_tasks: Vec<OpenTask>,
     progress: Vec<Conclusion>,
     plans: Vec<Plan>,
@@ -460,8 +462,14 @@ async fn read(
     };
     let period = period(from, to, &target, previous.as_ref())?;
     let student = target.student;
+    let previous_work_id = previous.map(|work| work.id);
+    let previous_decisions = match previous_work_id {
+        Some(id) => decisions::list_for(&mut tx, &principal, id).await?,
+        None => Vec::new(),
+    };
     Ok(Json(Recap {
-        previous_work_id: previous.map(|work| work.id),
+        previous_work_id,
+        previous_decisions,
         from,
         to,
         open_tasks: open_tasks(&mut tx, &principal, student, period).await?,

@@ -1,4 +1,5 @@
 pub(crate) mod blocks;
+mod decisions;
 mod files;
 mod recap;
 mod review;
@@ -74,6 +75,7 @@ pub fn routes(app: App) -> Router {
         )
         .route("/meeting-stats", get(review::get_meeting_stats))
         .merge(recap::routes())
+        .merge(decisions::routes())
         .with_state(app.clone());
     protected(routes, app)
 }
@@ -119,6 +121,7 @@ struct PresentationRow {
     has_effective_body: bool,
     slide_count: i64,
     qa_count: i64,
+    has_decisions: bool,
     score: i16,
     score_version: i64,
     score_updated_by: Option<Uuid>,
@@ -218,6 +221,7 @@ struct PresentationDetailRow {
     position: i32,
     body_blocks: DbJson<Value>,
     has_effective_body: bool,
+    has_decisions: bool,
     score: i16,
     score_version: i64,
     score_updated_by: Option<Uuid>,
@@ -344,6 +348,7 @@ async fn load_detail(
                 pr.has_effective_body,
                 (SELECT COUNT(*) FROM labtrack.presentation_file pf WHERE pf.presentation_id = pr.id AND pf.purpose = 'slides') AS slide_count,
                 (SELECT COUNT(*) FROM labtrack.presentation_qa qa WHERE qa.presentation_id = pr.id) AS qa_count,
+                EXISTS(SELECT 1 FROM labtrack.meeting_decision d WHERE d.presentation_id = pr.id) AS has_decisions,
                 pr.score, pr.score_version, pr.score_updated_by,
                 sp.name AS score_updated_by_name, pr.score_updated_at
          FROM labtrack.presentation pr
@@ -360,7 +365,10 @@ async fn load_detail(
     let can_manage = p.advisor_or_admin().is_ok();
     let meeting_deletable = !header.has_effective_minutes
         && rows.iter().all(|row| {
-            !row.has_effective_body && row.slide_count == 0 && row.score_updated_by.is_none()
+            !row.has_effective_body
+                && row.slide_count == 0
+                && row.score_updated_by.is_none()
+                && !row.has_decisions
         });
 
     let presentations = rows
@@ -374,7 +382,7 @@ async fn load_detail(
             if can_manage {
                 actions.push("edit_score");
                 actions.push("reorder_presentation");
-                if !has_effective_material && row.score_updated_by.is_none() {
+                if !has_effective_material && row.score_updated_by.is_none() && !row.has_decisions {
                     actions.push("delete_presentation");
                 }
             }
@@ -436,6 +444,7 @@ pub(crate) async fn load_presentation_detail(
                 to_char(m.held_date, 'YYYY-MM-DD') AS meeting_held_date,
                 pr.presenter_id, pres.name AS presenter_name, pr.kind, pr.position,
                 pr.body_blocks, pr.has_effective_body,
+                EXISTS(SELECT 1 FROM labtrack.meeting_decision d WHERE d.presentation_id = pr.id) AS has_decisions,
                 pr.score, pr.score_version, pr.score_updated_by,
                 sp.name AS score_updated_by_name, pr.score_updated_at,
                 mp.id AS material_updated_by_person_id,
@@ -496,7 +505,11 @@ pub(crate) async fn load_presentation_detail(
     if review::is_in_group_advisor(p) {
         actions.push("view_advisor_notes");
     }
-    if p.advisor_or_admin().is_ok() && !has_effective_material && row.score_updated_by.is_none() {
+    if p.advisor_or_admin().is_ok()
+        && !has_effective_material
+        && row.score_updated_by.is_none()
+        && !row.has_decisions
+    {
         actions.push("delete_presentation");
     }
 
@@ -808,6 +821,7 @@ async fn delete_meeting(
                 pr.score_updated_by IS NOT NULL
                 OR pr.has_effective_body
                 OR EXISTS(SELECT 1 FROM labtrack.presentation_file pf WHERE pf.presentation_id = pr.id AND pf.purpose = 'slides')
+                OR EXISTS(SELECT 1 FROM labtrack.meeting_decision d WHERE d.presentation_id = pr.id)
             )
          )",
     )
@@ -817,7 +831,7 @@ async fn delete_meeting(
     if has_effective_minutes || has_locked_presentation {
         return Err(ApiError::conflict(
             "MEETING_NOT_EMPTY",
-            "组会已有保存材料或评分记录，不可删除",
+            "组会已有保存记录，不可删除",
         ));
     }
 
@@ -1104,8 +1118,9 @@ async fn delete_presentation(
     p.advisor_or_admin()?;
     let _ = lock_meeting(&mut tx, meeting_id).await?;
 
-    let row: Option<(Option<Uuid>, bool, i64)> = sqlx::query_as(
+    let row: Option<(Option<Uuid>, bool, bool, i64)> = sqlx::query_as(
         "SELECT score_updated_by, has_effective_body,
+                EXISTS(SELECT 1 FROM labtrack.meeting_decision d WHERE d.presentation_id = pr.id),
                 (SELECT COUNT(*) FROM labtrack.presentation_file pf WHERE pf.presentation_id = pr.id AND pf.purpose = 'slides')
          FROM labtrack.presentation pr
          WHERE pr.id = $1 AND pr.meeting_id = $2",
@@ -1114,13 +1129,13 @@ async fn delete_presentation(
     .bind(meeting_id)
     .fetch_optional(&mut *tx)
     .await?;
-    let Some((score_updated_by, has_effective_body, slide_count)) = row else {
+    let Some((score_updated_by, has_effective_body, has_decisions, slide_count)) = row else {
         return Err(ApiError::missing());
     };
-    if score_updated_by.is_some() || has_effective_body || slide_count > 0 {
+    if score_updated_by.is_some() || has_effective_body || slide_count > 0 || has_decisions {
         return Err(ApiError::conflict(
             "PRESENTATION_NOT_EMPTY",
-            "汇报已有保存材料或评分记录，不可删除",
+            "汇报已有保存记录，不可删除",
         ));
     }
 
