@@ -662,6 +662,32 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/people/{personId}/research": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                personId: components["schemas"]["PersonId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * 查看学生的科研档案
+         * @description 仅有完整组内权限的有效导师身份和学生本人可以读取。导师也可回顾已离组学生。
+         *     任务事件归属事件发生时的执行人，任务日志归属作者；仅返回当前仍可读取来源的记录。
+         *     任务按业务时区确定发生日期，实验日志按保存有有效内容的日志日期列出，组会汇报按已举行的会议日期列出，须有有效正文或课件。
+         *     档案只提供来源定位与标题，不返回正文、附件、评分或导师内部备注。打开来源时由对应模块重新鉴权。
+         *     日期和权限筛选先于分页。结果按日期降序，同日按记录 ID 升序。
+         */
+        get: operations["listResearchHistory"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/people/{personId}/achievements": {
         parameters: {
             query?: never;
@@ -726,6 +752,7 @@ export interface paths {
          * 当前指定指导导师或管理员直接维护生效题目
          * @description 校验当前题目版本，生效题目、含前值和实际操作者等信息的变更历史与在组学生的定向通知在同一事务完成，通知来源为 thesis_record。
          *     保留待审申请和此前历史。
+         *     省略 mainTopicId 延续原主课题，首次生效时建立主课题。当前指定指导导师可填写 mainTopicId，选择由该学生已开展或暂停的课题承接，原课题及往期归属保留。
          */
         put: operations["setThesisTitle"];
         post?: never;
@@ -796,6 +823,7 @@ export interface paths {
          * 当前指定指导导师或管理员裁决待审题目
          * @description 指导关系变更后按当前资格裁决。并发批准、驳回或学生撤回仅首个操作生效。
          *     批准采用拟定题目，驳回保留当前生效题目。裁决和申请人通知同事务提交，终结待办。
+         *     批准时当前指定指导导师可通过 mainTopicId 指定该学生已开展或暂停的课题承接。驳回时填写 mainTopicId 返回 422。
          */
         post: operations["decideThesisRequest"];
         delete?: never;
@@ -871,6 +899,83 @@ export interface paths {
         get: operations["getResearchBoardStudent"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/topics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 按当前权限列出研究课题
+         * @description 在组导师可查看全组课题。在组学生可查看本人课题。可按负责人筛选，主课题标题取当前生效的学位论文题目。
+         */
+        get: operations["listTopics"];
+        put?: never;
+        /**
+         * 导师建立课题或学生提交课题提议
+         * @description 在组学生提交本人提议时省略 ownerId 或填本人，状态为 proposed。
+         *     在组导师指定一名在组学生作为负责人，状态为 active。课题权限按有效人员类别判断。
+         */
+        post: operations["createTopic"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/topics/{topicId}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                topicId: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * 查看课题与状态历史
+         * @description 本人和在组导师可按当前权限查看。在组学生查看其他学生的课题时返回 404。
+         */
+        get: operations["getTopic"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * 修改课题资料
+         * @description 导师可补充或编辑课题资料。学生仅可编辑本人待确认或退补的提议。
+         *     主课题名称通过学位论文的生效题目维护。省略字段保留旧值，可空字段填写 null 可清除。
+         *     版本过期返回 409。编辑退补提议后可用 resubmit 再次提交。
+         */
+        patch: operations["updateTopic"];
+        trace?: never;
+    };
+    "/api/topics/{topicId}/decision": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                topicId: string;
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 裁决提议、处理课题状态或重提退补提议
+         * @description 导师可确认、退补或不采纳待确认提议，也可暂停、恢复、完成或终止已开展课题。学生本人提交的提议由导师确认。
+         *     退补后由学生本人补充并重新提交。每次实际状态变化关闭上一状态期间，记录新状态、意见和操作者。
+         *     版本过期或当前状态不允许提交的动作时返回 409。可见但无裁决权限时返回 403。
+         */
+        post: operations["decideTopic"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2882,6 +2987,64 @@ export interface components {
             entries: (components["schemas"]["TaskLogActivity"] | components["schemas"]["TaskStatusActivity"] | components["schemas"]["PresentationActivity"])[];
             nextOffset: number | null;
         };
+        ResearchTaskEvent: {
+            /** @constant */
+            kind: "task_event";
+            /** Format: uuid */
+            id: string;
+            /** Format: date */
+            date: string;
+            title: string;
+            source: {
+                /** Format: uuid */
+                taskId: string;
+                /** @description 任务时间线记录的事件类别，例如 created 或 status_changed。 */
+                eventKind: string;
+            };
+        };
+        ResearchTaskLog: {
+            /** @constant */
+            kind: "task_log";
+            /** Format: uuid */
+            id: string;
+            /** Format: date */
+            date: string;
+            title: string;
+            source: {
+                /** Format: uuid */
+                taskId: string;
+            };
+        };
+        ResearchJournal: {
+            /** @constant */
+            kind: "journal";
+            /** Format: uuid */
+            id: string;
+            /** Format: date */
+            date: string;
+            title: string;
+            source: {
+                studentId: components["schemas"]["PersonId"];
+            };
+        };
+        ResearchPresentation: {
+            /** @constant */
+            kind: "presentation";
+            /** Format: uuid */
+            id: string;
+            /** Format: date */
+            date: string;
+            title: string;
+            source: {
+                /** Format: uuid */
+                meetingId: string;
+                presentationKind: components["schemas"]["PresentationKind"];
+            };
+        };
+        ResearchHistory: {
+            entries: (components["schemas"]["ResearchTaskEvent"] | components["schemas"]["ResearchTaskLog"] | components["schemas"]["ResearchJournal"] | components["schemas"]["ResearchPresentation"])[];
+            nextOffset: number | null;
+        };
         AcademicProfilePerson: {
             id: components["schemas"]["PersonId"];
             name: string;
@@ -3019,10 +3182,15 @@ export interface components {
             student: components["schemas"]["PersonRef"];
             currentTitle: string | null;
             version: components["schemas"]["Revision"];
+            /**
+             * Format: uuid
+             * @description 当前主课题的访问入口。仅向有权查看课题的身份返回，未定题时为空。
+             */
+            mainTopicId?: string | null;
             finalFile: components["schemas"]["FileMetadata"] | null;
             /** @description 仅具备申请历史权限时提供。 */
             history?: components["schemas"]["Change"][];
-            actions: ("request" | "withdraw" | "decide" | "set_title" | "write_final")[];
+            actions: ("request" | "withdraw" | "decide" | "set_title" | "write_final" | "select_main_topic")[];
         };
         ThesisTodo: {
             /** @constant */
@@ -3143,6 +3311,45 @@ export interface components {
                 journal: components["schemas"]["BoardJournalSource"] | null;
                 workPresentation: components["schemas"]["BoardPresentationSource"] | null;
             };
+        };
+        /** @enum {string} */
+        TopicState: "proposed" | "revision" | "active" | "paused" | "completed" | "terminated" | "rejected";
+        Topic: {
+            /** Format: uuid */
+            id: string;
+            ownerId: components["schemas"]["PersonId"];
+            ownerName: string;
+            /** Format: uuid */
+            mainFor: string | null;
+            title: string;
+            goal: string | null;
+            expected: string | null;
+            /** Format: date */
+            dueDate: string | null;
+            state: components["schemas"]["TopicState"];
+            version: components["schemas"]["Revision"];
+        };
+        /** @enum {string} */
+        TopicDecision: "approve" | "request_revision" | "reject" | "resubmit" | "pause" | "resume" | "complete" | "terminate";
+        TopicPeriod: {
+            state: components["schemas"]["TopicState"];
+            /** Format: date-time */
+            startedAt: string;
+            /** Format: date-time */
+            endedAt: string | null;
+            /**
+             * Format: uuid
+             * @description 生效的操作者。旧题目迁移而来的首个期间为空。
+             */
+            actorId: string | null;
+            note: string | null;
+        };
+        TopicDetail: components["schemas"]["Topic"] & {
+            permissions: {
+                edit: boolean;
+                decisions: components["schemas"]["TopicDecision"][];
+            };
+            periods: components["schemas"]["TopicPeriod"][];
         };
         ContributorCandidate: {
             id: components["schemas"]["PersonId"];
@@ -4234,6 +4441,51 @@ export interface components {
                 "application/json": components["schemas"]["ApiError"];
             };
         };
+        /** @description 课题、当前可执行的操作及从初始状态开始的期间。 */
+        TopicDetail: {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                /**
+                 * @example {
+                 *       "id": "532b7e93-af36-48f3-b0be-397b2dbd514b",
+                 *       "ownerId": "7e20680e-e8f4-4a08-a3ba-f3c4d318f721",
+                 *       "ownerName": "林宁",
+                 *       "mainFor": null,
+                 *       "title": "多语言文本检索",
+                 *       "goal": "比较语料规模对召回率的影响",
+                 *       "expected": null,
+                 *       "dueDate": null,
+                 *       "state": "proposed",
+                 *       "version": 1,
+                 *       "permissions": {
+                 *         "edit": true,
+                 *         "decisions": []
+                 *       },
+                 *       "periods": [
+                 *         {
+                 *           "state": "proposed",
+                 *           "startedAt": "2026-12-17T08:00:00Z",
+                 *           "endedAt": null,
+                 *           "actorId": "7e20680e-e8f4-4a08-a3ba-f3c4d318f721",
+                 *           "note": null
+                 *         }
+                 *       ]
+                 *     }
+                 */
+                "application/json": components["schemas"]["TopicDetail"];
+            };
+        };
+        /** @description 版本过期或当前状态不允许该动作。 */
+        "responses-Conflict": {
+            headers: {
+                [name: string]: unknown;
+            };
+            content: {
+                "application/json": components["schemas"]["ApiError"];
+            };
+        };
         /** @description 方向名称、稳定 ID 与当前版本。 */
         Direction: {
             headers: {
@@ -4305,7 +4557,7 @@ export interface components {
             };
         };
         /** @description 提交时归属状态或预期引用已改变。 */
-        "responses-Conflict": {
+        "files_responses-Conflict": {
             headers: {
                 [name: string]: unknown;
             };
@@ -6644,6 +6896,74 @@ export interface operations {
             422: components["responses"]["InvalidFields"];
         };
     };
+    listResearchHistory: {
+        parameters: {
+            query?: {
+                /**
+                 * @description 期间起日，包含当日。省略表示无下界。
+                 * @example 2026-12-01
+                 */
+                from?: string;
+                /**
+                 * @description 期间末日，包含当日，不得早于起日。省略表示无上界。
+                 * @example 2026-12-31
+                 */
+                to?: string;
+                /** @description 从筛选和权限裁剪后的结果计数。 */
+                offset?: number;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                personId: components["schemas"]["PersonId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 有权查看的记录页。下一页保持原筛选和页大小，使用 nextOffset；没有后续记录时为 null。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ResearchHistory"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            /** @description 当前有效身份无科研档案读取权限，或未获完整组内权限。 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "FORBIDDEN",
+                     *       "message": "无权执行此操作"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            /** @description 已获读取权限的身份指定了不存在或不属于学生类别的档案。 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "NOT_FOUND",
+                     *       "message": "记录不存在"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            422: components["responses"]["InvalidFields"];
+        };
+    };
     getPersonAchievements: {
         parameters: {
             query?: never;
@@ -6715,6 +7035,8 @@ export interface operations {
                     title: string;
                     version: components["schemas"]["Revision"];
                     note?: string;
+                    /** Format: uuid */
+                    mainTopicId?: string;
                 };
             };
         };
@@ -6817,6 +7139,8 @@ export interface operations {
                     /** @enum {string} */
                     outcome: "approved" | "rejected";
                     note?: string;
+                    /** Format: uuid */
+                    mainTopicId?: string;
                 };
             };
         };
@@ -7039,6 +7363,171 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    listTopics: {
+        parameters: {
+            query?: {
+                ownerId?: components["schemas"]["PersonId"];
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 当前可见的研究课题。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Topic"][];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    createTopic: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    ownerId?: components["schemas"]["PersonId"];
+                    title: string;
+                    goal?: string | null;
+                    expected?: string | null;
+                    /** Format: date */
+                    dueDate?: string | null;
+                };
+            };
+        };
+        responses: {
+            201: components["responses"]["TopicDetail"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    getTopic: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                topicId: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["TopicDetail"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    updateTopic: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path: {
+                topicId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                /**
+                 * @example {
+                 *       "version": 1,
+                 *       "expected": "比较表与评估记录",
+                 *       "dueDate": null
+                 *     }
+                 */
+                "application/json": {
+                    version: components["schemas"]["Revision"];
+                    title?: string;
+                    goal?: string | null;
+                    expected?: string | null;
+                    /** Format: date */
+                    dueDate?: string | null;
+                };
+            };
+        };
+        responses: {
+            200: components["responses"]["TopicDetail"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["responses-Conflict"];
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    decideTopic: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path: {
+                topicId: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    version: components["schemas"]["Revision"];
+                    action: components["schemas"]["TopicDecision"];
+                    note?: string | null;
+                };
+            };
+        };
+        responses: {
+            200: components["responses"]["TopicDetail"];
+            401: components["responses"]["Unauthorized"];
+            /** @description 当前身份无权执行该动作。 */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "FORBIDDEN",
+                     *       "message": "无权执行此操作"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["responses-Conflict"];
             422: components["responses"]["InvalidFields"];
         };
     };
@@ -7520,7 +8009,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["Hidden"];
-            409: components["responses"]["responses-Conflict"];
+            409: components["responses"]["files_responses-Conflict"];
             413: components["responses"]["TooLarge"];
             415: components["responses"]["Unsupported"];
             422: components["responses"]["InvalidUpload"];
@@ -7559,7 +8048,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["Hidden"];
-            409: components["responses"]["responses-Conflict"];
+            409: components["responses"]["files_responses-Conflict"];
             413: components["responses"]["TooLarge"];
             415: components["responses"]["Unsupported"];
             422: components["responses"]["InvalidUpload"];
@@ -7598,7 +8087,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["Hidden"];
-            409: components["responses"]["responses-Conflict"];
+            409: components["responses"]["files_responses-Conflict"];
             422: components["responses"]["InvalidFields"];
         };
     };

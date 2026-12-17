@@ -24,6 +24,7 @@ import {
 } from "../../lib/api";
 import { AuthoredBooks } from "../results/BooksPage";
 import { AuthorPublications } from "../results/PublicationsPage";
+import { ResearchHistory } from "./ResearchHistory";
 import { ThesisRecord } from "./ThesisRecord";
 import { StudentActivity } from "./StudentActivity";
 import { useSession } from "../auth/session";
@@ -170,6 +171,9 @@ export function MyProfilePage() {
               </PropertyList>
             </Card>
 
+            {session.access === "full" && session.effective.kind === "student" && (
+              <ResearchHistory personId={session.effective.personId} />
+            )}
             <AuthorPublications authorId={session.effective.personId} />
             <AuthoredBooks personId={session.effective.personId} />
             {session.effective.kind === "student" && <ThesisRecord personId={session.effective.personId} />}

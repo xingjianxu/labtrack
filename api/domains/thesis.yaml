@@ -51,6 +51,7 @@ directTitle:
     description: |
       校验当前题目版本，生效题目、含前值和实际操作者等信息的变更历史与在组学生的定向通知在同一事务完成，通知来源为 thesis_record。
       保留待审申请和此前历史。
+      省略 mainTopicId 延续原主课题，首次生效时建立主课题。当前指定指导导师可填写 mainTopicId，选择由该学生已开展或暂停的课题承接，原课题及往期归属保留。
     parameters:
       - *origin
     requestBody:
@@ -65,6 +66,7 @@ directTitle:
               title: *title
               version: &revision {$ref: '../openapi.yaml#/components/schemas/Revision'}
               note: &note {type: string, maxLength: 1000}
+              mainTopicId: &mainTopicChoice {type: string, format: uuid}
           example: {title: 中文学术文本检索, version: 1}
     responses: &changeResult
       '200': *record
@@ -94,6 +96,7 @@ decision:
     description: |
       指导关系变更后按当前资格裁决。并发批准、驳回或学生撤回仅首个操作生效。
       批准采用拟定题目，驳回保留当前生效题目。裁决和申请人通知同事务提交，终结待办。
+      批准时当前指定指导导师可通过 mainTopicId 指定该学生已开展或暂停的课题承接。驳回时填写 mainTopicId 返回 422。
     parameters:
       - *origin
     requestBody:
@@ -107,6 +110,7 @@ decision:
             properties:
               outcome: {type: string, enum: [approved, rejected]}
               note: *note
+              mainTopicId: *mainTopicChoice
           example: {outcome: approved, note: 已核对题目范围}
     responses: *changeResult
 todos:
@@ -202,6 +206,10 @@ schemas:
       student: {$ref: '#/schemas/PersonRef'}
       currentTitle: {type: [string, 'null']}
       version: *revision
+      mainTopicId:
+        type: [string, 'null']
+        format: uuid
+        description: 当前主课题的访问入口。仅向有权查看课题的身份返回，未定题时为空。
       finalFile: {oneOf: [{$ref: './files.yaml#/schemas/FileMetadata'}, {type: 'null'}]}
       history:
         type: array
@@ -210,7 +218,7 @@ schemas:
       actions:
         type: array
         uniqueItems: true
-        items: {type: string, enum: [request, withdraw, decide, set_title, write_final]}
+        items: {type: string, enum: [request, withdraw, decide, set_title, write_final, select_main_topic]}
 responses:
   Record:
     description: 最新题目、可见历史和当前定稿。
