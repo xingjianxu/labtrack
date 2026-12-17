@@ -9,6 +9,7 @@ type BoardFixture = {
   directionId: string;
   studentId: string;
   unopenedId: string;
+  unassignedId: string;
   year: number;
   taskId: string;
   taskTitle: string;
@@ -149,6 +150,27 @@ test("导师在同名学生中展开科研记录，打开档案和任务后保�
   await taskLink.scrollIntoViewIfNeeded();
   await expect(taskLink).toBeInViewport();
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(390);
+});
+
+test("未展开的靠下学生行打开档案后，返回直接恢复到该行", async ({ researchPage }) => {
+  const data = researchData<BoardFixture>();
+  const page = await researchPage("advisor");
+  await page.setViewportSize({ width: 1280, height: 280 });
+  await openBoard(page);
+
+  const lowerRow = personRow(board(page), page, data.unassignedId);
+  const studentName = lowerRow.getByRole("link", { name: "科研未分配学生", exact: true });
+  await expect(studentName).toBeVisible();
+  await expect(studentName).not.toBeInViewport();
+  await studentName.scrollIntoViewIfNeeded();
+  await expect(studentName).toBeInViewport({ ratio: 1 });
+  await studentName.click();
+  await expect(page).toHaveURL(researchUrl(`/people/${data.unassignedId}`));
+
+  await page.goBack();
+  await expect(page).toHaveURL((url) => url.pathname === "/research"
+    && url.searchParams.get("position") === data.unassignedId && !url.searchParams.has("studentId"));
+  await expect(studentName).toBeInViewport({ ratio: 1 });
 });
 
 async function expectDenied(page: Page, data: BoardFixture) {

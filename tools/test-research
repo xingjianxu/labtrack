@@ -3,6 +3,9 @@
 
 A suite may provide seed(binary, origin) and prepare_previous(db, origin, accounts).
 The latter returns a callable to verify its fixtures against the upgraded server.
+EXPECTED_MIGRATION requires that migration on a normal run and checks the
+latest migration against it in upgrade mode. PREVIOUS_MIGRATION can override
+the default of the immediately preceding migration.
 """
 
 import argparse
@@ -22,6 +25,12 @@ ROOT = TOOLS.parent
 
 def check_version(identity, origin, sha):
     assert identity["Client"](origin).request("GET", "version") == {"sha": sha}
+
+
+def check_migration(checksums, expected, version):
+    actual = max(checksums, default=0)
+    if expected is not None and actual != expected:
+        raise AssertionError(f"{version} server has migration {actual}, expected {expected}")
 
 
 def prepare_legacy_task(_db, _origin, accounts):
@@ -94,10 +103,17 @@ def main():
     expected_sha = subprocess.check_output(["git", "rev-parse", "HEAD"], cwd=ROOT, text=True).strip()
     seed = suite.get("seed", journals["seed"])
     migrations = journals["migrations"]
+    expected_migration = suite.get("EXPECTED_MIGRATION")
+    previous_migration = suite.get(
+        "PREVIOUS_MIGRATION", expected_migration - 1 if expected_migration is not None else None,
+    )
     if previous is not None:
         with identity["running"](previous, origin) as sha:
             check_version(identity, origin, sha)
+            if sha == expected_sha:
+                parser.error(f"--previous reports the candidate commit {expected_sha}")
             prior_checksums = migrations(db)
+            check_migration(prior_checksums, previous_migration, "prior")
             accounts = seed(previous, origin)
             verify_previous = suite.get("prepare_previous", prepare_legacy_task)(db, origin, accounts)
             print(f"Prepared prior server {sha} through migration {max(prior_checksums)}", flush=True)
@@ -108,12 +124,15 @@ def main():
         print(f"Research {args.case}: {sha} at {origin}", flush=True)
         if previous is not None:
             upgraded = migrations(db)
+            check_migration(upgraded, expected_migration, "candidate")
             assert {version: upgraded.get(version) for version in prior_checksums} == prior_checksums
             subprocess.run([binary, "migrate"], check=True)
             assert migrations(db) == upgraded, "repeated migration changed applied checksums"
             verify_previous()
             print("Verified prior checksums, repeated migration, and existing data", flush=True)
         else:
+            if expected_migration is not None:
+                assert expected_migration in migrations(db), f"candidate is missing migration {expected_migration}"
             accounts = seed(binary, origin)
         data = exercise(db, origin, accounts)
         browser_tests(spec, output, accounts, data)

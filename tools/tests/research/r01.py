@@ -12,6 +12,8 @@ from host_db import query
 
 meetings = runpy.run_path(str(Path(__file__).resolve().parents[2] / "test-meetings"))
 Client = meetings["Client"]
+EXPECTED_MIGRATION = 29
+PREVIOUS_MIGRATION = 29
 BOARD = "research/board"
 SAME_NAME = "科研同名学生"
 THESIS = "多通道仪器的生效题目"
@@ -323,7 +325,7 @@ def test_r01(db, origin, accounts):
     return {
         "name": SAME_NAME, "advisorName": accounts.advisor.person["name"], "advisorId": accounts.advisor.id,
         "direction": accounts.direction["name"], "directionId": accounts.direction["id"],
-        "studentId": student.id, "unopenedId": accounts.unopened["id"],
+        "studentId": student.id, "unopenedId": accounts.unopened["id"], "unassignedId": accounts.unassigned["id"],
         "year": 2025, "taskId": early["id"], "taskTitle": early["title"], "otherTaskTitle": late["title"],
         "thesisTitle": THESIS, "journalDate": journal, "workDate": work["date"],
         "presentationId": work["presentationId"],
