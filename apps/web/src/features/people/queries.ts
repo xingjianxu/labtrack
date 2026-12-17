@@ -5,6 +5,11 @@ export type Direction = components["schemas"]["Direction"];
 export type DirectionDetail = components["schemas"]["DirectionDetail"];
 export type PeopleQuery = NonNullable<operations["listPeople"]["parameters"]["query"]>;
 export type ResearchHistoryQuery = NonNullable<operations["listResearchHistory"]["parameters"]["query"]>;
+export type ResearchPage = operations["listResearchHistory"]["responses"][200]["content"]["application/json"];
+
+export function researchAgendaHref(studentId: string) {
+  return `/meetings?${new URLSearchParams({ agendaStudentId: studentId })}`;
+}
 
 export function listPeople({ query, signal }: { query?: PeopleQuery; signal?: AbortSignal } = {}) {
   return api.GET("/api/people", { params: { query }, signal });

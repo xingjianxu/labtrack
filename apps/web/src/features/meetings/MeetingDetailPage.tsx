@@ -30,6 +30,7 @@ import {
   type PersonView,
 } from "../../lib/api";
 import { navigate } from "../../lib/navigation";
+import { canUseResearchBoard } from "../../lib/route-access";
 import { useDetailBreadcrumb } from "../../layout/breadcrumbs";
 import { useSession } from "../auth/session";
 import { StudentProfileCard } from "../people/StudentDirectory";
@@ -49,7 +50,7 @@ const MEETING_TIME = new Intl.DateTimeFormat("zh-CN", {
   hourCycle: "h23",
 });
 
-export function MeetingDetailPage({ meetingId }: { meetingId: string }) {
+export function MeetingDetailPage({ meetingId, agendaStudentId }: { meetingId: string; agendaStudentId?: string }) {
   const toast = useToast();
   const { session } = useSession();
   const [meeting, setMeeting] = React.useState<MeetingDetail | null>(null);
@@ -57,7 +58,7 @@ export function MeetingDetailPage({ meetingId }: { meetingId: string }) {
   const [error, setError] = React.useState<string | null>(null);
   const [actionError, setActionError] = React.useState<string | null>(null);
 
-  const [candidates, setCandidates] = React.useState<Array<{ id: string; name: string }>>([]);
+  const [candidates, setCandidates] = React.useState<Array<{ id: string; name: string }> | null>(null);
   const [members, setMembers] = React.useState<PersonView[]>([]);
 
   // Minutes editor state
@@ -77,6 +78,7 @@ export function MeetingDetailPage({ meetingId }: { meetingId: string }) {
   const [presentationKind, setPresentationKind] = React.useState<PresentationKind>("work");
   const [adding, setAdding] = React.useState(false);
   const [addError, setAddError] = React.useState<string | null>(null);
+  const didOpenAgenda = React.useRef(false);
 
   // Edit attendees dialog
   const [rosterOpen, setRosterOpen] = React.useState(false);
@@ -173,22 +175,40 @@ export function MeetingDetailPage({ meetingId }: { meetingId: string }) {
     }
   };
 
-  const openAddPresentation = async () => {
-    setPresenterId(null);
+  const openAddPresentation = React.useCallback((studentId?: string) => {
+    setCandidates(null);
+    setPresenterId(studentId ?? null);
     setPresentationKind("work");
     setAddError(null);
     setAddOpen(true);
-    const res = await listStudentCandidates();
-    if (res.data) {
-      setCandidates(res.data);
-    }
-  };
+  }, []);
+
+  React.useEffect(() => {
+    if (!meeting || !agendaStudentId || !canManage || !canUseResearchBoard(session) || didOpenAgenda.current
+      || meeting.presentations.some((item) => item.presenterId === agendaStudentId)) return;
+    didOpenAgenda.current = true;
+    openAddPresentation(agendaStudentId);
+  }, [agendaStudentId, canManage, meeting, openAddPresentation, session]);
+
+  React.useEffect(() => {
+    if (!addOpen) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    void listStudentCandidates(signal).then(({ data, error }) => {
+      if (signal.aborted) return;
+      if (data) setCandidates(data);
+      else setAddError(errorMessage(error, "无法读取汇报学生"));
+    }).catch(() => {
+      if (!signal.aborted) setAddError("无法读取汇报学生");
+    });
+    return () => controller.abort();
+  }, [addOpen]);
 
   const handleAddPresentation = async (e: React.FormEvent) => {
     e.preventDefault();
     if (!meeting) return;
     setAddError(null);
-    if (!presenterId) {
+    if (!presenterId || !candidates?.some(({ id }) => id === presenterId)) {
       setAddError("请选择汇报学生");
       return;
     }
@@ -297,12 +317,13 @@ export function MeetingDetailPage({ meetingId }: { meetingId: string }) {
 
   const candidateOptions = React.useMemo(() => {
     const scheduled = new Set(meeting?.presentations.map((p) => p.presenterId) ?? []);
-    return candidates.map((c) => ({
+    return (candidates ?? []).map((c) => ({
       value: c.id,
       label: `${c.name}（${c.id.slice(0, 6)}）`,
       disabled: scheduled.has(c.id),
     }));
   }, [candidates, meeting]);
+  const selectedPresenter = candidateOptions.find((candidate) => candidate.value === presenterId && !candidate.disabled);
 
   const memberOptions = React.useMemo(
     () =>
@@ -646,10 +667,13 @@ export function MeetingDetailPage({ meetingId }: { meetingId: string }) {
       >
         <Form onSubmit={handleAddPresentation} className="lt-stack">
           {addError && <Alert tone="error" title={addError} />}
+          {!addError && candidates && presenterId && !selectedPresenter && (
+            <Alert tone="warning" title="该生当前无法加入议程" />
+          )}
           <Form.Item label="在读学生（已开户）" required>
             <Select
               options={candidateOptions}
-              value={presenterId}
+              value={selectedPresenter?.value ?? null}
               onValueChange={setPresenterId}
               placeholder="选择汇报人"
             />

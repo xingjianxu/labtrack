@@ -20,6 +20,7 @@ import { Route as GuidanceRouteImport } from './routes/guidance'
 import { Route as JournalsRouteImport } from './routes/journals'
 import { Route as LoginRouteImport } from './routes/login'
 import { Route as MeetingStatsRouteImport } from './routes/meeting-stats'
+import { Route as MyResearchRouteImport } from './routes/my-research'
 import { Route as NotificationsRouteImport } from './routes/notifications'
 import { Route as PasswordRouteImport } from './routes/password'
 import { Route as PlanningRouteImport } from './routes/planning'
@@ -113,6 +114,11 @@ const LoginRoute = LoginRouteImport.update({
 const MeetingStatsRoute = MeetingStatsRouteImport.update({
   id: '/meeting-stats',
   path: '/meeting-stats',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const MyResearchRoute = MyResearchRouteImport.update({
+  id: '/my-research',
+  path: '/my-research',
   getParentRoute: () => rootRouteImport,
 } as any)
 const NotificationsRoute = NotificationsRouteImport.update({
@@ -327,6 +333,7 @@ export interface FileRoutesByFullPath {
   '/journals': typeof JournalsRoute
   '/login': typeof LoginRoute
   '/meeting-stats': typeof MeetingStatsRoute
+  '/my-research': typeof MyResearchRoute
   '/notifications': typeof NotificationsRoute
   '/password': typeof PasswordRoute
   '/planning': typeof PlanningRoute
@@ -379,6 +386,7 @@ export interface FileRoutesByTo {
   '/journals': typeof JournalsRoute
   '/login': typeof LoginRoute
   '/meeting-stats': typeof MeetingStatsRoute
+  '/my-research': typeof MyResearchRoute
   '/notifications': typeof NotificationsRoute
   '/password': typeof PasswordRoute
   '/planning': typeof PlanningRoute
@@ -431,6 +439,7 @@ export interface FileRoutesById {
   '/journals': typeof JournalsRoute
   '/login': typeof LoginRoute
   '/meeting-stats': typeof MeetingStatsRoute
+  '/my-research': typeof MyResearchRoute
   '/notifications': typeof NotificationsRoute
   '/password': typeof PasswordRoute
   '/planning': typeof PlanningRoute
@@ -485,6 +494,7 @@ export interface FileRouteTypes {
     | '/journals'
     | '/login'
     | '/meeting-stats'
+    | '/my-research'
     | '/notifications'
     | '/password'
     | '/planning'
@@ -537,6 +547,7 @@ export interface FileRouteTypes {
     | '/journals'
     | '/login'
     | '/meeting-stats'
+    | '/my-research'
     | '/notifications'
     | '/password'
     | '/planning'
@@ -588,6 +599,7 @@ export interface FileRouteTypes {
     | '/journals'
     | '/login'
     | '/meeting-stats'
+    | '/my-research'
     | '/notifications'
     | '/password'
     | '/planning'
@@ -641,6 +653,7 @@ export interface RootRouteChildren {
   JournalsRoute: typeof JournalsRoute
   LoginRoute: typeof LoginRoute
   MeetingStatsRoute: typeof MeetingStatsRoute
+  MyResearchRoute: typeof MyResearchRoute
   NotificationsRoute: typeof NotificationsRoute
   PasswordRoute: typeof PasswordRoute
   PlanningRoute: typeof PlanningRoute
@@ -755,6 +768,13 @@ declare module '@tanstack/react-router' {
       path: '/meeting-stats'
       fullPath: '/meeting-stats'
       preLoaderRoute: typeof MeetingStatsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/my-research': {
+      id: '/my-research'
+      path: '/my-research'
+      fullPath: '/my-research'
+      preLoaderRoute: typeof MyResearchRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/notifications': {
@@ -1061,6 +1081,7 @@ const rootRouteChildren: RootRouteChildren = {
   JournalsRoute: JournalsRoute,
   LoginRoute: LoginRoute,
   MeetingStatsRoute: MeetingStatsRoute,
+  MyResearchRoute: MyResearchRoute,
   NotificationsRoute: NotificationsRoute,
   PasswordRoute: PasswordRoute,
   PlanningRoute: PlanningRoute,

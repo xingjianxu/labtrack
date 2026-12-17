@@ -15,7 +15,7 @@ import {
   updateWeeklyItem, type WeekItem, type WeekTarget,
 } from "./queries";
 
-const resultLabels: Record<NonNullable<WeekItem["result"]>, string> = {
+export const resultLabels: Record<NonNullable<WeekItem["result"]>, string> = {
   completed: "完成", partial: "部分完成", incomplete: "未完成", cancelled: "取消",
 };
 const resultOptions = [

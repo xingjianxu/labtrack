@@ -21,7 +21,7 @@ const guidanceTime = new Intl.DateTimeFormat("zh-CN", {
   timeZone: "Asia/Shanghai", dateStyle: "medium", timeStyle: "short",
 });
 
-const labels: Record<Action, string> = {
+export const meetingDecisionLabels: Record<Action, string> = {
   assign: "交办任务",
   link: "关联任务",
   confirm: "确认任务",
@@ -85,7 +85,7 @@ export function MeetingDecisionList({ decisions }: { decisions: Decision[] }) {
     <div key={id} className="lt-stack">
       <div className="lt-row">
         <Link href={`/tasks/${taskId}`}>{current.title}</Link>
-        <Tag size="sm">{labels[decision]}</Tag>
+        <Tag size="sm">{meetingDecisionLabels[decision]}</Tag>
         <Tag size="sm">{current.disposition === "active" ? statusLabels[current.status] : dispositionLabels[current.disposition]}</Tag>
         {current.confirmation !== "confirmed" && <Tag size="sm">{confirmationLabels[current.confirmation]}</Tag>}
       </div>
@@ -333,7 +333,7 @@ function DecisionDialog({ detail, mode, close, saved }: {
         {task && <Link href={`/tasks/${task.id}`} target="_blank" rel="noreferrer">查看任务详情</Link>}
         <Form.Item label="决定" required>
           <Select label="决定" value={action} disabled={saving || !task}
-            options={actions.map((value) => ({ value, label: labels[value] }))}
+            options={actions.map((value) => ({ value, label: meetingDecisionLabels[value] }))}
             onValueChange={(value) => setAction(value as Action)} />
         </Form.Item>
         {action === "adjust_due_date" && <DatePicker label="新截止日期" clearable value={dueDate}

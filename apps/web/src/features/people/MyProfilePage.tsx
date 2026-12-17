@@ -5,6 +5,7 @@ import {
   Card,
   Form,
   Input,
+  Link,
   PageLayout,
   PropertyItem,
   PropertyList,
@@ -29,6 +30,7 @@ import { ThesisRecord } from "./ThesisRecord";
 import { StudentActivity } from "./StudentActivity";
 import { useSession } from "../auth/session";
 import { navigate } from "../../lib/navigation";
+import { canUseMyResearch } from "../../lib/route-access";
 import { StudentProfileCard } from "./StudentDirectory";
 import { getPerson } from "./queries";
 
@@ -111,9 +113,12 @@ export function MyProfilePage() {
       title="我的资料"
       bordered={false}
       actions={
-        <Button variant="outline" onClick={() => navigate(`/people/${session.effective.personId}/achievements`)}>
-          学术成果主页
-        </Button>
+        <div className="lt-row">
+          <Button variant="outline" onClick={() => navigate(`/people/${session.effective.personId}/achievements`)}>
+            学术成果主页
+          </Button>
+          {canUseMyResearch(session) && <Link href="/my-research">我的科研</Link>}
+        </div>
       }
     >
       <div className="lt-stack">
@@ -171,7 +176,7 @@ export function MyProfilePage() {
               </PropertyList>
             </Card>
 
-            {session.access === "full" && session.effective.kind === "student" && (
+            {canUseMyResearch(session) && (
               <ResearchHistory personId={session.effective.personId} />
             )}
             <AuthorPublications authorId={session.effective.personId} />

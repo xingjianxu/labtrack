@@ -5,6 +5,7 @@ import {
   Spinner, Tag, Timeline, useToast,
 } from "@bixlab/mtone";
 import { errorMessage } from "../../lib/api";
+import { canUseMyResearch } from "../../lib/route-access";
 import { useDetailBreadcrumb } from "../../layout/breadcrumbs";
 import { useSession } from "../auth/session";
 import { StudentProfileCard } from "../people/StudentDirectory";
@@ -80,6 +81,7 @@ export function TopicDetailPage({ topicId }: { topicId: string }) {
 
   return <PageLayout title={topic.title} actions={
     <div className="lt-row">
+      {canUseMyResearch(session) && <Link href="/my-research">我的科研</Link>}
       {topic.permissions.edit && <Button onClick={() => setEdit(topic)}>编辑课题</Button>}
       {topic.permissions.decisions.map((action) => <Button
         key={action} tone={action === "approve" || action === "resubmit" ? "accent" : undefined}

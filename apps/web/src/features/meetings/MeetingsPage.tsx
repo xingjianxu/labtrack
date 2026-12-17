@@ -26,7 +26,9 @@ import {
 } from "../../lib/api";
 import { useSession } from "../auth/session";
 import { navigate } from "../../lib/navigation";
+import { canUseResearchBoard } from "../../lib/route-access";
 import { listPeople } from "../people/queries";
+import { StudentProfileCard } from "../people/StudentDirectory";
 import { listMeetings, type MeetingSummary } from "./queries";
 
 function todayDate(): string {
@@ -37,7 +39,7 @@ function todayDate(): string {
   return `${y}-${m}-${d}`;
 }
 
-export function MeetingsPage() {
+export function MeetingsPage({ agendaStudentId }: { agendaStudentId?: string }) {
   const { session } = useSession();
   const toast = useToast();
   const canManage = Boolean(
@@ -61,6 +63,16 @@ export function MeetingsPage() {
   const [attendeeIds, setAttendeeIds] = React.useState<string[]>([]);
   const [creating, setCreating] = React.useState(false);
   const [createError, setCreateError] = React.useState<string | null>(null);
+
+  const agendaStudent = canUseResearchBoard(session) && agendaStudentId
+    ? students?.find(({ id, inGroup }) => id === agendaStudentId && inGroup)
+    : undefined;
+
+  function meetingHref(meetingId: string, presenterIds: string[] = []) {
+    return agendaStudent && !presenterIds.includes(agendaStudent.id)
+      ? `/meetings/${meetingId}?${new URLSearchParams({ agendaStudentId: agendaStudent.id })}`
+      : `/meetings/${meetingId}`;
+  }
 
   React.useEffect(() => {
     const controller = new AbortController();
@@ -109,7 +121,10 @@ export function MeetingsPage() {
     setCreateError(null);
     setHeldDate(todayDate());
     setTitle("");
-    setAttendeeIds(session?.effective.personId ? [session.effective.personId] : []);
+    setAttendeeIds([
+      ...(session?.effective.personId ? [session.effective.personId] : []),
+      ...(agendaStudent ? [agendaStudent.id] : []),
+    ]);
     setCreateOpen(true);
     const res = await listPeople();
     if (res.data) {
@@ -150,7 +165,7 @@ export function MeetingsPage() {
       if (res.data) {
         setCreateOpen(false);
         toast.success({ title: "组会已安排" });
-        navigate(`/meetings/${res.data.id}`);
+        navigate(meetingHref(res.data.id));
       } else {
         setCreateError(errorMessage(res.error, "创建组会失败"));
       }
@@ -160,7 +175,8 @@ export function MeetingsPage() {
   };
 
   return (
-    <PageLayout title="组会" bordered={false}>
+    <PageLayout title={agendaStudent ? "选择组会" : "组会"} bordered={false}
+      actions={agendaStudent && <StudentProfileCard personId={agendaStudent.id} name={agendaStudent.name} />}>
       <DataList
         aria-label="组会列表"
         items={meetings ?? []}
@@ -230,12 +246,13 @@ export function MeetingsPage() {
         }
         renderItem={(meeting) => (
           <DataList.Item
-            title={<Link href={`/meetings/${meeting.id}`}><Text strong>{meeting.title}</Text></Link>}
+            title={<Link href={meetingHref(meeting.id, meeting.presenterIds)}><Text strong>{meeting.title}</Text></Link>}
             description={
               <InlineList>
                 <time dateTime={meeting.heldDate}>{meeting.heldDate}</time>
                 <span>参会 {meeting.attendeeCount} 人</span>
                 <span>汇报 {meeting.presentationCount} 份</span>
+                {agendaStudent && meeting.presenterIds.includes(agendaStudent.id) && <span>已加入议程</span>}
               </InlineList>
             }
           />
