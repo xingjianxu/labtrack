@@ -246,6 +246,7 @@ reportTasks:
                 originalDueDate: null
                 status: not_started
                 confirmation: confirmed
+                disposition: {state: active}
                 topicId: null
                 completedAt: null
                 dueToday: false
@@ -254,7 +255,7 @@ reportTasks:
                 assignee: &student {id: 7e20680e-e8f4-4a08-a3ba-f3c4d318f721, name: 林宁}
                 updatedAt: '2026-12-23T03:30:00Z'
                 version: 1
-                permissions: {edit: true, editDueDate: true, editTopic: true, confirm: false, confirmAndAccept: false, transitions: [in_progress, pending_review, returned, completed]}
+                permissions: {edit: true, editDueDate: true, editTopic: true, confirm: false, confirmAndAccept: false, transitions: [in_progress, pending_review, returned, completed], dispositionActions: [pause, stop, merge, to_plan]}
               timeline:
                 - id: a645f68f-3bb3-42d4-8026-60f34c252484
                   kind: created
@@ -268,6 +269,7 @@ reportTasks:
                   topicId: null
               submissions: []
               topicPeriods: []
+              mergeSources: []
       '401': *unauthorized
       '403': *forbidden
       '404': *missing

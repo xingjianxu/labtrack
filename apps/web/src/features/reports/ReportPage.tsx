@@ -137,12 +137,39 @@ function ReportEditor({ report, saved, refresh, cancel }: {
   const [changesProgress, setChangesProgress] = useState(false);
   const [plans, setPlans] = useState<DraftPlan[]>(report.nextPlans);
   const [changesPlans, setChangesPlans] = useState(false);
+  const [availableTasks, setAvailableTasks] = useState<Task[]>();
+  const [taskError, setTaskError] = useState("");
+  const [refreshTasks, setRefreshTasks] = useState(0);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [conflict, setConflict] = useState(false);
   const [prior, setPrior] = useState<Report["progress"]>();
   const [priorError, setPriorError] = useState("");
   const studentId = report.studentId;
+  const needsTasks = plans.some((plan) => "unavailable" in plan || "taskId" in plan);
+
+  useEffect(() => {
+    if (!needsTasks) return;
+    const controller = new AbortController();
+    const { signal } = controller;
+    setAvailableTasks(undefined);
+    setTaskError("");
+    void api.GET("/api/tasks", { signal }).then(({ data, error }) => {
+      if (signal.aborted) return;
+      if (!data) {
+        setTaskError(errorMessage(error, "无法读取可关联的任务"));
+        return;
+      }
+      const eligible = data.filter((task) => task.assignee.id === studentId && task.disposition.state === "active"
+        && task.status !== "completed" && task.confirmation !== "declined");
+      const eligibleIds = new Set(eligible.map((task) => task.id));
+      setAvailableTasks(eligible);
+      setPlans((current) => current.map((plan) => !("unavailable" in plan) && plan.taskId && !eligibleIds.has(plan.taskId)
+        ? { unavailable: true, goal: plan.goal, dueDate: plan.dueDate ?? null }
+        : plan));
+    }).catch(() => { if (!signal.aborted) setTaskError("无法读取可关联的任务"); });
+    return () => controller.abort();
+  }, [studentId, needsTasks, refreshTasks]);
 
   function changeProgress(value: DraftProgress[]) {
     setProgress(value);
@@ -193,6 +220,7 @@ function ReportEditor({ report, saved, refresh, cancel }: {
       const response = await writeReport({ studentId, weekStart: report.weekStart }, action, body);
       if (!response.data) {
         setConflict(response.response.status === 409);
+        if (needsTasks && [404, 422].includes(response.response.status)) setRefreshTasks((value) => value + 1);
         setError(errorMessage(response.error, "无法保存周报"));
         return;
       }
@@ -293,7 +321,7 @@ function ReportEditor({ report, saved, refresh, cancel }: {
     <section className="lt-stack lt-stack--sm" aria-label="下周计划">
       <Text strong>下周计划</Text>
       <PlanItems items={report.nextItems} />
-      <NextPlanEditor studentId={studentId} plans={plans} changed={changePlans} disabled={busy} />
+      <NextPlanEditor plans={plans} available={availableTasks} error={taskError} changed={changePlans} disabled={busy} />
       <ReportText label={manualFields.nextPlanReason} value={manual.nextPlanReason} disabled={busy}
         onChange={(nextPlanReason) => setManual({ ...manual, nextPlanReason })} />
     </section>
@@ -315,29 +343,16 @@ function ReportText({ label, value, disabled, onChange }: {
   </Form.Item>;
 }
 
-function NextPlanEditor({ studentId, plans, changed, disabled }: {
-  studentId: string; plans: DraftPlan[]; changed: (plans: DraftPlan[]) => void; disabled: boolean;
+function NextPlanEditor({ plans, available, error, changed, disabled }: {
+  plans: DraftPlan[];
+  available?: Task[];
+  error: string;
+  changed: (plans: DraftPlan[]) => void;
+  disabled: boolean;
 }) {
-  const [available, setAvailable] = useState<Task[]>();
-  const [error, setError] = useState("");
-  const needsTasks = plans.some((plan) => "unavailable" in plan || "taskId" in plan);
-  useEffect(() => {
-    if (!needsTasks) return;
-    const controller = new AbortController();
-    const { signal } = controller;
-    void api.GET("/api/tasks", { signal }).then(({ data, error }) => {
-      if (signal.aborted) return;
-      if (data) {
-        setError("");
-        setAvailable(data.filter((task) => task.assignee.id === studentId
-          && task.status !== "completed" && task.confirmation !== "declined"));
-      } else setError(errorMessage(error, "无法读取可关联的任务"));
-    }).catch(() => { if (!signal.aborted) setError("无法读取可关联的任务"); });
-    return () => controller.abort();
-  }, [studentId, needsTasks]);
-
+  const options = (available ?? []).map((task) => ({ value: task.id, label: task.title }));
   return <>
-    {needsTasks && error && <Alert tone="error" title={error} />}
+    {error && plans.some((plan) => "unavailable" in plan || "taskId" in plan) && <Alert tone="error" title={error} />}
     {plans.map((plan, index) => {
       const update = (input: NextPlan) => changed(plans.map((existing, i) => i === index ? input : existing));
       if ("unavailable" in plan) {
@@ -345,10 +360,14 @@ function NextPlanEditor({ studentId, plans, changed, disabled }: {
           <Alert tone="warning" title="下周计划关联任务已不可用" />
           <Text>{plan.goal}{plan.dueDate && ` · ${plan.dueDate}`}</Text>
           <Select label="更换关联任务" value="" disabled={disabled || !available}
-            options={(available ?? []).map((task) => ({ value: task.id, label: task.title }))}
+            options={options}
             onValueChange={(taskId) => { if (taskId) update({ goal: plan.goal, dueDate: plan.dueDate, taskId }); }} />
-          <Button size="sm" variant="ghost" disabled={disabled}
-            onClick={() => changed(plans.filter((_, i) => i !== index))}>移除下周事项</Button>
+          <div className="lt-row">
+            <Button size="sm" variant="outline" disabled={disabled}
+              onClick={() => update({ goal: plan.goal, dueDate: plan.dueDate })}>改为独立事项</Button>
+            <Button size="sm" variant="ghost" disabled={disabled}
+              onClick={() => changed(plans.filter((_, i) => i !== index))}>移除下周事项</Button>
+          </div>
         </div>;
       }
       const mode = plan.newTask ? "new" : "taskId" in plan ? "existing" : "standalone";
@@ -365,7 +384,7 @@ function NextPlanEditor({ studentId, plans, changed, disabled }: {
           ...(mode === "new" && { newTask: { ...emptyTask, title: plan.goal } }),
         })} />
         {mode === "existing" && <Select label="关联任务" value={plan.taskId ?? ""}
-          disabled={disabled || !available} options={(available ?? []).map((task) => ({ value: task.id, label: task.title }))}
+          disabled={disabled || !available} options={options}
           onValueChange={(taskId) => update({ ...plan, taskId: taskId ?? "" })} />}
         {plan.newTask && <TaskFields value={{ ...emptyTask, ...plan.newTask, dueDate: plan.newTask.dueDate ?? null }}
           onChange={(newTask) => update({ ...plan, newTask })} showDueDate />}
@@ -450,7 +469,7 @@ const taskEvents: Record<string, string> = {
   topic_changed: "调整课题归属", attachment_added: "添加附件", attachment_replaced: "替换附件",
   attachment_unlinked: "撤下附件", deadline_requested: "申请改期", deadline_approved: "批准改期",
   deadline_rejected: "驳回改期", reassigned: "转派任务", task_log: "任务日志", log_updated: "更新任务日志", overdue: "超期",
-  awaiting_review: "待验收",
+  awaiting_review: "待验收", disposition_changed: "任务处置",
 };
 
 function eventLabel(task: Report["tasks"][number]) {

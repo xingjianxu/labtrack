@@ -9,6 +9,18 @@ export type TaskDetail = components["schemas"]["TaskDetail"];
 export type TaskStatus = components["schemas"]["TaskStatus"];
 export type TaskPriority = components["schemas"]["TaskPriority"];
 export type TaskConfirmationState = components["schemas"]["TaskConfirmation"];
+export type TaskDispositionState = components["schemas"]["TaskDispositionState"];
+
+export const dispositionLabels = {
+  paused: "已暂缓",
+  stopped: "已终止",
+  merged: "已合并",
+  planned: "已转周计划",
+} satisfies Record<Exclude<TaskDispositionState, "active">, string>;
+
+export function canTransferTask(task: Task) {
+  return task.disposition.state === "active" || task.disposition.state === "paused";
+}
 
 export const statusLabels: Record<TaskStatus, string> = {
   not_started: "待开始",
@@ -162,6 +174,9 @@ export function TaskState({ task, showConfirmation = true, awaitingOnTime = fals
   showConfirmation?: boolean;
   awaitingOnTime?: boolean;
 }) {
+  if (task.disposition.state !== "active") {
+    return <Tag tone={task.disposition.state === "paused" ? "warning" : "neutral"}>{dispositionLabels[task.disposition.state]}</Tag>;
+  }
   if (task.confirmation === "declined" && showConfirmation) {
     return <Tag tone="neutral">{confirmationLabels.declined}</Tag>;
   }

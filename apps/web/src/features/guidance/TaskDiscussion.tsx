@@ -35,7 +35,7 @@ function DiscussionView({ taskId, taskVersion, kind }: {
   taskVersion: number;
   kind?: "advisor" | "staff" | "student";
 }) {
-  const [discussion, setDiscussion] = useState<Discussion>();
+  const [loaded, setLoaded] = useState<{ taskVersion: number; discussion: Discussion }>();
   const [error, setError] = useState("");
   const [loadError, setLoadError] = useState("");
   const [body, setBody] = useState("");
@@ -47,7 +47,7 @@ function DiscussionView({ taskId, taskVersion, kind }: {
     const controller = new AbortController();
     const fail = (message: string) => {
       if (controller.signal.aborted) return;
-      setDiscussion(undefined);
+      setLoaded(undefined);
       setLoadError(message);
     };
     setLoadError("");
@@ -55,14 +55,16 @@ function DiscussionView({ taskId, taskVersion, kind }: {
       params: { path: { taskId } }, signal: controller.signal,
     }).then(({ data, error }) => {
       if (controller.signal.aborted) return;
-      if (data) setDiscussion(data);
+      if (data) setLoaded({ taskVersion, discussion: data });
       else fail(errorMessage(error, "无法读取任务讨论"));
     }).catch(() => fail("无法读取任务讨论"));
     return () => controller.abort();
   }, [taskId, taskVersion, reload]);
+  const discussion = loaded?.discussion;
+  const canPost = loaded?.taskVersion === taskVersion && discussion?.canPost === true;
 
   async function comment() {
-    if (!body.trim() || saving) return;
+    if (!canPost || !body.trim() || saving) return;
     setSaving(true);
     setError("");
     try {
@@ -80,7 +82,7 @@ function DiscussionView({ taskId, taskVersion, kind }: {
     }
   }
 
-  const studentWriter = kind === "student" && discussion?.canPost;
+  const studentWriter = kind === "student" && canPost;
   const guidanceQuery = new URLSearchParams({ taskId });
   if (studentWriter) guidanceQuery.set("compose", "1");
 
@@ -104,7 +106,7 @@ function DiscussionView({ taskId, taskVersion, kind }: {
           <p style={{ whiteSpace: "pre-wrap", overflowWrap: "anywhere" }}>{item.body}</p>
         </article>)}
       </div> : <Empty title="暂无讨论" />}
-      {discussion.canPost && <form className="lt-stack" onSubmit={(event) => {
+      {canPost && <form className="lt-stack" onSubmit={(event) => {
         event.preventDefault();
         void comment();
       }}>
@@ -114,7 +116,11 @@ function DiscussionView({ taskId, taskVersion, kind }: {
         <div><Button type="submit" tone="accent" loading={saving} disabled={!body.trim()}>发布发言</Button></div>
       </form>}
     </>}
-    {sharing && <ExcerptDialog taskId={taskId} close={() => setSharing(false)}
+    {sharing && studentWriter && <ExcerptDialog taskId={taskId} close={() => setSharing(false)}
+      accessChanged={() => {
+        setSharing(false);
+        setReload((value) => value + 1);
+      }}
       published={() => {
         setSharing(false);
         setReload((value) => value + 1);
@@ -131,10 +137,11 @@ type ExcerptProps = {
   lookupError?: string;
   close: () => void;
   published?: () => void;
+  accessChanged?: () => void;
 };
 
 export function ExcerptDialog({
-  taskId, source, initialBody = "", targets, fields, lookupError, close, published,
+  taskId, source, initialBody = "", targets, fields, lookupError, close, published, accessChanged,
 }: ExcerptProps) {
   const [target, setTarget] = useState(taskId ?? "");
   const [date, setDate] = useState("");
@@ -154,8 +161,16 @@ export function ExcerptDialog({
     setSaving(true);
     setError("");
     try {
+      const result = await send(target, preview
+        ? { kind: "excerpt_confirm", previewId: preview.previewId }
+        : { kind: "excerpt_preview", source: selectedSource, body });
+      if (!result.data && accessChanged && (result.error?.code === "TASK_MATERIALS_LOCKED"
+        || result.response.status === 403 || result.response.status === 404)) {
+        toast.error({ title: errorMessage(result.error, "请重新查看任务的当前权限") });
+        accessChanged();
+        return;
+      }
       if (preview) {
-        const result = await send(target, { kind: "excerpt_confirm", previewId: preview.previewId });
         if (!result.data || !("id" in result.data)) {
           setPreview(undefined);
           setError(errorMessage(result.error, "无法确认发布摘录"));
@@ -165,7 +180,6 @@ export function ExcerptDialog({
           else close();
         }
       } else {
-        const result = await send(target, { kind: "excerpt_preview", source: selectedSource, body });
         if (result.data && "previewId" in result.data) setPreview(result.data);
         else setError(errorMessage(result.error, "无法预览所选摘录，请选择已保存的纯文本"));
       }
@@ -221,7 +235,7 @@ export function JournalExcerpt({ date, studentId, initialBody, close }: {
     const controller = new AbortController();
     void api.GET("/api/tasks", { signal: controller.signal }).then(({ data, error }) => {
       if (controller.signal.aborted) return;
-      if (data) setTargets(data.filter((task) => task.assignee.id === studentId)
+      if (data) setTargets(data.filter((task) => task.assignee.id === studentId && task.disposition.state === "active")
         .map((task) => ({ value: task.id, label: task.title })));
       else setError(errorMessage(error, "无法读取可发布的任务"));
     }).catch(() => { if (!controller.signal.aborted) setError("无法读取可发布的任务"); });
@@ -229,5 +243,5 @@ export function JournalExcerpt({ date, studentId, initialBody, close }: {
   }, [studentId]);
 
   return <ExcerptDialog source={{ kind: "journal", date }} initialBody={initialBody} targets={targets}
-    lookupError={error} close={close} />;
+    lookupError={error} close={close} accessChanged={close} />;
 }

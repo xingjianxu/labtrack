@@ -225,6 +225,7 @@ taskDiscussion:
     summary: 查阅当前任务内的协作讨论
     description: |
       按任务当前读权查阅讨论。发布资格单独计算，仅限在组导师及当前执行人。
+      暂缓、终止、已合并或已转周计划的任务保留讨论历史，canPost 为 false。
       返回的讨论不含私密指导、日志定位或预览标识。历史发言随任务当前读权保留。
     responses:
       '200':
@@ -252,6 +253,7 @@ taskDiscussion:
     summary: 发言、预览本人主动选择的摘录，或确认发布同一摘录
     description: |
       发言仅限在组导师和当前执行人。摘录操作仅限当前执行学生。
+      暂缓、终止、已合并或已转周计划的任务拒绝发布和摘录操作。
       预览只接收学生从本人当前实验日志正文选中的文本，或从本人指导的提问、已尝试方法、期望帮助字段选中的文本。
       指导摘录须用于其关联任务。日志正文和摘录均不从富文本链接、附件或导师回复提取内容。选区包含链接时拒绝。
       预览不产生发言。确认仅提交预览标识，服务端复核当前任务发言权、身份、任务与来源快照并发布预览的纯文本。
@@ -304,11 +306,13 @@ taskDiscussion:
             example: {code: FORBIDDEN, message: 无权执行此操作}
       '404': *missing
       '409':
-        description: 摘录预览已失效，需要重新预览。
+        description: 摘录预览已失效，或任务处置状态已经锁定发言。
         content:
           application/json:
             schema: *error
-            example: {code: DISCUSSION_PREVIEW_STALE, message: 摘录预览已失效，请重新预览}
+            examples:
+              stale: {value: {code: DISCUSSION_PREVIEW_STALE, message: 摘录预览已失效，请重新预览}}
+              locked: {value: {code: TASK_MATERIALS_LOCKED, message: 当前任务处置状态不允许修改材料}}
       '422':
         description: 包含无效字段，或请求预览的内容不在所选来源的可分享正文中。
         content:
@@ -369,7 +373,7 @@ schemas:
       result: *nullableText
       canShareExcerpt:
         type: boolean
-        description: 当前身份为这条指导提问的学生作者且仍有当前关联任务的执行权限。
+        description: 当前身份为这条指导提问的学生作者，有关联任务的执行权限，且任务处于活跃处置状态。
       version: *version
       createdAt: &timestamp {type: string, format: date-time}
       updatedAt: *timestamp
