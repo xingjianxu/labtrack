@@ -44,6 +44,7 @@ def seed(binary, origin):
                       enrollmentMonth=year)
     for role, name, fields in (
         ("browser", "R17 浏览学生", {"advisorId": accounts.peer.id, "enrollmentMonth": "2024-09"}),
+        ("alert_next", "R17 浏览接续", {"advisorId": accounts.peer.id, "enrollmentMonth": "2022-09"}),
         ("departing", "R17 离组验证", {"advisorId": accounts.advisor.id}),
         ("boundary", "R17 北京周界", {"enrollmentMonth": "2023-09"}),
         ("partial", "R17 周界之后", {}),
@@ -216,6 +217,8 @@ def check_reassignment(origin, accounts, task, thread, notice):
     assert_absent(old.request("GET", source_path(notice), **MISSING), *private)
     new.request("GET", source_path(notice), **MISSING)
     assert new.request("GET", f"guidance?id={thread['id']}")[0]["question"] == QUESTION
+    [new_notice] = notices(new, "guidance", id=thread["id"])
+    assert new.request("GET", source_path(new_notice)) == {"kind": "guidance", "id": thread["id"]}
 
     JOURNALS["Client"](origin).request("GET", "research/board?todo=all", status=401)
     for actor in (admin, student.client, other.client, accounts.secretary.client):
@@ -241,6 +244,7 @@ def check_reassignment(origin, accounts, task, thread, notice):
         finally:
             admin.request("DELETE", "session/impersonation")
     print("R17 HTTP: changed advisor receives open work; old receipt, foreign receipt, and effective student deny private sources", flush=True)
+    return new_notice
 
 
 def check_source_todos(accounts, today):
@@ -292,6 +296,43 @@ def check_multi_student_request(accounts):
     print("R17 HTTP: a single association request appears for both affected students and counts once across pages", flush=True)
 
 
+def check_no_arrangement(accounts, today):
+    mentor = accounts.peer.client
+    week = str(today - timedelta(days=today.weekday()))
+    for member, updates in (
+        (accounts.boundary, {"result": "completed", "reason": "R17 已完成"}),
+        (accounts.partial, None),
+        (accounts.departing, {"result": "cancelled", "reason": "R17 已取消"}),
+        (accounts.race_student, {"deferred": True, "reason": "R17 已暂缓"}),
+    ):
+        plan = member.client.request("POST", "weekly-items", {
+            "weekStart": week, "goal": "R17 曾安排的本周计划",
+        }, status=201)
+        path = f"weekly-items/{plan['id']}"
+        if updates is None:
+            next_plan = member.client.request("POST", path + "/carry", {"version": plan["version"]}, status=201)
+            assert next_plan["previousId"] == plan["id"] and next_plan["weekStart"] != week
+        else:
+            changed = member.client.request("PATCH", path, {"version": plan["version"], **updates})
+            assert all(changed[field] == value for field, value in updates.items())
+        page = board(mentor, name=member.person["name"], attention="no_arrangement")
+        assert page["total"] == 1 and [row["studentId"] for row in page["rows"]] == [member.id], (
+            f"Inactive weekly plan should not exclude {member.person['name']} from no_arrangement",
+            updates or {"carried": True}, page,
+        )
+        [row] = page["rows"]
+        assert row["nextTask"] is None and row["weekPlan"]["plannedCount"] == 0
+
+    draft = accounts.browser.client.request("POST", "weekly-items", {
+        "weekStart": week, "goal": "R17 仍在执行的本周计划",
+    }, status=201)
+    assert board(mentor, name=accounts.browser.person["name"], attention="no_arrangement")["total"] == 0
+    accounts.browser.client.request("PATCH", f"weekly-items/{draft['id']}", {
+        "version": draft["version"], "result": "cancelled", "reason": "R17 测试夹具已结束",
+    })
+    print("R17 HTTP: completed, carried, cancelled and deferred plans do not count as current arrangements", flush=True)
+
+
 def add_work_report(accounts, student, today):
     first = runpy.run_path(str(Path(__file__).with_name("r01.py")))
     report = first["presentation"](accounts, student, today - timedelta(days=8), "work", WORK_TITLE,
@@ -318,17 +359,19 @@ def test_r17(db, origin, accounts):
     overdue, thread, notice = check_inbox_items(accounts, today)
     fallback = check_paging_and_fallback(accounts)
     overdue = check_deadline_race(db, accounts, overdue, today)
-    check_reassignment(origin, accounts, overdue, thread, notice)
+    handoff_notice = check_reassignment(origin, accounts, overdue, thread, notice)
     check_source_todos(accounts, today)
+    check_no_arrangement(accounts, today)
     check_multi_student_request(accounts)
     browser = accounts.browser
     submitted = status(browser.client, create_task(accounts.peer.client, browser, BROWSER_TASK), "pending_review")
     browser_help = request_help(browser, BROWSER_HELP)
     work = add_work_report(accounts, browser, today)
-    return {"studentId": accounts.student.id, "unopenedId": accounts.unopened["id"],
+    return {"studentId": accounts.student.id, "otherId": accounts.other.id, "unopenedId": accounts.unopened["id"],
             "browserId": browser.id, "browserName": browser.person["name"],
             "taskId": submitted["id"], "taskTitle": BROWSER_TASK, "helpId": browser_help["id"],
-            "oldNotificationId": notice["id"], "oldHelpId": thread["id"], "oldQuestion": QUESTION,
+            "oldNotificationId": notice["id"], "newNotificationId": handoff_notice["id"],
+            "oldHelpId": thread["id"], "oldQuestion": QUESTION,
             "fallbackId": fallback["id"], "workDate": work["date"], "today": str(today)}
 
 
@@ -359,7 +402,7 @@ def start_reporting_while_stopped(db, origin, accounts, older, newer):
         raise AssertionError("reporting fixture was written before shutdown")
     since = older - timedelta(days=7)
     query(db, f"UPDATE labtrack.weekly_report_settings SET enabled_at = '{since} 09:00:00+08'")
-    for member in (accounts.student, accounts.other, accounts.browser):
+    for member in (accounts.student, accounts.other, accounts.browser, accounts.alert_next):
         REPORTS["earlier_membership"](db, member, since)
     boundary = datetime.combine(newer, time.min, BEIJING)
     for member, at in ((accounts.boundary, boundary), (accounts.partial, boundary + timedelta(seconds=1))):
@@ -579,6 +622,7 @@ def check_due_review(accounts, alert, today):
 
 def check_progress_correction(db, accounts, newer, current):
     member, writer, reader = accounts.boundary, accounts.peer.client, accounts.advisor.client
+    change_person(accounts.admin, member, advisorId=accounts.peer.id)
     title = "R17 可纠正归属的主课题"
     TOPICS["set_title"](writer, member, title)
     main = TOPICS["main_topic"](member, title)
@@ -681,9 +725,34 @@ def prepare_browser(db, accounts, data, older, newer, current):
     assert snoozed["state"] == "snoozed"
     assert board(mentor, name=member.person["name"], attention="no_progress")["total"] == 0
     set_review_due(db, snoozed, today)
+    for week in (older, newer):
+        REPORTS["submit_report"](accounts.alert_next, week, summary=PRIVATE_REPORT)
+    board_row(mentor, accounts.alert_next, attention="no_progress")
+    first_task, next_task = (
+        status(target.client, create_task(mentor, target, task_title), "pending_review")
+        for target, task_title in ((accounts.student, "R17 筛选后唯一待验收项"), (accounts.other, "R17 下一位待验收项"))
+    )
     data.update(browserAlertId=alert["id"], latestConclusion=conclusion, latestDueWeek=str(newer),
-                reportVersion=report["version"], feedbackNotificationId=feedback["id"])
+                alertNextId=accounts.alert_next.id, alertNextName=accounts.alert_next.person["name"],
+                singleMatchTaskId=first_task["id"], singleMatchTitle=first_task["title"],
+                nextMatchTitle=next_task["title"])
     print("R17 HTTP: latest due report and recent effective conclusion differ from work history, feedback source is protected, linked plans deduplicate", flush=True)
+
+
+def check_assigned_missing(accounts, data, week):
+    old, new = accounts.advisor.client, accounts.peer.client
+    endpoint = "reports?" + urlencode({"weekStart": week, "assignedMissing": "true"})
+    for actor, expected in ((old, [accounts.partial]), (new, [accounts.student, accounts.other, accounts.partial])):
+        response = actor.request("GET", endpoint)
+        assert {row["studentId"] for row in response["items"]} == {member.id for member in expected}, response
+        assert all(row["missing"] and row["required"] and row["state"] != "submitted" for row in response["items"])
+    accounts.browser.client.request("GET", endpoint, **FORBIDDEN)
+    accounts.admin.request("GET", endpoint, **FORBIDDEN)
+    [digest] = notices(old, "weekly_report_missing", date=str(week))
+    data.update(digestId=digest["id"], missingName=accounts.partial.person["name"],
+                excludedNames=[member.person["name"] for member in (accounts.student, accounts.other, accounts.browser,
+                               accounts.boundary, accounts.alert_next, accounts.departing, accounts.race_student)])
+    print("R17 HTTP: missing-report digest selects the current week's assigned and unassigned missing reports", flush=True)
 
 
 def test_restarts(db, origin, accounts, data, restart):
@@ -729,3 +798,4 @@ def test_restarts(db, origin, accounts, data, restart):
     check_due_review(accounts, alert, today)
     check_progress_correction(db, accounts, newer, current)
     prepare_browser(db, accounts, data, older, newer, current)
+    check_assigned_missing(accounts, data, newer)

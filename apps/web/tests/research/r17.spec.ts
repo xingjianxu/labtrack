@@ -3,6 +3,7 @@ import { researchData, researchUrl, test } from "./fixtures";
 
 type InboxFixture = {
   studentId: string;
+  otherId: string;
   unopenedId: string;
   browserId: string;
   browserName: string;
@@ -10,17 +11,25 @@ type InboxFixture = {
   taskTitle: string;
   helpId: string;
   oldNotificationId: string;
+  newNotificationId: string;
   oldHelpId: string;
   oldQuestion: string;
-  fallbackId: string;
   workDate: string;
   today: string;
   browserAlertId: string;
+  alertNextId: string;
+  alertNextName: string;
   latestConclusion: string;
   latestDueWeek: string;
-  reportVersion: number;
-  feedbackNotificationId: string;
+  singleMatchTaskId: string;
+  singleMatchTitle: string;
+  nextMatchTitle: string;
+  digestId: string;
+  missingName: string;
+  excludedNames: string[];
 };
+
+type Notice = { id: string; source: { kind: string } | null };
 
 function studentRow(page: Page, id: string) {
   return page.getByRole("row").filter({ has: page.locator(`a[href="/people/${id}"]`) });
@@ -58,6 +67,16 @@ async function completeTask(page: Page, taskId: string) {
   await expect(dialog).toBeHidden();
 }
 
+async function notificationAction(page: Page, id: string, kind: string, label: string) {
+  const loading = requestTo(page, "GET", "notifications");
+  await page.goto(researchUrl("/notifications"));
+  const { items }: { items: Notice[] } = await (await loading).json();
+  const visibleSources = items.filter((item) => item.source?.kind === kind);
+  const index = visibleSources.findIndex((item) => item.id === id);
+  expect(index).toBeGreaterThanOrEqual(0);
+  return page.getByRole("button", { name: label, exact: true }).nth(index);
+}
+
 test("快捷筛选后在窄屏验收任务，返回仍保留页码、学生行和未处理求助", async ({ researchPage }) => {
   const data = researchData<InboxFixture>();
   const page = await researchPage("peer");
@@ -69,12 +88,16 @@ test("快捷筛选后在窄屏验收任务，返回仍保留页码、学生行�
   await page.getByRole("button", { name: "我的待办", exact: true }).click();
   await expect(page).toHaveURL((url) => url.searchParams.get("todo") === "all"
     && url.searchParams.get("name") === "学生");
-  await expect(studentRow(page, data.studentId)).toBeVisible();
+  const first = studentRow(page, data.studentId);
+  await expect(first).toBeVisible();
+  await first.getByRole("button", { name: "展开 学生甲", exact: true }).click();
+  await page.getByRole("button", { name: "下一位", exact: true }).click();
+  await expect(page).toHaveURL((url) => url.searchParams.get("offset") === "1"
+    && url.searchParams.get("studentId") === data.otherId && url.searchParams.get("todo") === "all");
+  await expect(studentRow(page, data.otherId).getByRole("button", { name: "收起 学生乙", exact: true })).toBeVisible();
   const paging = page.getByRole("navigation", { name: "分页" });
-  for (const offset of ["1", "2"]) {
-    await paging.getByRole("button", { name: "下一页" }).click();
-    await expect(page).toHaveURL((url) => url.searchParams.get("offset") === offset);
-  }
+  await paging.getByRole("button", { name: "下一页" }).click();
+  await expect(page).toHaveURL((url) => url.searchParams.get("offset") === "2");
   const row = studentRow(page, data.browserId);
   await expect(row).toBeVisible();
   await page.setViewportSize({ width: 390, height: 750 });
@@ -98,14 +121,40 @@ test("快捷筛选后在窄屏验收任务，返回仍保留页码、学生行�
   await expect(help).toBeVisible();
 });
 
+test("外部任务页处理唯一命中项，返回筛选后展开下一名学生", async ({ researchPage }) => {
+  const data = researchData<InboxFixture>();
+  const page = await researchPage("peer");
+  await page.goto(researchUrl("/research?limit=1"));
+  await page.getByRole("textbox", { name: "按姓名筛选" }).fill("学生");
+  await page.getByRole("button", { name: "我的待办", exact: true }).click();
+  await page.getByRole("combobox", { name: "待办类型", exact: true }).click();
+  await page.getByRole("option", { name: "待验收", exact: true }).click();
+  const original = studentRow(page, data.studentId);
+  await original.getByRole("button", { name: "展开 学生甲", exact: true }).click();
+  const detail = page.locator(`#research-student-${data.studentId}-details`);
+  await detail.getByRole("link", { name: data.singleMatchTitle, exact: true }).click();
+  await expect(page).toHaveURL(researchUrl(`/tasks/${data.singleMatchTaskId}`));
+  await completeTask(page, data.singleMatchTaskId);
+  await page.goBack();
+  await expect(page).toHaveURL((url) => url.pathname === "/research"
+    && url.searchParams.get("name") === "学生" && url.searchParams.get("todo") === "pending_review"
+    && url.searchParams.get("studentId") === data.otherId);
+  const next = studentRow(page, data.otherId);
+  await expect(next).toBeInViewport();
+  await expect(next.getByRole("button", { name: "收起 学生乙", exact: true })).toBeVisible();
+  await expect(page.locator(`#research-student-${data.otherId}-details`)
+    .getByRole("link", { name: data.nextMatchTitle, exact: true })).toBeVisible();
+  await expect(original).toHaveCount(0);
+});
+
 test("到期复查重新出现，已读保留提醒并展开周报与最近结论", async ({ researchPage }) => {
   const data = researchData<InboxFixture>();
   const page = await researchPage("peer");
   await openBoard(page);
-  await page.getByRole("textbox", { name: "按姓名筛选" }).fill(data.browserName);
+  await page.getByRole("textbox", { name: "按姓名筛选" }).fill("R17 浏览");
   await page.getByRole("button", { name: "需要关注", exact: true }).click();
   await expect(page).toHaveURL((url) => url.searchParams.get("attention") === "all"
-    && url.searchParams.get("name") === data.browserName);
+    && url.searchParams.get("name") === "R17 浏览");
   const row = studentRow(page, data.browserId);
   const detail = await expand(page, row, data);
   await expect(detail.getByText(data.latestConclusion, { exact: true }).first()).toBeVisible();
@@ -134,6 +183,50 @@ test("到期复查重新出现，已读保留提醒并展开周报与最近结�
   expect(write.status()).toBe(403);
   expect(await write.json()).toMatchObject({ code: "FORBIDDEN" });
   expect(await write.text()).not.toContain(data.latestConclusion);
+
+  const staleNote = "R17 此表单因并发修改需要重新确认";
+  const otherNote = "R17 另一会话已记录复查";
+  const confirmedNote = "R17 已读新记录后再次确认";
+  const rv = await page.request.get(researchUrl(`/api/research/alerts/${data.browserAlertId}/follow-up`));
+  const original: { version: number; history: { note: string; action: string }[] } = await rv.json();
+  await alert.getByRole("button", { name: "复查", exact: true }).click();
+  const review = page.getByRole("dialog", { name: "复查提醒", exact: true });
+  await review.getByRole("textbox", { name: "跟进备注", exact: true }).fill(staleNote);
+  const concurrent = await researchPage("peer");
+  const api = researchUrl(`/api/research/alerts/${data.browserAlertId}/follow-up`);
+  const intervening = await concurrent.request.post(api, {
+    headers: { Origin: new URL(api).origin }, data: { version: original.version, action: "review", note: otherNote },
+  });
+  expect(intervening.status()).toBe(200);
+  const conflict = requestTo(page, "POST", `research/alerts/${data.browserAlertId}/follow-up`);
+  await review.getByRole("button", { name: "保存", exact: true }).click();
+  expect((await conflict).status()).toBe(409);
+  await expect(review).toBeHidden();
+  await expect(alert.getByText(otherNote, { exact: true })).toBeVisible();
+  await expect(alert.getByText(staleNote, { exact: true })).toHaveCount(0);
+  const refreshed = await (await page.request.get(api)).json();
+  expect(refreshed.version).toBe(original.version + 1);
+  expect(refreshed.history).toHaveLength(original.history.length + 1);
+  await alert.getByRole("button", { name: "复查", exact: true }).click();
+  await review.getByRole("textbox", { name: "跟进备注", exact: true }).fill(confirmedNote);
+  const confirmed = requestTo(page, "POST", `research/alerts/${data.browserAlertId}/follow-up`);
+  await review.getByRole("button", { name: "保存", exact: true }).click();
+  const saved = await confirmed;
+  expect(saved.status()).toBe(200);
+  const reviewed = await saved.json();
+  expect(reviewed.version).toBe(original.version + 2);
+  expect(reviewed.history.at(-1)).toMatchObject({ action: "review", note: confirmedNote });
+  await expect(review).toBeHidden();
+
+  await alert.getByRole("button", { name: "解决", exact: true }).click();
+  const resolving = page.getByRole("dialog", { name: "解决提醒", exact: true });
+  const resolve = requestTo(page, "POST", `research/alerts/${data.browserAlertId}/follow-up`);
+  await resolving.getByRole("button", { name: "保存", exact: true }).click();
+  expect((await resolve).status()).toBe(200);
+  await expect(page).toHaveURL((url) => url.pathname === "/research" && url.searchParams.get("attention") === "all"
+    && url.searchParams.get("name") === "R17 浏览" && url.searchParams.get("studentId") === data.alertNextId);
+  await expect(studentRow(page, data.alertNextId).getByRole("button", { name: `收起 ${data.alertNextName}`, exact: true })).toBeVisible();
+  await expect(row).toHaveCount(0);
 });
 
 test("通知重新鉴权，换导师后的旧来源拒绝，新导师打开仍在处理的求助", async ({ researchPage }) => {
@@ -148,8 +241,22 @@ test("通知重新鉴权，换导师后的旧来源拒绝，新导师打开仍�
   expect(denied.status()).toBe(404);
   expect(await denied.json()).toMatchObject({ code: "NOT_FOUND" });
   expect(await denied.text()).not.toContain(data.oldQuestion);
+  await oldMentor.goto(researchUrl(`/notifications?source=${data.oldNotificationId}`));
+  await expect(oldMentor.getByRole("alert")).toContainText("记录不存在");
+  await expect(oldMentor.getByText(data.oldQuestion, { exact: true })).toHaveCount(0);
 
   const newMentor = await researchPage("peer");
+  const currentSource = await notificationAction(newMentor, data.newNotificationId, "guidance", "查看指导");
+  const path = researchUrl(`/api/notifications/${data.newNotificationId}/source`);
+  await newMentor.route(path, (route) => route.abort("failed"), { times: 1 });
+  await currentSource.click();
+  await expect(newMentor.getByRole("alert")).toContainText("无法打开通知来源");
+  await expect(newMentor).toHaveURL((url) => url.pathname === "/notifications");
+  const recheck = requestTo(newMentor, "GET", `notifications/${data.newNotificationId}/source`);
+  await currentSource.click();
+  expect((await recheck).status()).toBe(200);
+  await expect(newMentor).toHaveURL((url) => url.pathname === "/guidance" && url.searchParams.get("id") === data.oldHelpId);
+  await expect(newMentor.getByText(data.oldQuestion, { exact: true }).first()).toBeVisible();
   await openBoard(newMentor);
   await newMentor.getByRole("button", { name: "我的待办", exact: true }).click();
   const student = studentRow(newMentor, data.studentId);
@@ -157,4 +264,18 @@ test("通知重新鉴权，换导师后的旧来源拒绝，新导师打开仍�
   await newMentor.locator(`a[href="/guidance?id=${data.oldHelpId}"]`).click();
   await expect(newMentor).toHaveURL((url) => url.pathname === "/guidance" && url.searchParams.get("id") === data.oldHelpId);
   await expect(newMentor.getByText(data.oldQuestion, { exact: true }).first()).toBeVisible();
+});
+
+test("缺报通知打开选定周的当前导师催报名册", async ({ researchPage }) => {
+  const data = researchData<InboxFixture>();
+  const page = await researchPage("advisor");
+  const digest = await notificationAction(page, data.digestId, "weekly_report_missing", "查看缺报汇总");
+  await digest.click();
+  await expect(page).toHaveURL((url) => url.pathname === "/reports"
+    && url.searchParams.get("weekStart") === data.latestDueWeek && url.searchParams.get("review") === "missing");
+  await expect(page.getByText("待催报", { exact: true })).toBeVisible();
+  await expect(page.getByText(data.missingName, { exact: true })).toBeVisible();
+  for (const name of data.excludedNames) {
+    await expect(page.getByText(name, { exact: true })).toHaveCount(0);
+  }
 });
