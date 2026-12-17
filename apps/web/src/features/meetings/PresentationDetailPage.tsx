@@ -31,7 +31,9 @@ import {
   uploadOwnedFile,
 } from "../../lib/api";
 import { useDetailBreadcrumb } from "../../layout/breadcrumbs";
+import { useSession } from "../auth/session";
 import { StudentProfileCard } from "../people/StudentDirectory";
+import { WorkRecap, canViewWorkRecap } from "./WorkRecap";
 import { PRESENTATION_KIND_LABELS } from "./presentation-kind";
 import {
   getPresentation,
@@ -110,13 +112,20 @@ function QaAttribution({ item }: { item: PresentationQa }) {
 
 export function PresentationDetailPage({ presentationId }: { presentationId: string }) {
   const toast = useToast();
+  const { session } = useSession();
   const [detail, setDetail] = React.useState<PresentationDetail | null>(null);
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
   const [actionError, setActionError] = React.useState<string | null>(null);
 
   const [bodyDraft, setBodyDraft] = React.useState<BlockEditorBlock[] | null>(null);
+  const bodyDraftRef = React.useRef<BlockEditorBlock[] | null>(null);
+  const updateBodyDraft = React.useCallback((blocks: BlockEditorBlock[] | null) => {
+    bodyDraftRef.current = blocks;
+    setBodyDraft(blocks);
+  }, []);
   const [savingBody, setSavingBody] = React.useState(false);
+  const [publishingRecap, setPublishingRecap] = React.useState(false);
 
   // Score state
   const [scoreDraft, setScoreDraft] = React.useState<number>(3);
@@ -162,7 +171,7 @@ export function PresentationDetailPage({ presentationId }: { presentationId: str
       if (res.data) {
         const next = res.data;
         setDetail(next);
-        setBodyDraft(null);
+        updateBodyDraft(null);
         if (next.score !== undefined) {
           setScoreDraft(next.score.value);
         }
@@ -175,7 +184,7 @@ export function PresentationDetailPage({ presentationId }: { presentationId: str
     } finally {
       setLoading(false);
     }
-  }, [presentationId, loadAdvisorNotes]);
+  }, [presentationId, loadAdvisorNotes, updateBodyDraft]);
 
   React.useEffect(() => {
     void load();
@@ -184,6 +193,22 @@ export function PresentationDetailPage({ presentationId }: { presentationId: str
   const canEdit = detail?.actions.includes("edit_material") ?? false;
   const canEditScore = detail?.actions.includes("edit_score") ?? false;
   const canViewNotes = detail?.actions.includes("view_advisor_notes") ?? false;
+
+  const refreshAfterRecapConflict = async () => {
+    setActionError(null);
+    try {
+      const { data, error } = await getPresentation(presentationId);
+      if (!data) {
+        setActionError(errorMessage(error, "无法刷新汇报正文，请重试"));
+      } else if (bodyDraftRef.current && data.version !== detail?.version) {
+        setActionError("汇报正文已更新，本页草稿已保留。请复制草稿后刷新，核对最新版。");
+      } else if (!bodyDraftRef.current) {
+        setDetail((current) => current && current.version > data.version ? current : data);
+      }
+    } catch {
+      setActionError("无法刷新汇报正文，请重试");
+    }
+  };
 
   const handleSaveBody = async () => {
     if (!detail) return;
@@ -198,11 +223,15 @@ export function PresentationDetailPage({ presentationId }: { presentationId: str
       if (res.data) {
         const updated = res.data;
         setDetail(updated);
-        setBodyDraft(null);
+        updateBodyDraft(null);
         toast.success({ title: "汇报正文已保存" });
       } else {
-        if (errorCode(res.error) === "STALE_VERSION") await load();
-        setActionError(errorMessage(res.error, "保存正文失败"));
+        if (errorCode(res.error) === "STALE_VERSION" && bodyDraftRef.current) {
+          setActionError("汇报正文已更新，本页草稿已保留。请复制草稿后刷新，核对最新版。");
+        } else {
+          if (errorCode(res.error) === "STALE_VERSION") await load();
+          setActionError(errorMessage(res.error, "保存正文失败"));
+        }
       }
     } finally {
       setSavingBody(false);
@@ -403,6 +432,22 @@ export function PresentationDetailPage({ presentationId }: { presentationId: str
       <div className="lt-stack">
         {actionError && <Alert tone="error" title={actionError} />}
 
+        {canViewWorkRecap(session, detail) && <WorkRecap
+          key={`${session?.real.accountId}:${session?.effective.accountId}:${detail.id}`}
+          detail={detail}
+          author={session?.effective.kind === "student" && session.effective.accountId === session.real.accountId}
+          blocked={bodyDraft !== null || savingBody}
+          onPublishing={setPublishingRecap}
+          onPublished={(published) => {
+            if (bodyDraftRef.current) {
+              setActionError("公开摘录已加入正文，本页草稿已保留。请复制草稿后刷新，核对最新版。");
+            } else {
+              setDetail((current) => current && current.version > published.version ? current : published);
+            }
+          }}
+          onConflict={refreshAfterRecapConflict}
+        />}
+
         {detail.score !== undefined && (
           <Card title="组内评分">
             <div className="lt-row lt-row--between">
@@ -453,6 +498,7 @@ export function PresentationDetailPage({ presentationId }: { presentationId: str
                 variant="solid"
                 tone="accent"
                 loading={savingBody}
+                disabled={publishingRecap}
                 onClick={() => {
                   void handleSaveBody();
                 }}
@@ -465,10 +511,10 @@ export function PresentationDetailPage({ presentationId }: { presentationId: str
           <BlockEditor
             documentKey={`presentation-body-${detail.id}-${detail.version}`}
             initialContent={detail.bodyBlocks as unknown as BlockEditorInput[]}
-            readOnly={!canEdit}
+            readOnly={!canEdit || publishingRecap}
             locale="zh"
             label="汇报正文"
-            onChange={setBodyDraft}
+            onChange={updateBodyDraft}
             uploadFile={
               canEdit
                 ? async (file) => {

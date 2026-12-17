@@ -249,6 +249,10 @@ impl Principal {
         }
     }
 
+    pub(crate) fn session_digest(&self) -> &[u8] {
+        &self.digest
+    }
+
     pub fn access(&self) -> &'static str {
         self.effective.access()
     }

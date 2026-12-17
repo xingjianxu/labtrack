@@ -1619,6 +1619,59 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/presentations/{presentationId}/research-recap": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                presentationId: components["parameters"]["PresentationId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * 查阅该生工作汇报的私人回顾
+         * @description 仅在组导师和在组汇报学生本人可读。文献汇报没有私人工作回顾。
+         *     默认从本人上一场已举行且仍有有效正文或课件的工作汇报日期开始。
+         *     首次汇报从可追溯的在组起点或最早个人记录开始，结束日期默认取本场日期与当前日期中较早者。
+         *     以北京时间日期包含两端查询，具体来源按实际发生日期查询，按周记录的事项按重叠自然周查询。
+         *     from 和 to 可临时调整，previousWorkId 仍指向真实的上一场有效工作汇报。
+         *     未完成且未被不采纳的活跃和暂缓任务，即使期间无变化也会列出。进展采用导师纠正后的有效性和归属，
+         *     已失去当前权限的来源和跳转不返回。回顾不包含导师内部备注。
+         */
+        get: operations["getMeetingResearchRecap"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/presentations/{presentationId}/research-recap/excerpts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                presentationId: components["parameters"]["PresentationId"];
+            };
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * 汇报学生本人预览或确认发布选中的回顾结论
+         * @description 预览要求提交当前汇报版本、页面选取的回顾期间以及选中的有效进展标识，返回将公开的确切文本。
+         *     只有汇报学生本人可操作。预览不写入汇报正文。确认时重新校验身份、汇报版本、选择内容及当前来源权限。
+         *     确认将同一组纯文本结论追加到组内公开正文。公开内容不含来源路径、附件或导师备注。
+         *     过期、已确认、来源失权、正文版本或选中内容发生变化时必须重新预览。
+         */
+        post: operations["shareMeetingResearchRecapExcerpts"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/presentations/{presentationId}/qa": {
         parameters: {
             query?: never;
@@ -4561,6 +4614,93 @@ export interface components {
             materialUpdatedAt: string | null;
             actions: ("edit_material" | "edit_score" | "view_advisor_notes" | "delete_presentation")[];
         };
+        /** @enum {string} */
+        TaskConfirmation: "pending" | "confirmed" | "declined";
+        RecapTask: {
+            /** Format: uuid */
+            id: string;
+            title: components["schemas"]["TaskTitle"];
+            status: components["schemas"]["TaskStatus"];
+            confirmation: components["schemas"]["TaskConfirmation"];
+            /** @enum {string} */
+            disposition: "active" | "paused";
+            dueDate: components["schemas"]["TaskDueDate"];
+        };
+        RecapProgress: {
+            /** Format: uuid */
+            id: string;
+            /** Format: date */
+            weekStart: string;
+            /** Format: date */
+            reportWeekStart: string;
+            /** Format: uuid */
+            topicId: string | null;
+            /** Format: uuid */
+            taskId: string | null;
+            conclusion: string;
+        };
+        /**
+         * @description 完成、部分完成、未完成、取消或尚未记录。
+         * @enum {string|null}
+         */
+        WeekItemResult: "completed" | "partial" | "incomplete" | "cancelled" | null;
+        RecapPlan: {
+            /** Format: uuid */
+            id: string;
+            /** Format: date */
+            weekStart: string;
+            goal: string;
+            /** Format: date */
+            dueDate: string | null;
+            result: components["schemas"]["WeekItemResult"];
+            deferred: boolean;
+        };
+        /** @enum {string} */
+        GuidanceState: "open" | "following" | "resolved";
+        RecapRequest: {
+            /** Format: uuid */
+            id: string;
+            question: string;
+            state: components["schemas"]["GuidanceState"];
+            /** Format: date-time */
+            createdAt: string;
+            /** Format: date */
+            reviewOn: string | null;
+        };
+        MeetingResearchRecap: {
+            /** Format: uuid */
+            previousWorkId: string | null;
+            /** Format: date */
+            from: string;
+            /** Format: date */
+            to: string;
+            openTasks: components["schemas"]["RecapTask"][];
+            progress: components["schemas"]["RecapProgress"][];
+            plans: components["schemas"]["RecapPlan"][];
+            requests: components["schemas"]["RecapRequest"][];
+        };
+        RecapExcerptInput: {
+            /** @constant */
+            kind: "preview";
+            version: components["schemas"]["Revision"];
+            /** Format: date */
+            from: string;
+            /** Format: date */
+            to: string;
+            progressIds: string[];
+        } | {
+            /** @constant */
+            kind: "confirm";
+            /** Format: uuid */
+            previewId: string;
+        };
+        RecapExcerptPreview: {
+            /** Format: uuid */
+            previewId: string;
+            excerpts: string[];
+            /** Format: date-time */
+            expiresAt: string;
+        };
         AdvisorNote: {
             /** Format: uuid */
             authorAccountId: string;
@@ -4820,8 +4960,6 @@ export interface components {
         };
         /** @enum {string} */
         TaskPriority: "low" | "medium" | "high";
-        /** @enum {string} */
-        TaskConfirmation: "pending" | "confirmed" | "declined";
         /** @enum {string} */
         TaskDispositionState: "active" | "paused" | "stopped" | "merged" | "planned";
         TaskDispositionView: {
@@ -5250,8 +5388,6 @@ export interface components {
             /** Format: date-time */
             expiresAt: string;
         };
-        /** @enum {string} */
-        GuidanceState: "open" | "following" | "resolved";
         GuidanceReply: {
             /** Format: uuid */
             id: string;
@@ -5422,11 +5558,6 @@ export interface components {
             /** Format: date */
             dueDate?: string | null;
         };
-        /**
-         * @description 完成、部分完成、未完成、取消或尚未记录。
-         * @enum {string|null}
-         */
-        WeekItemResult: "completed" | "partial" | "incomplete" | "cancelled" | null;
         WeekItemAdjustment: {
             version: components["schemas"]["Revision"];
             goal: string;
@@ -10959,6 +11090,146 @@ export interface operations {
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
             409: components["responses"]["VersionConflict"];
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    getMeetingResearchRecap: {
+        parameters: {
+            query?: {
+                /** @example 2026-12-01 */
+                from?: string;
+                /** @example 2026-12-17 */
+                to?: string;
+            };
+            header?: never;
+            path: {
+                presentationId: components["parameters"]["PresentationId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 当前身份有权回顾的任务、有效进展、周计划及求助。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "previousWorkId": "6863b41e-0556-46e3-ad5b-ac6fd67865b3",
+                     *       "from": "2026-12-01",
+                     *       "to": "2026-12-17",
+                     *       "openTasks": [
+                     *         {
+                     *           "id": "2b91d29a-6917-470c-a975-834672e3cc29",
+                     *           "title": "核对校准参数",
+                     *           "status": "in_progress",
+                     *           "confirmation": "confirmed",
+                     *           "disposition": "active",
+                     *           "dueDate": "2026-12-23"
+                     *         }
+                     *       ],
+                     *       "progress": [
+                     *         {
+                     *           "id": "41eb08ee-e6f7-4adc-b164-a3bce6961285",
+                     *           "weekStart": "2026-12-07",
+                     *           "reportWeekStart": "2026-12-14",
+                     *           "topicId": null,
+                     *           "taskId": null,
+                     *           "conclusion": "补测确认仪器校准偏移。"
+                     *         }
+                     *       ],
+                     *       "plans": [
+                     *         {
+                     *           "id": "0c6f1635-8378-4e3f-a297-26ee8cc8b523",
+                     *           "weekStart": "2026-12-14",
+                     *           "goal": "完成一组独立补测",
+                     *           "dueDate": "2026-12-16",
+                     *           "result": "completed",
+                     *           "deferred": false
+                     *         }
+                     *       ],
+                     *       "requests": [
+                     *         {
+                     *           "id": "74b91a21-6e3a-44b5-92cb-6e4012749a44",
+                     *           "question": "如何验证下一批样本的重复性？",
+                     *           "state": "following",
+                     *           "createdAt": "2026-12-16T08:00:00Z",
+                     *           "reviewOn": "2026-12-23"
+                     *         }
+                     *       ]
+                     *     }
+                     */
+                    "application/json": components["schemas"]["MeetingResearchRecap"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    shareMeetingResearchRecapExcerpts: {
+        parameters: {
+            query?: never;
+            header: {
+                /**
+                 * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
+                 * @example https://wlab.132140.xyz:15101
+                 */
+                Origin: components["parameters"]["Origin"];
+            };
+            path: {
+                presentationId: components["parameters"]["PresentationId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RecapExcerptInput"];
+            };
+        };
+        responses: {
+            /** @description 私人发布预览。尚无公开写入。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "previewId": "526b2f03-14b0-4870-b1fd-97e3ecb746cc",
+                     *       "excerpts": [
+                     *         "补测确认仪器校准偏移。"
+                     *       ],
+                     *       "expiresAt": "2026-12-17T08:10:00Z"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["RecapExcerptPreview"];
+                };
+            };
+            /** @description 已追加所选摘录的汇报详情。 */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PresentationDetail"];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            /** @description 摘录预览或汇报版本已失效。 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
             422: components["responses"]["InvalidFields"];
         };
     };

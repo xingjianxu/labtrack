@@ -31,10 +31,12 @@ import {
 } from "../../lib/api";
 import { navigate } from "../../lib/navigation";
 import { useDetailBreadcrumb } from "../../layout/breadcrumbs";
+import { useSession } from "../auth/session";
 import { StudentProfileCard } from "../people/StudentDirectory";
 import { listPeople, listStudentCandidates } from "../people/queries";
 import { PRESENTATION_KIND_LABELS, type PresentationKind } from "./presentation-kind";
 import { getMeeting, type MeetingDetail } from "./queries";
+import { canViewWorkRecap } from "./WorkRecap";
 
 const PRESENTATION_KIND_OPTIONS: Array<{ value: PresentationKind; label: string }> = [
   { value: "work", label: PRESENTATION_KIND_LABELS.work },
@@ -49,6 +51,7 @@ const MEETING_TIME = new Intl.DateTimeFormat("zh-CN", {
 
 export function MeetingDetailPage({ meetingId }: { meetingId: string }) {
   const toast = useToast();
+  const { session } = useSession();
   const [meeting, setMeeting] = React.useState<MeetingDetail | null>(null);
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
@@ -440,6 +443,11 @@ export function MeetingDetailPage({ meetingId }: { meetingId: string }) {
                           >
                             {pr.actions.includes("edit_material") ? "维护 / 查看" : "查看材料"}
                           </Button>
+                          {canViewWorkRecap(session, pr) && (
+                            <Button size="sm" variant="outline" onClick={() => navigate(`/presentations/${pr.id}#work-recap`)}>
+                              会前回顾
+                            </Button>
+                          )}
                           {canManage && (
                             <>
                               <Button
