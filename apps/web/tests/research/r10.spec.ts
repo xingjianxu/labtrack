@@ -7,6 +7,7 @@ type RecordLink = { id: string; title: string };
 type FileLink = { url: string; filename: string; sha256: string };
 type Fixture = {
   task: RecordLink;
+  companion: RecordLink;
   source: RecordLink;
   target: RecordLink;
   personalTopicTitle: string;
@@ -44,8 +45,7 @@ async function expectTaskDenied(page: Page, taskPath: string) {
   await expect(page.getByRole("alert").filter({ hasText: "不存在" })).toBeVisible();
 }
 
-async function applyFrom(page: Page, data: Fixture, taskPath: string) {
-  await page.goto(researchUrl(taskPath));
+async function submitApplication(page: Page, data: Fixture, tasks: RecordLink[]) {
   await page.getByRole("button", { name: "转入协作课题", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "转入协作课题", exact: true });
   await dialog.getByRole("combobox", { name: "目标课题", exact: true }).click();
@@ -59,7 +59,9 @@ async function applyFrom(page: Page, data: Fixture, taskPath: string) {
   await dialog.getByRole("button", { name: "提交申请", exact: true }).click();
   const response = await created;
   expect(response.status()).toBe(201);
-  expect(response.request().postDataJSON()).toEqual({ taskIds: [data.task.id], topicId: data.target.id });
+  const submitted = response.request().postDataJSON() as { taskIds: string[]; topicId: string };
+  expect(submitted.topicId).toBe(data.target.id);
+  expect(submitted.taskIds.toSorted()).toEqual(tasks.map(({ id }) => id).toSorted());
   const request = await response.json() as { id: string; state: string };
   expect(request).toMatchObject({ id: expect.any(String), state: "pending" });
   return request.id;
@@ -91,27 +93,40 @@ test("审批前保持原课题读权，重看变化后开放历史并撤销旧�
     await downloadFrom(oldReader, data.files[0]);
     await expectTaskDenied(newReader, taskPath);
 
-    const id = await applyFrom(applicant, data, taskPath);
-    const inbox = await openInbox(applicant);
-    await expect(inbox.getByRole("link", { name: data.task.title, exact: true })).toBeVisible();
+    await applicant.goto(researchUrl("/tasks"));
+    await applicant.getByPlaceholder("搜索任务标题", { exact: true }).fill("R10 浏览器");
+    for (const task of [data.task, data.companion]) {
+      await applicant.getByRole("checkbox", { name: `选择${task.title}`, exact: true }).click();
+    }
+    const id = await submitApplication(applicant, data, [data.task, data.companion]);
+    await applicant.goto(researchUrl(taskPath));
+    const inbox = applicant.getByRole("region", { name: "任务转入申请", exact: true });
+    await expect(inbox.getByRole("link", { name: data.target.title, exact: true })).toBeVisible();
     await expect(inbox.getByRole("button", { name: "预览", exact: true })).toHaveCount(0);
     await expectTaskDenied(newReader, taskPath);
+    await expectTaskDenied(newReader, `/tasks/${data.companion.id}`);
 
     await inbox.getByRole("button", { name: "取消申请", exact: true }).click();
     const cancelDialog = applicant.getByRole("dialog", { name: "取消任务转入申请", exact: true });
+    const batch = cancelDialog.getByRole("list", { name: "申请包含的任务", exact: true });
+    for (const task of [data.task, data.companion]) {
+      await expect(batch.getByText(task.title, { exact: true })).toBeVisible();
+    }
     await expect(cancelDialog.getByRole("button", { name: "确认转入", exact: true })).toHaveCount(0);
     const cancelled = apiResponse(applicant, `${requestsApi}/${id}/decision`, "POST");
     await cancelDialog.getByRole("button", { name: "取消申请", exact: true }).click();
     const cancellation = await cancelled;
     expect(cancellation.status()).toBe(200);
     expect(await cancellation.json()).toEqual({ id, state: "cancelled" });
-    await expect(inbox.getByRole("link", { name: data.task.title, exact: true })).toHaveCount(0);
+    await expect(inbox).toHaveCount(0);
     await expectTaskDenied(newReader, taskPath);
+    await expectTaskDenied(newReader, `/tasks/${data.companion.id}`);
     expect((await oldReader.request.get(researchUrl(`/api${taskPath}`))).status()).toBe(200);
   });
 
   await test.step("导师先预览，新增发言后旧确认失效，重看后批准", async () => {
-    const id = await applyFrom(applicant, data, taskPath);
+    await applicant.goto(researchUrl(taskPath));
+    const id = await submitApplication(applicant, data, [data.task]);
     const requestPath = `${requestsApi}/${id}`;
     await advisor.goto(researchUrl(taskPath));
     const inbox = await openInbox(advisor);

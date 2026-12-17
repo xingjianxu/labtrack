@@ -467,6 +467,62 @@ def assert_private(reader, task, journal, weekly, guidance_id):
         GUIDANCE["expect_clipped"](response, PRIVATE_JOURNAL, PRIVATE_GUIDANCE, GUIDANCE["WEEKLY_GOAL"], guidance_id)
 
 
+def check_decision_notices(accounts):
+    advisor, applicant = accounts.advisor.client, accounts.student.client
+    peer, target_member, outsider = accounts.peer.client, accounts.other.client, accounts.third.client
+    people = (advisor, peer, applicant, target_member, outsider)
+    target = topic_with_members(advisor, accounts.student, "R10 通知不应包含的目标课题标题", accounts.other)
+    outcomes = {"approve": "approved", "reject": "rejected", "cancel": "cancelled"}
+    expected_messages = {
+        "approve": "任务转入协作课题的申请已批准",
+        "reject": "任务转入协作课题的申请已拒绝",
+        "cancel": "任务转入协作课题的申请已由导师取消",
+    }
+    observed = {}
+
+    def new_notices(actor, previous):
+        return GUIDANCE["new_notices"](actor, previous[actor])
+
+    for action, state in outcomes.items():
+        task, log, _, *files = task_materials(advisor, accounts.student, f"R10 不公开的通知任务 {action}",
+                                               f"r10-decision-{action}")
+        previous = {actor: GUIDANCE["notice_ids"](actor) for actor in people}
+        path = create_request(applicant, [task], target)
+        request_id = path.rsplit("/", 1)[1]
+        for recipient in (advisor, peer):
+            [pending] = new_notices(recipient, previous)
+            assert pending["message"] == "有任务转入协作课题的申请待处理"
+        for nonrecipient in (applicant, target_member, outsider):
+            assert new_notices(nonrecipient, previous) == []
+
+        previous = {actor: GUIDANCE["notice_ids"](actor) for actor in people}
+        scope = preview(advisor, path) if action == "approve" else None
+        assert_decided(decide(advisor, path, action, scope), path, state)
+        [outcome] = [item for item in new_notices(applicant, previous) if item["message"].startswith("任务转入协作课题的申请")]
+        observed[action] = outcome["message"]
+        assert outcome["source"] is None
+        for nonrecipient in (advisor, peer, target_member, outsider):
+            assert all(not item["message"].startswith("任务转入协作课题的申请")
+                       for item in new_notices(nonrecipient, previous))
+
+        if action == "approve":
+            change_topic(advisor, task, None)
+        reassign(advisor, task, accounts.other)
+        assert_hidden(applicant, task, log, files)
+        [retained] = [item for item in applicant.request("GET", "notifications")["items"] if item["id"] == outcome["id"]]
+        assert retained == outcome and retained["source"] is None
+        GUIDANCE["expect_clipped"](retained, task["id"], task["title"], target["title"], request_id, FIRST_LOG,
+                                   *(file.filename for file in files))
+
+    assert observed == expected_messages, f"结果通知实际文案 {observed}"
+    task = create_task(advisor, accounts.student, "R10 申请人自行取消通知")["task"]
+    path = create_request(applicant, [task], target)
+    previous = {applicant: GUIDANCE["notice_ids"](applicant)}
+    assert_decided(decide(applicant, path, "cancel"), path, "cancelled")
+    assert new_notices(applicant, previous) == []
+    print("R10 HTTP: 导师收到待处理通知，申请人收到可辨别的三种处理结果，失权后保留提示且不带来源和材料", flush=True)
+
+
 def prepare_browser(accounts):
     advisor, owner = accounts.advisor.client, accounts.student
     old_reader, new_reader = accounts.other, accounts.browser_reader
@@ -490,8 +546,9 @@ def prepare_browser(accounts):
     task, log, _, retired, student_file, advisor_file = task_materials(
         advisor, owner, "R10 浏览器共享保留材料", "r10-browser", source=source,
     )
+    companion = create_task(advisor, owner, "R10 浏览器同批转入的第二项", source)["task"]
     return {
-        "task": task, "source": source, "target": target,
+        "task": task, "companion": companion, "source": source, "target": target,
         "personalTopicTitle": personal["title"], "pausedTopicTitle": paused["title"],
         "inactiveCollaboratorTopicTitle": inactive["title"],
         "reader": {"id": new_reader.id, "name": new_reader.person["name"]},
@@ -518,4 +575,5 @@ def test_r10(_db, _origin, accounts):
     check_inactive_only(accounts)
     check_competing_batches(accounts)
     check_concurrent_and_transfer(accounts, task, log, current_files, target)
+    check_decision_notices(accounts)
     return prepare_browser(accounts)
