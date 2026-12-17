@@ -1,4 +1,4 @@
-import { expect, type Locator, type Page } from "@playwright/test";
+import { expect, type APIResponse, type Locator, type Page } from "@playwright/test";
 import { researchData, researchUrl, test } from "./fixtures";
 
 test.use({ actionTimeout: 10_000 });
@@ -225,4 +225,145 @@ test("刷新后提交旧的关联选择时保留另一会话的改动", async ({
   const reopened = await openTaskPicker(first);
   await expect(reopened.getByRole("button", { name: `移除 ${data.taskA.title}`, exact: true })).toHaveCount(0);
   await expect(reopened.getByRole("button", { name: `移除 ${data.taskB.title}`, exact: true })).toBeVisible();
+});
+
+test("关联保存进行中按 Ctrl+S，正文等到新修订号再写入", async ({ researchPage }) => {
+  test.setTimeout(45_000);
+  const data = researchData<JournalFixture>();
+  const student = await researchPage("student");
+  const entry = journalApi(data.studentId, data.today);
+  const links = `${entry}/tasks`;
+  const addition = "R07 关联返回后由快捷键保存的正文";
+  const initial = await student.request.get(entry);
+  expect(initial.status()).toBe(200);
+  const seeded = await student.request.put(links, {
+    headers: { Origin: new URL(entry).origin },
+    data: { revision: (await initial.json()).revision, taskIds: [data.taskA.id] },
+  });
+  expect(seeded.status()).toBe(200);
+  const baseRevision = (await seeded.json()).revision;
+
+  let releaseLinks: () => void = () => {};
+  const holdLinks = new Promise<void>((resolve) => { releaseLinks = resolve; });
+  let markLinksSaved: (response: APIResponse) => void = () => {};
+  const linksSavedOnServer = new Promise<APIResponse>((resolve) => { markLinksSaved = resolve; });
+  await student.route(links, async (route) => {
+    if (route.request().method() !== "PUT") {
+      await route.continue();
+      return;
+    }
+    const response = await route.fetch();
+    markLinksSaved(response);
+    await holdLinks;
+    await route.fulfill({ response });
+  });
+  let bodyRequests = 0;
+  student.on("request", (request) => {
+    if (request.url() === entry && request.method() === "PUT") bodyRequests += 1;
+  });
+
+  await student.clock.install();
+  await student.goto(researchUrl(journalPath(data.studentId, data.today)));
+  await student.clock.pauseAt(await student.evaluate(() => Date.now() + 1_000));
+  try {
+    await bodyEditor(student).getByText("关键结果", { exact: true }).click();
+    await student.keyboard.press("End");
+    await student.keyboard.insertText(addition);
+    await expect(bodyEditor(student)).toContainText(addition);
+
+    const dialog = await openTaskPicker(student);
+    await selectTask(student, dialog, data.taskB);
+    const linksWritten = waitForPut(student, links);
+    const bodyWritten = waitForPut(student, entry);
+    await dialog.getByRole("button", { name: "保存关联", exact: true }).click();
+    const heldResponse = await linksSavedOnServer;
+    expect(heldResponse.status()).toBe(200);
+    const linkRevision = (await heldResponse.json()).revision;
+    expect(linkRevision).toBe(baseRevision + 1);
+    await student.keyboard.press("Control+s");
+    await student.clock.runFor(250);
+    expect(bodyRequests).toBe(0);
+
+    releaseLinks();
+    const [linkResponse, bodyResponse] = await Promise.all([linksWritten, bodyWritten]);
+    expect(linkResponse.status()).toBe(200);
+    expect(bodyResponse.status()).toBe(200);
+    expect(bodyResponse.request().postDataJSON()).toMatchObject({ revision: linkRevision });
+    expect(await bodyResponse.json()).toMatchObject({ revision: linkRevision + 1 });
+    expect(bodyRequests).toBe(1);
+    await expect(dialog).toBeHidden();
+  } finally {
+    releaseLinks();
+    await student.clock.resume();
+  }
+
+  await expectSavedLinks(student, links, [data.taskA, data.taskB]);
+  await student.reload();
+  await expect(taskLink(student, data.taskA)).toBeVisible();
+  await expect(taskLink(student, data.taskB)).toBeVisible();
+  await expect(bodyEditor(student)).toContainText(addition);
+});
+
+test("关联弹窗刷新后屏蔽已转派任务，并要求重新打开", async ({ researchPage }) => {
+  test.setTimeout(45_000);
+  const data = researchData<JournalFixture>();
+  const student = await researchPage("student");
+  const advisor = await researchPage("advisor");
+  const other = await researchPage("other");
+  const tasks = researchUrl("/api/tasks");
+  const links = `${journalApi(data.studentId, data.today)}/tasks`;
+  const created = await advisor.request.post(tasks, {
+    headers: { Origin: new URL(tasks).origin },
+    data: { assigneeId: data.studentId, title: "R07 弹窗期间转派的任务" },
+  });
+  expect(created.status()).toBe(201);
+  const { task } = await created.json() as { task: Task };
+  const successorSession = await other.request.get(researchUrl("/api/session"));
+  expect(successorSession.status()).toBe(200);
+  const { effective: successor } = await successorSession.json() as { effective: { personId: string; name: string } };
+  const before = await student.request.get(links);
+  expect(before.status()).toBe(200);
+  const beforeLinks = await before.json();
+
+  let linkWrites = 0;
+  student.on("request", (request) => {
+    if (request.url() === links && request.method() === "PUT") linkWrites += 1;
+  });
+  await student.goto(researchUrl(journalPath(data.studentId, data.today)));
+  const staleDialog = await openTaskPicker(student);
+  await selectTask(student, staleDialog, task);
+  const selected = staleDialog.getByRole("button", { name: `移除 ${task.title}`, exact: true });
+  await expect(selected).toBeVisible();
+
+  await advisor.goto(researchUrl(`/tasks/${task.id}`));
+  await advisor.getByRole("button", { name: "转派任务", exact: true }).click();
+  const transfer = advisor.getByRole("dialog", { name: "转派任务", exact: true });
+  await transfer.getByRole("combobox").click();
+  await advisor.getByRole("option", { name: successor.name, exact: true }).click();
+  const reassigned = advisor.waitForResponse((response) => response.request().method() === "POST"
+    && response.url() === `${tasks}/${task.id}/reassign`);
+  await transfer.getByRole("button", { name: "转派任务", exact: true }).click();
+  const response = await reassigned;
+  expect(response.status()).toBe(200);
+  expect(await response.json()).toMatchObject({ task: { assignee: { id: successor.personId } } });
+
+  const refreshed = student.waitForResponse((received) => received.url() === tasks && received.request().method() === "GET");
+  await student.evaluate(() => window.dispatchEvent(new Event("focus")));
+  const refreshedTasks = await refreshed;
+  expect(refreshedTasks.status()).toBe(200);
+  expect((await refreshedTasks.json() as Task[]).some(({ id }) => id === task.id)).toBe(false);
+  await expect(selected).toHaveCount(0);
+  await expect.soft(staleDialog).not.toContainText(task.id);
+  await expect(staleDialog.getByRole("alert")).toContainText("请关闭后重新打开关联任务");
+  await expect(staleDialog.getByRole("button", { name: "保存关联", exact: true })).toBeDisabled();
+  expect(linkWrites).toBe(0);
+  const after = await student.request.get(links);
+  expect(after.status()).toBe(200);
+  expect(await after.json()).toEqual(beforeLinks);
+
+  await staleDialog.getByRole("button", { name: "取消", exact: true }).click();
+  const reopened = await openTaskPicker(student);
+  await reopened.getByRole("combobox", { name: "选择任务", exact: true }).fill(task.title);
+  await expect(student.getByText("无匹配结果", { exact: true })).toBeVisible();
+  await expect(student.getByRole("option", { name: task.title, exact: true })).toHaveCount(0);
 });
