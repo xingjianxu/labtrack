@@ -12,8 +12,37 @@ type ResultKind = components["schemas"]["ResultKind"];
 type ResultLink = components["schemas"]["ResultLink"];
 type ResultTopic = components["schemas"]["ResultTopic"];
 
-const kindOptions = [{ value: "publication", label: "论文" }, { value: "project", label: "项目" }];
+const kindLabels: Record<ResultKind, string> = { publication: "论文", project: "项目" };
+const kindOptions = Object.entries(kindLabels).map(([value, label]) => ({ value, label }));
 const resultPaths: Record<ResultKind, string> = { publication: "/publications", project: "/projects" };
+
+function groupByLabel<T>(results: T[], labelFor: (result: T) => string) {
+  const groups = new Map<string, T[]>();
+  for (const result of results) {
+    const label = labelFor(result);
+    const group = groups.get(label);
+    if (group) group.push(result);
+    else groups.set(label, [result]);
+  }
+  return groups;
+}
+
+function distinctIdPrefix(id: string, ids: string[]) {
+  let length = 6;
+  while (length < id.length && ids.some((other) => other !== id && other.startsWith(id.slice(0, length)))) {
+    length++;
+  }
+  return id.slice(0, length);
+}
+
+function linkedResultLabel(link: ResultLink, sameTitle: ResultLink[]) {
+  if (sameTitle.length < 2) return link.title;
+  const sameKind = sameTitle.filter(({ kind }) => kind === link.kind);
+  const kind = kindLabels[link.kind];
+  if (sameKind.length === 1) return `${link.title}（${kind}）`;
+  const prefix = distinctIdPrefix(link.recordId, sameKind.map(({ recordId }) => recordId));
+  return `${link.title}（${kind} · ${prefix}）`;
+}
 
 export function TopicResults({ topicId, advisor }: { topicId: string; advisor: boolean }) {
   const [links, setLinks] = useState<ResultLink[]>();
@@ -47,6 +76,7 @@ export function TopicResults({ topicId, advisor }: { topicId: string; advisor: b
     toast.success({ title: "已解除关联" });
   }
 
+  const titleGroups = groupByLabel(links ?? [], ({ title }) => title);
   return <Card role="region" aria-label="关联成果" title="关联成果" actions={advisor && links
     ? [<Button key="add" onClick={() => setAdding(true)}>关联成果</Button>]
     : undefined}>
@@ -54,12 +84,15 @@ export function TopicResults({ topicId, advisor }: { topicId: string; advisor: b
       : !links ? <Spinner label="加载关联成果" />
       : links.length === 0 ? <Empty title="暂无关联成果" />
       : <ul className="lt-stack">
-        {links.map((link) => <li key={link.id} className="lt-row">
-          <Link href={`${resultPaths[link.kind]}/${link.recordId}`}>{link.title}</Link>
-          {advisor && <Popconfirm title={`解除与「${link.title}」的关联？`} okText="确认解除"
-            onConfirm={() => unlink(link.id)}
-            trigger={<Button variant="ghost" size="sm" aria-label={`解除关联 ${link.title}`}>解除关联</Button>} />}
-        </li>)}
+        {links.map((link) => {
+          const label = linkedResultLabel(link, titleGroups.get(link.title) ?? []);
+          return <li key={link.id} className="lt-row">
+            <Link href={`${resultPaths[link.kind]}/${link.recordId}`}>{label}</Link>
+            {advisor && <Popconfirm title={`解除与「${label}」的关联？`} okText="确认解除"
+              onConfirm={() => unlink(link.id)}
+              trigger={<Button variant="ghost" size="sm" aria-label={`解除关联 ${label}`}>解除关联</Button>} />}
+          </li>;
+        })}
       </ul>}
     {adding && links && <LinkResultDialog topicId={topicId} links={links}
       close={() => setAdding(false)}
@@ -133,11 +166,14 @@ function LinkResultDialog({ topicId, links, close, saved }: {
 
   const linked = new Set(links.filter((link) => link.kind === kind).map((link) => link.recordId));
   const available = candidates?.filter(({ value }) => !linked.has(value)) ?? [];
-  const counts = new Map<string, number>();
-  for (const { label } of available) counts.set(label, (counts.get(label) ?? 0) + 1);
-  const options = available.map(({ value, label }) => ({
-    value, label: (counts.get(label) ?? 0) > 1 ? `${label}（${value.slice(0, 6)}）` : label,
-  }));
+  const labelGroups = groupByLabel(available, ({ label }) => label);
+  const options = available.map((candidate) => {
+    const { value, label } = candidate;
+    const sameLabel = labelGroups.get(label) ?? [];
+    if (sameLabel.length < 2) return candidate;
+    const prefix = distinctIdPrefix(value, sameLabel.map(({ value }) => value));
+    return { value, label: `${label}（${prefix}）` };
+  });
   return <Dialog open title="关联成果" onOpenChange={(open) => { if (!open && !saving) close(); }}
     footer={<div className="lt-row">
       <Button variant="ghost" disabled={saving} onClick={close}>取消</Button>
