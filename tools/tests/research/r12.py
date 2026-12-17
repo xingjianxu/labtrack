@@ -7,6 +7,9 @@ from pathlib import Path
 import runpy
 from threading import Barrier
 from urllib.parse import urlencode
+from uuid import UUID
+
+from host_db import query
 
 
 TRANSFER = runpy.run_path(str(Path(__file__).with_name("r10.py")))
@@ -143,6 +146,22 @@ def assert_write_frozen(accounts, task, log):
     assert task_details(advisor, task) == detail
 
 
+def assert_discussion_frozen(accounts, task, thread, selection, preview):
+    student, advisor = accounts.student.client, accounts.advisor.client
+    path = task_path(task) + "/discussion"
+    [private] = GUIDANCE["guidance"](student, id=thread["id"])
+    assert private["taskId"] == task["id"] and private["question"] == thread["question"]
+    assert private["canShareExcerpt"] is False, "private guidance still offers publication for a frozen task"
+    before = student.request("GET", path)
+    assert before["canPost"] is False and before["items"]
+    for actor in (student, advisor):
+        actor.request("POST", path, {"kind": "comment", "body": "处置后不得发布"}, **MATERIALS_LOCKED)
+    student.request("POST", path, selection, **MATERIALS_LOCKED)
+    student.request("POST", path, {"kind": "excerpt_confirm", "previewId": preview["previewId"]}, **MATERIALS_LOCKED)
+    assert student.request("GET", path) == before
+    GUIDANCE["expect_clipped"](before, thread["question"], thread["id"])
+
+
 def check_pause_and_stop(accounts, today, week):
     advisor, owner = accounts.advisor.client, accounts.student
     student, peer, admin = owner.client, accounts.peer.client, accounts.admin
@@ -152,7 +171,15 @@ def check_pause_and_stop(accounts, today, week):
     advisor.request("PATCH", task_path(task), {"version": task["version"], "dueDate": due})
     pending = deadline_request(student, task, requested, "试验仪器暂不可用")
     target = create_task(advisor, owner, "R12 暂停时保留的另一任务")
+    question = "R12 私密指导中的样品序列不能在暂停后发布"
+    thread = GUIDANCE["request_help"](student, question, taskId=task["id"])
+    assert thread["canShareExcerpt"] is True
+    selection = {"kind": "excerpt_preview", "source": {"kind": "guidance", "id": thread["id"], "field": "question"},
+                 "body": question}
+    preview = student.request("POST", task_path(task) + "/discussion", selection)
+    assert preview["body"] == question
     before = task_details(advisor, task)
+    board_before = board_counts(advisor, owner)
     version = before["task"]["version"]
     assert before["task"]["overdue"] and pending["id"] in todo_ids(advisor)
     assert set(before["task"]["permissions"]["dispositionActions"]) == {"pause", "stop", "merge", "to_plan"}
@@ -186,7 +213,18 @@ def check_pause_and_stop(accounts, today, week):
     assert any(row["action"] == "task.disposition_changed" and row["targetId"] == task["id"]
                for row in audit["items"])
     assert pending["id"] in todo_ids(advisor)
+    detail_path = f"research/board/{owner.id}"
+    workbench = advisor.request("GET", detail_path)
+    assert task["id"] not in {row["taskId"] for row in workbench["tasks"]}
+    assert task["id"] not in {row["taskId"] for row in workbench["completedDeadlineChanges"]}, (
+        "pause with pending deadline is incorrectly grouped under completed tasks")
+    assert workbench["pausedDeadlineChanges"] == [{
+        "taskId": task["id"], "title": task["title"], "dueDate": due, "status": "in_progress",
+        "overdue": False, "deadlineChangePending": True,
+    }]
+    assert board_counts(advisor, owner) == {**board_before, "overdue": board_before["overdue"] - 1}
     assert_write_frozen(accounts, task, log)
+    assert_discussion_frozen(accounts, task, thread, selection, preview)
     disposition(peer, task, "resume", version=version, expected=STALE)
     assert disposition(peer, task, "resume", note="仪器检修完毕") == {"state": "active"}
     resumed = task_details(advisor, task)
@@ -195,6 +233,10 @@ def check_pause_and_stop(accounts, today, week):
     assert resumed["task"]["disposition"].get("reviewOn") is None
     assert resumed["timeline"][-2]["disposition"]["reviewOn"] == review
     assert pending["id"] in todo_ids(advisor)
+    assert "pausedDeadlineChanges" not in advisor.request("GET", detail_path)
+    assert GUIDANCE["guidance"](student, id=thread["id"])[0]["canShareExcerpt"] is True
+    assert student.request("GET", task_path(task) + "/discussion")["canPost"] is True
+    preview_after_resume = student.request("POST", task_path(task) + "/discussion", selection)
     TRANSFER["assert_versions"](student, task, log, owner, first, TRANSFER["SECOND_LOG"])
     for file in files:
         assert_download(student, file)
@@ -219,6 +261,18 @@ def check_pause_and_stop(accounts, today, week):
         "version": stopped["task"]["version"], "status": "completed",
     }, status=(403, 409))
     assert task_details(advisor, task) == stopped
+    assert_discussion_frozen(accounts, task, thread, selection, preview_after_resume)
+
+    separate = deadline_request(student, target, requested, "暂停仍可处理的独立改期")
+    disposition(advisor, target, "pause", reviewOn=review)
+    assert advisor.request("GET", detail_path)["pausedDeadlineChanges"][0]["taskId"] == target["id"]
+    assert separate["id"] in todo_ids(advisor)
+    decided = decide_deadline(advisor, target, separate, "approved")
+    assert decided["task"]["dueDate"] == requested and decided["task"]["disposition"] == {
+        "state": "paused", "reviewOn": review,
+    }
+    assert "pendingDeadlineRequest" not in decided and separate["id"] not in todo_ids(advisor)
+    assert "pausedDeadlineChanges" not in advisor.request("GET", detail_path)
     print("R12 HTTP: 按有效导师身份处置，暂停复查与恢复保留原期限和待审改期，终止退出验收与超期统计", flush=True)
 
 
@@ -329,6 +383,40 @@ def check_merge_race(accounts):
     print("R12 HTTP: 两个导师并发反向合并，仅一项写入合并历史且工作台只保留同一项待办", flush=True)
 
 
+def open_items(student, week, task):
+    return [item for item in plans(student, week) if item["taskId"] == task["id"]
+            and item["result"] not in {"completed", "cancelled"} and item["nextId"] is None]
+
+
+def check_reopen_race(accounts, week):
+    advisor, owner = accounts.advisor.client, accounts.student
+    student = owner.client
+    for attempt in range(3):
+        task = create_task(advisor, owner, f"R12 同周计划重开竞争 {attempt + 1}")
+        args = {"weekStart": week, "taskId": task["id"]}
+        original = student.request("POST", WEEKLY, {**args, "goal": "保留的原事项"}, status=201)
+        duplicate = student.request("POST", WEEKLY, {**args, "goal": "曾取消的第二项"}, status=201)
+        path = f"{WEEKLY}/{duplicate['id']}"
+        cancelled = student.request("PATCH", path, {"version": duplicate["version"], "result": "cancelled"})
+
+        def attempt_write(actor):
+            if actor is advisor:
+                return disposition(actor, task, "to_plan", version=task["version"], weekStart=week,
+                                   expected={"status": (200, 409)})
+            return actor.request("PATCH", path, {"version": cancelled["version"], "result": None}, status=(200, 409))
+
+        [(convert_status, converted), (reopen_status, reopened)] = race(attempt_write, advisor, student)
+        active_ids = {item["id"] for item in open_items(student, week, task)}
+        detail = task_details(advisor, task)["task"]
+        if convert_status == 200:
+            assert converted == {"state": "planned", "itemId": original["id"]}
+            assert detail["disposition"]["state"] == "planned" and active_ids == {original["id"]}
+        else:
+            assert converted["code"] in {PLAN_CONFLICT["code"], STALE["code"]}
+            assert detail["disposition"]["state"] == "active"
+            assert active_ids == ({original["id"], reopened["id"]} if reopen_status == 200 else {original["id"]})
+
+
 def check_week_conversion(accounts, today, week):
     advisor, peer, owner = accounts.advisor.client, accounts.peer.client, accounts.student
     student, reader = owner.client, accounts.other.client
@@ -376,7 +464,18 @@ def check_week_conversion(accounts, today, week):
     TRANSFER["assert_versions"](student, source, log, owner, first, TRANSFER["SECOND_LOG"])
     for file in files:
         assert_download(student, file)
-    done = student.request("PATCH", f"{WEEKLY}/{item['id']}", {"version": item["version"], "result": "completed"})
+    student.request("POST", WEEKLY, {"weekStart": later, "goal": "不得制造新待办",
+                                    "taskId": source["id"]}, status=(404, 409))
+    assert plans(student, later) == before_later
+    carried = student.request("POST", f"{WEEKLY}/{item['id']}/carry", {
+        "version": item["version"], "weekStart": later, "goal": "R12 延续同一来源的复核安排",
+    }, status=201)
+    assert carried["taskId"] == source["id"] and carried["taskLinked"] and carried["previousId"] == item["id"]
+    assert carried["weekStart"] == later and carried["result"] is None
+    [previous] = [row for row in plans(student, week) if row["id"] == item["id"]]
+    assert previous["taskId"] == source["id"] and previous["nextId"] == carried["id"]
+    assert open_items(student, week, source) == [] and open_items(student, later, source) == [carried]
+    done = student.request("PATCH", f"{WEEKLY}/{carried['id']}", {"version": carried["version"], "result": "completed"})
     assert done["result"] == "completed" and task_details(advisor, source) == detail
 
     existing = create_task(advisor, owner, "R12 转计划复用原条目")
@@ -387,15 +486,91 @@ def check_week_conversion(accounts, today, week):
     before_conflict = task_details(advisor, existing)
     disposition(advisor, existing, "to_plan", weekStart=week, expected=PLAN_CONFLICT)
     assert task_details(advisor, existing) == before_conflict
-    student.request("PATCH", f"{WEEKLY}/{duplicate['id']}", {"version": duplicate["version"], "result": "cancelled"})
+    duplicate_path = f"{WEEKLY}/{duplicate['id']}"
+    cancelled = student.request("PATCH", duplicate_path, {"version": duplicate["version"], "result": "cancelled"})
     outcome = disposition(advisor, existing, "to_plan", weekStart=week)
     assert outcome == {"state": "planned", "itemId": original["id"]}
-    [active] = [item for item in plans(student, week) if item["taskId"] == existing["id"] and item["result"] is None]
+    [active] = open_items(student, week, existing)
     assert active["id"] == original["id"] and active["goal"] == original["goal"]
-    student.request("POST", WEEKLY, {"weekStart": later, "goal": "不得制造新待办",
-                                    "taskId": source["id"]}, status=(404, 409))
-    assert plans(student, later) == before_later
+    student.request("PATCH", duplicate_path, {"version": cancelled["version"], "result": None}, status=409)
+    assert open_items(student, week, existing) == [active] and cancelled in plans(student, week)
+    check_reopen_race(accounts, week)
     print("R12 HTTP: 并发同参转计划仅生成一项，可安全重试，复用既有安排并阻止重复安排", flush=True)
+
+
+def check_report_disposition(db, accounts, today):
+    advisor, owner = accounts.advisor.client, accounts.fourth
+    student = owner.client
+    current = today - timedelta(days=today.weekday())
+    previous = current - timedelta(days=7)
+    sunday = current - timedelta(days=1)
+    prior_membership = previous - timedelta(days=1)
+    query(db, f"""
+        UPDATE labtrack.weekly_report_membership SET started_at = '{prior_membership} 12:00:00+08'
+        WHERE student_id = '{UUID(owner.id)}' AND ended_at IS NULL
+    """)
+    target = create_task(advisor, owner, "R12 周报合并保留的目标")
+
+    def arrange(action, phase, *, overdue=False):
+        title = f"R12 周报处置 {action} {phase}"
+        original_work = f"{title} 前已经保存的实验观察"
+        fields = {"dueDate": prior_membership.isoformat()} if overdue else {}
+        task = create_task(advisor, owner, title, **fields)
+        transition(student, task, "in_progress")
+        log = add_log(student, task, document(original_work))
+        transition(student, task, "pending_review")
+        task_id, log_id = UUID(task["id"]), UUID(log["id"])
+        ordinary_event = f"{previous + timedelta(days=2)} 12:00:00+08"
+        before_boundary = f"{sunday} 23:59:59+08"
+        boundary = f"{current} 00:00:00+08"
+        query(db, f"""
+            BEGIN;
+            UPDATE labtrack.task_event SET occurred_at = '{ordinary_event}' WHERE task_id = '{task_id}';
+            UPDATE labtrack.task_log SET created_at = '{ordinary_event}', updated_at = '{ordinary_event}'
+                WHERE id = '{log_id}';
+            UPDATE labtrack.task_log_version SET saved_at = '{ordinary_event}' WHERE log_id = '{log_id}';
+            COMMIT;
+        """)
+        options = {"pause": {"reviewOn": today.isoformat()}, "merge": {"targetTaskId": target["id"]},
+                   "to_plan": {"weekStart": previous.isoformat()}, "stop": {"note": STOP_NOTE}}
+        disposition(advisor, task, action, **options[action])
+        event = task_details(advisor, task)["timeline"][-1]
+        date_of_event = boundary if phase == "next" else before_boundary
+        query(db, f"UPDATE labtrack.task_event SET occurred_at = '{date_of_event}' WHERE id = '{UUID(event['id'])}'")
+        if phase == "resumed":
+            disposition(advisor, task, "resume")
+            resume = task_details(advisor, task)["timeline"][-1]
+            query(db, f"UPDATE labtrack.task_event SET occurred_at = '{boundary}' WHERE id = '{UUID(resume['id'])}'")
+        return task, log, original_work, event
+
+    early_pause = arrange("pause", "resumed", overdue=True)
+    late_pause = arrange("pause", "next")
+    terminal = [arrange("stop", "inside", overdue=True), arrange("merge", "inside"), arrange("to_plan", "inside")]
+    historical = student.request("GET", f"reports/{owner.id}/{previous}")
+    current_report = student.request("GET", f"reports/{owner.id}/{current}")
+    aggregate_kinds = {"overdue", "awaiting_review"}
+
+    def records(report, task):
+        return [row for row in report["tasks"] if row["taskId"] == task["id"]]
+
+    for fixture in [early_pause, late_pause, *terminal]:
+        task, log, original_work, event = fixture
+        old = records(historical, task)
+        now = records(current_report, task)
+        [work] = [row for row in old if row["id"] == log["id"] and row["kind"] == "task_log"]
+        assert work["summary"] == original_work and work["canCite"]
+        actual_event_report = now if fixture is late_pause else old
+        [retained_event] = [row for row in actual_event_report if row["id"] == event["id"]]
+        assert retained_event["kind"] == "disposition_changed" and retained_event["status"] == "pending_review"
+        if fixture is late_pause:
+            assert {row["kind"] for row in old} & aggregate_kinds == {"awaiting_review"}
+        else:
+            assert not {row["kind"] for row in old} & aggregate_kinds, task["title"]
+        if fixture is early_pause:
+            assert {row["kind"] for row in now} & aggregate_kinds == {"overdue"}
+        else:
+            assert not {row["kind"] for row in now} & aggregate_kinds, task["title"]
+    print("R12 HTTP: 周报按北京时间周末的处置状态统计，并保留任务事件及当周进度日志", flush=True)
 
 
 def prepare_browser(accounts, today):
@@ -407,21 +582,33 @@ def prepare_browser(accounts, today):
     transition(owner.client, waiting, "in_progress")
     requested, review = (today + timedelta(days=8)).isoformat(), (today + timedelta(days=2)).isoformat()
     pending = deadline_request(owner.client, waiting, requested, "R12 浏览器待审改期的仪器原因")
+    guidance = GUIDANCE["request_help"](owner.client, "R12 暂缓期间仍可回看的私人指导", taskId=waiting["id"])
     planned = create_task(advisor, accounts.fourth, "R12 浏览器转周计划的任务")
+    stale_plan = create_task(advisor, owner, "R12 浏览器旧弹窗里的转计划")
     week = (today - timedelta(days=today.weekday()) + timedelta(days=7)).isoformat()
+    merge_topic = topic_with_members(advisor, owner, "R12 浏览器两个同名目标的课题", reader)
+    merge_source = create_task(advisor, owner, "R12 导师区分合并目标的来源", topicId=merge_topic["id"])
+    target_title = "R12 浏览器同名合并目标"
+    pending_target = create_task(advisor, reader, target_title, topicId=merge_topic["id"], dueDate=requested)
+    editable_target = create_task(advisor, owner, target_title, topicId=merge_topic["id"], dueDate=review)
+    deadline_request(reader.client, pending_target, (today + timedelta(days=10)).isoformat(), "同名目标先处理延期")
     return {
         "source": {"id": source["id"], "title": source["title"], "logId": log["id"]},
         "target": target, "waiting": waiting, "topic": topic, "readerName": reader.person["name"],
         "pending": pending, "review": review, "file": {"url": files[1].url, "filename": files[1].filename},
+        "guidance": {"id": guidance["id"], "question": guidance["question"]},
         "logText": TRANSFER["SECOND_LOG"], "planned": planned, "planOwner": accounts.fourth.id, "week": week,
+        "owner": {"id": owner.id, "name": owner.person["name"]}, "successor": {"id": reader.id, "name": reader.person["name"]},
+        "stalePlan": stale_plan, "mergeConflict": {"source": merge_source, "pending": pending_target, "editable": editable_target},
     }
 
 
-def test_r12(_db, _origin, accounts):
+def test_r12(db, _origin, accounts):
     today = today_for(accounts.student)
     week = (today - timedelta(days=today.weekday())).isoformat()
     check_pause_and_stop(accounts, today, week)
     check_merge_and_scope(accounts, today)
     check_merge_race(accounts)
     check_week_conversion(accounts, today, week)
+    check_report_disposition(db, accounts, today)
     return prepare_browser(accounts, today)
