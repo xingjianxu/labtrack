@@ -203,6 +203,8 @@ test("到期复查重新出现，已读保留提醒并展开周报与最近结�
   await review.getByRole("button", { name: "保存", exact: true }).click();
   expect((await conflict).status()).toBe(409);
   await expect(review).toBeHidden();
+  const unsaved = page.getByRole("alert").filter({ hasText: "本次跟进未保存" });
+  await expect(unsaved).toBeVisible();
   await expect(alert.getByText(otherNote, { exact: true })).toBeVisible();
   await expect(alert.getByText(staleNote, { exact: true })).toHaveCount(0);
   const refreshed = await (await page.request.get(api)).json();
@@ -218,6 +220,7 @@ test("到期复查重新出现，已读保留提醒并展开周报与最近结�
   expect(reviewed.version).toBe(original.version + 2);
   expect(reviewed.history.at(-1)).toMatchObject({ action: "review", note: confirmedNote });
   await expect(review).toBeHidden();
+  await expect(unsaved).toHaveCount(0);
 
   await alert.getByRole("button", { name: "解决", exact: true }).click();
   const resolving = page.getByRole("dialog", { name: "解决提醒", exact: true });
@@ -244,12 +247,13 @@ test("到期复查重新出现，已读保留提醒并展开周报与最近结�
   expect((await losing).status()).toBe(409);
   await expect(review).toBeHidden();
   await expect(studentRow(page, data.alertNextId)).toHaveCount(0);
-  await expect(page.getByRole("alert")).toContainText("未保存");
+  await expect(unsaved).toBeVisible();
   const committed = await (await concurrent.request.get(nextApi)).json();
   expect(committed).toMatchObject({ state: "resolved", version: nextOriginal.version + 1 });
   expect(committed.history).toHaveLength(nextOriginal.history.length + 1);
   expect(committed.history.at(-1)).toMatchObject({ action: "resolve", note: otherNote });
-  await page.getByRole("button", { name: "查看最新跟进", exact: true }).click();
+  await unsaved.getByRole("button", { name: "查看最新跟进", exact: true }).click();
+  await expect(page).toHaveURL((url) => url.pathname === "/research" && url.searchParams.get("alertId") === data.nextAlertId);
   const closed = page.getByRole("region", { name: "提醒跟进", exact: true });
   await expect(closed.getByText("已解决", { exact: true })).toBeVisible();
   await closed.getByText("跟进记录", { exact: true }).click();
