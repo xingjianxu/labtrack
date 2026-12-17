@@ -1,0 +1,213 @@
+followUp:
+  parameters:
+    - in: path
+      name: id
+      required: true
+      schema: {type: string, format: uuid}
+  get:
+    operationId: getResearchAlertFollowUp
+    summary: 查看分派给当前导师的提醒及跟进记录
+    description: |
+      当前指定且可接收待办的在组导师可读。没有符合条件的指定导师时，全体在组导师可读。
+      仅在读学生的提醒进入跟进入口。保留已解决的提醒及处理记录，继续按当前分派授权。
+    responses:
+      '200': &followUpResponse
+        description: 当前提醒及按版本升序排列的手工跟进记录。
+        content:
+          application/json:
+            schema: {$ref: '#/schemas/InboxAlert'}
+            example:
+              id: &alert 9600545d-0bd5-47fd-9d67-a464655f180a
+              studentId: &student 7e20680e-e8f4-4a08-a3ba-f3c4d318f721
+              topicId: 532b7e93-af36-48f3-b0be-397b2dbd514b
+              reason: no_progress
+              weeks: ['2026-12-21', '2026-12-28']
+              state: snoozed
+              version: 2
+              readAt: null
+              reviewOn: '2027-01-11'
+              history:
+                - version: 2
+                  action: snooze
+                  occurredAt: '2027-01-04T01:00:00Z'
+                  advisorId: 665635d1-5f37-4bd5-ace2-873bb42dbf72
+                  reviewOn: '2027-01-11'
+                  note: 一周后核对补测结果
+      '401': &unauthorized {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
+      '403': &forbidden
+        description: 当前有效身份不具备在组导师权限。
+        content:
+          application/json:
+            schema: {$ref: '../openapi.yaml#/components/schemas/ApiError'}
+            example: {code: FORBIDDEN, message: 无权执行此操作}
+      '404': &missing
+        description: 提醒不存在或不再分派给当前导师。
+        content:
+          application/json:
+            schema: {$ref: '../openapi.yaml#/components/schemas/ApiError'}
+            example: {code: NOT_FOUND, message: 记录不存在}
+      '422': &invalid
+        description: 字段不合法。
+        content:
+          application/json:
+            schema: {$ref: '../openapi.yaml#/components/schemas/ApiError'}
+            example: {code: INVALID_FIELDS, message: 请核对填写的字段}
+  post:
+    operationId: followUpResearchAlert
+    summary: 暂缓、复查或解决提醒
+    description: |
+      按当前分派检查有效身份及版本。日期为北京时间。
+      暂缓必须指定未来复查日，到期自动回到待跟进。复查可记录本次核对，提供未来复查日时同时约定下一次复查。
+      解决结束该次提醒的人工待办，保留跟进记录和进展判断。相同原因另起一条提醒时可重新跟进。
+      多人同时提交同一版本时只有一人可写入。
+    parameters:
+      - {$ref: '../openapi.yaml#/components/parameters/Origin'}
+    requestBody:
+      required: true
+      content:
+        application/json:
+          schema: {$ref: '#/schemas/AlertFollowUpInput'}
+          examples:
+            snooze:
+              value: {version: 1, action: snooze, reviewOn: '2027-01-11', note: 一周后核对补测结果}
+            review:
+              value: {version: 2, action: review, note: 已核对补测安排}
+            resolve:
+              value: {version: 3, action: resolve, note: 已完成线下沟通}
+    responses:
+      '200': *followUpResponse
+      '401': *unauthorized
+      '403': *forbidden
+      '404': *missing
+      '409':
+        description: 版本已过期，或提醒已结束。
+        content:
+          application/json:
+            schema: {$ref: '../openapi.yaml#/components/schemas/ApiError'}
+            examples:
+              stale:
+                value: {code: STALE_VERSION, message: 记录已更新，请刷新}
+              resolved:
+                value: {code: ALERT_RESOLVED, message: 该提醒已结束}
+      '422': *invalid
+read:
+  parameters:
+    - in: path
+      name: id
+      required: true
+      schema: {type: string, format: uuid}
+  put:
+    operationId: markResearchAlertRead
+    summary: 将分派给当前导师的提醒标为已读
+    description: 对有效账号独立记录首次已读时间。重试返回原时间，业务状态和跟进版本保持原值。
+    parameters:
+      - {$ref: '../openapi.yaml#/components/parameters/Origin'}
+    responses:
+      '200':
+        description: 本人首次已读时间。
+        content:
+          application/json:
+            schema: {$ref: '#/schemas/AlertReadReceipt'}
+            example: {id: *alert, readAt: '2027-01-04T00:45:00Z'}
+      '401': *unauthorized
+      '403': *forbidden
+      '404': *missing
+      '422': *invalid
+schemas:
+  BoardTodoKind:
+    type: string
+    enum: [guidance, topic_confirmation, task_confirmation, task_topic_request, pending_review, deadline_change, report_review, thesis_request, journal_edit, overdue, missing_report]
+  BoardTodoFilter:
+    type: string
+    enum: [all, guidance, topic_confirmation, task_confirmation, task_topic_request, pending_review, deadline_change, report_review, thesis_request, journal_edit]
+  BoardAttentionFilter:
+    type: string
+    enum: [all, overdue, no_progress, missing_report, verify_progress, repeated_plan, no_arrangement]
+  BoardTodo:
+    type: object
+    additionalProperties: false
+    required: [kind, id, title, owner]
+    properties:
+      kind: {$ref: '#/schemas/BoardTodoKind'}
+      id: {type: string, format: uuid, description: 事项在来源域的标识。缺周报尚无记录时使用学生标识。}
+      title: {type: string, description: 来源当前可读的标题或通用操作提示。}
+      owner: {type: string, enum: [advisor, student], description: 下一步的处理方。}
+      taskId: {type: string, format: uuid, description: 事项对应的任务标识。}
+      date: {type: string, format: date, description: 事项的周一、日志日期或任务截止日。}
+  BoardProgress:
+    type: object
+    additionalProperties: false
+    required: [id, weekStart, reportWeekStart, conclusion, topicId, title]
+    properties:
+      id: {type: string, format: uuid}
+      weekStart: {type: string, format: date, description: 结论的实际发生周。}
+      reportWeekStart: {type: string, format: date, description: 首次填报结论的周。}
+      conclusion: {type: string}
+      topicId: {type: [string, 'null'], format: uuid}
+      title: {type: [string, 'null'], description: 当前有权读取的课题名称。}
+  BoardReport:
+    type: object
+    additionalProperties: false
+    required: [weekStart, state, version, readAt]
+    properties:
+      weekStart: {type: string, format: date, description: 最近一个已到期的应报周。}
+      state: {type: string, enum: [missing, submitted]}
+      version: {type: [integer, 'null'], minimum: 2}
+      readAt: {type: [string, 'null'], format: date-time}
+  BoardWeekPlan:
+    type: object
+    additionalProperties: false
+    required: [weekStart, plannedCount, repeatedCount]
+    properties:
+      weekStart: {type: string, format: date}
+      plannedCount: {type: integer, minimum: 0, description: 此周计划事项数，关联同一任务的事项合计为一项。}
+      repeatedCount: {type: integer, minimum: 0, description: 已从前周延续的事项数，关联同一任务时合计为一项。}
+  AlertFollowUpAction:
+    type: string
+    enum: [snooze, review, resolve]
+  AlertFollowUpInput:
+    type: object
+    additionalProperties: false
+    required: [version, action]
+    properties:
+      version: &version {$ref: '../openapi.yaml#/components/schemas/Revision'}
+      action: &action {$ref: '#/schemas/AlertFollowUpAction'}
+      reviewOn: {type: string, format: date}
+      note: {type: string, maxLength: 1000}
+  AlertFollowUpEvent:
+    type: object
+    additionalProperties: false
+    required: [version, action, occurredAt, advisorId, reviewOn, note]
+    properties:
+      version: *version
+      action: *action
+      occurredAt: {type: string, format: date-time}
+      advisorId: {$ref: '../openapi.yaml#/components/schemas/PersonId'}
+      reviewOn: &reviewDate {type: [string, 'null'], format: date}
+      note: {type: [string, 'null'], maxLength: 1000}
+  InboxAlert:
+    type: object
+    additionalProperties: false
+    required: [id, studentId, topicId, reason, weeks, state, version, readAt, reviewOn, history]
+    properties:
+      id: &uuid {type: string, format: uuid}
+      studentId: {$ref: '../openapi.yaml#/components/schemas/PersonId'}
+      topicId: {type: [string, 'null'], format: uuid}
+      reason: {$ref: './research-alerts.yaml#/schemas/AlertReason'}
+      weeks:
+        type: array
+        minItems: 2
+        maxItems: 2
+        items: {type: string, format: date}
+      state: {type: string, enum: [active, snoozed, resolved]}
+      version: *version
+      readAt: {type: [string, 'null'], format: date-time}
+      reviewOn: *reviewDate
+      history: {type: array, items: {$ref: '#/schemas/AlertFollowUpEvent'}}
+  AlertReadReceipt:
+    type: object
+    additionalProperties: false
+    required: [id, readAt]
+    properties:
+      id: *uuid
+      readAt: {type: string, format: date-time}
