@@ -111,7 +111,7 @@ fn require_open(result: Option<ResultState>) -> ApiResult<()> {
     Ok(())
 }
 
-#[derive(Serialize, sqlx::FromRow)]
+#[derive(Deserialize, Serialize, sqlx::FromRow)]
 #[serde(rename_all = "camelCase")]
 struct Item {
     id: Uuid,
@@ -137,9 +137,9 @@ struct Adjustment {
     changed_at: DateTime<Utc>,
 }
 
-#[derive(Serialize, sqlx::FromRow)]
+#[derive(Deserialize, Serialize, sqlx::FromRow)]
 #[serde(rename_all = "camelCase")]
-struct WeekItem {
+pub(crate) struct WeekItem {
     #[serde(flatten)]
     #[sqlx(flatten)]
     item: Item,
@@ -152,14 +152,23 @@ struct WeekItem {
     adjustments: SqlJson<Vec<Adjustment>>,
 }
 
-async fn views(
+impl WeekItem {
+    pub(crate) fn task_id(&self) -> Option<Uuid> {
+        self.item.task_id
+    }
+
+    pub(crate) fn hide_task(&mut self) {
+        self.item.task_id = None;
+    }
+}
+
+pub(crate) async fn snapshots(
     db: &mut PgConnection,
-    principal: &Principal,
     student_id: Uuid,
     week: Option<NaiveDate>,
     id: Option<Uuid>,
 ) -> ApiResult<Vec<WeekItem>> {
-    let mut items: Vec<WeekItem> = sqlx::query_as(
+    Ok(sqlx::query_as(
         "SELECT item.*, prior.week_start AS previous_week_start, next.id AS next_id,
                 next.week_start AS next_week_start, (item.task_id IS NOT NULL) AS task_linked,
                 COALESCE((SELECT jsonb_agg(jsonb_build_object(
@@ -175,8 +184,18 @@ async fn views(
     .bind(student_id)
     .bind(week)
     .bind(id)
-    .fetch_all(&mut *db)
-    .await?;
+    .fetch_all(db)
+    .await?)
+}
+
+async fn views(
+    db: &mut PgConnection,
+    principal: &Principal,
+    student_id: Uuid,
+    week: Option<NaiveDate>,
+    id: Option<Uuid>,
+) -> ApiResult<Vec<WeekItem>> {
+    let mut items = snapshots(db, student_id, week, id).await?;
     // Use the same task lock order as batch confirmation.
     let linked: BTreeSet<_> = items.iter().filter_map(|item| item.item.task_id).collect();
     let mut hidden = BTreeSet::new();
@@ -251,7 +270,7 @@ async fn list(
     ))
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct NewTask {
     title: String,
@@ -345,6 +364,37 @@ fn check_version(version: i64, current: i64) -> ApiResult<()> {
     Ok(())
 }
 
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+pub(crate) struct PlanInput {
+    goal: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    due_date: Option<String>,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    pub(crate) task_id: Option<Uuid>,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    new_task: Option<NewTask>,
+}
+
+impl PlanInput {
+    pub(crate) fn validate(&self) -> ApiResult<()> {
+        goal(&self.goal)?;
+        self.due_date.as_deref().map(calendar::date).transpose()?;
+        if self.task_id.is_some() && self.new_task.is_some() {
+            return Err(ApiError::invalid());
+        }
+        Ok(())
+    }
+}
+
 struct NewItem<'a> {
     student_id: Uuid,
     week_start: NaiveDate,
@@ -400,18 +450,30 @@ async fn create(
     let student_id = viewer.student_id(input.student_id)?;
     require_student(&mut tx, student_id, true).await?;
     let week_start = calendar::monday(&input.week_start)?;
+    let plan = PlanInput {
+        goal: input.goal,
+        due_date: input.due_date,
+        task_id: input.task_id,
+        new_task: input.new_task,
+    };
+    let id = create_in_tx(&mut tx, &principal, student_id, week_start, plan).await?;
+    let item = view(&mut tx, &principal, student_id, id).await?;
+    tx.commit().await?;
+    Ok((StatusCode::CREATED, Json(item)))
+}
+
+pub(crate) async fn create_in_tx(
+    tx: &mut Tx,
+    principal: &Principal,
+    student_id: Uuid,
+    week_start: NaiveDate,
+    input: PlanInput,
+) -> ApiResult<Uuid> {
     let goal = goal(&input.goal)?;
     let due_date = input.due_date.as_deref().map(calendar::date).transpose()?;
-    let task_id = associate_task(
-        &mut tx,
-        &principal,
-        student_id,
-        input.task_id,
-        input.new_task,
-    )
-    .await?;
+    let task_id = associate_task(tx, principal, student_id, input.task_id, input.new_task).await?;
     let id = insert(
-        &mut tx,
+        tx,
         NewItem {
             student_id,
             week_start,
@@ -424,7 +486,7 @@ async fn create(
     )
     .await?;
     audit::record(
-        &mut tx,
+        tx,
         Some(principal.actors()),
         "weekly_item_create",
         Some(id),
@@ -432,9 +494,7 @@ async fn create(
         json!({}),
     )
     .await?;
-    let item = view(&mut tx, &principal, student_id, id).await?;
-    tx.commit().await?;
-    Ok((StatusCode::CREATED, Json(item)))
+    Ok(id)
 }
 
 #[derive(Deserialize)]

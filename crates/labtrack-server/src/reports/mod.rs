@@ -1,0 +1,751 @@
+mod aggregate;
+mod progress;
+
+use std::collections::BTreeSet;
+
+use axum::{
+    Json, Router,
+    extract::State,
+    http::HeaderMap,
+    routing::{get, post},
+};
+use chrono::{DateTime, Datelike, Days, NaiveDate, Utc};
+use serde::{Deserialize, Serialize};
+use serde_json::{Value, json};
+use sqlx::{PgConnection, Postgres, Transaction, types::Json as SqlJson};
+use uuid::Uuid;
+
+use crate::{
+    api::{ApiError, ApiResult, Body, Params, Search, present},
+    audit,
+    identity::{App, Principal, protected},
+    planning::{self, PlanInput, week_start},
+    tasks,
+};
+
+use aggregate::{Aggregate, Visible};
+
+pub fn routes(app: App) -> Router {
+    protected(
+        Router::new()
+            .route("/reports", get(list))
+            .route("/reports/{studentId}/{weekStart}", get(detail).put(save))
+            .route("/reports/{studentId}/{weekStart}/submit", post(submit))
+            .route("/reports/{studentId}/{weekStart}/revisions", post(revise))
+            .with_state(app.clone()),
+        app,
+    )
+}
+
+type Tx = Transaction<'static, Postgres>;
+
+async fn actor(app: &App, headers: &HeaderMap) -> ApiResult<(Tx, Principal)> {
+    let mut tx = app.pool.begin().await?;
+    let principal = Principal::load(&mut tx, headers).await?;
+    principal.full()?;
+    if !matches!(principal.effective.kind.as_str(), "advisor" | "student") {
+        return Err(ApiError::forbidden());
+    }
+    Ok((tx, principal))
+}
+
+fn student_scope(principal: &Principal, requested: Option<Uuid>) -> ApiResult<Option<Uuid>> {
+    if principal.effective.kind == "advisor" {
+        return Ok(requested);
+    }
+    let id = principal.effective.person_id;
+    if requested.is_some_and(|student| student != id) {
+        return Err(ApiError::missing());
+    }
+    Ok(Some(id))
+}
+
+fn monday(input: &str) -> ApiResult<NaiveDate> {
+    let date: NaiveDate = input.parse().map_err(|_| ApiError::invalid())?;
+    if input.len() != 10 || date.year() < 1 || date.to_string() != input || week_start(date) != date
+    {
+        return Err(ApiError::invalid());
+    }
+    Ok(date)
+}
+
+#[derive(Serialize, sqlx::Type)]
+#[serde(rename_all = "snake_case")]
+#[sqlx(type_name = "text", rename_all = "snake_case")]
+enum ReportState {
+    Draft,
+    Submitted,
+}
+
+#[derive(sqlx::FromRow, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Row {
+    student_id: Uuid,
+    student_name: String,
+    week_start: NaiveDate,
+    version: i64,
+    state: ReportState,
+    required: bool,
+    missing: bool,
+    can_edit: bool,
+}
+
+#[derive(Serialize, sqlx::FromRow)]
+#[serde(rename_all = "camelCase")]
+struct Calendar {
+    current_week: NaiveDate,
+    enabled_week: NaiveDate,
+}
+
+async fn calendar(db: &mut PgConnection) -> ApiResult<Calendar> {
+    Ok(sqlx::query_as(
+        "SELECT date_trunc('week', transaction_timestamp() AT TIME ZONE 'Asia/Shanghai')::date AS current_week,
+                date_trunc('week', enabled_at AT TIME ZONE 'Asia/Shanghai')::date AS enabled_week
+         FROM labtrack.weekly_report_settings",
+    )
+    .fetch_one(db)
+    .await?)
+}
+
+async fn rows(
+    db: &mut PgConnection,
+    principal: &Principal,
+    student: Option<Uuid>,
+    calendar: &Calendar,
+    week: NaiveDate,
+) -> ApiResult<Vec<Row>> {
+    if week < calendar.enabled_week || week > calendar.current_week {
+        return Ok(Vec::new());
+    }
+    let writer = (principal.effective.kind == "student").then_some(principal.effective.person_id);
+    Ok(sqlx::query_as(
+        "WITH bounds AS (
+             SELECT $1::date::timestamp AT TIME ZONE 'Asia/Shanghai' AS starts,
+                    ($1::date + 7)::timestamp AT TIME ZONE 'Asia/Shanghai' AS ends
+         ), eligible AS (
+             SELECT m.student_id,
+                    bool_or(m.started_at <= b.starts AND s.enabled_at <= b.starts
+                         AND (m.ended_at IS NULL OR m.ended_at >= b.ends)) AS required
+             FROM labtrack.weekly_report_membership m
+             CROSS JOIN labtrack.weekly_report_settings s CROSS JOIN bounds b
+             WHERE ($3::uuid IS NULL OR m.student_id = $3) AND m.started_at < b.ends
+               AND s.enabled_at < b.ends AND (m.ended_at IS NULL
+                   OR m.ended_at > GREATEST(m.started_at, s.enabled_at, b.starts))
+             GROUP BY m.student_id
+         )
+         SELECT p.id AS student_id, p.name AS student_name, $1::date AS week_start,
+                COALESCE(r.version, 1) AS version,
+                CASE WHEN r.submitted THEN 'submitted' ELSE 'draft' END AS state,
+                COALESCE(e.required, false) AS required,
+                COALESCE(e.required, false) AND $1::date < $2 AND NOT COALESCE(r.submitted, false) AS missing,
+                COALESCE(p.id = $4 AND p.in_group AND e.student_id IS NOT NULL, false) AS can_edit
+         FROM labtrack.person p LEFT JOIN eligible e ON e.student_id = p.id
+         LEFT JOIN labtrack.person advisor ON advisor.id = p.advisor_id
+         LEFT JOIN labtrack.weekly_report r ON r.student_id = p.id AND r.week_start = $1
+         WHERE p.kind = 'student' AND ($3::uuid IS NULL OR p.id = $3)
+           AND (e.student_id IS NOT NULL OR r.id IS NOT NULL)
+         ORDER BY NULLIF(left(p.enrollment_month, 4), '0000')::integer DESC NULLS LAST,
+                  advisor.name COLLATE pg_catalog.\"zh-x-icu\" NULLS LAST,
+                  CASE p.degree WHEN 'bachelor' THEN 1 WHEN 'academic_master' THEN 2
+                       WHEN 'professional_master' THEN 3 WHEN 'phd' THEN 4 ELSE 5 END,
+                  p.name COLLATE pg_catalog.\"zh-x-icu\", p.id",
+    )
+    .bind(week)
+    .bind(calendar.current_week)
+    .bind(student)
+    .bind(writer)
+    .fetch_all(db)
+    .await?)
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Filter {
+    student_id: Option<Uuid>,
+    week_start: Option<String>,
+}
+
+#[derive(Serialize)]
+struct List {
+    #[serde(flatten)]
+    calendar: Calendar,
+    items: Vec<Row>,
+}
+
+async fn list(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Search(filter): Search<Filter>,
+) -> ApiResult<Json<List>> {
+    let (mut tx, principal) = actor(&app, &headers).await?;
+    let student = student_scope(&principal, filter.student_id)?;
+    let calendar = calendar(&mut tx).await?;
+    let week = filter
+        .week_start
+        .as_deref()
+        .map(monday)
+        .transpose()?
+        .unwrap_or(calendar.current_week);
+    if let Some(id) = filter.student_id {
+        let student_exists: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM labtrack.person WHERE id = $1 AND kind = 'student')",
+        )
+        .bind(id)
+        .fetch_one(&mut *tx)
+        .await?;
+        if !student_exists {
+            return Err(ApiError::missing());
+        }
+    }
+    let items = rows(&mut tx, &principal, student, &calendar, week).await?;
+    Ok(Json(List { calendar, items }))
+}
+
+async fn require_row(
+    db: &mut PgConnection,
+    principal: &Principal,
+    student: Uuid,
+    week: NaiveDate,
+) -> ApiResult<Row> {
+    student_scope(principal, Some(student))?;
+    let calendar = calendar(db).await?;
+    rows(db, principal, Some(student), &calendar, week)
+        .await?
+        .pop()
+        .ok_or_else(ApiError::missing)
+}
+
+#[derive(Default, Deserialize, Serialize)]
+#[serde(default, rename_all = "camelCase")]
+struct Content {
+    summary: String,
+    difficulties: String,
+    no_progress_reason: String,
+    next_plan_reason: String,
+    #[serde(rename = "progressDraft")]
+    progress: Vec<progress::Input>,
+    next_plans: Vec<PlanInput>,
+}
+
+#[derive(Deserialize, Serialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct Write {
+    version: i64,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    summary: Option<String>,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    difficulties: Option<String>,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    no_progress_reason: Option<String>,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    next_plan_reason: Option<String>,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    progress: Option<Vec<progress::Input>>,
+    #[serde(
+        default,
+        deserialize_with = "present",
+        skip_serializing_if = "Option::is_none"
+    )]
+    next_plans: Option<Vec<PlanInput>>,
+}
+
+fn text(value: &str) -> ApiResult<String> {
+    if value.contains('\0') || value.chars().count() > 4000 {
+        return Err(ApiError::invalid());
+    }
+    Ok(value.trim().to_owned())
+}
+
+impl Write {
+    fn apply(self, content: &mut Content) -> ApiResult<bool> {
+        for (field, input) in [
+            (&mut content.summary, self.summary),
+            (&mut content.difficulties, self.difficulties),
+            (&mut content.no_progress_reason, self.no_progress_reason),
+            (&mut content.next_plan_reason, self.next_plan_reason),
+        ] {
+            if let Some(input) = input {
+                *field = text(&input)?;
+            }
+        }
+        let changes_progress = self.progress.is_some();
+        if let Some(progress) = self.progress {
+            if progress.len() > 50 {
+                return Err(ApiError::invalid());
+            }
+            content.progress = progress;
+        }
+        if let Some(plans) = self.next_plans {
+            if plans.len() > 50 {
+                return Err(ApiError::invalid());
+            }
+            for plan in &plans {
+                plan.validate()?;
+            }
+            content.next_plans = plans;
+        }
+        Ok(changes_progress)
+    }
+}
+
+#[derive(Deserialize, Serialize)]
+struct Snapshot {
+    content: Content,
+    aggregate: Aggregate,
+    progress: Vec<Uuid>,
+}
+
+#[derive(sqlx::FromRow)]
+struct Stored {
+    id: Uuid,
+    draft: SqlJson<Content>,
+    version: i64,
+    submitted: bool,
+}
+
+#[derive(sqlx::FromRow, Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Version {
+    version: i64,
+    submitted_at: DateTime<Utc>,
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+struct Report {
+    #[serde(flatten)]
+    row: Row,
+    #[serde(flatten)]
+    content: Content,
+    #[serde(flatten)]
+    aggregate: Aggregate,
+    progress: Vec<progress::Progress>,
+    submitted_at: Option<DateTime<Utc>>,
+    history: Vec<Version>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct RevisionFilter {
+    version: Option<i64>,
+}
+
+async fn detail(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Params((student, date)): Params<(Uuid, String)>,
+    Search(filter): Search<RevisionFilter>,
+) -> ApiResult<Json<Report>> {
+    let (mut tx, principal) = actor(&app, &headers).await?;
+    let week = monday(&date)?;
+    let row = require_row(&mut tx, &principal, student, week).await?;
+    let stored = fetch(&mut tx, student, week, false).await?;
+    Ok(Json(
+        view(&mut tx, &principal, row, stored, filter.version).await?,
+    ))
+}
+
+async fn fetch(
+    db: &mut PgConnection,
+    student: Uuid,
+    week: NaiveDate,
+    lock: bool,
+) -> ApiResult<Option<Stored>> {
+    let sql = if lock {
+        "SELECT id, draft, version, submitted FROM labtrack.weekly_report WHERE student_id = $1 AND week_start = $2 FOR UPDATE"
+    } else {
+        "SELECT id, draft, version, submitted FROM labtrack.weekly_report WHERE student_id = $1 AND week_start = $2"
+    };
+    Ok(sqlx::query_as(sql)
+        .bind(student)
+        .bind(week)
+        .fetch_optional(db)
+        .await?)
+}
+
+async fn snapshot(
+    db: &mut PgConnection,
+    id: Uuid,
+    version: i64,
+) -> ApiResult<(Snapshot, DateTime<Utc>)> {
+    let (SqlJson(snapshot), time) = sqlx::query_as(
+        "SELECT snapshot, submitted_at FROM labtrack.weekly_report_revision WHERE report_id = $1 AND version = $2",
+    )
+    .bind(id)
+    .bind(version)
+    .fetch_optional(db)
+    .await?
+    .ok_or_else(ApiError::missing)?;
+    Ok((snapshot, time))
+}
+
+async fn view(
+    db: &mut PgConnection,
+    principal: &Principal,
+    mut row: Row,
+    stored: Option<Stored>,
+    version: Option<i64>,
+) -> ApiResult<Report> {
+    if version.is_some_and(|version| version < 1) {
+        return Err(ApiError::invalid());
+    }
+    let student = row.student_id;
+    let mut history = Vec::new();
+    row.version = stored.as_ref().map_or(1, |record| record.version);
+    let (mut original, submitted_at) = if let Some(record) =
+        stored.as_ref().filter(|record| record.submitted)
+    {
+        row.version = version.unwrap_or(record.version);
+        row.state = ReportState::Submitted;
+        row.missing = false;
+        row.can_edit &= version.is_none();
+        let (snapshot, time) = snapshot(db, record.id, row.version).await?;
+        history = sqlx::query_as(
+            "SELECT version, submitted_at FROM labtrack.weekly_report_revision WHERE report_id = $1 ORDER BY version",
+        )
+        .bind(record.id)
+        .fetch_all(&mut *db)
+        .await?;
+        (snapshot, Some(time))
+    } else {
+        if version.is_some() {
+            return Err(ApiError::missing());
+        }
+        (
+            Snapshot {
+                content: stored.map_or_else(Content::default, |record| record.draft.0),
+                aggregate: aggregate::load(db, student, row.week_start).await?,
+                progress: Vec::new(),
+            },
+            None,
+        )
+    };
+    let mut progress = progress::read(db, student, &original.progress).await?;
+    let (mut tasks, mut topics, mut logs) = (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
+    original
+        .aggregate
+        .references(&mut tasks, &mut topics, &mut logs);
+    for item in &progress {
+        item.references(&mut tasks, &mut topics, &mut logs);
+    }
+    progress::draft_references(
+        db,
+        student,
+        &original.content.progress,
+        &mut tasks,
+        &mut topics,
+        &mut logs,
+    )
+    .await?;
+    tasks.extend(
+        original
+            .content
+            .next_plans
+            .iter()
+            .filter_map(|plan| plan.task_id),
+    );
+    let visible = Visible::load(db, principal, &tasks, &topics, &logs).await?;
+    original.aggregate.trim(&visible);
+    for plan in &mut original.content.next_plans {
+        if plan.task_id.is_some_and(|id| !visible.task(id)) {
+            plan.task_id = None;
+        }
+    }
+    for item in &mut progress {
+        item.trim(&visible);
+    }
+    progress::trim_draft(
+        db,
+        principal,
+        student,
+        &mut original.content.progress,
+        &visible,
+    )
+    .await?;
+    Ok(Report {
+        row,
+        content: original.content,
+        aggregate: original.aggregate,
+        progress,
+        submitted_at,
+        history,
+    })
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Action {
+    Save,
+    Submit,
+    Revise,
+}
+
+async fn save(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Params(key): Params<(Uuid, String)>,
+    Body(input): Body<Write>,
+) -> ApiResult<Json<Report>> {
+    write(app, headers, key, input, Action::Save).await
+}
+
+async fn submit(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Params(key): Params<(Uuid, String)>,
+    Body(input): Body<Write>,
+) -> ApiResult<Json<Report>> {
+    write(app, headers, key, input, Action::Submit).await
+}
+
+async fn revise(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Params(key): Params<(Uuid, String)>,
+    Body(input): Body<Write>,
+) -> ApiResult<Json<Report>> {
+    write(app, headers, key, input, Action::Revise).await
+}
+
+fn json_contains_nul(value: &Value) -> bool {
+    match value {
+        Value::String(value) => value.contains('\0'),
+        Value::Array(values) => values.iter().any(json_contains_nul),
+        Value::Object(values) => values
+            .iter()
+            .any(|(key, value)| key.contains('\0') || json_contains_nul(value)),
+        _ => false,
+    }
+}
+
+async fn write(
+    app: App,
+    headers: HeaderMap,
+    (student, date): (Uuid, String),
+    input: Write,
+    action: Action,
+) -> ApiResult<Json<Report>> {
+    let (mut tx, principal) = actor(&app, &headers).await?;
+    let week = monday(&date)?;
+    let mut row = require_row(&mut tx, &principal, student, week).await?;
+    if !row.can_edit {
+        return Err(ApiError::forbidden());
+    }
+    let version = input
+        .version
+        .checked_add(1)
+        .filter(|_| input.version >= 1)
+        .ok_or_else(ApiError::invalid)?;
+    let request = serde_json::to_value(&input).map_err(|_| ApiError::invalid())?;
+    if json_contains_nul(&request) {
+        return Err(ApiError::invalid());
+    }
+    // A student may reference the same progress from multiple reports.
+    sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1::uuid::text, 280))")
+        .bind(student)
+        .execute(&mut *tx)
+        .await?;
+    sqlx::query(
+        "INSERT INTO labtrack.weekly_report (student_id, week_start) VALUES ($1, $2)
+         ON CONFLICT (student_id, week_start) DO NOTHING",
+    )
+    .bind(student)
+    .bind(week)
+    .execute(&mut *tx)
+    .await?;
+    let stored = fetch(&mut tx, student, week, true)
+        .await?
+        .ok_or_else(ApiError::missing)?;
+    if action != Action::Save && input.version < stored.version {
+        let retry: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM labtrack.weekly_report_revision
+             WHERE report_id = $1 AND version = $2 AND is_revision = $3 AND request = $4)",
+        )
+        .bind(stored.id)
+        .bind(version)
+        .bind(action == Action::Revise)
+        .bind(SqlJson(&request))
+        .fetch_one(&mut *tx)
+        .await?;
+        if retry {
+            let historical = (stored.version != version).then_some(version);
+            let report = view(&mut tx, &principal, row, Some(stored), historical).await?;
+            tx.commit().await?;
+            return Ok(Json(report));
+        }
+    }
+    if input.version != stored.version {
+        return Err(ApiError::stale());
+    }
+    if (action == Action::Revise) != stored.submitted {
+        return Err(if stored.submitted {
+            ApiError::conflict("REPORT_SUBMITTED", "周报已提交，请创建修订")
+        } else {
+            ApiError::conflict("REPORT_DRAFT", "请先提交周报")
+        });
+    }
+
+    let id = stored.id;
+    let action_name = match action {
+        Action::Save => {
+            save_content(&mut tx, &principal, week, stored, input, version).await?;
+            "weekly_report_save"
+        }
+        Action::Submit | Action::Revise => {
+            submit_content(&mut tx, &principal, week, stored, input, action, request).await?;
+            if action == Action::Revise {
+                "weekly_report_revise"
+            } else {
+                "weekly_report_submit"
+            }
+        }
+    };
+    audit::record(
+        &mut tx,
+        Some(principal.actors()),
+        action_name,
+        Some(id),
+        "success",
+        json!({ "studentId": student, "weekStart": week, "version": version }),
+    )
+    .await?;
+    row.version = version;
+    let updated = fetch(&mut tx, student, week, false).await?;
+    let report = view(&mut tx, &principal, row, updated, None).await?;
+    tx.commit().await?;
+    Ok(Json(report))
+}
+
+async fn save_content(
+    db: &mut PgConnection,
+    principal: &Principal,
+    week: NaiveDate,
+    stored: Stored,
+    input: Write,
+    version: i64,
+) -> ApiResult<()> {
+    let mut content = stored.draft.0;
+    let changes_plans = input.next_plans.is_some();
+    if input.apply(&mut content)? {
+        progress::validate(db, principal, week, &mut content.progress).await?;
+    }
+    if changes_plans {
+        let student = principal.effective.person_id;
+        for task_id in content
+            .next_plans
+            .iter()
+            .filter_map(|plan| plan.task_id)
+            .collect::<BTreeSet<_>>()
+        {
+            if !tasks::can_execute_task(db, student, task_id).await? {
+                return Err(ApiError::missing());
+            }
+        }
+    }
+    sqlx::query("UPDATE labtrack.weekly_report SET version = $2, draft = $3 WHERE id = $1")
+        .bind(stored.id)
+        .bind(version)
+        .bind(SqlJson(content))
+        .execute(db)
+        .await?;
+    Ok(())
+}
+
+async fn submit_content(
+    tx: &mut Tx,
+    principal: &Principal,
+    week: NaiveDate,
+    stored: Stored,
+    input: Write,
+    action: Action,
+    request: Value,
+) -> ApiResult<()> {
+    let student = principal.effective.person_id;
+    let id = stored.id;
+    let version = stored.version + 1;
+    let mut report = if action == Action::Revise {
+        snapshot(tx, id, stored.version).await?.0
+    } else {
+        Snapshot {
+            content: stored.draft.0,
+            aggregate: aggregate::load(tx, student, week).await?,
+            progress: Vec::new(),
+        }
+    };
+    let replaces_progress = input.apply(&mut report.content)?;
+    if action == Action::Submit || replaces_progress {
+        let lines = std::mem::take(&mut report.content.progress);
+        report.progress = progress::publish(tx, principal, id, week, lines).await?;
+    }
+    if report.content.summary.is_empty()
+        || (report.progress.is_empty() && report.content.no_progress_reason.is_empty())
+    {
+        return Err(ApiError::invalid());
+    }
+    let next = week + Days::new(7);
+    for item in std::mem::take(&mut report.content.next_plans) {
+        let item_id = planning::create_in_tx(tx, principal, student, next, item).await?;
+        if action == Action::Revise {
+            report
+                .aggregate
+                .next_items
+                .extend(planning::snapshots(tx, student, Some(next), Some(item_id)).await?);
+        }
+    }
+    if action == Action::Submit {
+        report.aggregate.next_items = planning::snapshots(tx, student, Some(next), None).await?;
+    }
+    if report.aggregate.next_items.is_empty() && report.content.next_plan_reason.is_empty() {
+        return Err(ApiError::invalid());
+    }
+    if action == Action::Revise && replaces_progress {
+        progress::withdraw(tx, id, &report.progress).await?;
+    }
+    persist(tx, id, version, action, request, report).await
+}
+
+async fn persist(
+    db: &mut PgConnection,
+    id: Uuid,
+    version: i64,
+    action: Action,
+    request: Value,
+    snapshot: Snapshot,
+) -> ApiResult<()> {
+    sqlx::query(
+        "INSERT INTO labtrack.weekly_report_revision (report_id, version, is_revision, request, snapshot)
+         VALUES ($1, $2, $3, $4, $5)",
+    )
+    .bind(id)
+    .bind(version)
+    .bind(action == Action::Revise)
+    .bind(SqlJson(request))
+    .bind(SqlJson(snapshot))
+    .execute(&mut *db)
+    .await?;
+    sqlx::query("UPDATE labtrack.weekly_report SET submitted = true, version = $2, draft = '{}' WHERE id = $1")
+        .bind(id)
+        .bind(version)
+        .execute(db)
+        .await?;
+    Ok(())
+}
