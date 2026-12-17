@@ -153,6 +153,8 @@ paths:
     $ref: './domains/venues.yaml#/edition'
   /api/tasks:
     $ref: './domains/tasks.yaml#/tasks'
+  /api/tasks/confirmations:
+    $ref: './domains/tasks.yaml#/confirmations'
   /api/tasks/{taskId}:
     $ref: './domains/tasks.yaml#/task'
   /api/tasks/{taskId}/status:
