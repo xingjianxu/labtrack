@@ -1,0 +1,177 @@
+import { expect, type Locator, type Page } from "@playwright/test";
+import { researchData, researchUrl, test } from "./fixtures";
+
+test.use({ actionTimeout: 10_000 });
+
+type Task = { id: string; title: string };
+type JournalFixture = {
+  studentId: string;
+  studentName: string;
+  today: string;
+  expiredDay: string;
+  expiredRevision: number;
+  taskA: Task;
+  taskB: Task;
+  foreignTitle: string;
+  body: string;
+  comment: string;
+};
+
+const journalPath = (id: string, date: string) => `/journals?studentId=${id}&date=${date}`;
+const journalApi = (id: string, date: string) => researchUrl(`/api/journals/${id}/${date}`);
+const bodyEditor = (page: Page) => page.getByRole("textbox", { name: "实验日志正文", exact: true });
+const taskLink = (page: Page, task: Task) => page.getByRole("link", { name: task.title, exact: true });
+const editLinks = (page: Page) => page.getByRole("button", { name: "关联任务", exact: true });
+
+function waitForPut(page: Page, url: string) {
+  return page.waitForResponse((response) => response.url() === url && response.request().method() === "PUT");
+}
+
+async function openTaskPicker(page: Page) {
+  await editLinks(page).click();
+  const dialog = page.getByRole("dialog", { name: "关联任务", exact: true });
+  await expect(dialog).toBeVisible();
+  return dialog;
+}
+
+async function selectTask(page: Page, dialog: Locator, task: Task) {
+  const picker = dialog.getByRole("combobox", { name: "选择任务", exact: true });
+  await picker.fill(task.title);
+  await page.getByRole("option", { name: task.title, exact: true }).click();
+}
+
+async function expectSavedLinks(page: Page, url: string, tasks: Task[]) {
+  const saved = await page.request.get(url);
+  expect(saved.status()).toBe(200);
+  const { taskIds } = await saved.json() as { taskIds: string[] };
+  expect(taskIds.sort()).toEqual(tasks.map((task) => task.id).sort());
+}
+
+test("学生多选和解除关联，自动保存与 Ctrl+S 重叠时正文和关联均保留", async ({ researchPage }) => {
+  test.setTimeout(60_000);
+  const data = researchData<JournalFixture>();
+  const student = await researchPage("student");
+  const entry = journalApi(data.studentId, data.today);
+  const links = `${entry}/tasks`;
+  await student.clock.install();
+  await student.goto(researchUrl("/"));
+  await student.getByRole("navigation", { name: "主导航" }).getByText("实验日志", { exact: true }).click();
+  await expect(student).toHaveURL((url) => url.pathname === "/journals");
+
+  await test.step("选择两项本人任务，刷新后仍能从关联跳转", async () => {
+    const dialog = await openTaskPicker(student);
+    const picker = dialog.getByRole("combobox", { name: "选择任务", exact: true });
+    await picker.fill(data.foreignTitle);
+    await expect(student.getByText("无匹配结果", { exact: true })).toBeVisible();
+    await expect(student.getByRole("option", { name: data.foreignTitle, exact: true })).toHaveCount(0);
+    await selectTask(student, dialog, data.taskA);
+    await selectTask(student, dialog, data.taskB);
+    const written = waitForPut(student, links);
+    await dialog.getByRole("button", { name: "保存关联", exact: true }).click();
+    expect((await written).status()).toBe(200);
+    await expect(dialog).toBeHidden();
+    await expectSavedLinks(student, links, [data.taskA, data.taskB]);
+
+    await student.reload();
+    await expect(taskLink(student, data.taskA)).toBeVisible();
+    await expect(taskLink(student, data.taskB)).toBeVisible();
+    await taskLink(student, data.taskA).click();
+    await expect(student).toHaveURL(researchUrl(`/tasks/${data.taskA.id}`));
+    await student.goBack();
+    await expect(taskLink(student, data.taskB)).toBeVisible();
+  });
+
+  await test.step("自动保存未完成时按 Ctrl+S 并提交解除关联", async () => {
+    let releaseBody: () => void = () => {};
+    const holdBody = new Promise<void>((resolve) => { releaseBody = resolve; });
+    let bodyRequests = 0;
+    await student.route(entry, async (route) => {
+      if (route.request().method() === "PUT") {
+        bodyRequests += 1;
+        await holdBody;
+      }
+      await route.continue();
+    });
+    await student.clock.pauseAt(await student.evaluate(() => Date.now() + 1_000));
+    try {
+      const heading = bodyEditor(student).getByText("过程记录", { exact: true });
+      await heading.click();
+      await student.keyboard.press("End");
+      await student.keyboard.insertText(data.body);
+      await expect(bodyEditor(student)).toContainText(data.body);
+
+      const dialog = await openTaskPicker(student);
+      await dialog.getByRole("button", { name: `移除 ${data.taskB.title}`, exact: true }).click();
+      const started = student.waitForRequest((request) => request.url() === entry && request.method() === "PUT");
+      const bodyWritten = waitForPut(student, entry);
+      const linksWritten = waitForPut(student, links);
+      await student.clock.runFor(3_100);
+      expect(JSON.stringify((await started).postDataJSON())).toContain(data.body);
+      await student.keyboard.press("Control+s");
+      const submit = dialog.getByRole("button", { name: "保存关联", exact: true }).click();
+      await student.clock.runFor(250);
+      releaseBody();
+      await submit;
+      const [bodyResponse, linkResponse] = await Promise.all([bodyWritten, linksWritten]);
+      expect(bodyResponse.status()).toBe(200);
+      expect(linkResponse.status()).toBe(200);
+      const bodyRevision = (await bodyResponse.json()).revision;
+      expect(linkResponse.request().postDataJSON()).toEqual({ revision: bodyRevision, taskIds: [data.taskA.id] });
+      await expect(dialog).toBeHidden();
+      await student.clock.runFor(3_100);
+      expect(bodyRequests).toBe(1);
+    } finally {
+      releaseBody();
+      await student.clock.resume();
+    }
+    await expectSavedLinks(student, links, [data.taskA]);
+    await student.reload();
+    await expect(taskLink(student, data.taskA)).toBeVisible();
+    await expect(taskLink(student, data.taskB)).toHaveCount(0);
+    await expect(bodyEditor(student)).toContainText(data.body);
+  });
+});
+
+test("补写到期仅能查看关联，重访旧链接时执行当前身份的授权", async ({ researchPage }) => {
+  test.setTimeout(45_000);
+  const data = researchData<JournalFixture>();
+  const oldPath = researchUrl(journalPath(data.studentId, data.expiredDay));
+  const entry = journalApi(data.studentId, data.expiredDay);
+  const student = await researchPage("student");
+  await student.goto(oldPath);
+  await expect(student.getByText("已锁定", { exact: true })).toBeVisible();
+  await expect(editLinks(student)).toHaveCount(0);
+  await expect(taskLink(student, data.taskA)).toBeVisible();
+  await expect(student.getByText(data.comment, { exact: true })).toBeVisible();
+
+  const deniedWrite = await student.request.put(`${entry}/tasks`, {
+    headers: { Origin: new URL(entry).origin },
+    data: { revision: data.expiredRevision, taskIds: [] },
+  });
+  expect(deniedWrite.status()).toBe(409);
+  expect(await deniedWrite.json()).toMatchObject({ code: "JOURNAL_STATE_CONFLICT" });
+  await expectSavedLinks(student, `${entry}/tasks`, [data.taskA]);
+
+  const other = await researchPage("other");
+  await other.goto(oldPath);
+  await expect(other.getByText("记录不存在", { exact: true })).toBeVisible();
+  await expect(taskLink(other, data.taskA)).toHaveCount(0);
+  await expect(other.getByText(data.comment, { exact: true })).toHaveCount(0);
+  await expect(other.getByText(data.body, { exact: true })).toHaveCount(0);
+  expect((await other.request.get(`${entry}/tasks`)).status()).toBe(404);
+
+  const admin = await researchPage("admin");
+  await admin.goto(researchUrl(`/people/${data.studentId}/account`));
+  await admin.getByRole("button", { name: "切换至此身份", exact: true }).click();
+  await expect(admin.getByText(`正在代办 ${data.studentName}`, { exact: false })).toBeVisible();
+  await admin.goto(oldPath);
+  await expect(taskLink(admin, data.taskA)).toBeVisible();
+  await expect(admin.getByText(data.comment, { exact: true })).toBeVisible();
+  await admin.getByRole("button", { name: "退出切换", exact: true }).click();
+  await expect(admin.getByRole("button", { name: "退出切换", exact: true })).toHaveCount(0);
+  await admin.goto(oldPath);
+  await expect(admin.getByText("仅在组学生和导师可使用实验日志", { exact: true })).toBeVisible();
+  await expect(taskLink(admin, data.taskA)).toHaveCount(0);
+  await expect(admin.getByText(data.comment, { exact: true })).toHaveCount(0);
+  expect((await admin.request.get(`${entry}/tasks`)).status()).toBe(403);
+});
