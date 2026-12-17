@@ -234,7 +234,9 @@ test("任务转派、验收或不采纳后，原周事项无法再生成关联�
     await expect(dialog.getByRole("alert")).toBeVisible();
     await dialog.getByRole("button", { name: "取消", exact: true }).click();
     await expect(dialog).toBeHidden();
-    await expect(itemRow(owner, item.goal).getByText("已跨周延续", { exact: true })).toHaveCount(0);
+    const row = itemRow(owner, item.goal);
+    await expect(row).toBeVisible();
+    await expect(row.getByRole("link", { name: `后一项 · ${unavailable.following}`, exact: true })).toHaveCount(0);
   }
   await nextWeek(owner, unavailable.following);
   await expect(owner.getByText("本周暂无计划", { exact: true })).toBeVisible();
