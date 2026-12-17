@@ -64,13 +64,12 @@ export function MeetingsPage({ agendaStudentId }: { agendaStudentId?: string }) 
   const [creating, setCreating] = React.useState(false);
   const [createError, setCreateError] = React.useState<string | null>(null);
 
-  const agendaStudent = canUseResearchBoard(session) && agendaStudentId
-    ? students?.find(({ id, inGroup }) => id === agendaStudentId && inGroup)
-    : undefined;
+  const agendaTargetId = canUseResearchBoard(session) ? agendaStudentId : undefined;
+  const agendaStudent = students?.find(({ id, inGroup }) => id === agendaTargetId && inGroup);
 
   function meetingHref(meetingId: string, presenterIds: string[] = []) {
-    return agendaStudent && !presenterIds.includes(agendaStudent.id)
-      ? `/meetings/${meetingId}?${new URLSearchParams({ agendaStudentId: agendaStudent.id })}`
+    return agendaTargetId && !presenterIds.includes(agendaTargetId)
+      ? `/meetings/${meetingId}?${new URLSearchParams({ agendaStudentId: agendaTargetId })}`
       : `/meetings/${meetingId}`;
   }
 
@@ -121,14 +120,16 @@ export function MeetingsPage({ agendaStudentId }: { agendaStudentId?: string }) 
     setCreateError(null);
     setHeldDate(todayDate());
     setTitle("");
-    setAttendeeIds([
+    setAttendeeIds([...new Set([
       ...(session?.effective.personId ? [session.effective.personId] : []),
-      ...(agendaStudent ? [agendaStudent.id] : []),
-    ]);
+      ...(agendaTargetId ? [agendaTargetId] : []),
+    ])]);
     setCreateOpen(true);
-    const res = await listPeople();
-    if (res.data) {
+    const res = await listPeople().catch(() => undefined);
+    if (res?.data) {
       setMembers(res.data.filter((p) => p.inGroup && p.kind !== "external"));
+    } else {
+      setCreateError(errorMessage(res?.error, "无法读取参会成员"));
     }
   };
 
@@ -169,13 +170,15 @@ export function MeetingsPage({ agendaStudentId }: { agendaStudentId?: string }) 
       } else {
         setCreateError(errorMessage(res.error, "创建组会失败"));
       }
+    } catch {
+      setCreateError("创建组会失败");
     } finally {
       setCreating(false);
     }
   };
 
   return (
-    <PageLayout title={agendaStudent ? "选择组会" : "组会"} bordered={false}
+    <PageLayout title={agendaTargetId ? "选择组会" : "组会"} bordered={false}
       actions={agendaStudent && <StudentProfileCard personId={agendaStudent.id} name={agendaStudent.name} />}>
       <DataList
         aria-label="组会列表"
@@ -252,7 +255,7 @@ export function MeetingsPage({ agendaStudentId }: { agendaStudentId?: string }) 
                 <time dateTime={meeting.heldDate}>{meeting.heldDate}</time>
                 <span>参会 {meeting.attendeeCount} 人</span>
                 <span>汇报 {meeting.presentationCount} 份</span>
-                {agendaStudent && meeting.presenterIds.includes(agendaStudent.id) && <span>已加入议程</span>}
+                {agendaTargetId && meeting.presenterIds.includes(agendaTargetId) && <span>已加入议程</span>}
               </InlineList>
             }
           />
