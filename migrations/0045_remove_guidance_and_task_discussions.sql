@@ -1,3 +1,9 @@
+-- The previous server can still be serving during migration. Drain its transactions
+-- on identity::AUTH_LOCK before taking table locks or scrubbing derived copies.
+-- Each scrub must see commits that arrive while the lock waits.
+SET TRANSACTION ISOLATION LEVEL READ COMMITTED;
+SELECT pg_advisory_xact_lock(21484866324747336);
+
 UPDATE labtrack.weekly_report_revision
 SET snapshot = snapshot #- '{aggregate,requests}'
 WHERE snapshot #> '{aggregate,requests}' IS NOT NULL;
