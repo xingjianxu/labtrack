@@ -42,6 +42,9 @@ ALTER TABLE labtrack.weekly_report_progress
 CREATE INDEX weekly_report_progress_effective_topic_week
     ON labtrack.weekly_report_progress (effective_topic_id, week_start, student_id)
     WHERE valid AND withdrawn_at IS NULL;
+CREATE UNIQUE INDEX weekly_report_progress_report_task
+    ON labtrack.weekly_report_progress (origin_report_id, task_id, conclusion_hash)
+    WHERE source_kind = 'report' AND task_id IS NOT NULL;
 
 CREATE TABLE labtrack.weekly_progress_correction (
     id uuid PRIMARY KEY DEFAULT gen_random_uuid(),

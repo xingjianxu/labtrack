@@ -785,7 +785,7 @@ async fn save_content(
     let aggregate = aggregate::load(db, student, week).await?;
     lock_sources(db, student, &aggregate, &content, &[]).await?;
     if changes_progress {
-        progress::validate(db, principal, week, &mut content.progress).await?;
+        progress::validate(db, principal, stored.id, week, &mut content.progress).await?;
     }
     if changes_plans {
         for task_id in content
@@ -879,11 +879,8 @@ async fn submit_content(
     if action == Action::Revise && replaces_progress {
         progress::withdraw(tx, id, &report.progress).await?;
     }
-    report.progress_at_submission = progress::read(tx, student, &report.progress)
-        .await?
-        .iter()
-        .map(|item| (item.id, item.at_submission()))
-        .collect();
+    report.progress_at_submission =
+        progress::capture_at_submission(tx, student, &report.progress).await?;
     persist(tx, id, version, action, request, report).await
 }
 

@@ -9,6 +9,17 @@ import type { Report } from "./queries";
 
 type Progress = Report["progress"][number];
 
+export function ProgressAttribution({ attribution }: { attribution: Progress["attribution"] }) {
+  switch (attribution.kind) {
+    case "topic":
+      return <Link href={`/topics/${attribution.id}`}>{attribution.title}</Link>;
+    case "unavailable":
+      return <Text muted>归属课题不可查看</Text>;
+    case "independent":
+      return <Text muted>独立进展</Text>;
+  }
+}
+
 const reviewTime = new Intl.DateTimeFormat("zh-CN", {
   timeZone: "Asia/Shanghai", dateStyle: "medium", timeStyle: "short",
 });
@@ -137,11 +148,13 @@ export function ProgressReview({ progress, canReview, onChanged }: {
           <Text strong>{entry.advisorName}</Text>
           <Tag tone={entry.valid ? "success" : "warning"}>{entry.valid ? "有效" : "不计入进展"}</Tag>
           <time dateTime={entry.createdAt}>{reviewTime.format(new Date(entry.createdAt))}</time>
-          {entry.previousTopicId !== entry.topicId && <>
-            {entry.previousTopicId && <Link href={`/topics/${entry.previousTopicId}`}>原课题</Link>}
-            {entry.topicId ? <Link href={`/topics/${entry.topicId}`}>纠正后课题</Link> : <Text muted>归为独立进展</Text>}
-          </>}
         </div>
+        {entry.attributionChanged && <div className="lt-row">
+          <Text muted>原归属</Text>
+          <ProgressAttribution attribution={entry.previousAttribution} />
+          <Text muted>纠正后归属</Text>
+          <ProgressAttribution attribution={entry.attribution} />
+        </div>}
         <p>{entry.reason}</p>
       </li>)}
     </ul>}

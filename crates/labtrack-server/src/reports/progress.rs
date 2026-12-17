@@ -64,6 +64,8 @@ pub(crate) struct Progress {
     pub(crate) week_start: NaiveDate,
     pub(crate) report_week_start: NaiveDate,
     pub(crate) topic_id: Option<Uuid>,
+    #[sqlx(skip)]
+    attribution: Attribution,
     pub(crate) task_id: Option<Uuid>,
     pub(crate) conclusion: String,
     pub(crate) source_id: Option<Uuid>,
@@ -77,17 +79,53 @@ pub(crate) struct Progress {
     #[serde(skip)]
     authored_topic_id: Option<Uuid>,
     #[serde(skip)]
+    #[sqlx(skip)]
+    historical_topic_title: Option<String>,
+    #[serde(skip)]
     source_log_id: Option<Uuid>,
     #[serde(skip)]
     source_log_version: Option<i64>,
 }
 
-#[derive(Deserialize, Serialize)]
+#[derive(Deserialize, Serialize, sqlx::FromRow)]
 #[serde(rename_all = "camelCase")]
 pub(super) struct AtSubmission {
     topic_id: Option<Uuid>,
+    topic_title: Option<String>,
     valid: bool,
     version: i64,
+}
+
+#[derive(Default, Serialize)]
+#[serde(tag = "kind", rename_all = "snake_case")]
+enum Attribution {
+    #[default]
+    Independent,
+    Topic {
+        id: Uuid,
+        title: String,
+    },
+    Unavailable,
+}
+
+impl Attribution {
+    fn projected(topic: Option<Uuid>, title: Option<&str>) -> Self {
+        match (topic, title) {
+            (None, _) => Self::Independent,
+            (Some(id), Some(title)) => Self::Topic {
+                id,
+                title: title.to_owned(),
+            },
+            (Some(_), None) => Self::Unavailable,
+        }
+    }
+
+    fn id(&self) -> Option<Uuid> {
+        match self {
+            Self::Topic { id, .. } => Some(*id),
+            Self::Independent | Self::Unavailable => None,
+        }
+    }
 }
 
 #[derive(Serialize, sqlx::FromRow)]
@@ -101,6 +139,12 @@ struct Correction {
     reason: String,
     previous_topic_id: Option<Uuid>,
     topic_id: Option<Uuid>,
+    #[sqlx(skip)]
+    previous_attribution: Attribution,
+    #[sqlx(skip)]
+    attribution: Attribution,
+    #[sqlx(skip)]
+    attribution_changed: bool,
     previous_valid: bool,
     valid: bool,
     advisor_id: Uuid,
@@ -184,6 +228,25 @@ async fn task_topic(
     .ok_or_else(ApiError::missing)
 }
 
+async fn recorded_task_topic(
+    db: &mut PgConnection,
+    report: Uuid,
+    task: Uuid,
+    conclusion: &str,
+) -> ApiResult<Option<Option<Uuid>>> {
+    // An existing task-only entry keeps the attribution recorded when it was first filed.
+    Ok(sqlx::query_scalar(
+        "SELECT topic_id FROM labtrack.weekly_report_progress
+         WHERE origin_report_id = $1 AND task_id = $2 AND source_kind = 'report'
+           AND conclusion_hash = sha256(convert_to($3, 'UTF8')) AND conclusion = $3",
+    )
+    .bind(report)
+    .bind(task)
+    .bind(conclusion)
+    .fetch_optional(db)
+    .await?)
+}
+
 #[derive(Clone, Serialize, sqlx::FromRow)]
 pub(super) struct EligibleTopic {
     id: Uuid,
@@ -232,6 +295,7 @@ impl Input {
         &mut self,
         db: &mut PgConnection,
         principal: &Principal,
+        report: Uuid,
         week: NaiveDate,
     ) -> ApiResult<Option<Source>> {
         let student = principal.effective.person_id;
@@ -306,6 +370,13 @@ impl Input {
                     if !tasks::can_access_task(db, principal, task).await? {
                         return Err(ApiError::missing());
                     }
+                    if evidence.is_none()
+                        && let Some(recorded) =
+                            recorded_task_topic(db, report, task, conclusion).await?
+                    {
+                        *topic_id = recorded;
+                        return Ok(None);
+                    }
                     let historical =
                         if let Some(evidence) = evidence.as_ref().filter(|s| s.task_id.is_some()) {
                             evidence.topic_id
@@ -332,11 +403,12 @@ impl Input {
 pub(super) async fn validate(
     db: &mut PgConnection,
     principal: &Principal,
+    report: Uuid,
     week: NaiveDate,
     inputs: &mut [Input],
 ) -> ApiResult<()> {
     for input in inputs {
-        input.resolve(db, principal, week).await?;
+        input.resolve(db, principal, report, week).await?;
     }
     Ok(())
 }
@@ -360,7 +432,7 @@ pub(super) async fn publish(
     let mut ids = Vec::new();
     let mut seen = BTreeSet::new();
     for mut input in inputs {
-        let resolved = input.resolve(db, principal, week).await?;
+        let resolved = input.resolve(db, principal, report, week).await?;
         let id = match input {
             Input::Reference { id } => id,
             Input::New {
@@ -480,6 +552,37 @@ pub(super) async fn read(
     .await?)
 }
 
+pub(super) async fn capture_at_submission(
+    db: &mut PgConnection,
+    student: Uuid,
+    ids: &[Uuid],
+) -> ApiResult<BTreeMap<Uuid, AtSubmission>> {
+    #[derive(sqlx::FromRow)]
+    struct Entry {
+        id: Uuid,
+        #[sqlx(flatten)]
+        snapshot: AtSubmission,
+    }
+
+    if ids.is_empty() {
+        return Ok(BTreeMap::new());
+    }
+    let rows: Vec<Entry> = sqlx::query_as(
+        "SELECT p.id, p.effective_topic_id AS topic_id, COALESCE(th.current_title, t.title) AS topic_title,
+                (p.valid AND p.withdrawn_at IS NULL) AS valid, p.version
+         FROM labtrack.weekly_report_progress p
+         LEFT JOIN labtrack.research_topic t ON t.id = p.effective_topic_id
+         LEFT JOIN labtrack.research_topic_main m ON m.topic_id = t.id AND m.ended_at IS NULL
+         LEFT JOIN labtrack.thesis_record th ON th.student_id = m.student_id
+         WHERE p.student_id = $1 AND p.id = ANY($2)",
+    )
+    .bind(student)
+    .bind(ids)
+    .fetch_all(db)
+    .await?;
+    Ok(rows.into_iter().map(|row| (row.id, row.snapshot)).collect())
+}
+
 pub(crate) async fn effective(
     db: &mut PgConnection,
     principal: &Principal,
@@ -577,16 +680,10 @@ pub(super) async fn trim_progress(
 }
 
 impl Progress {
-    pub(super) fn at_submission(&self) -> AtSubmission {
-        AtSubmission {
-            topic_id: self.topic_id,
-            valid: self.valid,
-            version: self.version,
-        }
-    }
-
     pub(super) fn restore_snapshot(&mut self, snapshot: &AtSubmission) {
         self.topic_id = snapshot.topic_id;
+        self.historical_topic_title
+            .clone_from(&snapshot.topic_title);
         self.valid = snapshot.valid;
         self.version = snapshot.version;
     }
@@ -614,20 +711,35 @@ impl Progress {
     }
 
     pub(super) fn trim(&mut self, visible: &Visible) {
-        if self.task_id.is_some_and(|id| !visible.task(id)) {
+        let task_unavailable = self.task_id.is_some_and(|id| !visible.task(id));
+        if task_unavailable {
             self.task_id = None;
-            if self.topic_id == self.authored_topic_id {
-                self.topic_id = None;
-            }
             self.source_id = None;
             self.source_kind = None;
         }
-        if self.topic_id.is_some_and(|id| !visible.topic(id)) {
-            self.topic_id = None;
-        }
+        let title = if task_unavailable && self.topic_id == self.authored_topic_id {
+            None
+        } else {
+            self.topic_id
+                .and_then(|id| visible.topic_title(id))
+                .map(|title| self.historical_topic_title.as_deref().unwrap_or(title))
+        };
+        self.attribution = Attribution::projected(self.topic_id, title);
+        self.topic_id = self.attribution.id();
         for entry in &mut self.corrections {
-            entry.previous_topic_id = entry.previous_topic_id.filter(|&id| visible.topic(id));
-            entry.topic_id = entry.topic_id.filter(|&id| visible.topic(id));
+            entry.attribution_changed = entry.previous_topic_id != entry.topic_id;
+            entry.previous_attribution = Attribution::projected(
+                entry.previous_topic_id,
+                entry
+                    .previous_topic_id
+                    .and_then(|id| visible.topic_title(id)),
+            );
+            entry.attribution = Attribution::projected(
+                entry.topic_id,
+                entry.topic_id.and_then(|id| visible.topic_title(id)),
+            );
+            entry.previous_topic_id = entry.previous_attribution.id();
+            entry.topic_id = entry.attribution.id();
         }
         if self
             .log_version()

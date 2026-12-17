@@ -10,7 +10,7 @@ import { shiftPlanDate } from "../planning/queries";
 import { WeekPlan } from "../planning/WeekPlan";
 import { emptyTask, statusLabels, TaskFields, taskTopicOptions, type Task } from "../tasks/TaskFields";
 import { reportListHref, reviewReportHref } from "./ReportsPage";
-import { ProgressReview, ReviewActions, ReviewTasks } from "./ReviewActions";
+import { ProgressAttribution, ProgressReview, ReviewActions, ReviewTasks } from "./ReviewActions";
 import {
   getReport, listReports, reportHref, writeReport, type NextPlan, type ProgressInput, type Report,
   type ReportList, type ReportTarget, type ReportWrite,
@@ -434,6 +434,7 @@ function ReportContent({ report, refresh }: { report: Report; refresh: () => voi
         {report.progress.map((progress) => <li key={progress.id}>
           <div className="lt-row">
             <Text>{progress.conclusion}</Text>
+            <ProgressAttribution attribution={progress.attribution} />
             {progress.weekStart !== report.weekStart && <time dateTime={progress.weekStart}>{progress.weekStart}</time>}
             {!progress.valid && <Tag tone="warning">已失效</Tag>}
             {progress.reportWeekStart !== report.weekStart
@@ -446,7 +447,7 @@ function ReportContent({ report, refresh }: { report: Report; refresh: () => voi
           <ProgressReview progress={progress} canReview={report.canReview} onChanged={refresh} />
         </li>)}
       </ul>}
-      {report.progressDraft.map((item, index) => <div className="lt-row" key={index}>
+      {report.state === "draft" && report.progressDraft.map((item, index) => <div className="lt-row" key={index}>
         {"unavailable" in item && <Tag tone="warning">进展来源已不可用</Tag>}
         {"id" in item ? <Text>已引用的进展</Text> : item.conclusion && <Text>{item.conclusion}</Text>}
       </div>)}
