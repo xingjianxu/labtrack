@@ -101,7 +101,7 @@ pub(super) async fn list(
               AND (m.held_at IS NULL OR m.held_at <= transaction_timestamp())
         ), decisions AS (
             SELECT d.id, d.recorded_at, d.decision, t.id AS task_id, t.topic_id, t.title, t.due_date,
-                   t.status, t.disposition_state, pr.meeting_id, pr.id AS presentation_id, pr.held_date,
+                   t.status, t.confirmation, t.disposition_state, pr.meeting_id, pr.id AS presentation_id, pr.held_date,
                    (d.snapshot ->> 'dueDate')::date AS original_due_date
             FROM held_presentations pr
             JOIN labtrack.meeting_decision d ON d.presentation_id = pr.id
@@ -222,7 +222,8 @@ pub(super) async fn list(
                    ), '[]'),
                    'upcoming', coalesce((
                        SELECT jsonb_agg(jsonb_build_object('id', t.id, 'title', t.title, 'topicId', t.topic_id,
-                           'dueDate', t.due_date, 'status', t.status) ORDER BY t.due_date NULLS LAST, t.id)
+                           'dueDate', t.due_date, 'status', t.status, 'confirmation', t.confirmation)
+                           ORDER BY t.due_date NULLS LAST, t.id)
                        FROM visible_tasks t
                        WHERE t.assignee_id = $1 AND t.disposition_state = 'active'
                          AND t.status <> 'completed' AND t.confirmation <> 'declined'
@@ -237,7 +238,8 @@ pub(super) async fn list(
                        SELECT jsonb_agg(jsonb_build_object('id', d.id, 'meetingId', d.meeting_id,
                            'presentationId', d.presentation_id, 'taskId', d.task_id, 'title', d.title, 'date', d.held_date,
                            'decision', d.decision, 'originalDueDate', d.original_due_date, 'dueDate', d.due_date,
-                           'status', d.status, 'disposition', d.disposition_state) ORDER BY d.recorded_at DESC, d.id)
+                           'status', d.status, 'confirmation', d.confirmation, 'disposition', d.disposition_state)
+                           ORDER BY d.recorded_at DESC, d.id)
                        FROM (SELECT * FROM decisions ORDER BY recorded_at DESC, id LIMIT 10) d
                    ), '[]')
                ) AS overview

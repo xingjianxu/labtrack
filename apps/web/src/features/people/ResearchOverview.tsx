@@ -3,9 +3,15 @@ import { meetingDecisionLabels } from "../meetings/MeetingActions";
 import { thisPlanWeek } from "../planning/queries";
 import { resultLabels } from "../planning/WeekPlan";
 import { reportHref } from "../reports/queries";
-import { dispositionLabels, statusLabels } from "../tasks/TaskFields";
+import { confirmationLabels, dispositionLabels, statusLabels } from "../tasks/TaskFields";
 import { TopicState } from "../topics/TopicsPage";
 import type { ResearchPage } from "./queries";
+
+function decisionResult(item: ResearchPage["overview"]["lastDecisions"][number]) {
+  if (item.disposition !== "active") return dispositionLabels[item.disposition];
+  if (item.confirmation === "declined") return confirmationLabels.declined;
+  return statusLabels[item.status];
+}
 
 export function ResearchOverview({ personId, overview }: {
   personId: string;
@@ -35,6 +41,7 @@ export function ResearchOverview({ personId, overview }: {
               <Link href={`/tasks/${item.id}`}>{item.title}</Link>
               <Text muted>{item.dueDate ?? "未设截止日"}</Text>
               <Tag>{statusLabels[item.status]}</Tag>
+              {item.confirmation === "pending" && <Tag tone="warning">{confirmationLabels.pending}</Tag>}
             </li>)}
           </ul> : <Text muted>暂无未结任务</Text>}
         </Card>
@@ -53,7 +60,8 @@ export function ResearchOverview({ personId, overview }: {
             <div className="lt-row" style={{ overflowWrap: "anywhere" }}>
               <Link href={`/presentations/${item.presentationId}`}>{item.date} {meetingDecisionLabels[item.decision]}</Link>
               <Link href={`/tasks/${item.taskId}`}>{item.title}</Link>
-              <Tag>{item.disposition === "active" ? statusLabels[item.status] : dispositionLabels[item.disposition]}</Tag>
+              <Tag>{decisionResult(item)}</Tag>
+              {item.confirmation === "pending" && <Tag tone="warning">{confirmationLabels.pending}</Tag>}
             </div>
             {item.originalDueDate !== item.dueDate && <div className="lt-row">
               <Text muted>当时截止 {item.originalDueDate ?? "未设"}</Text>
