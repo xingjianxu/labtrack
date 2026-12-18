@@ -353,7 +353,7 @@ body,
 }
 
 .lt-wiki-sidebar .lt-wiki-draft-title {
-  color: color-mix(in srgb, var(--mt-muted) 80%, var(--mt-fg));
+  color: color-mix(in srgb, var(--mt-muted) 80%, var(--mt-fg-text));
 }
 
 .lt-wiki-search-snippet {
