@@ -119,16 +119,20 @@ test("团队 Wiki 采用无内边距 SplitterLayout 左右分栏，默认打开�
     await page.setViewportSize({ width: 1280, height: 800 });
   });
 
-  const draftTitleColor = await sidebar.evaluate((element) => {
+  const { draftTitleColor, inheritedColor } = await sidebar.evaluate((element) => {
     const probe = document.createElement("span");
-    probe.style.color = "color-mix(in srgb, var(--mt-muted) 80%, var(--mt-fg))";
+    probe.style.color = "color-mix(in srgb, var(--mt-muted) 80%, var(--mt-fg-text))";
     element.append(probe);
     try {
-      return getComputedStyle(probe).color;
+      return {
+        draftTitleColor: getComputedStyle(probe).color,
+        inheritedColor: getComputedStyle(element).color,
+      };
     } finally {
       probe.remove();
     }
   });
+  expect(draftTitleColor).not.toBe(inheritedColor);
 
   let parentUrl = "";
   await test.step("3. 新建父页面并验证目录树选中与面包屑", async () => {
