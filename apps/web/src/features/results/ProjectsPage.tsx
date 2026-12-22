@@ -172,7 +172,7 @@ export function ProjectsPage() {
           <DataList.Item
             title={
               <Link href={`/projects/${project.id}`}>
-                <Text strong>{project.title}</Text>
+                <Text style={{ color: "var(--mt-text)", fontWeight: "normal" }}>{project.title}</Text>
               </Link>
             }
             description={

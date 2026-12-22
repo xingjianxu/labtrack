@@ -174,7 +174,7 @@ export function BooksPage() {
           <DataList.Item
             title={
               <Link href={`/books/${book.id}`}>
-                <Text strong>{book.title}</Text>
+                <Text style={{ color: "var(--mt-text)", fontWeight: "normal" }}>{book.title}</Text>
               </Link>
             }
             meta={
