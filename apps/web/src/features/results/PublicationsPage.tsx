@@ -268,7 +268,7 @@ export function PublicationsPage() {
           <div className="lt-publication-row">
             <div className="lt-publication-copy">
               <Link href={`/publications/${paper.id}`}>
-                <Text strong>{paper.title}</Text>
+                <Text style={{ color: "var(--mt-text)", fontWeight: "normal" }}>{paper.title}</Text>
               </Link>
               <Text muted className="lt-publication-byline">
                 <InlineList>
