@@ -40,6 +40,7 @@ import { publicationPurposes } from "./material-purposes";
 import { useVenueList, venueKindLabels } from "./venues";
 import { useDetailBreadcrumb } from "../../layout/breadcrumbs";
 import { LEDGER_PAGE_SIZE, ledgerWindow } from "./queries";
+import { useLedgerLocation } from "./ledger-location";
 import "./publications-ledger.css";
 
 const labels = { draft: "草稿", accepted: "已录用", published: "已发表" };
@@ -139,25 +140,26 @@ export function PublicationsPage() {
   const actor = session?.effective;
   const manager = canManageResults(actor);
   const writer = manager || actor?.kind === "student";
-  const [selectedView, setView] = useState<View>("ledger");
-  const [authorId, setAuthorId] = useState<string | null>(null);
-  const [authorMode, setAuthorMode] = useState<AuthorMode>("first_or_corresponding");
-  const [dateRange, setDateRange] = useState<DatePickerRange | null>(null);
-  const [venueId, setVenueId] = useState<string | null>(null);
+  const { filters, page, change, setPage } = useLedgerLocation();
+  const authorId = filters.get("authorId");
+  const authorMode: AuthorMode = filters.get("authorMode") === "all" ? "all" : "first_or_corresponding";
+  const monthFrom = filters.get("monthFrom") ?? undefined;
+  const monthTo = filters.get("monthTo") ?? undefined;
+  const dateRange: DatePickerRange | null = monthFrom && monthTo ? [`${monthFrom}-01`, `${monthTo}-01`] : null;
+  const venueId = filters.get("venueId");
+  const query = filters.get("q") ?? undefined;
+  const [search, setSearch] = useState(query ?? "");
   const venues = useVenueList();
-  const [search, setSearch] = useState("");
-  const [query, setQuery] = useState<string>();
-  const [page, setPage] = useState(1);
   const [creating, setCreating] = useState(false);
-  const view = writer ? selectedView : "ledger";
+  const view = writer && filters.get("view") === "drafts" ? "drafts" : "ledger";
   const result = usePublications({
     ...ledgerWindow(page),
     view,
     q: query,
     authorId: authorId ?? undefined,
     authorMode: authorId ? authorMode : undefined,
-    monthFrom: dateRange?.[0].slice(0, 7),
-    monthTo: dateRange?.[1].slice(0, 7),
+    monthFrom,
+    monthTo,
     venueId: venueId ?? undefined,
   });
   const hasFilters = query || authorId || dateRange || venueId;
@@ -165,17 +167,14 @@ export function PublicationsPage() {
   useEffect(() => {
     const nextQuery = search.trim() || undefined;
     if (nextQuery === query) return;
-    const commitSearch = () => {
-      setPage(1);
-      setQuery(nextQuery);
-    };
+    const commitSearch = () => change({ q: nextQuery });
     if (!nextQuery) {
       commitSearch();
       return;
     }
     const timer = window.setTimeout(commitSearch, SEARCH_DEBOUNCE_MS);
     return () => window.clearTimeout(timer);
-  }, [search, query]);
+  }, [search, query, change]);
 
   return (
     <PageLayout
@@ -199,10 +198,7 @@ export function PublicationsPage() {
             variant="segmented"
             size="md"
             value={view}
-            onValueChange={(value) => {
-              setView(value === "drafts" ? "drafts" : "ledger");
-              setPage(1);
-            }}
+            onValueChange={(value) => change({ view: value === "drafts" ? "drafts" : undefined })}
             options={[
               { value: "ledger", label: "录用/发表" },
               { value: "drafts", label: "草稿" },
@@ -222,10 +218,7 @@ export function PublicationsPage() {
             <AdvisorStudentSelect
               className="lt-publication-person-filter"
               value={authorId}
-              onValueChange={(value) => {
-                setAuthorId(value);
-                setPage(1);
-              }}
+              onValueChange={(value) => change({ authorId: value })}
             />
             {authorId && (
               <Select
@@ -235,10 +228,7 @@ export function PublicationsPage() {
                   { value: "first_or_corresponding", label: "一作或通讯" },
                   { value: "all", label: "所有" },
                 ]}
-                onValueChange={(value) => {
-                  setAuthorMode(value === "all" ? "all" : "first_or_corresponding");
-                  setPage(1);
-                }}
+                onValueChange={(value) => change({ authorMode: value === "all" ? "all" : undefined })}
               />
             )}
             <DatePicker
@@ -247,10 +237,10 @@ export function PublicationsPage() {
               mode="range"
               precision="month"
               value={dateRange}
-              onValueChange={(value) => {
-                setDateRange(value);
-                setPage(1);
-              }}
+              onValueChange={(value) => change({
+                monthFrom: value?.[0].slice(0, 7),
+                monthTo: value?.[1].slice(0, 7),
+              })}
             />
             <Select
               className="lt-publication-venue-filter"
@@ -264,10 +254,7 @@ export function PublicationsPage() {
               }))}
               searchable
               clearable
-              onValueChange={(value) => {
-                setVenueId(value);
-                setPage(1);
-              }}
+              onValueChange={(value) => change({ venueId: value })}
             />
           </>
         }

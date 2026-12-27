@@ -19,6 +19,7 @@ import {
   getProject, LEDGER_PAGE_SIZE, ledgerWindow, listProjects, listProjectStartYears,
   type Project, type ProjectDetail, type ProjectQuery,
 } from "./queries";
+import { useLedgerLocation } from "./ledger-location";
 
 const SEARCH_DEBOUNCE_MS = 150;
 const SEARCH_LENGTH_LIMIT = 200;
@@ -49,23 +50,25 @@ function useProjectList(filters: ProjectQuery) {
 
 export function ProjectsPage() {
   const { session } = useSession();
-  const [search, setSearch] = useState("");
-  const [fundingSearch, setFundingSearch] = useState("");
-  const [textFilters, setTextFilters] = useState<Pick<ProjectQuery, "q" | "fundingSource">>({});
-  const [leaderId, setLeaderId] = useState<string | null>(null);
-  const [startYears, setStartYears] = useState<string[]>([]);
-  const [page, setPage] = useState(1);
+  const { filters: locationFilters, page, change, setPage } = useLedgerLocation();
+  const q = locationFilters.get("q") ?? undefined;
+  const fundingSource = locationFilters.get("fundingSource") ?? undefined;
+  const leaderId = locationFilters.get("leaderId");
+  const years = locationFilters.get("startYears") ?? undefined;
+  const startYears = useMemo(() => years?.split(",") ?? [], [years]);
+  const [search, setSearch] = useState(q ?? "");
+  const [fundingSearch, setFundingSearch] = useState(fundingSource ?? "");
   const [yearOptions, setYearOptions] = useState<{ value: string; label: string }[]>();
   const [yearError, setYearError] = useState("");
   const [yearLoadAttempt, setYearLoadAttempt] = useState(0);
   const [creating, setCreating] = useState(false);
 
   const filters = useMemo<ProjectQuery>(() => ({
-    ...textFilters,
+    q, fundingSource,
     ...ledgerWindow(page),
     leaderId: leaderId ?? undefined,
-    startYears: startYears.length ? startYears.join(",") : undefined,
-  }), [textFilters, leaderId, startYears, page]);
+    startYears: years,
+  }), [q, fundingSource, leaderId, years, page]);
   const hasFilters = Boolean(filters.q || filters.leaderId || filters.fundingSource || filters.startYears);
   const current = useProjectList(filters);
 
@@ -84,20 +87,17 @@ export function ProjectsPage() {
   }, [yearLoadAttempt]);
 
   useEffect(() => {
-    const q = search.trim() || undefined;
-    const fundingSource = fundingSearch.trim() || undefined;
-    if (q === textFilters.q && fundingSource === textFilters.fundingSource) return;
-    const commitSearch = () => {
-      setPage(1);
-      setTextFilters({ q, fundingSource });
-    };
-    if ((!q && textFilters.q) || (!fundingSource && textFilters.fundingSource)) {
+    const nextQuery = search.trim() || undefined;
+    const nextSource = fundingSearch.trim() || undefined;
+    if (nextQuery === q && nextSource === fundingSource) return;
+    const commitSearch = () => change({ q: nextQuery, fundingSource: nextSource });
+    if ((!nextQuery && q) || (!nextSource && fundingSource)) {
       commitSearch();
       return;
     }
     const timer = window.setTimeout(commitSearch, SEARCH_DEBOUNCE_MS);
     return () => window.clearTimeout(timer);
-  }, [search, fundingSearch, textFilters]);
+  }, [search, fundingSearch, q, fundingSource, change]);
 
   return (
     <PageLayout title="项目台账" bordered={false}>
@@ -130,10 +130,7 @@ export function ProjectsPage() {
                   className="lt-project-leader-filter"
                   label="主持人"
                   value={leaderId}
-                  onValueChange={(value) => {
-                    setLeaderId(value);
-                    setPage(1);
-                  }}
+                  onValueChange={(value) => change({ leaderId: value })}
                 />
                 <Select
                   className="lt-project-year-filter"
@@ -144,10 +141,7 @@ export function ProjectsPage() {
                   options={yearOptions ?? []}
                   value={startYears}
                   disabled={!yearOptions}
-                  onValueChange={(value) => {
-                    setStartYears(value);
-                    setPage(1);
-                  }}
+                  onValueChange={(value) => change({ startYears: value.join(",") })}
                 />
                 {yearError && (
                   <Alert
