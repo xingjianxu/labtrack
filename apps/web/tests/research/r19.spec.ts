@@ -97,6 +97,16 @@ async function expectBoardPosition(advisor: Page, data: Fixture) {
 
 async function assignFromProfile(advisor: Page, data: Fixture, title: string, deadline: string) {
   await expect(advisor.getByText(data.plan, { exact: true })).toBeVisible();
+  const requests: string[] = [];
+  const observe = (request: import("@playwright/test").Request) => {
+    if (request.resourceType() === "document") requests.push(request.url());
+  };
+  advisor.on("request", observe);
+  const agenda = advisor.getByRole("link", { name: "加入组会议程", exact: true });
+  await agenda.click();
+  await expect(advisor).toHaveURL(researchUrl(`/meetings?agendaStudentId=${data.student.id}`));
+  await advisor.goBack();
+  await expect(advisor).toHaveURL(researchUrl(profilePath(data.student)));
   const evidence = advisor.getByRole("link", { name: "周报留言", exact: true });
   await expect(evidence).toHaveAttribute("href", reportPath(data));
   await evidence.click();
@@ -104,6 +114,8 @@ async function assignFromProfile(advisor: Page, data: Fixture, title: string, de
   await expect(advisor.getByText(data.feedback, { exact: true })).toBeVisible();
   await advisor.goBack();
   await expect(advisor).toHaveURL(researchUrl(profilePath(data.student)));
+  advisor.off("request", observe);
+  expect(requests).toEqual([]);
 
   await advisor.getByRole("button", { name: "交办任务", exact: true }).click();
   const dialog = advisor.getByRole("dialog", { name: "交办任务", exact: true });

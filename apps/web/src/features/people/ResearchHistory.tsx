@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import {
-  Alert, Button, Card, DatePicker, Empty, Form, Link, Select, Spinner, Text, Timeline,
+  Alert, Button, Card, DatePicker, Empty, Form, Select, Spinner, Text, Timeline,
 } from "@bixlab/mtone";
+import { PageLink as Link } from "../../lib/page-link";
 import { errorMessage } from "../../lib/api";
 import { journalHref } from "../journals/queries";
 import { PRESENTATION_KIND_LABELS } from "../meetings/presentation-kind";

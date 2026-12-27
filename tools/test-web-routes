@@ -57,10 +57,14 @@ def assert_web_assets():
         assert status == 304 and headers["Vary"].lower() == "accept-encoding" and not body
         assert get(location + ".br")[0] == 404
 
+    document = {"Accept": "text/html", "Sec-Fetch-Dest": "document", "Accept-Encoding": "br"}
+    assert get("/no-such-page.html", document)[2] == html
+    assert get("/not/a.page-example", document)[2] == html
     for invalid in ("/assets/missing.js", "/missing.css", "/missing.ico", "/api/missing", "/assets"):
-        status, headers, body = get(invalid, {"Accept": "text/html", "Accept-Encoding": "br"})
+        status, headers, body = get(invalid, document)
         assert status == 404 and b'<div id="root"' not in body, invalid
     assert get("/unknown-page", {"Accept": "application/json"})[0] == 404
+    assert get("/no-such-page.html", {"Accept": "text/html", "Sec-Fetch-Dest": "empty"})[0] == 404
     for api in ("/api/session", "/api/health", "/api/files/00000000-0000-4000-8000-000000000000"):
         status, headers, _ = get(api, {"Accept-Encoding": "br, gzip"})
         assert status in (200, 401, 404) and headers["Content-Encoding"] is None

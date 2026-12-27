@@ -38,7 +38,7 @@ test("会话加载后进入学生名册，侧栏导航与系统管理分组支�
   await page.reload();
   await expect(trail).toContainText("团队 Wiki");
 
-  for (const path of ["/not-a-route", "/tasks/bad", "/tasks/%"]) {
+  for (const path of ["/not-a-route", "/no-such-page.html", "/tasks/bad", "/tasks/%"]) {
     await page.goto(new URL(path, origin).href);
     await expect(page).toHaveURL(new URL(path, origin).href);
     await expect(page.getByRole("main").getByRole("status")).toContainText("找不到页面");

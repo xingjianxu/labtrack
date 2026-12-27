@@ -1,4 +1,5 @@
-import { Card, Link, Tag, Text } from "@bixlab/mtone";
+import { Card, Tag, Text } from "@bixlab/mtone";
+import { PageLink as Link } from "../../lib/page-link";
 import { meetingDecisionLabels } from "../meetings/MeetingActions";
 import { thisPlanWeek } from "../planning/queries";
 import { resultLabels } from "../planning/WeekPlan";
