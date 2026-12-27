@@ -73,6 +73,18 @@ test("著作台账使用带 Toolbar 的 DataList 展示专著与教材，支持�
   await kindFilter.hover();
   await kindFilter.locator("..").getByRole("button", { name: "清除选择" }).click();
   await expect(rows).toHaveCount(10);
+
+  await search.fill("Ledger book");
+  await expect.poll(() => new URL(page.url()).searchParams.get("q")).toBe("Ledger book");
+  await nextPage.click();
+  await expect(pagination).toContainText("2 / 2");
+  const filteredLedger = page.url();
+  await rows.first().click();
+  await expect(page).toHaveURL(/\/books\/[\w-]+$/);
+  await page.goBack();
+  await expect(page).toHaveURL(filteredLedger);
+  await expect(search).toHaveValue("Ledger book");
+  await expect(pagination).toContainText("2 / 2");
 });
 
 test("管理员可在工具栏登记并编辑专著与教材，普通学生仅可查阅", async ({ context, page }) => {

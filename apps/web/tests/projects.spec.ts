@@ -52,6 +52,20 @@ test("项目台账在窄屏工具栏登记、按名称或资助编号搜索并�
   await expect(page.getByText("负责人", { exact: true })).toBeVisible();
   await expect(page.getByText("资助编号", { exact: true })).toBeVisible();
 
+  await page.goBack();
+  await expect(rows.first()).toHaveText("Ledger project 11");
+  await search.fill("Ledger project");
+  await expect.poll(() => new URL(page.url()).searchParams.get("q")).toBe("Ledger project");
+  await pagination.getByRole("button", { name: "下一页" }).click();
+  await expect(pagination).toContainText("2 / 2");
+  const filteredLedger = page.url();
+  await rows.first().click();
+  await expect(page).toHaveURL(/\/projects\/[\w-]+$/);
+  await page.goBack();
+  await expect(page).toHaveURL(filteredLedger);
+  await expect(search).toHaveValue("Ledger project");
+  await expect(pagination).toContainText("2 / 2");
+
   await page.goto(new URL("/projects", origin).href);
   await register.click();
   const dialog = page.getByRole("dialog", { name: "登记项目" });

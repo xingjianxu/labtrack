@@ -76,9 +76,18 @@ test("论文台账先搜索当前范围的完整结果，再分页展示", async
   await scope.getByRole("radio", { name: "录用/发表", exact: true }).click();
   await expect(rows).toHaveCount(10);
   await expect(pagination).toContainText("1 / 7");
+  await search.fill("Ledger paper");
+  await expect(pagination).toContainText("1 / 2");
+  await nextPage.click();
+  await expect(rows.first()).toHaveText("Ledger paper 10");
+  const filteredLedger = page.url();
   await rows.first().click();
   await expect(page).toHaveURL(/\/publications\/[\w-]+$/);
-  await expect(page.getByRole("heading", { name: "Ledger paper 11" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Ledger paper 10" })).toBeVisible();
+  await page.goBack();
+  await expect(page).toHaveURL(filteredLedger);
+  await expect(search).toHaveValue("Ledger paper");
+  await expect(pagination).toContainText("2 / 2");
 });
 
 test("学生可打开论文登记表单并查看本人第一作者草稿", async ({ context, page }) => {
@@ -187,4 +196,68 @@ test("论文台账可叠加人员署名模式、发表年月和期刊或会议�
   expect(await toolbar.evaluate((element) => element.scrollWidth)).toBeLessThanOrEqual(
     Math.ceil((await toolbar.boundingBox())!.width),
   );
+});
+
+test("同名同单位候选可用键盘选取，保存后保留人员 ID、位次和通讯标记", async ({ context, page }) => {
+  const origin = process.env.LABTRACK_PUBLIC_URL!;
+  const name = "同名成果合作者";
+  const affiliation = "同一署名单位";
+  const session = (value: string) => ({ name: "labtrack_session", value, url: origin });
+  const admin = session(process.env.LABTRACK_BROWSER_SESSION!);
+  const student = session(process.env.LABTRACK_STUDENT_SESSION!);
+  await context.addCookies([admin]);
+
+  const candidates = [];
+  for (let index = 0; index < 2; index++) {
+    const created = await page.request.post(new URL("/api/people", origin).href, {
+      headers: { Origin: new URL(origin).origin },
+      data: { name, kind: "external", affiliation },
+    });
+    expect(created.status(), await created.text()).toBe(201);
+    const { id } = await created.json();
+    candidates.push(String(id));
+  }
+  const [first, second] = candidates;
+  const labelFor = (id: string) => `${name}（外部合作者 · ${affiliation}） · ${id.slice(0, 6)}`;
+
+  await context.addCookies([student]);
+  const publicList = await page.request.get(new URL("/api/people/contributor-candidates", origin).href);
+  expect(publicList.ok()).toBeTruthy();
+  const publicStudent = (await publicList.json()).find(
+    ({ id }: { id: string }) => id === process.env.LABTRACK_STUDENT_PERSON_ID,
+  );
+  expect(publicStudent).toMatchObject({ advisorName: "张导师", enrollmentYear: "2026" });
+  for (const field of ["loginEmail", "studentNumber", "phone", "homeAddress", "private"]) {
+    expect(publicStudent).not.toHaveProperty(field);
+  }
+
+  await page.goto(new URL("/publications", origin).href);
+  await page.getByRole("button", { name: "登记论文" }).click();
+  const dialog = page.getByRole("dialog", { name: "登记论文" });
+  await dialog.getByRole("textbox", { name: "论文名称" }).fill("键盘登记的同名署名论文");
+  const add = dialog.getByRole("combobox", { name: "添加作者" });
+  await add.fill(name);
+  await expect(page.getByRole("option")).toHaveText([labelFor(first), labelFor(second)].sort());
+  for (const person of [first, second]) {
+    await add.fill(person.slice(0, 6));
+    await expect(page.getByRole("option", { name: labelFor(person) })).toBeVisible();
+    await add.press("ArrowDown");
+    await add.press("Enter");
+    await expect(dialog.getByText(labelFor(person), { exact: true })).toBeVisible();
+  }
+  const move = dialog.getByRole("button", { name: `上移 第 3 位作者 ${labelFor(second)}` });
+  await move.press("Enter");
+  const corresponding = dialog.getByRole("checkbox", { name: `通讯作者 第 2 位作者 ${labelFor(second)}` });
+  await corresponding.press("Space");
+  await expect(corresponding).toBeChecked();
+  await dialog.getByRole("button", { name: "保存", exact: true }).press("Enter");
+  await expect(page).toHaveURL(/\/publications\/[\w-]+$/);
+
+  const saved = await page.request.get(new URL("/api" + new URL(page.url()).pathname, origin).href);
+  expect(saved.ok()).toBeTruthy();
+  expect((await saved.json()).authors).toMatchObject([
+    { personId: process.env.LABTRACK_STUDENT_PERSON_ID, corresponding: false },
+    { personId: second, corresponding: true },
+    { personId: first, corresponding: false },
+  ]);
 });

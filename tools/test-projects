@@ -107,6 +107,19 @@ def exercise(binary, db, origin):
         {"startMonthFrom": "2026-10", "startMonthTo": "2026-09"}, {"fundingSource": "x" * 201},
     ):
         secretary.request("GET", "projects?" + urlencode(invalid), status=422, code="INVALID_FIELDS")
+    hidden = advisor.request("POST", "projects", {
+        "title": "其他年份项目", "leaderId": teacher["id"], "memberIds": [], "startMonth": "2028-01",
+    }, status=201)
+    assert secretary.request("GET", "projects/start-years") == ["2028", "2026"]
+    assert participant.request("GET", "projects/start-years") == ["2026"]
+    assert unrelated.request("GET", "projects/start-years") == []
+    pending.request("GET", "projects/start-years", status=403, code="PROFILE_REQUIRED")
+    assert secretary.request("GET", "projects?startYears=2028&limit=1")[0]["id"] == hidden["id"]
+    body, headers = request_file(participant, "GET", "/api/projects?startYears=2026,2028&limit=1", 200)
+    assert json.loads(body) == [summary | {"canManage": False}] and headers["X-Total-Count"] == "1"
+    body, headers = request_file(participant, "GET", "/api/projects?startYears=2028&limit=1", 200)
+    assert json.loads(body) == [] and headers["X-Total-Count"] == "0"
+    participant.request("GET", "projects?startYears=2026,,2028&limit=1", status=422, code="INVALID_FIELDS")
     unrelated.request("GET", project, status=404, code="NOT_FOUND")
     participant.request("PUT", project, submitted | {"version": 1}, status=403)
     advisor.request("PUT", project, submitted | {"version": 1, "extra": True}, status=422)

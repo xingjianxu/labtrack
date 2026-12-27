@@ -122,6 +122,13 @@ def register_books(binary, db, origin):
                       status=409, code="BOOK_EXISTS")
     assert query(db, "SELECT count(*) FROM labtrack.book") == "2"
 
+    for offset, entry in enumerate((expected, other)):
+        body, headers = request_file(secretary, "GET", f"/api/books?q=press&limit=1&offset={offset}", 200)
+        assert json.loads(body) == [summary(entry)] and headers["X-Total-Count"] == "2"
+    body, headers = request_file(secretary, "GET", "/api/books?q=press&limit=1&offset=9", 200)
+    assert json.loads(body) == [] and headers["X-Total-Count"] == "2"
+    secretary.request("GET", "books?limit=101", status=422, code="INVALID_FIELDS")
+
     admin.request("DELETE", f"people/{external['id']}?version={external['version']}",
                   status=409, code="PERSON_REFERENCED")
     reader.request("PUT", path, data | {"version": 1}, status=403)

@@ -28,6 +28,7 @@ import { ResultMaterials } from "./ResultMaterials";
 import { bookPurposes } from "./material-purposes";
 import { useDetailBreadcrumb } from "../../layout/breadcrumbs";
 import { LEDGER_PAGE_SIZE, ledgerWindow } from "./queries";
+import { useLedgerLocation } from "./ledger-location";
 
 type Book = components["schemas"]["Book"];
 type BookKind = Book["kind"];
@@ -114,10 +115,11 @@ export function AuthoredBooks({ personId }: { personId: string }) {
 export function BooksPage() {
   const { session } = useSession();
   const manager = canManageResults(session?.effective);
-  const [search, setSearch] = useState("");
-  const [query, setQuery] = useState<string>();
-  const [kind, setKind] = useState<BookKind>();
-  const [page, setPage] = useState(1);
+  const { filters, page, change, setPage } = useLedgerLocation();
+  const query = filters.get("q") ?? undefined;
+  const kindParam = filters.get("kind");
+  const kind = kindParam === "monograph" || kindParam === "textbook" ? kindParam : undefined;
+  const [search, setSearch] = useState(query ?? "");
   const [creating, setCreating] = useState(false);
   const result = useBooks({ kind, q: query, ...ledgerWindow(page) });
   const hasFilters = Boolean(query || kind);
@@ -125,17 +127,14 @@ export function BooksPage() {
   useEffect(() => {
     const nextQuery = search.trim() || undefined;
     if (nextQuery === query) return;
-    const commitSearch = () => {
-      setPage(1);
-      setQuery(nextQuery);
-    };
+    const commitSearch = () => change({ q: nextQuery });
     if (!nextQuery) {
       commitSearch();
       return;
     }
     const timer = window.setTimeout(commitSearch, SEARCH_DEBOUNCE_MS);
     return () => window.clearTimeout(timer);
-  }, [search, query]);
+  }, [search, query, change]);
 
   return (
     <PageLayout title="著作台账" bordered={false}>
@@ -168,10 +167,7 @@ export function BooksPage() {
                 placeholder="全部类型"
                 clearable
                 value={kind ?? null}
-                onValueChange={(value) => {
-                  setKind(value === "monograph" || value === "textbook" ? value : undefined);
-                  setPage(1);
-                }}
+                onValueChange={(value) => change({ kind: value })}
                 options={[...bookKindOptions]}
               />
             }

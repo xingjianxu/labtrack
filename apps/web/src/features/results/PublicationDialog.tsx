@@ -186,59 +186,61 @@ export function PublicationDialog({
           <div className="lt-stack">
             <ol>
               {authors.map(({ personId, corresponding }, index) => {
-                const name = names.get(personId) ?? paper?.authors.find((author) => author.personId === personId)?.name ?? actor.name;
+                const name = names.get(personId)
+                  ?? paper?.authors.find((author) => author.personId === personId)?.name
+                  ?? (personId === actor.personId ? actor.name : personId.slice(0, 6));
                 const credit = `第 ${index + 1} 位作者 ${name}`;
                 return (
-                <li key={personId}>
-                  <div className="lt-row">
-                    <span>{name}</span>
-                    <label>
-                      <input
-                        type="checkbox"
-                        aria-label={`通讯作者 ${credit}`}
-                        checked={corresponding}
-                        onChange={(e) =>
-                          setAuthors(
-                            authors.map((a) =>
-                              a.personId === personId ? { ...a, corresponding: e.target.checked } : a,
-                            ),
-                          )
-                        }
-                      />{" "}
-                      通讯作者
-                    </label>
-                    <Button
-                      size="sm"
-                      type="button"
-                      variant="ghost"
-                      disabled={index <= (manager ? 0 : 1)}
-                      aria-label={`上移 ${credit}`}
-                      onClick={() => move(index, -1)}
-                    >
-                      上移
-                    </Button>
-                    <Button
-                      size="sm"
-                      type="button"
-                      variant="ghost"
-                      disabled={index + 1 === authors.length || (!manager && index === 0)}
-                      aria-label={`下移 ${credit}`}
-                      onClick={() => move(index, 1)}
-                    >
-                      下移
-                    </Button>
-                    <Button
-                      size="sm"
-                      type="button"
-                      variant="ghost"
-                      disabled={!manager && index === 0}
-                      aria-label={`移除 ${credit}`}
-                      onClick={() => setAuthors(authors.filter((a) => a.personId !== personId))}
-                    >
-                      移除
-                    </Button>
-                  </div>
-                </li>
+                  <li key={personId}>
+                    <div className="lt-row">
+                      <span>{name}</span>
+                      <label>
+                        <input
+                          type="checkbox"
+                          aria-label={`通讯作者 ${credit}`}
+                          checked={corresponding}
+                          onChange={(e) =>
+                            setAuthors(
+                              authors.map((a) =>
+                                a.personId === personId ? { ...a, corresponding: e.target.checked } : a,
+                              ),
+                            )
+                          }
+                        />{" "}
+                        通讯作者
+                      </label>
+                      <Button
+                        size="sm"
+                        type="button"
+                        variant="ghost"
+                        disabled={index <= (manager ? 0 : 1)}
+                        aria-label={`上移 ${credit}`}
+                        onClick={() => move(index, -1)}
+                      >
+                        上移
+                      </Button>
+                      <Button
+                        size="sm"
+                        type="button"
+                        variant="ghost"
+                        disabled={index + 1 === authors.length || (!manager && index === 0)}
+                        aria-label={`下移 ${credit}`}
+                        onClick={() => move(index, 1)}
+                      >
+                        下移
+                      </Button>
+                      <Button
+                        size="sm"
+                        type="button"
+                        variant="ghost"
+                        disabled={!manager && index === 0}
+                        aria-label={`移除 ${credit}`}
+                        onClick={() => setAuthors(authors.filter((a) => a.personId !== personId))}
+                      >
+                        移除
+                      </Button>
+                    </div>
+                  </li>
                 );
               })}
             </ol>
