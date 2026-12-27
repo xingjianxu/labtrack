@@ -1,4 +1,4 @@
-import { expect, test } from "@playwright/test";
+import { expect, test, type Locator } from "@playwright/test";
 
 test.use({ launchOptions: { executablePath: process.env.LABTRACK_CHROMIUM } });
 
@@ -235,16 +235,19 @@ test("同名同单位候选可用键盘选取，保存后保留人员 ID、位�
   await page.getByRole("button", { name: "登记论文" }).click();
   const dialog = page.getByRole("dialog", { name: "登记论文" });
   await dialog.getByRole("textbox", { name: "论文名称" }).fill("键盘登记的同名署名论文");
-  const add = dialog.getByRole("combobox", { name: "添加作者" });
-  await add.fill(name);
-  await expect(page.getByRole("option")).toHaveText([labelFor(first), labelFor(second)].sort());
-  for (const person of [first, second]) {
-    await add.fill(person.slice(0, 6));
-    await expect(page.getByRole("option", { name: labelFor(person) })).toBeVisible();
-    await add.press("ArrowDown");
-    await add.press("Enter");
-    await expect(dialog.getByText(labelFor(person), { exact: true })).toBeVisible();
+  async function addBoth(dialog: Locator, field: string) {
+    const add = dialog.getByRole("combobox", { name: field });
+    await add.fill(name);
+    await expect(page.getByRole("option")).toHaveText([labelFor(first), labelFor(second)].sort());
+    for (const person of [first, second]) {
+      await add.fill(person.slice(0, 6));
+      await expect(page.getByRole("option", { name: labelFor(person) })).toBeVisible();
+      await add.press("ArrowDown");
+      await add.press("Enter");
+      await expect(dialog.getByText(labelFor(person), { exact: true })).toBeVisible();
+    }
   }
+  await addBoth(dialog, "添加作者");
   const move = dialog.getByRole("button", { name: `上移 第 3 位作者 ${labelFor(second)}` });
   await move.press("Enter");
   const corresponding = dialog.getByRole("checkbox", { name: `通讯作者 第 2 位作者 ${labelFor(second)}` });
@@ -260,4 +263,30 @@ test("同名同单位候选可用键盘选取，保存后保留人员 ID、位�
     { personId: second, corresponding: true },
     { personId: first, corresponding: false },
   ]);
+
+  await context.addCookies([admin]);
+  await page.goto(new URL("/books", origin).href);
+  await page.getByRole("button", { name: "登记著作" }).click();
+  const bookDialog = page.getByRole("dialog", { name: "登记著作" });
+  await bookDialog.getByRole("textbox", { name: "题名" }).fill("键盘登记的同名署名著作");
+  await bookDialog.getByRole("textbox", { name: "出版社" }).fill("署名测试出版社");
+  await addBoth(bookDialog, "添加作者");
+  await bookDialog.getByRole("button", { name: `上移 第 2 位作者 ${labelFor(second)}` }).press("Enter");
+  await bookDialog.getByRole("button", { name: "保存", exact: true }).press("Enter");
+  await expect(page).toHaveURL(/\/books\/[\w-]+$/);
+  const book = await page.request.get(new URL("/api" + new URL(page.url()).pathname, origin).href);
+  expect((await book.json()).authors.map(({ id }: { id: string }) => id)).toEqual([second, first]);
+
+  await page.goto(new URL("/projects", origin).href);
+  await page.getByRole("button", { name: "登记项目" }).click();
+  const projectDialog = page.getByRole("dialog", { name: "登记项目" });
+  await projectDialog.getByRole("textbox", { name: "项目名称" }).fill("键盘登记同名参与人");
+  await projectDialog.getByRole("combobox", { name: "负责人" }).fill("张导师");
+  await page.getByRole("option", { name: "张导师", exact: true }).click();
+  await addBoth(projectDialog, "添加参与人");
+  await projectDialog.getByRole("button", { name: `上移 第 2 位参与人 ${labelFor(second)}` }).press("Enter");
+  await projectDialog.getByRole("button", { name: "保存", exact: true }).press("Enter");
+  await expect(page).toHaveURL(/\/projects\/[\w-]+$/);
+  const project = await page.request.get(new URL("/api" + new URL(page.url()).pathname, origin).href);
+  expect((await project.json()).members.map(({ id }: { id: string }) => id)).toEqual([second, first]);
 });

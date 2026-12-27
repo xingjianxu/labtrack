@@ -237,11 +237,19 @@ def exercise(binary, db, origin):
     for invalid in ("monthFrom=2026-13", "monthFrom=2027-01&monthTo=2026-11", "authorMode=corresponding"):
         reader.request("GET", "publications?" + invalid, status=422)
 
+    body, headers = request_file(reader, "GET", f"/api/{conference_papers}&limit=1&offset=2", 200)
+    paper, = json.loads(body)
+    assert paper["id"] == concurrent["id"] and paper["publicationMonth"] is None
+    assert headers["X-Total-Count"] == "3"
+
     # Same title and month exercise the final ID tie-break on separate pages.
     matching = []
     for _ in range(2):
         tied = first.request(
-            "POST", "publications", draft | {"title": "同月同名论文", "publicationMonth": "2026-12"},
+            "POST", "publications", draft | {
+                "title": "同月同名论文", "publicationMonth": "2026-12",
+                "venue": {"kind": "journal", "id": journal["id"]},
+            },
             status=201,
         )
         link = f"publications/{tied['id']}/status"
