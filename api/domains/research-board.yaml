@@ -43,6 +43,10 @@ board:
         schema: {$ref: './research-inbox.yaml#/schemas/BoardAttentionFilter'}
         description: 只列有匹配提醒或安排事实的学生。all 匹配任何一项未结提醒或超期。no_arrangement 匹配既无开放计划也无开放任务的学生。
         example: overdue
+      - in: query
+        name: includeAlertHistory
+        description: 为 false 时省略跟进明细（history 为空数组）。展开时通过提醒跟进入口按当前权限读取。
+        schema: {type: boolean, default: true}
     responses:
       '200':
         description: 已筛选的学生页及全量筛选统计。

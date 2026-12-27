@@ -535,3 +535,54 @@ test("档案可为无任务协作者交办在研共享课题，任务列表换�
   expect(next.status()).toBe(201);
   expect((await next.json()).task).toMatchObject({ topicId: null, assignee: { id: data.nonmember.id } });
 });
+
+test("筛选仅更新科研历史并取消旧请求，失权时移除概览", async ({ researchPage }) => {
+  const data = researchData<Fixture>();
+  const student = await researchPage("student");
+  const endpoint = researchUrl(`/api/people/${data.student.id}/research`);
+  const history = student.getByRole("region", { name: "科研档案", exact: true });
+  const overview = student.getByRole("region", { name: "科研概览", exact: true });
+  const kind = history.getByRole("combobox", { name: "记录类型" });
+  const filter = history.getByRole("button", { name: "筛选", exact: true });
+  let release: () => void = () => {};
+  const hold = new Promise<void>((resolve) => { release = resolve; });
+  let denied = false;
+  let overviewReads = 0;
+  await student.route((url) => url.origin + url.pathname === endpoint, async (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    if (params.get("view") === "overview") overviewReads += 1;
+    if (params.get("kind") === "task_event") {
+      await hold;
+    }
+    if (denied) await route.fulfill({ status: 404, json: { code: "NOT_FOUND", message: "记录不存在" } });
+    else await route.continue().catch(() => undefined);
+  });
+
+  await student.goto(researchUrl("/my-research"));
+  await expect(overview.getByText(data.plan, { exact: true })).toBeVisible();
+  const first = student.waitForRequest((request) => request.url().includes("kind=task_event"));
+  await kind.click();
+  await student.getByRole("option", { name: "任务事件", exact: true }).click();
+  await filter.click();
+  await first;
+  await expect(filter).toBeFocused();
+  await expect(overview.getByText(data.plan, { exact: true })).toBeVisible();
+  await expect(history.getByText("加载科研档案", { exact: true })).toBeVisible();
+
+  await kind.click();
+  await student.getByRole("option", { name: "实验日志", exact: true }).click();
+  await filter.click();
+  await expect(student).toHaveURL((url) => url.searchParams.get("kind") === "journal");
+  await expect(history.getByRole("link", { name: "查看当天日志" }).first()).toBeVisible();
+  release();
+  await expect(history.getByText("创建任务", { exact: true })).toHaveCount(0);
+  await expect(filter).toBeFocused();
+  await expect(overview.getByText(data.plan, { exact: true })).toBeVisible();
+  expect(overviewReads).toBe(1);
+
+  denied = true;
+  await history.getByRole("button", { name: "重置", exact: true }).click();
+  await expect(history.getByText("记录不存在", { exact: true })).toBeVisible();
+  await expect(overview).toHaveCount(0);
+  await expect(history.getByRole("link")).toHaveCount(0);
+});

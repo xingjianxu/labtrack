@@ -91,9 +91,9 @@ export function useAssignableTaskTopics(assigneeId?: string) {
     if (!request) return;
     const controller = new AbortController();
     const { signal } = controller;
-    void listResearchHistory(request.assigneeId, { limit: 1 }, signal).then(({ data, error }) => {
+    void listResearchHistory(request.assigneeId, { view: "overview" }, signal).then(({ data, error }) => {
       if (signal.aborted) return;
-      if (data) {
+      if (data?.overview) {
         const topics = data.overview.topics.filter((topic) => topic.state === "active")
           .map(({ id, title, role }) => ({ id, title, role }));
         setResult({ request, topics });
