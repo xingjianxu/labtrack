@@ -1,7 +1,9 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { TopicDetailPage } from "../features/topics/TopicDetailPage";
 import { navigationRoutes } from "../layout/navigation-routes";
 import { recordParams } from "../lib/route-meta";
+import { lazyPage } from "../layout/page-loading";
+
+const TopicDetailPage = lazyPage(() => import("../features/topics/TopicDetailPage").then((module) => module.TopicDetailPage));
 
 export const Route = createFileRoute("/topics/$topicId")({
   caseSensitive: false,

@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import {
-  Alert, Button, Card, Dialog, Link, PropertyItem, PropertyList, Spinner, Table, Text, Title,
+  Alert, Button, Card, Dialog, PropertyItem, PropertyList, Spinner, Table, Text, Title,
 } from "@bixlab/mtone";
+import { PageLink as Link } from "../../lib/page-link";
 import type { components } from "@labtrack/api-client";
 import { api, errorMessage, formatBytes, originHeader } from "../../lib/api";
 import { navigate } from "../../lib/navigation";

@@ -1,23 +1,27 @@
-import { useEffect } from "react";
-import { Alert, Spinner } from "@bixlab/mtone";
+import { Suspense, useEffect } from "react";
+import { Alert, Button, Spinner } from "@bixlab/mtone";
 import { createRootRoute, Outlet, useMatches } from "@tanstack/react-router";
 import { AppShell } from "../layout/AppShell";
 import { useSession } from "../features/auth/session";
 import { LoginPage } from "../features/auth/LoginPage";
-import { MyProfilePage } from "../features/people/MyProfilePage";
 import { StudentDirectoryProvider } from "../features/people/StudentDirectory";
-import { StudentsPage } from "../features/people/StudentsPage";
-import { SwitchBanner } from "../features/security/AccountSecurity";
+import { SwitchBanner } from "../features/security/SwitchBanner";
 import { canUseJournals, canUseMyResearch, canUsePlanning, canUseReports, canUseResearchBoard, canUseTopics, routeRedirect } from "../lib/route-access";
-import { backups, profile } from "../lib/route-meta";
+import { backups } from "../lib/route-meta";
 import { navigationRoutes } from "../layout/navigation-routes";
 import { businessPage, RouteBreadcrumbs } from "../layout/breadcrumbs";
 import { navigate, useRoute } from "../lib/navigation";
 
-export const Route = createRootRoute({ component: RootLayout, notFoundComponent: StudentsPage });
+import { PageLoadFailure, UnknownPage } from "../layout/page-loading";
+
+export const Route = createRootRoute({
+  component: RootLayout,
+  notFoundComponent: UnknownPage,
+  errorComponent: PageLoadFailure,
+});
 
 function RootLayout() {
-  const { session, loading, invalidSwitch, sessionUnavailable } = useSession();
+  const { session, loading, invalidSwitch, sessionUnavailable, refreshSession } = useSession();
   const { pathname } = useRoute();
   const { meta, flushContent } = useMatches({
     select: (matches) => ({
@@ -27,8 +31,9 @@ function RootLayout() {
   });
   const access = meta.access;
 
-  const redirect = loading || invalidSwitch ? undefined : routeRedirect(access, session?.access)
-    ?? (access === "my-research" && !canUseMyResearch(session) ? navigationRoutes.students.href : undefined);
+  const redirect = loading || invalidSwitch || (!session && sessionUnavailable)
+    ? undefined
+    : routeRedirect(access, session?.access);
   useEffect(() => {
     if (redirect && pathname !== redirect) navigate(redirect, { replace: true });
   }, [pathname, redirect]);
@@ -36,18 +41,21 @@ function RootLayout() {
   if (invalidSwitch) return <main className="lt-auth-page"><SwitchBanner /></main>;
   if (loading) return <main className="lt-auth-page"><Spinner label="加载会话" /></main>;
 
-  if (redirect) return null;
-  if (access === "setup" || access === "complete-profile") return <><SwitchBanner /><Outlet /></>;
-  if (access === "login" || access === "change-password") return <Outlet />;
-  if (!session) {
-    if (sessionUnavailable) return <main className="lt-auth-page"><Alert tone="warning" title={sessionUnavailable} /></main>;
-    return <LoginPage returnTo={pathname} />;
-  }
+  if (!session && sessionUnavailable) return <main className="lt-auth-page">
+    <Alert tone="warning" title={sessionUnavailable}
+      action={<Button onClick={() => void refreshSession()}>重试会话</Button>} />
+  </main>;
 
-  const admin = session.access === "full" && session.effective.roles.includes("admin");
+  if (redirect) return null;
+  const outlet = <Suspense fallback={<Spinner label="加载页面" />}><Outlet /></Suspense>;
+  if (access === "setup" || access === "complete-profile") return <><SwitchBanner />{outlet}</>;
+  if (access === "login" || access === "change-password") return outlet;
+  if (!session) return <LoginPage returnTo={pathname} />;
+
+  const admin = session.access === "full" && session.effective.inGroup && session.effective.roles.includes("admin");
   const own = session.real.accountId === session.effective.accountId;
   const parent = typeof meta.parent === "function" ? meta.parent(session) : meta.parent;
-  let view = businessPage(<Outlet />, meta.title ?? navigationRoutes.students, parent);
+  let view = businessPage(outlet, meta.title ?? "找不到页面", parent);
   let useFlush = flushContent;
   if (access === "backup" && !(admin && session.effective.inGroup)) {
     view = businessPage(<Alert tone="error" title="仅在组管理员可使用备份与恢复" />, backups.label);
@@ -67,10 +75,12 @@ function RootLayout() {
   } else if (access === "planning" && !canUsePlanning(session)) {
     view = businessPage(<Alert tone="error" title="仅在组学生和导师可使用周计划" />, navigationRoutes.planning);
     useFlush = false;
-  } else if ((access === "admin" && !admin) || (access === "own" && !own)) {
-    view = session.access === "departed_read_only"
-      ? businessPage(<MyProfilePage />, profile.label)
-      : businessPage(<StudentsPage />, navigationRoutes.students);
+  } else if (access === "my-research" && !canUseMyResearch(session)) {
+    view = businessPage(<Alert tone="error" title="仅在组学生可使用我的科研" />, navigationRoutes.myResearch);
+    useFlush = false;
+  } else if ((access === "admin" && !admin) || (access === "own" && !own)
+    || (session.access === "departed_read_only" && access !== "departed" && access !== "own" && access !== "unknown")) {
+    view = businessPage(<Alert tone="error" title="当前身份无权访问此页面" />, meta.title ?? "权限受限");
     useFlush = false;
   }
 

@@ -1,8 +1,9 @@
 import { useEffect, useRef, useState, type MouseEvent } from "react";
 import {
-  Alert, Button, Checkbox, DataTable, DatePicker, Empty, Form, Icon, Input, Link, PageLayout,
+  Alert, Button, Checkbox, DataTable, DatePicker, Empty, Form, Icon, Input, PageLayout,
   Select, Spinner, Tag, Text, Toolbar, type DataTableColumn,
 } from "@bixlab/mtone";
+import { PageLink as Link } from "../../lib/page-link";
 import { ChevronDown, ChevronRight } from "lucide-react";
 import { errorMessage } from "../../lib/api";
 import { navigate } from "../../lib/navigation";

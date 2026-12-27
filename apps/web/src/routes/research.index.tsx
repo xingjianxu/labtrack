@@ -1,8 +1,11 @@
 import { useCallback } from "react";
 import { createFileRoute } from "@tanstack/react-router";
-import { AdvisorBoard, type BoardSearch } from "../features/research/AdvisorBoard";
+import type { BoardSearch } from "../features/research/AdvisorBoard";
 import { boardAttention, boardTodo } from "../features/research/BoardFilters";
 import { navigationRoutes } from "../layout/navigation-routes";
+import { lazyPage } from "../layout/page-loading";
+
+const AdvisorBoard = lazyPage(() => import("../features/research/AdvisorBoard").then((module) => module.AdvisorBoard));
 
 function uuid(value: unknown) {
   return typeof value === "string" && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value)

@@ -1,7 +1,9 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { PersonDetailPage } from "../features/people/PersonDetailPage";
 import { recordParams } from "../lib/route-meta";
 import { navigationRoutes } from "../layout/navigation-routes";
+import { lazyPage } from "../layout/page-loading";
+
+const PersonDetailPage = lazyPage(() => import("../features/people/PersonDetailPage").then((module) => module.PersonDetailPage));
 
 export const Route = createFileRoute("/people/$personId/")({
   caseSensitive: false,

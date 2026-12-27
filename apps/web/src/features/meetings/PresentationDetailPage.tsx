@@ -7,7 +7,6 @@ import {
   Empty,
   Form,
   Input,
-  Link,
   PageLayout,
   Paragraph,
   Popconfirm,
@@ -19,6 +18,7 @@ import {
   Upload,
   useToast,
 } from "@bixlab/mtone";
+import { PageLink as Link } from "../../lib/page-link";
 import { BlockEditor, type BlockEditorBlock, type BlockEditorInput } from "@bixlab/mtone-blockeditor";
 import "@bixlab/mtone-blockeditor/styles.css";
 import {

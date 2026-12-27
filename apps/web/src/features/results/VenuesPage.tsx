@@ -4,7 +4,6 @@ import {
   Button,
   DataTable,
   Empty,
-  Link,
   PageLayout,
   Select,
   Spinner,
@@ -15,6 +14,7 @@ import {
   Toolbar,
   type DataTableColumn,
 } from "@bixlab/mtone";
+import { PageLink as Link } from "../../lib/page-link";
 import { useSession } from "../auth/session";
 import { navigate } from "../../lib/navigation";
 import { ConferenceEditionSelect } from "./PublicationVenueSelect";

@@ -38,10 +38,11 @@ test("会话加载后进入学生名册，侧栏导航与系统管理分组支�
   await page.reload();
   await expect(trail).toContainText("团队 Wiki");
 
-  for (const path of ["/tasks/bad", "/tasks/%"]) {
+  for (const path of ["/not-a-route", "/tasks/bad", "/tasks/%"]) {
     await page.goto(new URL(path, origin).href);
     await expect(page).toHaveURL(new URL(path, origin).href);
-    await expect(page.getByRole("heading", { name: "学生名册", exact: true })).toBeVisible();
+    await expect(page.getByRole("alert")).toContainText("找不到页面");
+    await expect(page.getByRole("link", { name: "返回首页" })).toHaveAttribute("href", "/students");
   }
 
   await page.setViewportSize({ width: 320, height: 640 });
@@ -53,7 +54,7 @@ test("会话加载后进入学生名册，侧栏导航与系统管理分组支�
   await expect(runtime).toBeHidden();
 });
 
-test("非管理员侧栏不显示系统管理模块，直达管理页面回落至学生名册", async ({ context, page }) => {
+test("非管理员侧栏不显示系统管理模块，直达管理页面显示权限提示", async ({ context, page }) => {
   const origin = process.env.LABTRACK_PUBLIC_URL!;
   await context.addCookies([{ name: "labtrack_session", value: process.env.LABTRACK_STUDENT_SESSION!, url: origin }]);
   await page.goto(origin);
@@ -93,11 +94,11 @@ test("非管理员侧栏不显示系统管理模块，直达管理页面回落�
   await footer.getByRole("button", { name: "展开侧边栏" }).click();
 
   await page.goto(new URL("/people", origin).href);
-  await expect(page.getByRole("heading", { name: "学生名册", exact: true })).toBeVisible();
+  await expect(page.getByRole("alert")).toContainText("当前身份无权访问此页面");
   await expect(page.getByRole("heading", { name: "用户管理", exact: true })).toHaveCount(0);
 
   await page.goto(new URL("/audit", origin).href);
-  await expect(page.getByRole("heading", { name: "学生名册", exact: true })).toBeVisible();
+  await expect(page.getByRole("alert")).toContainText("当前身份无权访问此页面");
   await expect(page.getByRole("heading", { name: "登录与操作日志", exact: true })).toHaveCount(0);
 });
 
@@ -111,4 +112,103 @@ test("匿名访问普通详情跳转登录，备份深链接保留原地址", as
   await page.goto(backup);
   await expect(page.getByRole("button", { name: "登录", exact: true })).toBeVisible();
   await expect(page).toHaveURL(backup);
+});
+
+
+test("离组成员通过个人首页进入，未知链接与权限受限有独立反馈", async ({ context, page }) => {
+  const origin = process.env.LABTRACK_PUBLIC_URL!;
+  await context.addCookies([{ name: "labtrack_session", value: process.env.LABTRACK_DEPARTED_SESSION!, url: origin }]);
+  await page.goto(origin);
+  await expect(page).toHaveURL(new URL("/profile", origin).href);
+  await page.goto(new URL("/audit", origin).href);
+  await expect(page.getByRole("alert")).toContainText("当前身份无权访问此页面");
+  await page.goto(new URL("/no-such-page", origin).href);
+  await expect(page.getByRole("alert")).toContainText("找不到页面");
+  const home = page.getByRole("link", { name: "返回首页" });
+  await expect(home).toHaveAttribute("href", "/profile");
+  await home.click();
+  await expect(page).toHaveURL(new URL("/profile", origin).href);
+});
+
+test("诊断失败单独重试，受保护深链接在匿名时不请求编辑资源", async ({ page }) => {
+  const origin = process.env.LABTRACK_PUBLIC_URL!;
+  let releaseHealth!: () => void;
+  const healthDelayed = new Promise<void>((resolve) => { releaseHealth = resolve; });
+  const scripts: string[] = [];
+  page.on("request", (request) => {
+    if (request.resourceType() === "script") scripts.push(new URL(request.url()).pathname);
+  });
+  await page.route("**/api/health", async (route) => {
+    await healthDelayed;
+    await route.abort();
+  });
+  await page.goto(new URL("/wiki/pages/00000000-0000-4000-8000-000000000001/edit", origin).href);
+  await expect(page).toHaveURL(new URL("/login", origin).href);
+  await expect(page.getByRole("textbox", { name: "登录邮箱" })).toBeVisible();
+  await expect(page.getByTestId("runtime-version")).toContainText("检查中");
+  expect(scripts.some((path) => /WikiPage|WikiDirectory|StudentsPage|styles-/.test(path))).toBe(false);
+  releaseHealth();
+  await expect(page.getByTestId("runtime-version")).toContainText("无法连接诊断接口");
+  await page.unroute("**/api/health");
+  await page.getByRole("button", { name: "重试诊断" }).click();
+  await expect(page.getByTestId("runtime-version")).toContainText("服务正常");
+  await page.getByRole("textbox", { name: "登录邮箱" }).fill("student-route@example.test");
+  await page.locator('input[name="password"]').fill("browser-fixture-passphrase");
+  await page.getByRole("button", { name: "登录", exact: true }).click();
+  await expect(page).toHaveURL(new URL("/students", origin).href);
+  await expect(page.getByRole("heading", { name: "学生名册" })).toBeVisible();
+  expect(scripts.some((path) => path.includes("StudentsPage-"))).toBe(true);
+});
+
+test("会话错误不会打开登录或受保护页面，重试后恢复", async ({ page }) => {
+  const origin = process.env.LABTRACK_PUBLIC_URL!;
+  await page.route("**/api/session", (route) => route.fulfill({
+    status: 503, json: { code: "DATABASE_UNAVAILABLE", message: "数据库暂不可用" },
+  }), { times: 1 });
+  await page.goto(new URL("/login", origin).href);
+  await expect(page.getByRole("alert")).toContainText("数据库暂不可用");
+  await expect(page.getByRole("textbox", { name: "登录邮箱" })).toHaveCount(0);
+  await page.getByRole("button", { name: "重试会话" }).click();
+  await expect(page.getByRole("textbox", { name: "登录邮箱" })).toBeVisible();
+});
+
+test("部署后旧页面缺少路由资源时等待用户手动刷新", async ({ context, page }) => {
+  const origin = process.env.LABTRACK_PUBLIC_URL!;
+  await context.addCookies([{ name: "labtrack_session", value: process.env.LABTRACK_BROWSER_SESSION!, url: origin }]);
+  await page.goto(new URL("/students", origin).href);
+  await expect(page.getByRole("heading", { name: "学生名册" })).toBeVisible();
+  await page.route("**/assets/AuditPage-*.js", (route) => route.fulfill({ status: 404 }));
+  const documents: string[] = [];
+  page.on("request", (request) => {
+    if (request.resourceType() === "document") documents.push(request.url());
+  });
+  await page.getByRole("navigation", { name: "主导航" }).getByText("登录与操作日志").click();
+  await expect(page.getByRole("alert")).toContainText("页面资源加载失败");
+  expect(documents).toHaveLength(0);
+  await page.unroute("**/assets/AuditPage-*.js");
+  await page.getByRole("button", { name: "刷新页面" }).click();
+  await expect(page.getByRole("heading", { name: "登录与操作日志" })).toBeVisible();
+  expect(documents).toEqual([new URL("/audit", origin).href]);
+});
+
+test("站内项目链接保留原生新标签行为，普通点击和后退沿用文档", async ({ context, page }) => {
+  const origin = process.env.LABTRACK_PUBLIC_URL!;
+  await context.addCookies([{ name: "labtrack_session", value: process.env.LABTRACK_BROWSER_SESSION!, url: origin }]);
+  await page.goto(new URL("/projects", origin).href);
+  const link = page.getByRole("link", { name: "Ledger project 01", exact: true });
+  const href = await link.getAttribute("href");
+  const newTab = context.waitForEvent("page");
+  await link.click({ modifiers: ["Control"] });
+  const tab = await newTab;
+  await expect(tab).toHaveURL(new URL(href!, origin).href);
+  await tab.close();
+  const requests: string[] = [];
+  page.on("request", (request) => {
+    if (request.resourceType() === "document") requests.push(request.url());
+  });
+  await link.click();
+  await expect(page.getByRole("heading", { name: "Ledger project 01" })).toBeVisible();
+  await page.goBack();
+  await expect(link).toBeVisible();
+  expect(requests).toHaveLength(0);
 });

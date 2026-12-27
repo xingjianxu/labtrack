@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { Alert, Button, DatePicker, Form, Input, Link, Select, Spinner, Tag, Text, useToast } from "@bixlab/mtone";
+import { Alert, Button, DatePicker, Form, Input, Select, Spinner, Tag, Text, useToast } from "@bixlab/mtone";
+import { PageLink as Link } from "../../lib/page-link";
 import type { operations } from "@labtrack/api-client";
 import { api, errorMessage, originHeader } from "../../lib/api";
 import { reportHref } from "../reports/queries";

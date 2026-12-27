@@ -9,7 +9,6 @@ import {
   Form,
   InlineList,
   Input,
-  Link,
   PageLayout,
   Select,
   Text,
@@ -17,6 +16,7 @@ import {
   useToast,
   type DatePickerRange,
 } from "@bixlab/mtone";
+import { PageLink as Link } from "../../lib/page-link";
 import {
   api,
   errorMessage,

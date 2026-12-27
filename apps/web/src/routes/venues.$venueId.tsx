@@ -1,7 +1,9 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { VenueDetailPage } from "../features/results/VenuesPage";
 import { recordParams } from "../lib/route-meta";
 import { navigationRoutes } from "../layout/navigation-routes";
+import { lazyPage } from "../layout/page-loading";
+
+const VenueDetailPage = lazyPage(() => import("../features/results/VenuesPage").then((module) => module.VenueDetailPage));
 
 export const Route = createFileRoute("/venues/$venueId")({
   caseSensitive: false,

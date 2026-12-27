@@ -1,7 +1,9 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { JournalsPage } from "../features/journals/JournalsPage";
 import { isJournalDate } from "../features/journals/queries";
 import { navigationRoutes } from "../layout/navigation-routes";
+import { lazyPage } from "../layout/page-loading";
+
+const JournalsPage = lazyPage(() => import("../features/journals/JournalsPage").then((module) => module.JournalsPage));
 
 export const Route = createFileRoute("/journals")({
   staticData: { access: "journals", title: navigationRoutes.journals },

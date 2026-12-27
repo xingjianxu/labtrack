@@ -1,7 +1,7 @@
 import type { SessionInfo } from "./api";
 
 export type RouteAccess =
-  | "home" | "login" | "setup" | "change-password" | "complete-profile"
+  | "unknown" | "home" | "login" | "setup" | "change-password" | "complete-profile"
   | "admin" | "backup" | "own" | "departed" | "journals" | "research" | "my-research" | "topics" | "planning" | "reports";
 
 export function canUseJournals(session: SessionInfo | null | undefined) {
@@ -42,8 +42,10 @@ export function routeRedirect(route: RouteAccess | undefined, access: SessionInf
     return route === "complete-profile" ? undefined : "/complete-profile";
   }
   if (access === "departed_read_only") {
-    if (route === "departed" || route === "own" || route === "backup") return;
-    return "/profile";
+    if (route === "home" || route === "login" || route === "complete-profile" || route === "change-password") {
+      return "/profile";
+    }
+    return;
   }
   if (route === "home" || route === "login" || route === "complete-profile" || route === "change-password") {
     return "/students";

@@ -1,7 +1,8 @@
 import { useEffect, useState } from "react";
 import {
-  Alert, Button, Card, Dialog, Empty, Form, Link, Popconfirm, Select, Spinner, useToast,
+  Alert, Button, Card, Dialog, Empty, Form, Popconfirm, Select, Spinner, useToast,
 } from "@bixlab/mtone";
+import { PageLink as Link } from "../../lib/page-link";
 import type { components } from "@labtrack/api-client";
 import { api, errorMessage, originHeader } from "../../lib/api";
 import { canUseTopics } from "../../lib/route-access";

@@ -7,7 +7,6 @@ import {
   DatePicker,
   Empty,
   InlineList,
-  Link,
   PageLayout,
   Popconfirm,
   PropertyItem,
@@ -21,6 +20,7 @@ import {
   useToast,
   type DatePickerRange,
 } from "@bixlab/mtone";
+import { PageLink as Link } from "../../lib/page-link";
 import type { components, paths } from "@labtrack/api-client";
 import { api, errorCode, errorMessage, originHeader } from "../../lib/api";
 import { useSession } from "../auth/session";

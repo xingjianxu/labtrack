@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { Alert, Card, Link, Spinner, Text } from "@bixlab/mtone";
+import { Alert, Card, Spinner, Text } from "@bixlab/mtone";
+import { PageLink as Link } from "../../lib/page-link";
 import { getJob, type Job } from "../jobs/queries";
 import { StudentProfileCard } from "../people/StudentDirectory";
 import { errorMessage } from "../../lib/api";

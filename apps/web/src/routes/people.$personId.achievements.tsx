@@ -1,6 +1,8 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { AcademicHomepagePage } from "../features/results/AcademicHomepagePage";
 import { recordParams } from "../lib/route-meta";
+import { lazyPage } from "../layout/page-loading";
+
+const AcademicHomepagePage = lazyPage(() => import("../features/results/AcademicHomepagePage").then((module) => module.AcademicHomepagePage));
 
 export const Route = createFileRoute("/people/$personId/achievements")({
   caseSensitive: false,

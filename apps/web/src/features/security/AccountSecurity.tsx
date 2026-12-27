@@ -2,52 +2,11 @@ import * as React from "react";
 import { Alert, Button, Card, Form, Input, Text, Title } from "@bixlab/mtone";
 import { api, errorMessage, originHeader, type PersonView } from "../../lib/api";
 import { useSession } from "../auth/session";
-import { SetupPanel } from "../people/SetupPanel";
 import { StudentProfileCard } from "../people/StudentDirectory";
+import { SetupPanel } from "../people/SetupPanel";
 import { getPerson } from "../people/queries";
 import { navigate } from "../../lib/navigation";
 import { useDetailBreadcrumb } from "../../layout/breadcrumbs";
-
-export function SwitchBanner() {
-  const { session, invalidSwitch, restore } = useSession();
-  const [error, setError] = React.useState("");
-  if (
-    !invalidSwitch &&
-    (!session || session.real.accountId === session.effective.accountId)
-  )
-    return null;
-  async function exit() {
-    try {
-      await restore();
-      navigate("/", { replace: true });
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "退出切换失败");
-    }
-  }
-  return (
-    <div className="lt-row lt-switch-banner" role="status">
-      <Text strong>
-        {invalidSwitch ? (
-          "当前代办身份已失效"
-        ) : (
-          <>
-            <StudentProfileCard
-              personId={session!.real.personId}
-              name={session!.real.name}
-            />
-            {" 正在代办 "}
-            <StudentProfileCard
-              personId={session!.effective.personId}
-              name={session!.effective.name}
-            />
-          </>
-        )}
-      </Text>
-      <Button onClick={() => void exit()}>退出切换</Button>
-      {error && <Alert tone="error" title={error} />}
-    </div>
-  );
-}
 
 export function OwnPasswordPage({ required = false }: { required?: boolean }) {
   const { logout, refreshSession } = useSession();

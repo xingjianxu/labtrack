@@ -1,8 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { StudentsPage } from "../features/people/StudentsPage";
-import { navigationRoutes } from "../layout/navigation-routes";
+import { UnknownPage } from "../layout/page-loading";
 
 export const Route = createFileRoute("/$")({
-  staticData: { title: navigationRoutes.students },
-  component: StudentsPage,
+  staticData: { access: "unknown", title: "找不到页面" },
+  component: UnknownPage,
 });

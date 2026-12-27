@@ -1,17 +1,14 @@
 import { useEffect, useState } from "react";
-import { Alert, Button, DataList, DatePicker, Empty, Link, PageLayout, Tag, Text, Toolbar } from "@bixlab/mtone";
+import { Alert, Button, DataList, DatePicker, Empty, PageLayout, Tag, Text, Toolbar } from "@bixlab/mtone";
+import { PageLink as Link } from "../../lib/page-link";
 import { errorMessage } from "../../lib/api";
 import { navigate } from "../../lib/navigation";
 import { useSession } from "../auth/session";
 import { StudentProfileCard } from "../people/StudentDirectory";
 import { planWeek, shiftPlanDate, thisPlanWeek } from "../planning/queries";
-import { listReports, reportHref, type ReportList } from "./queries";
+import { listReports, reportHref, type ReportList, type ReportReview } from "./queries";
 
-export type ReportReview = "unread" | "missing";
-
-export function reportReview(value: unknown): ReportReview | undefined {
-  return value === "unread" || value === "missing" ? value : undefined;
-}
+export type { ReportReview } from "./queries";
 
 export function reportListHref(week: string, review?: ReportReview) {
   return `/reports?weekStart=${week}${review ? `&review=${review}` : ""}`;

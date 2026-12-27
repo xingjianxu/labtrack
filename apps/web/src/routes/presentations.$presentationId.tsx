@@ -1,7 +1,9 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { PresentationDetailPage } from "../features/meetings/PresentationDetailPage";
 import { recordParams } from "../lib/route-meta";
 import { navigationRoutes } from "../layout/navigation-routes";
+import { lazyPage } from "../layout/page-loading";
+
+const PresentationDetailPage = lazyPage(() => import("../features/meetings/PresentationDetailPage").then((module) => module.PresentationDetailPage));
 
 export const Route = createFileRoute("/presentations/$presentationId")({
   caseSensitive: false,

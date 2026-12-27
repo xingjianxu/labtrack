@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import {
-  Alert, Button, Card, DataList, Empty, InlineList, Input, Link, PageLayout,
+  Alert, Button, Card, DataList, Empty, InlineList, Input, PageLayout,
   PropertyItem, PropertyList, Select, Spinner, Table, Text, Toolbar,
 } from "@bixlab/mtone";
+import { PageLink as Link } from "../../lib/page-link";
 import { errorMessage } from "../../lib/api";
 import { useSession } from "../auth/session";
 import { AdvisorStudentSelect } from "../people/AdvisorStudentSelect";

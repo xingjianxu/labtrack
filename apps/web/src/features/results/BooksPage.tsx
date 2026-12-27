@@ -6,7 +6,6 @@ import {
   DataList,
   Empty,
   InlineList,
-  Link,
   PageLayout,
   PropertyItem,
   PropertyList,
@@ -17,6 +16,7 @@ import {
   Text,
   Toolbar,
 } from "@bixlab/mtone";
+import { PageLink as Link } from "../../lib/page-link";
 import type { components } from "@labtrack/api-client";
 import { api, errorMessage } from "../../lib/api";
 import { useSession } from "../auth/session";

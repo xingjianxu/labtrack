@@ -16,7 +16,7 @@ lease_config = identity["lease_config"]
 running = identity["running"]
 
 
-def setup_account(admin, origin, person_id, person_version, email, *, complete_student=False):
+def setup_account(admin, origin, person_id, person_version, email, *, complete_student=False, password=None):
     opened = admin.request(
         "POST",
         "admin/accounts",
@@ -25,7 +25,7 @@ def setup_account(admin, origin, person_id, person_version, email, *, complete_s
     )
     fragment = parse_qs(urlsplit(opened["setupUrl"]).fragment)
     token = fragment["token"][0]
-    password = secrets.token_urlsafe(18)
+    password = password or secrets.token_urlsafe(18)
     client = Client(origin)
     client.request(
         "POST",

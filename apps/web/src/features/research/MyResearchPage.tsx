@@ -1,4 +1,5 @@
-import { Link, PageLayout } from "@bixlab/mtone";
+import { PageLayout } from "@bixlab/mtone";
+import { PageLink as Link } from "../../lib/page-link";
 import { canUseMyResearch } from "../../lib/route-access";
 import { useSession } from "../auth/session";
 import { ResearchHistory } from "../people/ResearchHistory";
