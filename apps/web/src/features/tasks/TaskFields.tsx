@@ -5,6 +5,7 @@ import { errorMessage, type ActorInfo } from "../../lib/api";
 import { listResearchHistory } from "../people/queries";
 import { listTopics, type Topic } from "../topics/queries";
 
+export type TaskSummary = components["schemas"]["TaskSummary"];
 export type Task = components["schemas"]["TaskView"];
 export type TaskDetail = components["schemas"]["TaskDetail"];
 export type TaskStatus = components["schemas"]["TaskStatus"];
@@ -19,7 +20,7 @@ export const dispositionLabels = {
   planned: "已转周计划",
 } satisfies Record<Exclude<TaskDispositionState, "active">, string>;
 
-export function canTransferTask(task: Task) {
+export function canTransferTask(task: Pick<Task, "disposition">) {
   return task.disposition.state === "active" || task.disposition.state === "paused";
 }
 
@@ -200,8 +201,9 @@ export function TaskFields({
   );
 }
 
-export function TaskState({ task, showConfirmation = true, awaitingOnTime = false }: {
-  task: Task;
+export function TaskState({ task, showConfirmation = true, showDeadline = true, awaitingOnTime = false }: {
+  task: Pick<Task, "disposition" | "status" | "confirmation" | "dueToday" | "overdue">;
+  showDeadline?: boolean;
   showConfirmation?: boolean;
   awaitingOnTime?: boolean;
 }) {
@@ -217,8 +219,8 @@ export function TaskState({ task, showConfirmation = true, awaitingOnTime = fals
         {awaitingOnTime ? "按期提交，等待验收" : statusLabels[task.status]}
       </Tag>
       {showConfirmation && task.confirmation === "pending" && <Tag tone="warning">{confirmationLabels.pending}</Tag>}
-      {task.dueToday && <Tag tone="warning">今日到期</Tag>}
-      {task.overdue && <Tag tone="error">已超期</Tag>}
+      {showDeadline && task.dueToday && <Tag tone="warning">今日到期</Tag>}
+      {showDeadline && task.overdue && <Tag tone="error">已超期</Tag>}
     </span>
   );
 }

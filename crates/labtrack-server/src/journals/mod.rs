@@ -32,6 +32,10 @@ pub fn routes(app: App) -> Router {
                 "/journals/{studentId}/{date}/tasks",
                 get(links::get).put(links::put),
             )
+            .route(
+                "/journals/{studentId}/{date}/task-candidates",
+                get(links::candidates),
+            )
             .route("/tasks/{taskId}/journal-links", get(links::reverse))
             .route(
                 "/journals/{studentId}/{date}/requests",

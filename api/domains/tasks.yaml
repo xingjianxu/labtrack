@@ -12,6 +12,14 @@ tasks:
         name: independent
         description: 为 true 时仅返回当前响应中课题归属为空的任务，此时不能同时按课题筛选。
         schema: {type: boolean, default: false}
+      - &assigneeParam
+        in: query
+        name: assigneeId
+        schema: {type: string, format: uuid}
+      - in: query
+        name: executableOnly
+        description: 为 true 时须指定 assigneeId，只返回仍由该学生执行且当前调用者可读的任务。
+        schema: {type: boolean, default: false}
     responses:
       '200':
         description: 可见任务及当前身份可执行的操作。
@@ -113,6 +121,69 @@ tasks:
               candidate: {value: {code: ASSIGNEE_INELIGIBLE, message: 请选择已开户且账号启用的在组学生}}
               topic: {value: {code: TASK_TOPIC_INELIGIBLE, message: 请选择已开展的课题}}
               fields: {value: {code: INVALID_FIELDS, message: 请核对填写的字段}}
+summaries:
+  get:
+    operationId: listTaskSummaries
+    summary: 分页读取当前可见的任务摘要
+    description: 先鉴权和筛选，再按最近变更时间倒序和任务 ID 排序。总数覆盖筛选后的全部记录。
+    parameters:
+      - *assigneeParam
+      - {in: query, name: topicId, schema: {type: string, format: uuid}}
+      - {in: query, name: independent, schema: {type: boolean, default: false}}
+      - &titleQuery {in: query, name: q, description: 任务标题子串。, schema: {type: string, maxLength: 200}}
+      - {in: query, name: state, schema: {type: string, enum: [not_started, in_progress, pending_review, returned, completed, paused, stopped, merged, planned]}}
+      - {in: query, name: confirmation, schema: {$ref: '#/schemas/TaskConfirmation'}}
+      - {in: query, name: priority, schema: {$ref: '#/schemas/TaskPriority'}}
+      - {in: query, name: deadline, schema: {type: string, enum: [today, overdue]}}
+      - &offsetParam {in: query, name: offset, schema: {type: integer, minimum: 0, default: 0}}
+      - &limitParam {in: query, name: limit, schema: {type: integer, minimum: 1, maximum: 100, default: 10}}
+    responses:
+      '200':
+        description: 当前页任务摘要及筛选总数。
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [items, total]
+              properties:
+                items: {type: array, items: {$ref: '#/schemas/TaskSummary'}}
+                total: {type: integer, minimum: 0}
+      '401': {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
+      '403': {$ref: '../openapi.yaml#/components/responses/Forbidden'}
+      '404': {$ref: '../openapi.yaml#/components/responses/NotFound'}
+      '422': {$ref: '../openapi.yaml#/components/responses/InvalidFields'}
+mergeCandidates:
+  parameters:
+    - {$ref: '#/parameters/TaskId'}
+  get:
+    operationId: listTaskMergeCandidates
+    summary: 导师搜索可合并的同范围任务
+    description: 候选须活跃且未结、无待审改期。同课题任务可由不同学生执行。独立任务须由同一名学生执行。提交时重新核验源任务和目标。
+    parameters:
+      - *titleQuery
+      - *offsetParam
+      - *limitParam
+      - in: query
+        name: includePendingDeadline
+        description: 同时列出有待审改期的同范围任务，供导师打开原任务办理。裁决前不可合并。
+        schema: {type: boolean, default: false}
+    responses:
+      '200':
+        description: 按筛选条件分页返回当前可选目标及总数。
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [items, total]
+              properties:
+                items: {type: array, items: {$ref: '#/schemas/TaskChoice'}}
+                total: {type: integer, minimum: 0}
+      '401': {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
+      '403': {$ref: '../openapi.yaml#/components/responses/Forbidden'}
+      '404': {$ref: '../openapi.yaml#/components/responses/NotFound'}
+      '422': {$ref: '../openapi.yaml#/components/responses/InvalidFields'}
 task:
   parameters:
     - {$ref: '#/parameters/TaskId'}
@@ -426,6 +497,45 @@ schemas:
         uniqueItems: true
         description: 当前身份和处置状态可发起的动作。提交时复核改期与合并目标。
         items: {$ref: './task-disposition.yaml#/schemas/TaskDispositionAction'}
+  TaskSummary:
+    type: object
+    additionalProperties: false
+    required: [id, title, priority, dueDate, status, confirmation, disposition, topicId, dueToday, overdue, assignee, version, permissions]
+    properties:
+      id: {type: string, format: uuid}
+      title: {$ref: '#/schemas/TaskTitle'}
+      priority: {$ref: '#/schemas/TaskPriority'}
+      dueDate: {$ref: '#/schemas/TaskDueDate'}
+      status: {$ref: '#/schemas/TaskStatus'}
+      confirmation: {$ref: '#/schemas/TaskConfirmation'}
+      disposition:
+        type: object
+        required: [state]
+        properties:
+          state: {$ref: './task-disposition.yaml#/schemas/TaskDispositionState'}
+      topicId: {$ref: './task-topics.yaml#/schemas/TaskTopicId'}
+      dueToday: {type: boolean}
+      overdue: {type: boolean}
+      assignee: {$ref: './people.yaml#/schemas/PersonRef'}
+      version: {type: integer}
+      permissions:
+        type: object
+        required: [confirm, confirmAndAccept, dispositionActions]
+        properties:
+          confirm: {type: boolean}
+          confirmAndAccept: {type: boolean}
+          dispositionActions: {type: array, items: {$ref: './task-disposition.yaml#/schemas/TaskDispositionAction'}}
+  TaskChoice:
+    type: object
+    additionalProperties: false
+    required: [id, title, assigneeName, dueDate, sameTitle, sameLabel]
+    properties:
+      id: {type: string, format: uuid}
+      title: {$ref: '#/schemas/TaskTitle'}
+      assigneeName: {type: string}
+      dueDate: {$ref: '#/schemas/TaskDueDate'}
+      sameTitle: {type: boolean}
+      sameLabel: {type: boolean}
   TaskView:
     type: object
     additionalProperties: false

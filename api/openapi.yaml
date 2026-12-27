@@ -189,6 +189,8 @@ paths:
     $ref: './domains/venues.yaml#/edition'
   /api/tasks:
     $ref: './domains/tasks.yaml#/tasks'
+  /api/tasks/summaries:
+    $ref: './domains/tasks.yaml#/summaries'
   /api/tasks/confirmations:
     $ref: './domains/tasks.yaml#/confirmations'
   /api/tasks/{taskId}:
@@ -203,6 +205,8 @@ paths:
     $ref: './domains/task-scope.yaml#/decision'
   /api/tasks/{taskId}/status:
     $ref: './domains/tasks.yaml#/status'
+  /api/tasks/{taskId}/merge-candidates:
+    $ref: './domains/tasks.yaml#/mergeCandidates'
   /api/tasks/{taskId}/disposition:
     $ref: './domains/task-disposition.yaml#/disposition'
   /api/tasks/{taskId}/deadline-requests:
@@ -251,6 +255,8 @@ paths:
     $ref: './domains/journals.yaml#/journal'
   /api/journals/{studentId}/{date}/tasks:
     $ref: './domains/journal-links.yaml#/journalTasks'
+  /api/journals/{studentId}/{date}/task-candidates:
+    $ref: './domains/journal-links.yaml#/journalTaskCandidates'
   /api/journals/{studentId}/{date}/requests:
     $ref: './domains/journals.yaml#/requests'
   /api/journals/{studentId}/{date}/decision:

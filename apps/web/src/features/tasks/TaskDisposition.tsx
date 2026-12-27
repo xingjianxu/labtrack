@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import {
-  Alert, Button, DatePicker, Form, InlineList, Input, Link, PropertyItem, PropertyList,
+  Alert, Button, DatePicker, Form, InlineList, Input, Link, Pagination, PropertyItem, PropertyList,
   Select, Spinner, Text, useToast,
 } from "@bixlab/mtone";
 import type { components } from "@labtrack/api-client";
@@ -9,9 +9,11 @@ import { useSession } from "../auth/session";
 import { StudentProfileCard } from "../people/StudentDirectory";
 import { planWeek } from "../planning/queries";
 import { TaskDialog } from "./TaskDialog";
-import { TaskState, type Task, type TaskDetail } from "./TaskFields";
+import { TaskState, type Task, type TaskDetail, type TaskSummary } from "./TaskFields";
 
 type Action = components["schemas"]["TaskDispositionAction"];
+type Choice = components["schemas"]["TaskChoice"];
+const mergePageSize = 10;
 type Materials = components["schemas"]["TaskMaterials"];
 
 export const dispositionActionLabels: Record<Action, string> = {
@@ -30,13 +32,20 @@ const impact: Record<Action, string> = {
   to_plan: "从当前任务安排中移除，转入执行人的个人周计划。原材料仍在任务详情中。",
 };
 
-export function TaskDisposition({ task, onChanged }: { task: Task; onChanged: () => void }) {
+export function TaskDisposition({ task, onChanged, compact = false }: {
+  task: Pick<TaskSummary, "id" | "permissions">;
+  onChanged: () => void;
+  compact?: boolean;
+}) {
   const { session } = useSession();
   const actor = session?.effective;
   const [openedBy, setOpenedBy] = useState<string>();
   if (actor?.kind !== "advisor" || !task.permissions.dispositionActions.length) return null;
   return <>
-    <Button variant="outline" onClick={() => setOpenedBy(actor.accountId)}>处置任务</Button>
+    <Button size={compact ? "sm" : undefined} variant={compact ? "ghost" : "outline"}
+      tone={compact ? "accent" : undefined} aria-label="处置任务" onClick={() => setOpenedBy(actor.accountId)}>
+      {compact ? "处置" : "处置任务"}
+    </Button>
     {openedBy === actor.accountId && <DispositionDialog taskId={task.id}
       close={() => setOpenedBy(undefined)} onChanged={onChanged} />}
   </>;
@@ -48,15 +57,11 @@ function eligibleTarget(source: Task, target: Task) {
     && (source.topicId !== null || target.assignee.id === source.assignee.id);
 }
 
-function deadlineLabel(task: Task) {
-  return task.dueDate ? `截止 ${task.dueDate}` : "未设截止日";
-}
-
-function targetOption(task: Task, candidates: Task[]) {
-  const duplicates = candidates.filter((other) => other.id !== task.id && other.title === task.title);
-  if (!duplicates.length) return { value: task.id, label: task.title };
-  const sameDetails = duplicates.some((other) => other.assignee.name === task.assignee.name && other.dueDate === task.dueDate);
-  return { value: task.id, label: `${task.title} · ${task.assignee.name} · ${deadlineLabel(task)}${sameDetails ? ` · ${task.id.slice(0, 8)}` : ""}` };
+function targetOption(task: Choice) {
+  if (!task.sameTitle) return { value: task.id, label: task.title };
+  const date = task.dueDate ? `截止 ${task.dueDate}` : "未设截止日";
+  const suffix = task.sameLabel ? ` · ${task.id.slice(0, 8)}` : "";
+  return { value: task.id, label: `${task.title} · ${task.assigneeName} · ${date}${suffix}` };
 }
 
 function TaskIdentity({ detail, link }: { detail: TaskDetail; link?: boolean }) {
@@ -83,7 +88,10 @@ function DispositionDialog({ taskId, close, onChanged }: { taskId: string; close
   const [reviewOn, setReviewOn] = useState("");
   const [weekStart, setWeekStart] = useState<string>();
   const [note, setNote] = useState("");
-  const [candidates, setCandidates] = useState<Task[]>();
+  const [candidates, setCandidates] = useState<{ items: Choice[]; total: number }>();
+  const [candidatePage, setCandidatePage] = useState(1);
+  const [candidateSearch, setCandidateSearch] = useState("");
+  const [targetOptionValue, setTargetOptionValue] = useState<{ value: string; label: string }>();
   const [candidateError, setCandidateError] = useState("");
   const [targetCheck, setTargetCheck] = useState<{ id: string; detail?: TaskDetail; error?: string }>();
   const task = snapshot?.detail.task;
@@ -124,13 +132,16 @@ function DispositionDialog({ taskId, close, onChanged }: { taskId: string; close
     const { signal } = controller;
     setCandidates(undefined);
     setCandidateError("");
-    void api.GET("/api/tasks", { signal }).then(({ data, error }) => {
+    void api.GET("/api/tasks/{taskId}/merge-candidates", { params: {
+      path: { taskId },
+      query: { q: candidateSearch, offset: (candidatePage - 1) * mergePageSize, limit: mergePageSize, includePendingDeadline: true },
+    }, signal }).then(({ data, error }) => {
       if (signal.aborted) return;
       if (data) setCandidates(data);
       else setCandidateError(errorMessage(error, "无法读取合并目标"));
     }).catch(() => { if (!signal.aborted) setCandidateError("无法读取合并目标"); });
     return () => controller.abort();
-  }, [action, taskId, reload]);
+  }, [action, taskId, reload, candidateSearch, candidatePage]);
 
   useEffect(() => {
     if (action !== "merge" || !targetTaskId) return;
@@ -145,7 +156,8 @@ function DispositionDialog({ taskId, close, onChanged }: { taskId: string; close
     return () => controller.abort();
   }, [action, targetTaskId]);
 
-  const mergeTargets = task ? (candidates ?? []).filter((target) => eligibleTarget(task, target)) : [];
+  const options = (candidates?.items ?? []).map(targetOption);
+  if (targetOptionValue && !options.some(({ value }) => value === targetOptionValue.value)) options.push(targetOptionValue);
 
   async function save() {
     if (!task || !action) throw new Error("当前任务无法处置");
@@ -211,6 +223,9 @@ function DispositionDialog({ taskId, close, onChanged }: { taskId: string; close
           setSelection(value as Action);
           setTargetTaskId(null);
           setTargetCheck(undefined);
+          setTargetOptionValue(undefined);
+          setCandidatePage(1);
+          setCandidateSearch("");
         }}
           options={actions.map((value) => ({ value, label: dispositionActionLabels[value] }))} />
       </Form.Item> : <Alert tone="info" title="当前任务已无法处置" />}
@@ -221,15 +236,23 @@ function DispositionDialog({ taskId, close, onChanged }: { taskId: string; close
       </Form.Item>}
       {action === "merge" && <>
         {candidateError && <Alert tone="error" title={candidateError} />}
+        <Input.Search aria-label="搜索合并目标" placeholder="搜索任务标题" maxLength={200}
+          value={candidateSearch} onChange={(event) => {
+            setCandidateSearch(event.target.value);
+            setCandidatePage(1);
+          }} />
         <Form.Item label="合并目标" required>
           <Select label="合并目标" placeholder="选择同范围任务" value={targetTaskId} searchable
             disabled={saving || candidates === undefined} onValueChange={(id) => {
               if (id === targetTaskId) return;
               setTargetTaskId(id);
+              setTargetOptionValue(options.find(({ value }) => value === id));
               setTargetCheck(undefined);
-            }} options={mergeTargets.map((target) => targetOption(target, mergeTargets))} />
+            }} options={options} />
         </Form.Item>
-        {candidates && mergeTargets.length === 0 && <Text muted>没有可合并的同范围任务</Text>}
+        {candidates && candidates.total > mergePageSize && <Pagination
+          size="sm" total={candidates.total} page={candidatePage} pageSize={mergePageSize} onPageChange={setCandidatePage} />}
+        {candidates?.total === 0 && <Text muted>没有可合并的同范围任务</Text>}
         {targetTaskId && !checkedTarget && <Spinner label="加载目标任务" />}
         {checkedTarget?.error && <Alert tone="error" title={checkedTarget.error} />}
         {target && <section className="lt-stack lt-stack--sm" aria-label="目标任务详情">

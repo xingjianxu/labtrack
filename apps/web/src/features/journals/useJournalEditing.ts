@@ -7,14 +7,14 @@ import { activeJournalRequest, journalResource, journalWriteParams, type Journal
 
 type Draft = { blocks: BlockEditorBlock[]; revision: number };
 type SaveFailure = { message: string; retry: boolean; conflict: boolean };
-type WriteResult = { data?: JournalDetail | Pick<JournalDetail, "revision">; error?: unknown; response: Response };
+type WriteResult = { data?: JournalDetail | (Pick<JournalDetail, "revision"> & Partial<Pick<JournalDetail, "tasks">>); error?: unknown; response: Response };
 type WriteAction = (detail: JournalDetail) => Promise<WriteResult>;
 type WriteOptions = { finishRequestId?: string; basedOnRevision?: number };
 
 const saveDelay = 3000;
 const discardPendingMessage = "请先确认放弃未保存内容，或取消后再退出。";
 
-export function useJournalEditing(initial: JournalDetail, onChanged: () => void, discardOpen: boolean) {
+export function useJournalEditing(initial: JournalDetail, onChanged: (detail?: JournalDetail) => void, discardOpen: boolean) {
   const { registerExitGuard } = useSession();
   const [detail, setDetail] = useState(initial);
   const latest = useRef(initial);
@@ -93,7 +93,7 @@ export function useJournalEditing(initial: JournalDetail, onChanged: () => void,
         setFailure(undefined);
         setReadError("");
         apply(result.data);
-        onChanged();
+        onChanged(result.data);
         return true;
       }
       const { status } = result.response;
@@ -229,15 +229,15 @@ export function useJournalEditing(initial: JournalDetail, onChanged: () => void,
             setEditorGeneration((value) => value + 1);
           }
           apply(result.data);
-        } else if (result.data.revision !== current.revision) {
+        } else {
           // A local association update leaves the draft's base text intact.
           if (draft.current?.revision === current.revision) {
             updateDraft({ ...draft.current, revision: result.data.revision });
           }
-          apply({ ...current, revision: result.data.revision });
+          apply({ ...current, revision: result.data.revision, tasks: result.data.tasks ?? current.tasks });
         }
         setReadError("");
-        onChanged();
+        onChanged(latest.current);
         return;
       }
       if (result.response.status === 409) {

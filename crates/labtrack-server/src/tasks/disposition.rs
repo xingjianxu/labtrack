@@ -1,7 +1,12 @@
 use super::*;
 
 pub(super) fn routes() -> Router<App> {
-    Router::new().route("/tasks/{taskId}/disposition", post(dispose))
+    Router::new()
+        .route("/tasks/{taskId}/disposition", post(dispose))
+        .route(
+            "/tasks/{taskId}/merge-candidates",
+            get(super::listing::merge_candidates),
+        )
 }
 
 #[derive(Clone, Copy, Deserialize, Eq, PartialEq, Serialize, sqlx::Type)]
@@ -125,10 +130,18 @@ impl TaskRow {
 }
 
 pub(super) fn actions(task: &TaskRow) -> &'static [Action] {
-    if task.status == TaskStatus::Completed || task.confirmation == Confirmation::Declined {
+    available_actions(task.status, task.confirmation, task.disposition_state)
+}
+
+pub(super) fn available_actions(
+    status: TaskStatus,
+    confirmation: Confirmation,
+    state: DispositionState,
+) -> &'static [Action] {
+    if status == TaskStatus::Completed || confirmation == Confirmation::Declined {
         return &[];
     }
-    match task.disposition_state {
+    match state {
         DispositionState::Active => &[Action::Pause, Action::Stop, Action::Merge, Action::ToPlan],
         DispositionState::Paused => &[Action::Resume, Action::Stop, Action::Merge, Action::ToPlan],
         _ => &[],

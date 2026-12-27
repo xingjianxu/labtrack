@@ -76,8 +76,8 @@ async fn views(
     id: Option<Uuid>,
     filter: &Filter,
 ) -> ApiResult<Vec<PersonView>> {
-    let admin = p.is_admin();
-    let privileged = p.advisor_or_admin().is_ok();
+    let admin = !filter.public_only && p.is_admin();
+    let privileged = !filter.public_only && p.advisor_or_admin().is_ok();
     let manages_external = privileged || is_secretary(p);
     // Select private and account fields only for the viewers entitled to their respective projections.
     let mut rows: Vec<PersonView> = sqlx::query_as("SELECT p.id,p.name,nullif(btrim(p.name_en),'') AS name_en,p.version,p.kind,p.in_group,p.advisor_id,p.direction_id,
@@ -87,11 +87,11 @@ async fn views(
             (SELECT jsonb_strip_nulls(jsonb_build_object('kind',d.kind,'recordedAt',d.recorded_at,'note',d.note))
              FROM labtrack.member_departure d WHERE d.person_id=p.id ORDER BY d.person_version DESC LIMIT 1)
         END AS departure,
-        CASE WHEN $2 OR p.id=$3 THEN jsonb_build_object('loginEmail',a.login_email,'studentNumber',p.student_number,
+        CASE WHEN NOT $12 AND ($2 OR p.id=$3) THEN jsonb_build_object('loginEmail',a.login_email,'studentNumber',p.student_number,
             'phone',p.phone,'homeAddress',p.home_address) END AS private,
         CASE WHEN $4 THEN CASE WHEN a.id IS NULL THEN 'null'::jsonb ELSE jsonb_build_object('id',a.id,'version',a.version,
             'enabled',a.enabled,'roles',ARRAY(SELECT role FROM labtrack.account_role WHERE account_id=a.id ORDER BY role)) END END AS account
-        FROM labtrack.person p LEFT JOIN labtrack.account a ON a.person_id=p.id AND ($2 OR p.id=$3)
+        FROM labtrack.person p LEFT JOIN labtrack.account a ON a.person_id=p.id AND NOT $12 AND ($2 OR p.id=$3)
         WHERE ($1::uuid IS NULL OR p.id=$1) AND ($5::text IS NULL OR strpos(p.name,$5)>0)
         AND ($6::text IS NULL OR p.kind=$6) AND ($7::bool IS NULL OR p.in_group=$7)
         AND ($8::uuid IS NULL OR p.advisor_id=$8) AND ($9::uuid IS NULL OR p.direction_id=$9)
@@ -99,8 +99,8 @@ async fn views(
         ORDER BY p.name,p.id")
         .bind(id).bind(privileged).bind(p.effective.person_id).bind(admin).bind(&filter.name)
         .bind(&filter.kind).bind(filter.in_group).bind(filter.advisor_id).bind(filter.direction_id)
-        .bind(&filter.degree).bind(p.full().is_ok()).fetch_all(db).await?;
-    for row in &mut rows {
+        .bind(&filter.degree).bind(p.full().is_ok()).bind(filter.public_only).fetch_all(db).await?;
+    for row in rows.iter_mut().filter(|_| !filter.public_only) {
         if privileged || (row.kind == "external" && manages_external) {
             row.actions.extend(["edit_person", "delete_person"]);
         }
@@ -146,6 +146,8 @@ struct Filter {
     advisor_id: Option<Uuid>,
     direction_id: Option<Uuid>,
     degree: Option<String>,
+    #[serde(default)]
+    public_only: bool,
 }
 
 #[derive(Deserialize)]

@@ -7,7 +7,7 @@ import { JournalDay } from "./JournalDay";
 import { JournalDocument } from "./JournalDocument";
 import { JournalLookup } from "./JournalLookup";
 import { JournalNavigator } from "./JournalNavigator";
-import { journalHref, shiftJournalDate, useJournalList } from "./queries";
+import { journalHref, shiftJournalDate, useJournalList, type JournalDetail, type JournalSummary } from "./queries";
 import "./journals.css";
 
 export function JournalsPage({ studentId: requestedStudent, date: requestedDate }: {
@@ -22,7 +22,19 @@ export function JournalsPage({ studentId: requestedStudent, date: requestedDate 
   const [initialToday, setInitialToday] = useState<string>();
   const [lookup, setLookup] = useState<"search" | "pending">();
   const [showNavigation, setShowNavigation] = useState(false);
-  const changed = useCallback(() => setRefresh((value) => value + 1), []);
+  const [localOverview, setLocalOverview] = useState<JournalSummary>();
+  const changed = useCallback(() => {
+    setLocalOverview(undefined);
+    setRefresh((value) => value + 1);
+  }, []);
+  const documentChanged = useCallback((detail?: JournalDetail) => {
+    if (detail) {
+      const { studentId, date, filled, summary, updatedAt, commentCount, state, editableUntil } = detail;
+      setLocalOverview({ studentId, date, filled, summary, updatedAt, commentCount, state, editableUntil });
+    } else {
+      changed();
+    }
+  }, [changed]);
   const { data, error } = useJournalList({ limit: 1 }, refresh);
   const byDate = advisor && !requestedStudent;
   const today = data?.today;
@@ -101,13 +113,13 @@ export function JournalsPage({ studentId: requestedStudent, date: requestedDate 
             {student && <div id="journal-navigation" className="journal-layout-navigation">
               <JournalNavigator
                 date={date} today={today} studentId={studentId} onOpen={openJournal}
-                students={advisor ? data.students : undefined} refresh={refresh}
+                students={advisor ? data.students : undefined} refresh={refresh} localOverview={localOverview}
               />
             </div>}
             <JournalDocument
               key={studentId + ":" + date} target={{ studentId, date }}
               studentName={student?.name} actorId={actorId} advisor={advisor} reload={detailReload}
-              onDate={(value) => openJournal(studentId, value)} onChanged={changed}
+              onDate={(value) => openJournal(studentId, value)} onChanged={documentChanged}
             />
           </div>
         ))}

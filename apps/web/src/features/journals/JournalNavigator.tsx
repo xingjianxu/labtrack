@@ -3,15 +3,16 @@ import { Alert, Button, Calendar, Select, Spinner, Tag } from "@bixlab/mtone";
 import { ChevronLeft, ChevronRight } from "lucide-react";
 import {
   formatJournalDate, shiftJournalDate, shiftJournalMonth, useJournalList,
-  type JournalStudent,
+  type JournalStudent, type JournalSummary,
 } from "./queries";
 
-export function JournalNavigator({ studentId, date, today, students, refresh, onOpen }: {
+export function JournalNavigator({ studentId, date, today, students, refresh, localOverview, onOpen }: {
   studentId: string;
   date: string;
   today: string;
   students?: JournalStudent[];
   refresh: number;
+  localOverview?: JournalSummary;
   onOpen: (studentId: string, date: string) => void;
 }) {
   const selectedMonth = date.slice(0, 7) + "-01";
@@ -24,7 +25,14 @@ export function JournalNavigator({ studentId, date, today, students, refresh, on
   }, refresh + retry);
   const { data: recents, error: recentsError } = useJournalList({ studentId, limit: 6 }, refresh + retry);
 
+  const overview = localOverview?.studentId === studentId ? localOverview : undefined;
   const marks = new Set(calendar?.items.filter(({ filled }) => filled).map((entry) => entry.date));
+  if (overview?.filled) marks.add(overview.date);
+  else if (overview) marks.delete(overview.date);
+  const recentItems = overview && recents
+    ? [...recents.items.filter((entry) => entry.date !== overview.date), overview]
+        .sort((left, right) => right.date.localeCompare(left.date)).slice(0, 6)
+    : recents?.items;
   const [year, monthNumber] = month.split("-").map(Number);
   return (
     <aside className="journal-navigator" aria-label="日期和最近日志">
@@ -79,8 +87,8 @@ export function JournalNavigator({ studentId, date, today, students, refresh, on
           <Button size="sm" onClick={() => setRetry(retry + 1)}>重试</Button>
         } />}
         {!recents && !recentsError && <Spinner label="加载最近日志" />}
-        {recents?.items.length === 0 && <p>暂无日志</p>}
-        {recents?.items.map((entry) => (
+        {recentItems?.length === 0 && <p>暂无日志</p>}
+        {recentItems?.map((entry) => (
           <Button
             variant="ghost" key={entry.date} aria-current={entry.date === date ? "date" : undefined}
             className="journal-recent" onClick={() => onOpen(studentId, entry.date)}

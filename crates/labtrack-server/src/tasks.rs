@@ -2,6 +2,7 @@ mod access;
 mod confirmation;
 mod disposition;
 mod handoff;
+mod listing;
 mod materials;
 mod scope;
 mod topic;
@@ -32,6 +33,7 @@ pub fn routes(app: App) -> Router {
     protected(
         Router::new()
             .route("/tasks", get(list_tasks).post(create_task))
+            .route("/tasks/summaries", get(listing::summaries))
             .route("/tasks/{taskId}", get(get_task).patch(update_task))
             .route("/tasks/{taskId}/status", post(change_status))
             .merge(confirmation::routes())
@@ -351,6 +353,9 @@ struct TaskFilters {
     topic_id: Option<Uuid>,
     #[serde(default)]
     independent: bool,
+    assignee_id: Option<Uuid>,
+    #[serde(default)]
+    executable_only: bool,
 }
 
 async fn list_tasks(
@@ -359,10 +364,12 @@ async fn list_tasks(
     Search(filters): Search<TaskFilters>,
 ) -> ApiResult<Json<Vec<TaskView>>> {
     let (mut tx, principal, access) = principal_in(&app, &headers).await?;
+    if (filters.topic_id.is_some() && filters.independent)
+        || (filters.executable_only && filters.assignee_id.is_none())
+    {
+        return Err(ApiError::invalid());
+    }
     if let Some(topic_id) = filters.topic_id {
-        if filters.independent {
-            return Err(ApiError::invalid());
-        }
         topic::require_readable(&mut tx, &principal, topic_id).await?;
     }
     let today = business_date(&mut tx).await?;
@@ -370,6 +377,9 @@ async fn list_tasks(
         "{TASK_COLUMNS} WHERE ($3 OR labtrack.task_student_can_read(t.topic_id, t.assignee_id, $2))
          AND ($4::uuid IS NULL OR t.topic_id = $4)
          AND (NOT $5 OR t.topic_id IS NULL OR NOT ($1 OR labtrack.topic_has_member(t.topic_id, $2)))
+         AND ($6::uuid IS NULL OR t.assignee_id = $6)
+         AND (NOT $7 OR (labtrack.active_task_student($6)
+                          AND labtrack.task_student_can_read(t.topic_id, t.assignee_id, $6)))
          ORDER BY t.updated_at DESC, t.id"
     );
     let rows: Vec<TaskRow> = sqlx::query_as(AssertSqlSafe(sql))
@@ -378,6 +388,8 @@ async fn list_tasks(
         .bind(access.manager)
         .bind(filters.topic_id)
         .bind(filters.independent)
+        .bind(filters.assignee_id)
+        .bind(filters.executable_only)
         .fetch_all(&mut *tx)
         .await?;
     Ok(Json(

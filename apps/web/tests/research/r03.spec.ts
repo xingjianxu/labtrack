@@ -111,6 +111,7 @@ test("导师通过到期和确认筛选选择任务并批量确认", async ({ re
   await expect(dueSelection).not.toBeChecked();
   await expect(overdueSelection).not.toBeChecked();
 
+  await list.getByRole("button", { name: /^(更多)?筛选$/ }).click();
   await list.getByRole("combobox", { name: "确认状态", exact: true }).click();
   await advisor.getByRole("option", { name: "待确认", exact: true }).click();
   await expect(links).toHaveCount(2);

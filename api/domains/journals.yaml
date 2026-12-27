@@ -79,6 +79,7 @@ journal:
               requests: []
               versions: []
               comments: []
+              tasks: []
       '401': *unauthorized
       '403': *forbidden
       '404': *missing
@@ -252,7 +253,7 @@ schemas:
   JournalDetail:
     type: object
     additionalProperties: false
-    required: [studentId, date, filled, summary, updatedAt, commentCount, state, editableUntil, today, revision, blocks, requests, versions, comments]
+    required: [studentId, date, filled, summary, updatedAt, commentCount, state, editableUntil, today, revision, blocks, requests, versions, comments, tasks]
     properties:
       <<: *summaryFields
       today: *date
@@ -266,6 +267,10 @@ schemas:
         type: array
         description: 从早到晚排列的不可变正文快照，包含锁定时的任务关联。首次填写锁定后从 V1 开始，后续按正文实际变更增加版本。
         items: {$ref: '#/schemas/JournalVersion'}
+      tasks:
+        type: array
+        description: 当前关联中获权可读的任务。
+        items: {$ref: './journal-links.yaml#/schemas/JournalTaskLabel'}
       comments:
         type: array
         description: 从早到晚排列的留言和回复。

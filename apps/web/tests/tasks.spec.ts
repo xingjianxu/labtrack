@@ -4,13 +4,19 @@ test.use({ launchOptions: { executablePath: process.env.LABTRACK_CHROMIUM } });
 
 const origin = process.env.LABTRACK_PUBLIC_URL!;
 
-test("管理员任务列表使用带 Toolbar 的 DataList，支持分页、搜索与组合筛选", async ({ context, page }) => {
+test("管理员任务列表分页、组合筛选与站内返回时恢复焦点", async ({ context, page }) => {
   await context.addCookies([{ name: "labtrack_session", value: process.env.LABTRACK_BROWSER_SESSION!, url: origin }]);
   await page.setViewportSize({ width: 1440, height: 900 });
+  let studentRequests = 0;
+  let documents = 0;
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (url.pathname === "/api/people" && url.searchParams.get("kind") === "student") studentRequests += 1;
+    if (request.resourceType() === "document") documents += 1;
+  });
   await page.goto(new URL("/tasks", origin).href);
 
   await expect(page.getByRole("heading", { name: "任务", exact: true })).toBeVisible();
-  await expect(page.locator("table")).toHaveCount(0);
 
   const list = page.getByRole("region", { name: "任务列表", exact: true });
   const toolbar = list.getByRole("group", { name: "任务列表操作" });
@@ -22,7 +28,7 @@ test("管理员任务列表使用带 Toolbar 的 DataList，支持分页、搜�
   const priority = toolbar.getByRole("combobox", { name: "优先级" });
 
   await expect(rows).toHaveCount(10);
-  await expect(toolbar.getByRole("button", { name: "交办任务", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "交办任务", exact: true })).toBeVisible();
 
   await pagination.getByRole("button", { name: "下一页" }).click();
   await expect(rows).toHaveCount(3);
@@ -34,7 +40,7 @@ test("管理员任务列表使用带 Toolbar 的 DataList，支持分页、搜�
     has: page.getByRole("link", { name: "List task 03", exact: true }),
   });
   await expect(overdueRow).toContainText("测试学生");
-  await expect(overdueRow).toContainText("高优先级");
+  await expect(overdueRow).toContainText("高");
   await expect(overdueRow.locator("time")).toHaveAttribute("datetime", "2020-01-02");
   await expect(overdueRow.getByText("待验收", { exact: true })).toBeVisible();
   await expect(overdueRow.getByText("已超期", { exact: true })).toBeVisible();
@@ -50,7 +56,7 @@ test("管理员任务列表使用带 Toolbar 的 DataList，支持分页、搜�
     has: page.getByRole("link", { name: "List task 01", exact: true }),
   });
   await expect(graduatedOverdue).toContainText("毕业学生");
-  await expect(graduatedOverdue).toContainText("高优先级");
+  await expect(graduatedOverdue).toContainText("高");
   await expect(graduatedOverdue.locator("time")).toHaveAttribute("datetime", "2020-01-01");
   await expect(graduatedOverdue.getByText("进行中", { exact: true })).toBeVisible();
   await expect(graduatedOverdue.getByText("已超期", { exact: true })).toBeVisible();
@@ -58,7 +64,7 @@ test("管理员任务列表使用带 Toolbar 的 DataList，支持分页、搜�
   const graduatedDone = list.locator("> ul > li").filter({
     has: page.getByRole("link", { name: "List task 02", exact: true }),
   });
-  await expect(graduatedDone).toContainText("低优先级");
+  await expect(graduatedDone).toContainText("低");
   await expect(graduatedDone.locator("time")).toHaveCount(0);
   await expect(graduatedDone.getByText("已完成", { exact: true })).toBeVisible();
   await expect(graduatedDone.getByText("已超期", { exact: true })).toHaveCount(0);
@@ -67,6 +73,7 @@ test("管理员任务列表使用带 Toolbar 的 DataList，支持分页、搜�
   await page.getByRole("option", { name: "进行中", exact: true }).click();
   await expect(rows).toHaveText(["List task 01"]);
 
+  await toolbar.getByRole("button", { name: "更多筛选", exact: true }).click();
   await priority.click();
   await page.getByRole("option", { name: "低", exact: true }).click();
   await expect(list.getByText("没有符合条件的任务")).toBeVisible();
@@ -91,6 +98,11 @@ test("管理员任务列表使用带 Toolbar 的 DataList，支持分页、搜�
   await rows.first().click();
   await expect(page).toHaveURL(/\/tasks\/[\w-]+$/);
   await expect(page.getByRole("heading", { name: "List task 04", exact: true })).toBeVisible();
+  await page.goBack();
+  await expect(search).toHaveValue("List task 04");
+  await expect(rows.first()).toBeFocused();
+  expect(studentRequests).toBe(1);
+  expect(documents).toBe(1);
 });
 
 test("学生视角仅显示本人任务，不显示执行人筛选，并可在工具栏新建任务", async ({ context, page }) => {
@@ -104,8 +116,8 @@ test("学生视角仅显示本人任务，不显示执行人筛选，并可在�
   const pagination = list.getByRole("navigation", { name: "分页" });
 
   await expect(toolbar.getByRole("combobox", { name: "执行人" })).toHaveCount(0);
-  await expect(toolbar.getByRole("button", { name: "新建任务", exact: true })).toBeVisible();
-  await expect(toolbar.getByRole("button", { name: "交办任务", exact: true })).toHaveCount(0);
+  await expect(page.getByRole("button", { name: "新建任务", exact: true })).toBeVisible();
+  await expect(page.getByRole("button", { name: "交办任务", exact: true })).toHaveCount(0);
   await expect(rows).toHaveCount(10);
   await expect(list.getByText("测试学生")).toHaveCount(0);
   await expect(list.getByText("毕业学生")).toHaveCount(0);
@@ -123,11 +135,11 @@ test("学生视角仅显示本人任务，不显示执行人筛选，并可在�
   const row05 = list.locator("> ul > li").filter({
     has: page.getByRole("link", { name: "List task 05", exact: true }),
   });
-  await expect(row05).toContainText("低优先级");
+  await expect(row05).toContainText("低");
   await expect(row05.locator("time")).toHaveCount(0);
   await expect(row05.getByText("待开始", { exact: true })).toBeVisible();
 
-  await toolbar.getByRole("button", { name: "新建任务", exact: true }).click();
+  await page.getByRole("button", { name: "新建任务", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "新建任务" });
   await expect(dialog).toBeVisible();
   await dialog.getByRole("textbox", { name: "标题" }).fill("学生自建任务");
@@ -143,8 +155,10 @@ test("窄屏任务工具栏无横向溢出并可交办任务", async ({ context,
 
   const list = page.getByRole("region", { name: "任务列表", exact: true });
   const toolbar = list.getByRole("group", { name: "任务列表操作" });
-  const assign = toolbar.getByRole("button", { name: "交办任务", exact: true });
+  const assign = page.getByRole("button", { name: "交办任务", exact: true });
   await expect(assign).toBeVisible();
+  await expect(toolbar.getByRole("combobox", { name: "执行人" })).toBeHidden();
+  await toolbar.getByRole("button", { name: "筛选", exact: true }).click();
   await expect(toolbar.getByRole("combobox", { name: "执行人" })).toBeEnabled();
   await expect(list.locator("> ul > li")).toHaveCount(10);
 
@@ -165,19 +179,19 @@ test("窄屏任务工具栏无横向溢出并可交办任务", async ({ context,
 
 test("任务列表区分无任务、任务读取失败和执行人选项失败", async ({ context, page }) => {
   await context.addCookies([{ name: "labtrack_session", value: process.env.LABTRACK_STUDENT_SESSION!, url: origin }]);
-  await page.route("**/api/tasks", (route) => route.fulfill({ json: [] }), { times: 1 });
+  await page.route("**/api/tasks/summaries?*", (route) => route.fulfill({ json: { items: [], total: 0 } }), { times: 1 });
   await page.goto(new URL("/tasks", origin).href);
   await expect(page.getByText("暂无任务")).toBeVisible();
 
-  await page.route("**/api/tasks", (route) => route.abort("failed"));
+  await page.route("**/api/tasks/summaries?*", (route) => route.abort("failed"));
   await page.reload();
   await expect(page.getByRole("alert")).toContainText("无法读取任务");
   await expect(page.getByText("暂无任务")).toHaveCount(0);
-  await page.unroute("**/api/tasks");
+  await page.unroute("**/api/tasks/summaries?*");
 
   await context.clearCookies();
   await context.addCookies([{ name: "labtrack_session", value: process.env.LABTRACK_BROWSER_SESSION!, url: origin }]);
-  await page.route("**/api/people?kind=student", (route) => route.abort("failed"));
+  await page.route("**/api/people?kind=student&publicOnly=true", (route) => route.abort("failed"));
   await page.goto(new URL("/tasks", origin).href);
 
   await expect(page.getByRole("alert")).toContainText("无法读取执行人");

@@ -1,13 +1,13 @@
 use super::{JournalPath, Role, can_read, day::Day};
 use crate::{
-    api::{ApiError, ApiResult, Body, Params},
+    api::{ApiError, ApiResult, Body, Params, Search},
     identity::{App, Principal},
     tasks,
 };
 use axum::{Json, extract::State, http::HeaderMap};
 use chrono::NaiveDate;
 use serde::{Deserialize, Serialize};
-use sqlx::PgConnection;
+use sqlx::{PgConnection, types::Json as DbJson};
 use uuid::Uuid;
 
 #[derive(Serialize)]
@@ -23,9 +23,111 @@ pub(super) struct Replace {
     task_ids: Vec<Uuid>,
 }
 
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(super) struct IncludeTasks {
+    #[serde(default)]
+    include_tasks: bool,
+}
+
 #[derive(Serialize)]
 pub(super) struct Revision {
     revision: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    tasks: Option<Vec<TaskLabel>>,
+}
+
+#[derive(Deserialize, Serialize, sqlx::FromRow)]
+pub(super) struct TaskLabel {
+    id: Uuid,
+    title: String,
+    executable: bool,
+}
+
+pub(super) async fn labels(
+    db: &mut PgConnection,
+    readable: &[Uuid],
+    student_id: Option<Uuid>,
+) -> ApiResult<Vec<TaskLabel>> {
+    if readable.is_empty() {
+        return Ok(Vec::new());
+    }
+    Ok(sqlx::query_as(
+        "SELECT id, title, COALESCE(assignee_id = $2 AND labtrack.active_task_student($2), false)
+             AS executable FROM labtrack.task WHERE id = ANY($1) ORDER BY id",
+    )
+    .bind(readable)
+    .bind(student_id)
+    .fetch_all(db)
+    .await?)
+}
+
+#[derive(Deserialize)]
+pub(super) struct CandidateQuery {
+    q: Option<String>,
+    offset: Option<i64>,
+    limit: Option<i64>,
+    selected: Option<String>,
+}
+
+#[derive(Serialize)]
+pub(super) struct CandidatePage {
+    items: Vec<TaskLabel>,
+    total: i64,
+    selected: Vec<TaskLabel>,
+}
+
+pub(super) async fn candidates(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Params(path): Params<JournalPath>,
+    Search(query): Search<CandidateQuery>,
+) -> ApiResult<Json<CandidatePage>> {
+    let mut day = Day::load(&app.pool, &headers, path, false, Some(Role::Student)).await?;
+    day.check_editable()?;
+    let q = query.q.as_deref().unwrap_or_default().trim();
+    let offset = query.offset.unwrap_or(0);
+    let limit = query.limit.unwrap_or(10);
+    if q.chars().count() > 200 || q.contains('\0') || offset < 0 || !(1..=100).contains(&limit) {
+        return Err(ApiError::invalid());
+    }
+    let selected = query
+        .selected
+        .as_deref()
+        .unwrap_or_default()
+        .split(',')
+        .filter(|id| !id.is_empty())
+        .map(Uuid::parse_str)
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|_| ApiError::invalid())?;
+    let (total, DbJson(items), DbJson(selected)): (i64, DbJson<Vec<TaskLabel>>, DbJson<Vec<TaskLabel>>) =
+        sqlx::query_as(
+            "WITH eligible AS (
+                SELECT id, title, updated_at, true AS executable FROM labtrack.task
+                WHERE assignee_id = $1 AND labtrack.active_task_student($1)
+                  AND labtrack.task_student_can_read(topic_id, assignee_id, $1)
+             ), matched AS (
+                SELECT * FROM eligible WHERE $2 = '' OR strpos(lower(title), lower($2)) > 0
+             ), page AS (
+                SELECT * FROM matched ORDER BY updated_at DESC, id OFFSET $3 LIMIT $4
+             )
+             SELECT (SELECT count(*) FROM matched),
+                    COALESCE((SELECT jsonb_agg(to_jsonb(page) ORDER BY updated_at DESC, id) FROM page), '[]'),
+                    COALESCE((SELECT jsonb_agg(to_jsonb(eligible) ORDER BY id) FROM eligible WHERE id = ANY($5)), '[]')",
+        )
+        .bind(day.student_id)
+        .bind(q)
+        .bind(offset)
+        .bind(limit)
+        .bind(selected)
+        .fetch_one(&mut *day.tx)
+        .await?;
+    day.tx.commit().await?;
+    Ok(Json(CandidatePage {
+        items,
+        total,
+        selected,
+    }))
 }
 
 #[derive(Serialize, sqlx::FromRow)]
@@ -75,6 +177,7 @@ pub(super) async fn put(
     State(app): State<App>,
     headers: HeaderMap,
     Params(path): Params<JournalPath>,
+    Search(options): Search<IncludeTasks>,
     Body(mut body): Body<Replace>,
 ) -> ApiResult<Json<Revision>> {
     let mut day = Day::load(
@@ -121,8 +224,13 @@ pub(super) async fn put(
     }
 
     let revision = day.revision();
+    let tasks = if options.include_tasks {
+        Some(labels(&mut day.tx, &body.task_ids, Some(day.student_id)).await?)
+    } else {
+        None
+    };
     day.tx.commit().await?;
-    Ok(Json(Revision { revision }))
+    Ok(Json(Revision { revision, tasks }))
 }
 
 pub(super) async fn reverse(

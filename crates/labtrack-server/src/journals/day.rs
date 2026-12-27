@@ -89,6 +89,7 @@ pub(super) struct Detail {
     requests: Vec<Request>,
     versions: Vec<Version>,
     comments: Vec<Comment>,
+    tasks: Vec<links::TaskLabel>,
 }
 
 async fn lock_entry(
@@ -370,7 +371,7 @@ impl Day {
 
     pub async fn into_response(mut self) -> ApiResult<Json<Detail>> {
         let (state, editable_until) = self.window();
-        let (requests, versions, comments) = if let Some(entry) = &self.entry {
+        let (requests, versions, comments, tasks) = if let Some(entry) = &self.entry {
             let requests = sqlx::query_as(
                 "SELECT r.id,r.reason,r.requested_at,r.status,p.name AS decided_by,r.decided_at,
                         r.expires_at,r.ended_at,r.end_kind
@@ -387,9 +388,11 @@ impl Day {
             .bind(entry.id)
             .fetch_all(&mut *self.tx)
             .await?;
+            let current = links::current(&mut self.tx, entry.id).await?;
             let mut readable: Vec<Uuid> = versions
                 .iter()
                 .flat_map(|version| version.task_ids.iter().copied())
+                .chain(current.iter().copied())
                 .collect();
             readable.sort_unstable();
             readable.dedup();
@@ -399,6 +402,12 @@ impl Day {
                     .task_ids
                     .retain(|id| readable.binary_search(id).is_ok());
             }
+            let current = current
+                .into_iter()
+                .filter(|id| readable.binary_search(id).is_ok())
+                .collect::<Vec<_>>();
+            let student_id = (self.role == Role::Student).then_some(self.student_id);
+            let tasks = links::labels(&mut self.tx, &current, student_id).await?;
             let comments = sqlx::query_as(
                 "SELECT c.id,c.author_id,p.name AS author_name,c.created_at,c.text,c.reply_to
                  FROM labtrack.journal_comment c JOIN labtrack.person p ON p.id=c.author_id
@@ -407,9 +416,9 @@ impl Day {
             .bind(entry.id)
             .fetch_all(&mut *self.tx)
             .await?;
-            (requests, versions, comments)
+            (requests, versions, comments, tasks)
         } else {
-            (Vec::new(), Vec::new(), Vec::new())
+            (Vec::new(), Vec::new(), Vec::new(), Vec::new())
         };
         self.tx.commit().await?;
         let (filled, summary, updated_at, revision, blocks) = if let Some(entry) = self.entry {
@@ -440,6 +449,7 @@ impl Day {
             requests,
             versions,
             comments,
+            tasks,
         }))
     }
 }

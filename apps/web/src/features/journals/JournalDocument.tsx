@@ -21,7 +21,7 @@ type DocumentProps = {
   actorId: string;
   reload: number;
   onDate: (date: string) => void;
-  onChanged: () => void;
+  onChanged: (detail?: JournalDetail) => void;
 };
 
 export function JournalDocument(props: DocumentProps) {
@@ -217,9 +217,9 @@ function LoadedJournalDocument({
           </div>} />
       )}
       {dirty && !writable && <p className="journal-sheet-feedback journal-muted">未保存正文可复制。日志已锁定。</p>}
-      <JournalTaskLinks target={target} revision={detail.revision} reload={reload} writable={writable} busy={actionBusy}
+      <JournalTaskLinks target={target} revision={detail.revision} tasks={detail.tasks} writable={writable} busy={actionBusy}
         save={(taskIds, basedOnRevision) => editing.perform("无法保存关联任务", ({ revision }) => api.PUT(journalTasksResource, {
-          params: journalWriteParams(target), body: { revision, taskIds },
+          params: { ...journalWriteParams(target), query: { includeTasks: true } }, body: { revision, taskIds },
         }), { basedOnRevision })} />
       <div inert={actionBusy} aria-busy={actionBusy}>
         <JournalEntry

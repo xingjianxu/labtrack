@@ -4,7 +4,7 @@ pub(super) fn routes() -> Router<App> {
     Router::new().route("/tasks/confirmations", post(decide))
 }
 
-#[derive(Clone, Copy, PartialEq, Eq, Serialize, sqlx::Type)]
+#[derive(Clone, Copy, PartialEq, Eq, Deserialize, Serialize, sqlx::Type)]
 #[serde(rename_all = "snake_case")]
 #[sqlx(type_name = "text", rename_all = "snake_case")]
 pub(super) enum Confirmation {
