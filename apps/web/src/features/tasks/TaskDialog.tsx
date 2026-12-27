@@ -38,7 +38,7 @@ export function TaskDialog({
         <Button form={formId} type="submit" tone="accent" variant="solid" loading={saving} disabled={submitDisabled}>{submitLabel}</Button>
       </div>
     }>
-      <Form id={formId} className="lt-stack" onSubmit={submit}>
+      <Form id={formId} className="lt-stack" onSubmit={submit} inert={saving} aria-busy={saving}>
         {error && <Alert tone="error" title={error} />}
         {typeof children === "function" ? children(saving) : children}
       </Form>

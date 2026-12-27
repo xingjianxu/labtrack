@@ -1,6 +1,7 @@
+import { PageLink as Link } from "../../lib/page-link";
 import { beijingTime } from "../../lib/business-time";
 import { Fragment, useCallback, useEffect, useState, type ReactNode } from "react";
-import { Alert, Button, Card, DataList, Form, Input, Link, PropertyItem, PropertyList, Select, Spinner, Tag, Upload, useToast } from "@bixlab/mtone";
+import { Alert, Button, Card, DataList, Form, Input, PropertyItem, PropertyList, Select, Spinner, Tag, Upload, useToast } from "@bixlab/mtone";
 import type { components } from "@labtrack/api-client";
 import { api, errorMessage, originHeader, replaceOwnedFile, uploadOwnedFile } from "../../lib/api";
 import { useRoute } from "../../lib/navigation";

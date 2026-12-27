@@ -66,43 +66,34 @@ export function StudentDirectoryProvider({
     statusRef.current = "loading";
     setStudentError(undefined);
 
-    void Promise.all([
-      listPeople({ query: { kind: "student", publicOnly: true }, signal: controller.signal }),
-      listPeople({ query: { kind: "advisor", publicOnly: true }, signal: controller.signal }),
-      listDirections({ signal: controller.signal }),
-    ])
-      .then(([studentsRes, advisorsRes, directionsRes]) => {
-        if (controller.signal.aborted || generation !== generationRef.current) return;
-        if (!studentsRes.data) {
-          statusRef.current = "error";
-          setStudentsLoaded(false);
-          setSnapshot(EMPTY_SNAPSHOT);
-          setStudentError("无法读取执行人");
-          return;
-        }
-        const students = new Map(studentsRes.data.map((person) => [person.id.toLowerCase(), person]));
-        const advisorNames = advisorsRes.data
-          ? new Map(advisorsRes.data.map(({ id, name }) => [id.toLowerCase(), name]))
-          : new Map<string, string>();
-        const directionNames = directionsRes.data
-          ? new Map(directionsRes.data.map(({ id, name }) => [id.toLowerCase(), name]))
-          : new Map<string, string>();
-        setSnapshot((previous) => ({
-          students,
-          advisorNames: advisorsRes.data ? advisorNames : previous.advisorNames,
-          directionNames: directionsRes.data ? directionNames : previous.directionNames,
-        }));
-        setStudentsLoaded(true);
-        statusRef.current = advisorsRes.data && directionsRes.data ? "loaded" : "error";
-      })
-      .catch(() => {
-        if (!controller.signal.aborted && generation === generationRef.current) {
-          statusRef.current = "error";
-          setStudentsLoaded(false);
-          setSnapshot(EMPTY_SNAPSHOT);
-          setStudentError("无法读取执行人");
-        }
-      });
+    const { signal } = controller;
+    const current = () => !signal.aborted && generation === generationRef.current;
+    const failed = () => {
+      if (!current()) return;
+      statusRef.current = "error";
+      setStudentsLoaded(false);
+      setSnapshot(EMPTY_SNAPSHOT);
+      setStudentError("无法读取执行人");
+    };
+    void listPeople({ query: { kind: "student", publicOnly: true }, signal }).then(({ data }) => {
+      if (!current()) return;
+      if (!data) return failed();
+      const students = new Map(data.map((person) => [person.id.toLowerCase(), person]));
+      setSnapshot((previous) => ({ ...previous, students }));
+      setStudentsLoaded(true);
+      statusRef.current = "loaded";
+    }).catch(failed);
+
+    // Profile labels are optional. They must not gate the student selectors.
+    function names(key: "advisorNames" | "directionNames", data?: { id: string; name: string }[]) {
+      if (!current() || !data) return;
+      const values = new Map(data.map(({ id, name }) => [id.toLowerCase(), name]));
+      setSnapshot((previous) => ({ ...previous, [key]: values }));
+    }
+    void listPeople({ query: { kind: "advisor", publicOnly: true }, signal })
+      .then(({ data }) => names("advisorNames", data)).catch(() => {});
+    void listDirections({ signal })
+      .then(({ data }) => names("directionNames", data)).catch(() => {});
   }, [enabled]);
 
   const ensureLoaded = useCallback(() => {

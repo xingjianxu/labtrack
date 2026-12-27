@@ -330,3 +330,29 @@ test("纪要冲突后组会已删除时可复制或放弃本地草稿", async ({
   await confirm.getByRole("button", { name: "放弃修改" }).click();
   await expect(page).toHaveURL(origin + "/students");
 });
+
+test("研究方向中断、导师列表延迟时仍可选择学生，切换页面复用公开名册", async ({ page, context }) => {
+  await context.addCookies([{ name: "labtrack_session", value: process.env.LABTRACK_ADVISOR_SESSION!, url: origin }]);
+  let students = 0;
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (url.pathname === "/api/people" && url.searchParams.get("kind") === "student") students++;
+  });
+  let release: () => void = () => {};
+  const wait = new Promise<void>((resolve) => { release = resolve; });
+  await page.route("**/api/directions", (route) => route.abort("failed"));
+  await page.route("**/api/people?kind=advisor&publicOnly=true", async (route) => {
+    await wait;
+    await route.continue();
+  });
+  try {
+    await page.goto(origin + "/planning");
+    await expect(page.getByRole("combobox", { name: "学生", exact: true })).toBeEnabled();
+    const navigation = page.getByRole("navigation", { name: "主导航" });
+    await navigation.getByRole("button", { name: "组会", exact: true }).click();
+    await expect(page.getByRole("combobox", { name: "汇报学生" })).toBeEnabled();
+    expect(students).toBe(1);
+  } finally {
+    release();
+  }
+});

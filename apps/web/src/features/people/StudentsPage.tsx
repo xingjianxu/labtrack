@@ -1,10 +1,10 @@
+import { PageLink as Link } from "../../lib/page-link";
 import * as React from "react";
 import {
   Alert,
   Button,
   DataTable,
   Empty,
-  Link,
   PageLayout,
   Select,
   Toolbar,

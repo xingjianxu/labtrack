@@ -350,9 +350,6 @@ test("组会列表先于学生名册加载时，选择会议仍预选科研档�
   const data = researchData<Fixture>();
   const advisor = await researchPage("advisor");
   const meeting = data.meetings[0];
-  await advisor.goto(researchUrl(profilePath(data.student)));
-  await expect(advisor.getByRole("heading", { name: data.student.name, exact: true })).toBeVisible();
-
   let unblockRoster = () => {};
   let markRosterRequested = () => {};
   const rosterHeld = new Promise<void>((resolve) => { unblockRoster = resolve; });
@@ -364,6 +361,9 @@ test("组会列表先于学生名册加载时，选择会议仍预选科研档�
     await route.continue();
   });
   try {
+    // The profile and meeting list can now share an in-flight directory request.
+    await advisor.goto(researchUrl(profilePath(data.student)));
+    await expect(advisor.getByRole("heading", { name: data.student.name, exact: true })).toBeVisible();
     const meetings = responseFor(advisor, "/api/meetings");
     await advisor.getByRole("link", { name: "加入组会议程", exact: true }).click();
     await rosterRequested;

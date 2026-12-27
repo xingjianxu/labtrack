@@ -1,3 +1,4 @@
+import { PageLink } from "../../lib/page-link";
 import { Avatar, HoverCard, Link, Text } from "@bixlab/mtone";
 import { createLink } from "@tanstack/react-router";
 import { Fragment, type ReactNode } from "react";
@@ -50,7 +51,7 @@ export function PersonProfileCard({
     [
       "研究方向",
       person.directionId && directionName && (
-        <Link href={`/directions/${person.directionId}`}>{directionName}</Link>
+        <PageLink href={`/directions/${person.directionId}`}>{directionName}</PageLink>
       ),
     ],
     ["学位", person.degree && DEGREE_LABELS[person.degree]],
