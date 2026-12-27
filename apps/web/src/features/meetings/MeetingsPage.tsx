@@ -25,7 +25,7 @@ import {
   type PersonView,
 } from "../../lib/api";
 import { useSession } from "../auth/session";
-import { navigate, useRoute } from "../../lib/navigation";
+import { history, navigate, useRoute } from "../../lib/navigation";
 import { canUseResearchBoard } from "../../lib/route-access";
 import { isJournalDate } from "../journals/queries";
 import { listPeople } from "../people/queries";
@@ -78,10 +78,11 @@ export function MeetingsPage({ agendaStudentId }: { agendaStudentId?: string }) 
 
   React.useEffect(() => {
     if (!meetings || !position || restoredPosition.current) return;
-    restoredPosition.current = true;
     const link = document.getElementById(`meeting-title-${position}`);
-    link?.focus({ preventScroll: true });
-    link?.scrollIntoView({ block: "nearest" });
+    if (!link) return;
+    restoredPosition.current = true;
+    link.focus({ preventScroll: true });
+    link.scrollIntoView({ block: "nearest" });
   }, [meetings, position]);
 
   const [createOpen, setCreateOpen] = React.useState(false);
@@ -277,6 +278,8 @@ export function MeetingsPage({ agendaStudentId }: { agendaStudentId?: string }) 
                 if (event.button === 0 && !event.defaultPrevented
                   && !event.ctrlKey && !event.metaKey && !event.altKey && !event.shiftKey) {
                   updateFilters({ position: meeting.id });
+                  // The link pushes its destination in the same event. Commit the list entry first.
+                  history.flush();
                 }
               }}><Text strong>{meeting.title}</Text></Link>}
             description={
