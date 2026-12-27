@@ -138,8 +138,7 @@ export function AppShell({
 
   const handleLogout = async () => {
     try {
-      await logout();
-      navigate("/login", { replace: true });
+      if (await logout()) navigate("/login", { replace: true });
     } catch (error) {
       toast.error({ title: error instanceof Error ? error.message : "退出登录失败，请重试" });
     }

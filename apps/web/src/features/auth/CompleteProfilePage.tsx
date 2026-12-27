@@ -114,8 +114,7 @@ export function CompleteProfilePage() {
             size="sm"
             onClick={async () => {
               try {
-                await logout();
-                navigate("/login", { replace: true });
+                if (await logout()) navigate("/login", { replace: true });
               } catch (error) {
                 setError(error instanceof Error ? error.message : "退出登录失败，请重试");
               }

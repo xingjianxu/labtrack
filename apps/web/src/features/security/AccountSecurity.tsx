@@ -18,8 +18,7 @@ export function SwitchBanner() {
     return null;
   async function exit() {
     try {
-      await restore();
-      navigate("/", { replace: true });
+      if (await restore()) navigate("/", { replace: true });
     } catch (err) {
       setError(err instanceof Error ? err.message : "退出切换失败");
     }
@@ -163,7 +162,7 @@ export function OwnPasswordPage({ required = false }: { required?: boolean }) {
 }
 
 export function AccountPage({ personId }: { personId: string }) {
-  const { session, setSession, refreshSession } = useSession();
+  const { session, setSession, refreshSession, withExitGuard } = useSession();
   const [person, setPerson] = React.useState<PersonView | null>(null);
   const [error, setError] = React.useState("");
   const [notice, setNotice] = React.useState("");
@@ -223,13 +222,15 @@ export function AccountPage({ personId }: { personId: string }) {
         if (res.error) throw new Error(errorMessage(res.error));
         setLink(res.data);
       } else {
-        const res = await api.POST("/api/session/impersonation", {
-          params: { header: originHeader() },
-          body: { targetAccountId: acct.id },
+        const switched = await withExitGuard(async () => {
+          const res = await api.POST("/api/session/impersonation", {
+            params: { header: originHeader() },
+            body: { targetAccountId: acct.id },
+          });
+          if (res.error) throw new Error(errorMessage(res.error));
+          setSession(res.data);
         });
-        if (res.error) throw new Error(errorMessage(res.error));
-        setSession(res.data);
-        navigate("/", { replace: true });
+        if (switched) navigate("/", { replace: true });
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "账号操作失败");
