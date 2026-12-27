@@ -200,16 +200,7 @@ async fn list(
 }
 
 async fn lock_presentation(db: &mut PgConnection, id: Uuid) -> ApiResult<(Uuid, bool)> {
-    // Follow the same lock order as meeting and presentation edits and deletes.
-    let meeting: Option<Uuid> = sqlx::query_scalar(
-        "SELECT m.id FROM labtrack.meeting m
-         JOIN labtrack.presentation pr ON pr.meeting_id = m.id
-         WHERE pr.id = $1 FOR SHARE OF m",
-    )
-    .bind(id)
-    .fetch_optional(&mut *db)
-    .await?;
-    let meeting = meeting.ok_or_else(ApiError::missing)?;
+    let meeting = super::lock_presentation_meeting(db, id).await?;
     let student = sqlx::query_scalar(
         "SELECT presenter_id FROM labtrack.presentation
          WHERE id = $1 AND meeting_id = $2 AND kind = 'work' FOR UPDATE",

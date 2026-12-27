@@ -29,15 +29,8 @@ import { navigate } from "../../lib/navigation";
 import { canUseResearchBoard } from "../../lib/route-access";
 import { listPeople } from "../people/queries";
 import { StudentProfileCard } from "../people/StudentDirectory";
+import { formatMeetingDateTime, todayMeetingDate } from "./meeting-time";
 import { listMeetings, type MeetingSummary } from "./queries";
-
-function todayDate(): string {
-  const now = new Date();
-  const y = now.getFullYear();
-  const m = String(now.getMonth() + 1).padStart(2, "0");
-  const d = String(now.getDate()).padStart(2, "0");
-  return `${y}-${m}-${d}`;
-}
 
 export function MeetingsPage({ agendaStudentId }: { agendaStudentId?: string }) {
   const { session } = useSession();
@@ -58,7 +51,8 @@ export function MeetingsPage({ agendaStudentId }: { agendaStudentId?: string }) 
 
   const [createOpen, setCreateOpen] = React.useState(false);
   const [members, setMembers] = React.useState<PersonView[]>([]);
-  const [heldDate, setHeldDate] = React.useState(todayDate);
+  const [heldDate, setHeldDate] = React.useState(todayMeetingDate);
+  const [heldTime, setHeldTime] = React.useState("");
   const [title, setTitle] = React.useState("");
   const [attendeeIds, setAttendeeIds] = React.useState<string[]>([]);
   const [creating, setCreating] = React.useState(false);
@@ -118,7 +112,8 @@ export function MeetingsPage({ agendaStudentId }: { agendaStudentId?: string }) 
 
   const openCreateDialog = async () => {
     setCreateError(null);
-    setHeldDate(todayDate());
+    setHeldDate(todayMeetingDate());
+    setHeldTime("");
     setTitle("");
     setAttendeeIds([...new Set([
       ...(session?.effective.personId ? [session.effective.personId] : []),
@@ -159,6 +154,7 @@ export function MeetingsPage({ agendaStudentId }: { agendaStudentId?: string }) 
         params: { header: originHeader() },
         body: {
           heldDate: heldDate.trim(),
+          heldTime: heldTime || null,
           title: title.trim(),
           attendeeIds,
         },
@@ -252,7 +248,9 @@ export function MeetingsPage({ agendaStudentId }: { agendaStudentId?: string }) 
             title={<Link href={meetingHref(meeting.id, meeting.presenterIds)}><Text strong>{meeting.title}</Text></Link>}
             description={
               <InlineList>
-                <time dateTime={meeting.heldDate}>{meeting.heldDate}</time>
+                <time dateTime={meeting.heldAt ?? meeting.heldDate}>
+                  {formatMeetingDateTime(meeting.heldDate, meeting.heldAt)}
+                </time>
                 <span>参会 {meeting.attendeeCount} 人</span>
                 <span>汇报 {meeting.presentationCount} 份</span>
                 {agendaTargetId && meeting.presenterIds.includes(agendaTargetId) && <span>已加入议程</span>}
@@ -288,6 +286,9 @@ export function MeetingsPage({ agendaStudentId }: { agendaStudentId?: string }) 
           {createError && <Alert tone="error" title={createError} />}
           <Form.Item label="举行日期" required>
             <DatePicker value={heldDate} onValueChange={setHeldDate} />
+          </Form.Item>
+          <Form.Item label="开始时刻（北京时间）">
+            <Input type="time" value={heldTime} onChange={(e) => setHeldTime(e.target.value)} />
           </Form.Item>
           <Form.Item label="主题" required>
             <Input

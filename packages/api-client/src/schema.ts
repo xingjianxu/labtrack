@@ -1464,7 +1464,7 @@ export interface paths {
         get?: never;
         /**
          * 用新的不可变文件替换指定业务引用
-         * @description 路径中的 fileId 标识预期被替换的文件。切换引用成功后返回新文件，当旧文件已无可读引用时旧下载链接失效。 任务附件只有原上传者可替换，且须与当前用途的写入权限匹配。 预期引用对应的任务文件仍存在但已不再是当前附件时返回 409 FILE_REFERENCE_CONFLICT。 通过生成客户端替换时，传入 `body: file`、`headers: {'Content-Type': file.type}` 和本次请求的 `bodySerializer: () => file`，直接发送新文件字节。
+         * @description 路径中的 fileId 标识预期被替换的文件。切换引用成功后返回新文件，当旧文件已无可读引用时旧下载链接失效。 任务附件只有原上传者可替换，且须与当前用途的写入权限匹配。 预期引用对应的任务文件仍存在但已不再是当前附件时返回 409 FILE_REFERENCE_CONFLICT。 组会纪要或汇报正文引用的文件返回 409 FILE_IN_USE。请先编辑并保存正文，移除或改用新文件。 通过生成客户端替换时，传入 `body: file`、`headers: {'Content-Type': file.type}` 和本次请求的 `bodySerializer: () => file`，直接发送新文件字节。
          */
         put: operations["replaceAttachment"];
         post?: never;
@@ -1472,6 +1472,7 @@ export interface paths {
          * 解除业务记录对指定文件的引用
          * @description 逐次核对归属及文件。任务附件只有原上传者可解除当前引用，且须与当前用途的写入权限匹配。
          *     预期引用对应的任务文件仍存在但已不再是当前附件时返回 409 FILE_REFERENCE_CONFLICT。
+         *     组会纪要或汇报正文引用的文件返回 409 FILE_IN_USE。请先编辑并保存正文，移除或改用新文件。
          *     历史版本、导出和备份保留的对象继续按各自的授权和留存范围处理。
          */
         delete: operations["unlinkAttachment"];
@@ -1492,7 +1493,7 @@ export interface paths {
         put?: never;
         /**
          * 导师或管理员创建组会并指定初始参会名册
-         * @description 每场至少一位在组参会者，外部合作者与已离组成员不可入选。
+         * @description 每场至少一位在组参会者，外部合作者与已离组成员不可入选。可记录北京时间的开始时刻，省略或传入 null 时只记录日期。
          */
         post: operations["createMeeting"];
         delete?: never;
@@ -1514,11 +1515,14 @@ export interface paths {
         get: operations["getMeeting"];
         put?: never;
         post?: never;
-        /** 删除无已保存有效材料且无人工评分修订记录的空组会 */
+        /** 删除无已保存有效材料、人工评分修订和会中决定的空组会 */
         delete: operations["deleteMeeting"];
         options?: never;
         head?: never;
-        /** 导师或管理员修改组会日期或主题 */
+        /**
+         * 导师或管理员修改组会日期、开始时刻或主题
+         * @description 省略 heldTime 时保留原北京时间时刻，改日期时将原时刻移到新日期。显式传入 null 可清除时刻。
+         */
         patch: operations["updateMeeting"];
         trace?: never;
     };
@@ -1579,7 +1583,7 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** 删除无已保存有效材料且无人工评分修订记录的空汇报 */
+        /** 删除无已保存有效材料、人工评分修订和会中决定的空汇报 */
         delete: operations["deletePresentation"];
         options?: never;
         head?: never;
@@ -4714,19 +4718,23 @@ export interface components {
                 inGroup: boolean;
             }[];
         };
-        /** @description 组会举行日期（YYYY-MM-DD）。 */
+        /** @description 北京时间的组会举行日期（YYYY-MM-DD）。 */
         MeetingDate: string;
         MeetingSummary: {
             /** Format: uuid */
             id: string;
             version: components["schemas"]["Revision"];
             heldDate: components["schemas"]["MeetingDate"];
+            /** Format: date-time */
+            heldAt: string | null;
             title: string;
             attendeeCount: number;
             presentationCount: number;
             /** @description 议程中的汇报学生 ID，包含仍保留在历史议程中的离组学生。没有汇报安排时为空数组。 */
             presenterIds: components["schemas"]["PersonId"][];
         };
+        /** @description 可选的北京时间开始时刻（HH:mm），null 表示只记录日期。 */
+        MeetingTime: string | null;
         MeetingTitle: string;
         /** @description mtone-blockeditor 块数组快照。 */
         BlockDocument: {
@@ -4768,7 +4776,7 @@ export interface components {
             heldDate: components["schemas"]["MeetingDate"];
             title: string;
             /** Format: date-time */
-            heldAt?: string | null;
+            heldAt: string | null;
             location?: string | null;
             minutesVersion: components["schemas"]["Revision"];
             minutesBlocks: components["schemas"]["BlockDocument"];
@@ -6443,7 +6451,7 @@ export interface components {
                 "application/json": components["schemas"]["FileMetadata"];
             };
         };
-        /** @description 提交时归属状态或预期引用已改变。 */
+        /** @description 当前归属状态或文件引用与操作冲突。 */
         "files_responses-Conflict": {
             headers: {
                 [name: string]: unknown;
@@ -6502,6 +6510,7 @@ export interface components {
                  *       "id": "94f8f54c-1194-41c8-bd95-84bc75b6f36d",
                  *       "version": 1,
                  *       "heldDate": "2026-12-08",
+                 *       "heldAt": "2026-12-08T06:30:00Z",
                  *       "title": "第 12 周组会",
                  *       "minutesVersion": 1,
                  *       "minutesBlocks": [],
@@ -11222,6 +11231,7 @@ export interface operations {
                 /**
                  * @example {
                  *       "heldDate": "2026-12-08",
+                 *       "heldTime": "14:30",
                  *       "title": "第 12 周组会",
                  *       "attendeeIds": [
                  *         "7e20680e-e8f4-4a08-a3ba-f3c4d318f721"
@@ -11230,6 +11240,7 @@ export interface operations {
                  */
                 "application/json": {
                     heldDate: components["schemas"]["MeetingDate"];
+                    heldTime?: components["schemas"]["MeetingTime"];
                     title: components["schemas"]["MeetingTitle"];
                     attendeeIds: components["schemas"]["PersonId"][];
                 };
@@ -11288,7 +11299,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
-            /** @description 版本冲突或组会已包含有效材料／人工评分／纪要不可删除。 */
+            /** @description 版本冲突或组会已包含有效材料、人工评分、纪要或会中决定。 */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -11320,12 +11331,13 @@ export interface operations {
                 /**
                  * @example {
                  *       "version": 1,
-                 *       "title": "第 12 周专题组会"
+                 *       "heldTime": "15:00"
                  *     }
                  */
                 "application/json": {
                     version: components["schemas"]["Revision"];
                     heldDate?: components["schemas"]["MeetingDate"];
+                    heldTime?: components["schemas"]["MeetingTime"];
                     title?: components["schemas"]["MeetingTitle"];
                 };
             };
@@ -11455,7 +11467,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
-            /** @description 该汇报已有保存材料或人工评分记录，不可删除。 */
+            /** @description 该汇报已有有效材料、人工评分修订或会中决定，不可删除。 */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -11464,7 +11476,7 @@ export interface operations {
                     /**
                      * @example {
                      *       "code": "PRESENTATION_NOT_EMPTY",
-                     *       "message": "汇报已有保存材料或评分记录，不可删除"
+                     *       "message": "汇报已有保存记录，不可删除"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiError"];

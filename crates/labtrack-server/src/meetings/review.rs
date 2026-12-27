@@ -53,6 +53,7 @@ pub async fn update_score(
         return Err(ApiError::invalid());
     }
 
+    super::lock_presentation_meeting(&mut tx, presentation_id).await?;
     let current_version: Option<i64> = sqlx::query_scalar(
         "SELECT score_version FROM labtrack.presentation WHERE id = $1 FOR UPDATE",
     )
@@ -178,6 +179,7 @@ pub async fn save_my_advisor_note(
     let p = Principal::load(&mut tx, &headers).await?;
     require_in_group_advisor(&p)?;
 
+    super::lock_presentation_meeting(&mut tx, presentation_id).await?;
     let exists: Option<Uuid> =
         sqlx::query_scalar("SELECT id FROM labtrack.presentation WHERE id = $1 FOR UPDATE")
             .bind(presentation_id)
@@ -240,6 +242,7 @@ pub async fn clear_my_advisor_note(
     let p = Principal::load(&mut tx, &headers).await?;
     require_in_group_advisor(&p)?;
 
+    super::lock_presentation_meeting(&mut tx, presentation_id).await?;
     let exists: Option<Uuid> =
         sqlx::query_scalar("SELECT id FROM labtrack.presentation WHERE id = $1 FOR UPDATE")
             .bind(presentation_id)

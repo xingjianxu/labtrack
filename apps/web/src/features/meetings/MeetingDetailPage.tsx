@@ -35,6 +35,7 @@ import { useDetailBreadcrumb } from "../../layout/breadcrumbs";
 import { useSession } from "../auth/session";
 import { StudentProfileCard } from "../people/StudentDirectory";
 import { listPeople, listStudentCandidates } from "../people/queries";
+import { formatMeetingDateTime, formatMeetingTime } from "./meeting-time";
 import { PRESENTATION_KIND_LABELS, type PresentationKind } from "./presentation-kind";
 import { getMeeting, type MeetingDetail } from "./queries";
 import { canViewWorkRecap } from "./WorkRecap";
@@ -43,13 +44,6 @@ const PRESENTATION_KIND_OPTIONS: Array<{ value: PresentationKind; label: string 
   { value: "work", label: PRESENTATION_KIND_LABELS.work },
   { value: "literature", label: PRESENTATION_KIND_LABELS.literature },
 ];
-const MEETING_TIME = new Intl.DateTimeFormat("zh-CN", {
-  timeZone: "Asia/Shanghai",
-  hour: "2-digit",
-  minute: "2-digit",
-  hourCycle: "h23",
-});
-
 export function MeetingDetailPage({ meetingId, agendaStudentId }: { meetingId: string; agendaStudentId?: string }) {
   const toast = useToast();
   const { session } = useSession();
@@ -68,6 +62,7 @@ export function MeetingDetailPage({ meetingId, agendaStudentId }: { meetingId: s
   // Edit meeting metadata dialog
   const [editOpen, setEditOpen] = React.useState(false);
   const [editDate, setEditDate] = React.useState("");
+  const [editTime, setEditTime] = React.useState("");
   const [editTitle, setEditTitle] = React.useState("");
   const [editing, setEditing] = React.useState(false);
   const [editError, setEditError] = React.useState<string | null>(null);
@@ -116,6 +111,7 @@ export function MeetingDetailPage({ meetingId, agendaStudentId }: { meetingId: s
   const openEditDialog = () => {
     if (!meeting) return;
     setEditDate(meeting.heldDate);
+    setEditTime(formatMeetingTime(meeting.heldAt));
     setEditTitle(meeting.title);
     setEditError(null);
     setEditOpen(true);
@@ -136,6 +132,7 @@ export function MeetingDetailPage({ meetingId, agendaStudentId }: { meetingId: s
         body: {
           version: meeting.version,
           heldDate: editDate.trim(),
+          heldTime: editTime !== formatMeetingTime(meeting.heldAt) ? editTime || null : undefined,
           title: editTitle.trim(),
         },
       });
@@ -358,8 +355,9 @@ export function MeetingDetailPage({ meetingId, agendaStudentId }: { meetingId: s
       subtitle={
         <div className="lt-row">
           <Tag tone="info">
-            {meeting.heldDate}
-            {meeting.heldAt && ` ${MEETING_TIME.format(new Date(meeting.heldAt))}`}
+            <time dateTime={meeting.heldAt ?? meeting.heldDate}>
+              {formatMeetingDateTime(meeting.heldDate, meeting.heldAt)}
+            </time>
           </Tag>
           {meeting.location && <Text muted>{meeting.location}</Text>}
         </div>
@@ -636,6 +634,9 @@ export function MeetingDetailPage({ meetingId, agendaStudentId }: { meetingId: s
           {editError && <Alert tone="error" title={editError} />}
           <Form.Item label="举行日期" required>
             <DatePicker value={editDate} onValueChange={setEditDate} />
+          </Form.Item>
+          <Form.Item label="开始时刻（北京时间）">
+            <Input type="time" value={editTime} onChange={(e) => setEditTime(e.target.value)} />
           </Form.Item>
           <Form.Item label="主题" required>
             <Input value={editTitle} onChange={(e) => setEditTitle(e.target.value)} />

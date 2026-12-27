@@ -61,6 +61,7 @@ test("组会单栏列表支持分页、汇报学生、举行日期范围和主�
 test("窄屏组会工具栏可以筛选和安排组会", async ({ context, page }) => {
   await context.addCookies([{ name: "labtrack_session", value: process.env.LABTRACK_BROWSER_SESSION!, url: origin }]);
   await page.setViewportSize({ width: 390, height: 844 });
+  await page.clock.setFixedTime(new Date("2026-12-29T18:00:00Z"));
   await page.goto(new URL("/meetings", origin).href);
 
   const list = page.getByRole("region", { name: "组会列表", exact: true });
@@ -77,10 +78,29 @@ test("窄屏组会工具栏可以筛选和安排组会", async ({ context, page 
   await schedule.click();
   const dialog = page.getByRole("dialog", { name: "安排组会" });
   await expect(dialog).toBeVisible();
+  const timeLabel = "开始时刻（北京时间）";
+  await dialog.getByLabel(timeLabel).fill("00:35");
   await dialog.getByRole("textbox", { name: "主题" }).fill("工具栏安排组会");
   await dialog.getByRole("button", { name: "创建组会" }).click();
   await expect(page).toHaveURL(/\/meetings\/[\w-]+$/);
   await expect(page.getByRole("heading", { name: "工具栏安排组会" })).toBeVisible();
+  await expect(page.locator('time[datetime="2026-12-29T16:35:00Z"]')).toHaveText("2026-12-30 00:35");
+
+  await page.getByRole("button", { name: "编辑信息" }).click();
+  const edit = page.getByRole("dialog", { name: "编辑组会信息" });
+  await expect(edit.getByLabel(timeLabel)).toHaveValue("00:35");
+  await edit.getByLabel(timeLabel).fill("15:20");
+  await edit.getByRole("button", { name: "保存" }).click();
+  await expect(page.locator('time[datetime="2026-12-30T07:20:00Z"]')).toHaveText("2026-12-30 15:20");
+
+  await page.goto(new URL("/meetings", origin).href);
+  const meeting = list.getByRole("listitem").filter({ hasText: "工具栏安排组会" });
+  await expect(meeting.locator("time")).toHaveText("2026-12-30 15:20");
+  await meeting.getByRole("link", { name: "工具栏安排组会" }).click();
+  await page.getByRole("button", { name: "编辑信息" }).click();
+  await edit.getByLabel(timeLabel).fill("");
+  await edit.getByRole("button", { name: "保存" }).click();
+  await expect(page.locator('time[datetime="2026-12-30"]')).toHaveText("2026-12-30");
 });
 
 test("组会列表区分无排期和请求失败", async ({ context, page }) => {
