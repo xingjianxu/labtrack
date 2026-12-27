@@ -60,30 +60,37 @@ async fn candidates(pool: &PgPool, reconcile: bool) -> ApiResult<Vec<(Uuid, bool
             WHERE NOT $1 AND NOT COALESCE(r.submitted, false)
               AND w.week_start >= GREATEST(m.started_at, settings.enabled_at) AT TIME ZONE 'Asia/Shanghai'
               AND (m.ended_at IS NULL OR w.week_start + 7 <= m.ended_at AT TIME ZONE 'Asia/Shanghai')
+         ), digest_members AS (
+            SELECT m.student_id, m.week_start, assignment.advisor_id,
+                   COALESCE(assignment.advisor_id::text, '') AS scope
+            FROM missing m CROSS JOIN calendar c
+            JOIN labtrack.research_advising assignment ON assignment.student_id = m.student_id
+            WHERE m.week_start < c.week
+         ), pending_digests AS MATERIALIZED (
+            SELECT g.week_start, g.scope
+            FROM (SELECT DISTINCT week_start, advisor_id, scope FROM digest_members) g
+            LEFT JOIN labtrack.research_schedule_event e ON e.kind = 'report_missing_digest' AND e.week_start = g.week_start
+            WHERE e.id IS NULL OR EXISTS (
+                SELECT FROM labtrack.person advisor JOIN labtrack.account recipient
+                    ON recipient.person_id = advisor.id AND recipient.enabled
+                WHERE advisor.kind = 'advisor' AND advisor.in_group
+                  AND (g.advisor_id IS NULL OR g.advisor_id = advisor.id)
+                  AND NOT EXISTS (
+                      SELECT FROM labtrack.notification n WHERE n.event_id = e.id AND n.recipient_account_id = recipient.id
+                  )
+            )
          ), report_pending AS (
             SELECT m.student_id
             FROM missing m CROSS JOIN calendar c
             LEFT JOIN labtrack.research_schedule_event e ON e.student_id = m.student_id AND e.week_start = m.week_start
                 AND e.kind = CASE WHEN m.week_start < c.week THEN 'report_unsubmitted' ELSE 'report_due' END
             LEFT JOIN labtrack.account recipient ON recipient.person_id = m.student_id AND recipient.enabled
+            LEFT JOIN labtrack.notification receipt ON receipt.event_id = e.id AND receipt.recipient_account_id = recipient.id
             WHERE (m.week_start < c.week OR c.local >= c.week + interval '4 days 9 hours')
-              AND (e.id IS NULL OR (recipient.id IS NOT NULL AND NOT EXISTS (
-                   SELECT FROM labtrack.notification n WHERE n.event_id = e.id AND n.recipient_account_id = recipient.id
-              )))
+              AND (e.id IS NULL OR (recipient.id IS NOT NULL AND receipt.event_id IS NULL))
             UNION
             SELECT m.student_id
-            FROM missing m CROSS JOIN calendar c
-            JOIN labtrack.research_advising assignment ON assignment.student_id = m.student_id
-            LEFT JOIN labtrack.research_schedule_event e ON e.kind = 'report_missing_digest' AND e.week_start = m.week_start
-            WHERE m.week_start < c.week AND (e.id IS NULL OR EXISTS (
-                SELECT FROM labtrack.person advisor JOIN labtrack.account recipient
-                    ON recipient.person_id = advisor.id AND recipient.enabled
-                WHERE advisor.kind = 'advisor' AND advisor.in_group
-                  AND (assignment.advisor_id IS NULL OR assignment.advisor_id = advisor.id)
-                  AND NOT EXISTS (
-                      SELECT FROM labtrack.notification n WHERE n.event_id = e.id AND n.recipient_account_id = recipient.id
-                  )
-            ))
+            FROM digest_members m JOIN pending_digests g USING (week_start, scope)
          ), alert_events (event_id, source_id, student_id, message, occurred_at) AS ({ALERT_EVENTS}),
          alert_pending AS (
             SELECT DISTINCT e.student_id FROM alert_events e
