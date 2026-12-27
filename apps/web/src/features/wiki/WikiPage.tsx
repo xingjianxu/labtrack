@@ -1,3 +1,4 @@
+import { beijingTime } from "../../lib/business-time";
 import { getWikiPage, listWikiPages } from "./queries";
 import { useEffect, useMemo, useState } from "react";
 import { Navigate } from "@tanstack/react-router";
@@ -463,7 +464,7 @@ export function WikiPage({ pageId, editing = false }: { pageId: string; editing?
                   disabled={busy}
                   onClick={() => inspect(v.id)}
                 >
-                  {v.title} · {new Date(v.createdAt).toLocaleString()}
+                  {v.title} · {beijingTime(v.createdAt, true)}
                 </Button>
               ))}
             {(panel === "history" || panel === "published") && snapshot && (

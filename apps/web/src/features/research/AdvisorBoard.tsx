@@ -1,3 +1,4 @@
+import { beijingTime } from "../../lib/business-time";
 import { useEffect, useRef, useState, type MouseEvent } from "react";
 import {
   Alert, Button, Checkbox, DataTable, DatePicker, Empty, Form, Icon, Input, Link, PageLayout,
@@ -231,7 +232,7 @@ function AlertItem({ value, changed, onResult }: {
         {value.history.map((entry) => <li key={entry.version} className="lt-stack lt-stack--sm">
           <div className="lt-row">
             <Tag>{actionLabels[entry.action]}</Tag>
-            <Text muted>{new Date(entry.occurredAt).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai" })}</Text>
+            <Text muted>{beijingTime(entry.occurredAt, true)}</Text>
             {entry.reviewOn && <Text>复查日期 {entry.reviewOn}</Text>}
           </div>
           {entry.note && <Text>{entry.note}</Text>}

@@ -1,3 +1,4 @@
+import { beijingTime } from "../../lib/business-time";
 import { useEffect, useState } from "react";
 import {
   Alert, Button, Card, Dialog, Link, PropertyItem, PropertyList, Spinner, Table, Text, Title,
@@ -138,7 +139,7 @@ export function BackupsPage() {
           <thead><tr><th>类型</th><th>提交时间</th><th>目标快照时间</th><th>状态</th><th>作业 ID</th></tr></thead>
           <tbody>{data.jobs.map((job) => <tr key={job.id}>
             <td>{job.kind === "restore" ? "整体回退" : "备份"}</td>
-            <td><time dateTime={job.createdAt}>{new Date(job.createdAt).toLocaleString("zh-CN")}</time></td>
+            <td><time dateTime={job.createdAt}>{beijingTime(job.createdAt, true)}</time></td>
             <td>{job.restore ? <time dateTime={job.restore.targetSnapshotAt}>{job.restore.targetSnapshotAt}</time> : "—"}</td>
             <td>{backupJobStatus(job)}</td>
             <td><Link href={backupJobPath(job.id)}>{job.id}</Link></td>

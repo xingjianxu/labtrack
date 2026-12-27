@@ -1,3 +1,4 @@
+import { beijingTime } from "../../lib/business-time";
 import * as React from "react";
 import { Alert, Button, Card, Form, Input, Text } from "@bixlab/mtone";
 import type { operations } from "@labtrack/api-client";
@@ -59,7 +60,7 @@ export function InvitationPanel({ person }: { person: PersonView }) {
         <Button type="submit" disabled={busy}>生成邀请链接</Button>
       </Form>}
       {rows?.map(row => <div className="lt-row" key={row.id}>
-        <Text>{row.email} · {LINK_STATUS[row.status]} · 有效至 {new Date(row.expiresAt).toLocaleString()}</Text>
+        <Text>{row.email} · {LINK_STATUS[row.status]} · 有效至 {beijingTime(row.expiresAt, true)}</Text>
         {eligible && row.status !== "consumed" && row.status !== "unavailable" && (!active || row.id === active.id) &&
           <Button disabled={busy} onClick={() => void act("reissue", row.id)}>重发邀请</Button>}
         {row.status === "active" &&

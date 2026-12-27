@@ -1,10 +1,14 @@
-import { useCallback, useEffect, useState } from "react";
-import { Alert, Button, Card, DataList, Link, Empty, PageLayout, Spinner, Tag, Text } from "@bixlab/mtone";
+import { useContext, useEffect, useState } from "react";
+import { Alert, Button, DataList, Empty, Icon, Link, PageLayout, RadioGroup, Spinner, Tag, Text, Title } from "@bixlab/mtone";
+import { ArrowUpRight, CalendarClock, CheckCheck, ClipboardList } from "lucide-react";
+import { beijingTime } from "../../lib/business-time";
+import { SetUnreadCount } from "../../lib/notification-count";
+import "./notifications.css";
 import type { components, operations } from "@labtrack/api-client";
 import { api, errorMessage, originHeader } from "../../lib/api";
 import { useSession } from "../auth/session";
 import { navigate, useRoute } from "../../lib/navigation";
-import { journalDateTime, journalHref } from "../journals/queries";
+import { journalHref } from "../journals/queries";
 import { StudentProfileCard } from "../people/StudentDirectory";
 import { reportHref } from "../reports/queries";
 import { reportListHref } from "../reports/ReportsPage";
@@ -41,28 +45,32 @@ function sourceHref(source: Source) {
 export function NotificationsPage() {
   const { session } = useSession();
   const [inbox, setInbox] = useState<Inbox>();
+  const [page, setPage] = useState({ unreadOnly: false, cursors: [] as string[] });
   const [error, setError] = useState("");
+  const [loadError, setLoadError] = useState("");
   const [busy, setBusy] = useState<string>();
   const [sourceAttempt, setSourceAttempt] = useState(0);
   const { search } = useRoute();
   const sourceNotice = new URLSearchParams(search).get("source");
   const accountId = session?.effective.accountId;
-
-  const load = useCallback(async (signal?: AbortSignal) => {
-    try {
-      const result = await api.GET("/api/notifications", { signal });
-      if (result.data) setInbox(result.data);
-      else setError(errorMessage(result.error, "无法读取通知"));
-    } catch {
-      if (!signal?.aborted) setError("无法读取通知");
-    }
-  }, []);
+  const setUnread = useContext(SetUnreadCount);
+  const { unreadOnly, cursors } = page;
 
   useEffect(() => {
     const controller = new AbortController();
-    void load(controller.signal);
+    const { signal } = controller;
+    setLoadError("");
+    setInbox(undefined);
+    void api.GET("/api/notifications", {
+      params: { query: { limit: 20, unreadOnly, cursor: cursors.at(-1) } }, signal,
+    }).then(({ data, error }) => {
+      if (signal.aborted) return;
+      if (!data) return setLoadError(errorMessage(error, "无法读取通知"));
+      setInbox(data);
+      setUnread(data.unreadCount);
+    }).catch(() => { if (!signal.aborted) setLoadError("无法读取通知"); });
     return () => controller.abort();
-  }, [load]);
+  }, [page, accountId, setUnread]);
 
   useEffect(() => {
     if (!sourceNotice) return;
@@ -80,7 +88,7 @@ export function NotificationsPage() {
   }, [sourceNotice, accountId, sourceAttempt]);
 
   async function markRead(notice?: Notice) {
-    if (busy) return;
+    if (busy || !inbox) return;
     setBusy(notice?.id ?? "all");
     setError("");
     const header = originHeader();
@@ -94,7 +102,17 @@ export function NotificationsPage() {
         setError(errorMessage(result.error, "无法更新通知"));
         return;
       }
-      await load();
+      const count = result.data.unreadCount;
+      setUnread(count);
+      const items = inbox.items.flatMap((item) => {
+        if (item.readAt || (notice && item.id !== notice.id)) return [item];
+        return unreadOnly ? [] : [{ ...item, readAt: new Date().toISOString() }];
+      });
+      if (unreadOnly && !items.length && count > 0) {
+        setPage({ unreadOnly, cursors: [] });
+      } else {
+        setInbox({ items, unreadCount: count, nextCursor: unreadOnly && !count ? null : inbox.nextCursor });
+      }
     } catch {
       setError("无法更新通知");
     } finally {
@@ -102,53 +120,62 @@ export function NotificationsPage() {
     }
   }
 
+  const next = inbox?.nextCursor;
+  const changePage = (nextPage: typeof page) => {
+    setError("");
+    setPage(nextPage);
+  };
   return (
     <PageLayout title="个人通知" bordered={false} actions={inbox && (
       <div className="lt-row">
         <Tag tone={inbox.unreadCount ? "info" : "neutral"}>{inbox.unreadCount} 条未读</Tag>
         <Button variant="outline" loading={busy === "all"} disabled={Boolean(busy) || !inbox.unreadCount}
-          onClick={() => void markRead()}>
+          leftSection={<Icon icon={CheckCheck} />} onClick={() => void markRead()}>
           全部标为已读
         </Button>
       </div>
     )}>
       {(session?.effective.kind === "advisor" || session?.effective.roles.includes("admin")) && <ApprovalTodos />}
+      <div className="lt-row lt-row--between">
+        <Title level={4}>消息记录</Title>
+        <RadioGroup label="筛选通知" variant="segmented" size="sm" disabled={Boolean(busy)}
+          options={[{ value: "all", label: "全部" }, { value: "unread", label: "未读" }]}
+          value={unreadOnly ? "unread" : "all"}
+          onValueChange={(value) => changePage({ unreadOnly: value === "unread", cursors: [] })} />
+      </div>
       {error && <Alert tone="error" title={error} />}
-      {!inbox ? !error && <Spinner label="加载通知" /> : inbox.items.length === 0 ? <Empty title="暂无通知" /> : (
-        <DataList
-          aria-label="通知"
-          items={inbox.items}
-          getKey={(notice) => notice.id}
-          getLabel={(notice) => notice.message}
-          renderItem={(notice) => (
-            <DataList.Item
-              title={<Text strong={!notice.readAt}>{notice.message}</Text>}
-              description={notice.source?.kind === "journal"
-                ? journalDateTime.format(new Date(notice.createdAt))
-                : new Date(notice.createdAt).toLocaleString("zh-CN")}
-            />
-          )}
-          renderActions={(notice) => {
-            const source = notice.source;
-            if (!source && notice.readAt) return null;
-            return (
-              <div className="lt-row">
-                {source && <Button variant="ghost" size="sm" onClick={() => {
-                  setError("");
-                  if (sourceNotice === notice.id) setSourceAttempt((attempt) => attempt + 1);
-                  else navigate(`/notifications?source=${notice.id}`);
-                }}>{sourceLabels[source.kind]}</Button>}
-                {!notice.readAt && (
-                  <Button variant="outline" size="sm" loading={busy === notice.id} disabled={Boolean(busy)}
-                    onClick={() => void markRead(notice)}>
-                    标为已读
-                  </Button>
-                )}
-              </div>
-            );
-          }}
-        />
-      )}
+      {loadError ? <Alert tone="error" title={loadError} action={
+        <Button size="sm" onClick={() => changePage({ ...page })}>重试</Button>
+      } /> : !inbox ? <Spinner label="加载通知" /> : <DataList
+        aria-label="通知" className="lt-notices" items={inbox.items}
+        empty={<Empty title={unreadOnly ? "暂无未读通知" : "暂无通知"} />}
+        getKey={(notice) => notice.id}
+        getLabel={(notice) => (notice.readAt ? "" : "未读，") + notice.message}
+        renderItem={(notice) => (
+          <div className="lt-notice" data-unread={!notice.readAt}>
+            <Text strong={!notice.readAt}>{notice.message}</Text>
+            <time dateTime={notice.createdAt} title={beijingTime(notice.createdAt, true) + " 北京时间"}>
+              {beijingTime(notice.createdAt)}
+            </time>
+            <div className="lt-row">
+              {notice.source && <Button variant="ghost" tone="accent" size="sm" onClick={() => {
+                setError("");
+                if (sourceNotice === notice.id) setSourceAttempt((attempt) => attempt + 1);
+                else navigate(`/notifications?source=${notice.id}`);
+              }}>{sourceLabels[notice.source.kind]}</Button>}
+              {!notice.readAt && <Button variant="ghost" size="sm" loading={busy === notice.id}
+                disabled={Boolean(busy)} onClick={() => void markRead(notice)}>标为已读</Button>}
+            </div>
+          </div>
+        )}
+      />}
+      {(cursors.length > 0 || next) && <div className="lt-notices-pages">
+        <Button size="sm" variant="outline" disabled={!cursors.length || Boolean(busy)}
+          onClick={() => changePage({ unreadOnly, cursors: cursors.slice(0, -1) })}>上一页</Button>
+        <Text muted>第 {cursors.length + 1} 页</Text>
+        <Button size="sm" variant="outline" disabled={!next || Boolean(busy)}
+          onClick={() => next && changePage({ unreadOnly, cursors: [...cursors, next] })}>下一页</Button>
+      </div>}
     </PageLayout>
   );
 }
@@ -167,80 +194,31 @@ function ApprovalTodos() {
   }, []);
   if (error) return <Alert tone="error" title={error} />;
   if (!items.length) return null;
-  const handoffs = items.filter((item) => item.kind === "departed_assignee_task");
-  const theses = items.filter((item) => item.kind === "thesis_request");
-  const deadlines = items.filter((item) => item.kind === "task_deadline_request");
-  const journals = items.filter((item) => item.kind === "journal_request");
-  return <>
-    {journals.length > 0 && (
-      <Card title="待审日志修改">
-        <DataList
-          items={journals}
-          getKey={(item) => item.id}
-          getLabel={(item) => `${item.studentName} ${item.date}`}
-          renderItem={(item) => (
-            <DataList.Item
-              title={<Link href={journalHref(item.personId, item.date)}>{item.date} 实验日志</Link>}
-              description={
-                <>
-                  <StudentProfileCard personId={item.personId} name={item.studentName} />
-                  {` · ${journalDateTime.format(new Date(item.createdAt))}`}
-                </>
-              }
-            />
-          )}
-        />
-      </Card>
-    )}
-    {handoffs.length > 0 && (
-      <Card title="离组成员的未结任务">
-        <DataList
-          items={handoffs}
-          getKey={(item) => item.taskId}
-          getLabel={(item) => item.title}
-          renderItem={(item) => (
-            <DataList.Item
-              title={<Link href={`/tasks/${item.taskId}`}>{item.title}</Link>}
-              description={<StudentProfileCard personId={item.student.id} name={item.student.name} />}
-            />
-          )}
-        />
-      </Card>
-    )}
-    {theses.length > 0 && (
-      <Card title="待审题目">
-        <DataList
-          items={theses}
-          getKey={(item) => item.requestId}
-          getLabel={(item) => item.title}
-          renderItem={(item) => (
-            <DataList.Item
-              title={<Link href={`/people/${item.student.id}`}>{item.title}</Link>}
-              description={<StudentProfileCard personId={item.student.id} name={item.student.name} />}
-            />
-          )}
-        />
-      </Card>
-    )}
-    {deadlines.length > 0 && (
-      <Card title="待审改期">
-        <DataList
-          items={deadlines}
-          getKey={(item) => item.requestId}
-          getLabel={(item) => item.title}
-          renderItem={(item) => (
-            <DataList.Item
-              title={<Link href={`/tasks/${item.taskId}`}>{item.title}</Link>}
-              description={
-                <>
-                  <StudentProfileCard personId={item.student.id} name={item.student.name} />
-                  {` · ${item.currentDueDate ?? "未设置"} → ${item.requestedDueDate}`}
-                </>
-              }
-            />
-          )}
-        />
-      </Card>
-    )}
-  </>;
+  return <section aria-label="审批和交接" className="lt-stack lt-stack--sm">
+    {items.map((item) => {
+      const journal = item.kind === "journal_request";
+      const deadline = item.kind === "task_deadline_request";
+      const thesis = item.kind === "thesis_request";
+      const id = journal ? item.id : deadline || thesis ? item.requestId : item.taskId;
+      const person = journal ? { id: item.personId, name: item.studentName } : item.student;
+      const label = journal ? "待审日志修改" : deadline ? "待审改期" : thesis ? "待审题目" : "离组成员的未结任务";
+      const href = journal ? journalHref(item.personId, item.date) :
+        thesis ? `/people/${person.id}` : `/tasks/${item.taskId}`;
+      return <article className="lt-approval" key={`${item.kind}-${id}`}>
+        <Icon icon={deadline ? CalendarClock : ClipboardList} tone="accent" />
+        <div>
+          <Text strong>{label}</Text>
+          <StudentProfileCard personId={person.id} name={person.name} />
+        </div>
+        <div className="lt-approval-detail">
+          <Link href={href}>{journal ? `${item.date} 实验日志` : item.title}</Link>
+          {journal && <Text muted>{beijingTime(item.createdAt)}</Text>}
+          {deadline && <Text muted>{item.currentDueDate ?? "未设置"} → {item.requestedDueDate}</Text>}
+        </div>
+        <Button tone="accent" size="sm" onClick={() => navigate(href)} leftSection={<Icon icon={ArrowUpRight} />}>
+          {item.kind === "departed_assignee_task" ? "查看任务" : "查看申请"}
+        </Button>
+      </article>;
+    })}
+  </section>;
 }

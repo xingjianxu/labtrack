@@ -157,7 +157,7 @@ test("导师按待阅顺序处理周报，第二位导师和学生各自按当�
     await firstAdvisor.getByRole("option", { name: data.sharedTopic.title, exact: true }).click();
     let lostCommand: string | undefined;
     let lostTask: string | undefined;
-    await firstAdvisor.route(researchUrl(`/api/${data.path}/tasks`), async (route) => {
+    await firstAdvisor.route(researchUrl(`/api${data.path}/tasks`), async (route) => {
       lostCommand = route.request().postDataJSON().requestId;
       const committed = await route.fetch();
       expect(committed.status()).toBe(201);

@@ -14,6 +14,7 @@ import {
 import {
   AdminLayout,
   Avatar,
+  Badge,
   Button,
   Icon,
   NavGroup,
@@ -25,6 +26,7 @@ import {
   useToast,
   type MenuEntry,
 } from "@bixlab/mtone";
+import { SetUnreadCount, useUnreadCount } from "../lib/notification-count";
 import { KIND_LABELS, ROLE_LABELS } from "../lib/api";
 import { canUseJournals, canUseMyResearch, canUsePlanning, canUseReports, canUseResearchBoard, canUseTopics } from "../lib/route-access";
 import { useSession } from "../features/auth/session";
@@ -60,6 +62,7 @@ export function AppShell({
 
   const actor = session?.effective;
   const isFull = session?.access === "full";
+  const [unread, setUnread] = useUnreadCount(isFull ? actor?.accountId : undefined, pathname === "/notifications");
   const isOwnAccount = Boolean(actor && session?.real.accountId === actor.accountId);
   const isAdmin = Boolean(isFull && actor?.inGroup && actor.roles.includes("admin"));
 
@@ -389,7 +392,11 @@ export function AppShell({
         <AdminLayout.Header
           className="lt-app-header"
           breadcrumb={pathname.toLowerCase().startsWith(wiki.href + "/pages/") ? <WikiBreadcrumb /> : undefined}
-          extra={actor && (
+          extra={actor && <div className="lt-row">
+            {isFull && <Badge count={unread} max={99} size="sm">
+              <Button variant="ghost" size="sm" aria-label={unread ? `个人通知，${unread} 条未读` : "个人通知"}
+                onClick={() => navigate("/notifications")}><Icon icon={Bell} /></Button>
+            </Badge>}
             <Popover.Menu
               align="end"
               label="账户操作"
@@ -406,10 +413,10 @@ export function AppShell({
               }
               items={accountMenuItems}
             />
-          )}
+          </div>}
         />
         <AdminLayout.Content className={flushContent ? "lt-app-content--flush" : undefined}>
-          {children}
+          <SetUnreadCount value={setUnread}>{children}</SetUnreadCount>
         </AdminLayout.Content>
       </AdminLayout>
     </AdminLayout>

@@ -1,3 +1,4 @@
+import { beijingTime } from "../../lib/business-time";
 import * as React from "react";
 import {
   Alert,
@@ -56,7 +57,7 @@ function QaAttribution({ item }: { item: PresentationQa }) {
     );
   }
   if (item.createdAt) {
-    createdParts.push(new Date(item.createdAt).toLocaleString("zh-CN"));
+    createdParts.push(beijingTime(item.createdAt, true));
   }
   const updatedParts: React.ReactNode[] = [];
   if (item.updatedByName) {
@@ -69,7 +70,7 @@ function QaAttribution({ item }: { item: PresentationQa }) {
     );
   }
   if (item.updatedAt) {
-    updatedParts.push(new Date(item.updatedAt).toLocaleString("zh-CN"));
+    updatedParts.push(beijingTime(item.updatedAt, true));
   }
   const sections: React.ReactNode[] = [];
   if (createdParts.length > 0) {
@@ -424,7 +425,7 @@ export function PresentationDetailPage({ presentationId }: { presentationId: str
                 name={detail.materialUpdatedByName}
               />
               {" · "}
-              {new Date(detail.materialUpdatedAt).toLocaleString("zh-CN")}
+              {beijingTime(detail.materialUpdatedAt, true)}
             </Text>
           )}
         </div>
@@ -475,7 +476,7 @@ export function PresentationDetailPage({ presentationId }: { presentationId: str
                 {detail.score.updatedByName && detail.score.updatedAt ? (
                   <Text muted>
                     最后修改：{detail.score.updatedByName} ·{" "}
-                    {new Date(detail.score.updatedAt).toLocaleString("zh-CN")}
+                    {beijingTime(detail.score.updatedAt, true)}
                   </Text>
                 ) : (
                   <Text muted>默认评分</Text>
@@ -586,7 +587,7 @@ export function PresentationDetailPage({ presentationId }: { presentationId: str
                             name={slide.uploaderName}
                           />
                         </td>
-                        <td>{new Date(slide.uploadedAt).toLocaleString("zh-CN")}</td>
+                        <td>{beijingTime(slide.uploadedAt, true)}</td>
                         <td>
                           <div className="lt-row">
                             <Link href={`/api/files/${slide.id}`}>下载</Link>
@@ -710,7 +711,7 @@ export function PresentationDetailPage({ presentationId }: { presentationId: str
                         </div>
                       }
                       extra={
-                        <Text muted>{new Date(note.updatedAt).toLocaleString("zh-CN")}</Text>
+                        <Text muted>{beijingTime(note.updatedAt, true)}</Text>
                       }
                     >
                       <Paragraph style={{ margin: 0, whiteSpace: "pre-wrap" }}>

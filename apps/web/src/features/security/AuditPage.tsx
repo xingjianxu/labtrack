@@ -1,3 +1,4 @@
+import { beijingTime } from "../../lib/business-time";
 import * as React from "react";
 import {
   Alert,
@@ -124,7 +125,7 @@ export function AuditPage() {
     {
       key: "occurredAt",
       title: "时间",
-      render: (_, event) => new Date(event.occurredAt).toLocaleString(),
+      render: (_, event) => beijingTime(event.occurredAt, true),
     },
     {
       key: "action",

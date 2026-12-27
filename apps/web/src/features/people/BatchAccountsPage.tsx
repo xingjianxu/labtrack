@@ -1,3 +1,4 @@
+import { beijingTime } from "../../lib/business-time";
 import * as React from "react";
 import { Alert, Button, Card, Form, Input, Link, PageLayout, Table, Text } from "@bixlab/mtone";
 import type { operations } from "@labtrack/api-client";
@@ -91,7 +92,7 @@ export function BatchAccountsPage() {
       {accounts && <Card title={`已开通 ${accounts.length} 个账号`} extra={<Button onClick={download}>导出设密链接</Button>}>
         <Table><thead><tr><th>行号</th><th>登录邮箱</th><th>有效至</th><th>设密链接</th></tr></thead>
           <tbody>{accounts.map(account => <tr key={account.personId}>
-            <td>{account.line}</td><td>{account.email}</td><td>{new Date(account.expiresAt).toLocaleString()}</td>
+            <td>{account.line}</td><td>{account.email}</td><td>{beijingTime(account.expiresAt, true)}</td>
             <td><Text copyable={{ text: account.setupUrl }}>复制链接</Text></td>
           </tr>)}</tbody>
         </Table>

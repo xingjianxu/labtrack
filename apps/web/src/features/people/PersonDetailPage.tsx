@@ -1,3 +1,4 @@
+import { beijingTime } from "../../lib/business-time";
 import * as React from "react";
 import {
   Alert,
@@ -163,7 +164,7 @@ export function PersonDetailPage({ personId }: { personId: string }) {
                 </PropertyItem>
               )}
               {person.departure && <>
-                <PropertyItem label="办理时间">{new Date(person.departure.recordedAt).toLocaleString("zh-CN")}</PropertyItem>
+                <PropertyItem label="办理时间">{beijingTime(person.departure.recordedAt, true)}</PropertyItem>
                 {person.departure.note && <PropertyItem label="办理说明">{person.departure.note}</PropertyItem>}
               </>}
               {person.kind === "student" && (

@@ -1,3 +1,4 @@
+import { beijingTime } from "../../lib/business-time";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Alert, Button, Form, InlineList, Input, Link, PageLayout, PropertyItem, PropertyList,
@@ -229,7 +230,7 @@ export function TaskDetailPage({ taskId }: { taskId: string }) {
               <PropertyItem label="原定截止日期">{detail.task.originalDueDate ?? "—"}</PropertyItem>
               <PropertyItem label="截止日期">{detail.task.dueDate ?? "—"}</PropertyItem>
               {detail.task.completedAt && (
-                <PropertyItem label="完成时间">{new Date(detail.task.completedAt).toLocaleString("zh-CN")}</PropertyItem>
+                <PropertyItem label="完成时间">{beijingTime(detail.task.completedAt, true)}</PropertyItem>
               )}
               {detail.task.description && (
                 <PropertyItem label="说明"><Text style={{ whiteSpace: "pre-wrap" }}>{detail.task.description}</Text></PropertyItem>
@@ -252,12 +253,12 @@ export function TaskDetailPage({ taskId }: { taskId: string }) {
               <Title level={3}>课题归属历史</Title>
               <Timeline timeWidth="10em" items={detail.topicPeriods.map((period) => ({
                 key: period.startedAt,
-                time: new Date(period.startedAt).toLocaleString("zh-CN"),
+                time: beijingTime(period.startedAt, true),
                 title: <Link href={`/topics/${period.topicId}`}>{period.topicTitle}</Link>,
                 content: <>
                   <p>关联人 <StudentProfileCard personId={period.startedBy.id} name={period.startedBy.name} /></p>
                   {period.endedAt && period.endedBy && <p>
-                    结束于 {new Date(period.endedAt).toLocaleString("zh-CN")} · 操作人{" "}
+                    结束于 {beijingTime(period.endedAt, true)} · 操作人{" "}
                     <StudentProfileCard personId={period.endedBy.id} name={period.endedBy.name} />
                   </p>}
                 </>,
@@ -268,7 +269,7 @@ export function TaskDetailPage({ taskId }: { taskId: string }) {
               <Timeline timeWidth="10em" items={detail.timeline.map((event) => ({
                 key: event.id,
                 id: `event-${event.id}`,
-                time: new Date(event.occurredAt).toLocaleString("zh-CN"),
+                time: beijingTime(event.occurredAt, true),
                 title: eventTitle(event),
                 content: (
                   <div className="lt-stack lt-stack--sm">
@@ -380,13 +381,13 @@ function TaskSubmissions({ submissions }: { submissions: TaskDetail["submissions
       <Title level={3}>提交记录</Title>
       <Timeline timeWidth="10em" items={submissions.map((submission, index) => ({
         key: index,
-        time: new Date(submission.submittedAt).toLocaleString("zh-CN"),
+        time: beijingTime(submission.submittedAt, true),
         title: submission.onTime === true ? "按期提交" : submission.onTime === false ? "逾期提交" : "提交验收",
         content: (
           <PropertyList>
             <PropertyItem label="提交时截止日期">{submission.dueAtSubmission ?? "—"}</PropertyItem>
             {submission.acceptedAt && <PropertyItem label="验收时间">
-              <time dateTime={submission.acceptedAt}>{new Date(submission.acceptedAt).toLocaleString("zh-CN")}</time>
+              <time dateTime={submission.acceptedAt}>{beijingTime(submission.acceptedAt, true)}</time>
             </PropertyItem>}
           </PropertyList>
         ),

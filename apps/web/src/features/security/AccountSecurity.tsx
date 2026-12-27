@@ -1,3 +1,4 @@
+import { beijingTime } from "../../lib/business-time";
 import * as React from "react";
 import { Alert, Button, Card, Form, Input, Text, Title } from "@bixlab/mtone";
 import { api, errorMessage, originHeader, type PersonView } from "../../lib/api";
@@ -279,7 +280,7 @@ export function AccountPage({ personId }: { personId: string }) {
             {link && (
               <div className="lt-stack">
                 <Text>
-                  重置链接有效至 {new Date(link.expiresAt).toLocaleString()}
+                  重置链接有效至 {beijingTime(link.expiresAt, true)}
                 </Text>
                 <Text code copyable={{ text: link.resetUrl }}>
                   {link.resetUrl}

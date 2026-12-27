@@ -1,3 +1,4 @@
+import { beijingTime } from "../../lib/business-time";
 import * as React from "react";
 import {
   Alert,
@@ -525,7 +526,7 @@ export function MeetingDetailPage({ meetingId, agendaStudentId }: { meetingId: s
               {meeting.minutesUpdatedByName && meeting.minutesUpdatedAt && (
                 <Text muted>
                   {meeting.minutesUpdatedByName} ·{" "}
-                  {new Date(meeting.minutesUpdatedAt).toLocaleString("zh-CN")}
+                  {beijingTime(meeting.minutesUpdatedAt, true)}
                 </Text>
               )}
               {canManage && (

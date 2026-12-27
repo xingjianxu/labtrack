@@ -1,3 +1,4 @@
+import { beijingTime } from "../../lib/business-time";
 import { useEffect, useState } from "react";
 import { Alert, Card, Link, PropertyItem, PropertyList, Spinner, Text, Title } from "@bixlab/mtone";
 import { getJob, type Job } from "../jobs/queries";
@@ -76,8 +77,8 @@ export function BackupJobPage({ jobId }: { jobId: string }) {
         {job.error && <Alert tone="error" title={job.error.message} />}
         <PropertyList>
           <PropertyItem label="作业 ID"><Text code>{job.id}</Text></PropertyItem>
-          <PropertyItem label="提交时间"><time dateTime={job.createdAt}>{new Date(job.createdAt).toLocaleString("zh-CN")}</time></PropertyItem>
-          <PropertyItem label="更新时间"><time dateTime={job.updatedAt}>{new Date(job.updatedAt).toLocaleString("zh-CN")}</time></PropertyItem>
+          <PropertyItem label="提交时间"><time dateTime={job.createdAt}>{beijingTime(job.createdAt, true)}</time></PropertyItem>
+          <PropertyItem label="更新时间"><time dateTime={job.updatedAt}>{beijingTime(job.updatedAt, true)}</time></PropertyItem>
           {job.restore && <>
             <PropertyItem label="目标备份 ID"><Text code>{job.restore.targetBackupId}</Text></PropertyItem>
             <PropertyItem label="目标快照时间"><time dateTime={job.restore.targetSnapshotAt}>{job.restore.targetSnapshotAt}</time></PropertyItem>

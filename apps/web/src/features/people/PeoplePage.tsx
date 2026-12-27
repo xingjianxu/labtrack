@@ -1,3 +1,4 @@
+import { beijingTime } from "../../lib/business-time";
 import { navigate } from "../../lib/navigation";
 import * as React from "react";
 import {
@@ -601,7 +602,7 @@ export function PeoplePage() {
             <Text code copyable={{ text: setupResult.setupUrl }}>
               {setupResult.setupUrl}
             </Text>
-            <Text muted>有效期至：{new Date(setupResult.expiresAt).toLocaleString("zh-CN")}</Text>
+            <Text muted>有效期至：{beijingTime(setupResult.expiresAt, true)}</Text>
           </div>
         ) : (
           <Form onSubmit={handleOpenAccount} className="lt-stack">
@@ -636,7 +637,7 @@ export function PeoplePage() {
             <Text code copyable={{ text: resetResult.resetUrl }}>
               {resetResult.resetUrl}
             </Text>
-            <Text muted>有效期至：{new Date(resetResult.expiresAt).toLocaleString("zh-CN")}</Text>
+            <Text muted>有效期至：{beijingTime(resetResult.expiresAt, true)}</Text>
           </div>
         )}
       </Dialog>

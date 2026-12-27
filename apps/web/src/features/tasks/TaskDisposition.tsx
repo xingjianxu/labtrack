@@ -1,3 +1,4 @@
+import { beijingDate } from "../../lib/business-time";
 import { useEffect, useState } from "react";
 import {
   Alert, Button, DatePicker, Form, InlineList, Input, Link, PropertyItem, PropertyList,
@@ -195,7 +196,7 @@ function DispositionDialog({ taskId, close, onChanged }: { taskId: string; close
           {snapshot.materials.logs.length} 条日志 · {snapshot.materials.attachments.length} 份附件
           {(snapshot.materials.logs.length > 0 || snapshot.materials.attachments.length > 0) && <InlineList>
             {snapshot.materials.logs.map((log) => <Link key={log.id} href={`/tasks/${taskId}#log-${log.id}`} onClick={close}>
-              日志 {new Date(log.createdAt).toLocaleDateString("zh-CN")} · v{log.version}
+              日志 {beijingDate(log.createdAt)} · v{log.version}
             </Link>)}
             {snapshot.materials.attachments.map(({ file }) => <Link key={file.id} href={`/api/files/${file.id}`}>
               {file.filename}

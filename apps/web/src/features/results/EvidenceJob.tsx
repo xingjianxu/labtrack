@@ -1,3 +1,4 @@
+import { beijingTime } from "../../lib/business-time";
 import { useEffect, useRef, useState } from "react";
 import { Alert, Card, Link, Spinner, Text } from "@bixlab/mtone";
 import { getJob, type Job } from "../jobs/queries";
@@ -84,7 +85,7 @@ export function EvidenceJob({ jobId, subjectName }: { jobId: string; subjectName
               expiry && !expired && Date.parse(expiry) > Date.now() ? (
                 <div className="lt-row">
                   <Link href={`/api/jobs/${jobId}/download`}>下载 PDF</Link>
-                  <Text muted>有效至 {new Date(expiry).toLocaleString("zh-CN")}</Text>
+                  <Text muted>有效至 {beijingTime(expiry, true)}</Text>
                 </div>
               ) : <Alert tone="warning" title="结果已过期，请重新生成" />
             )}
