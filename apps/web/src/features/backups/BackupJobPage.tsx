@@ -1,6 +1,7 @@
 import { beijingTime } from "../../lib/business-time";
 import { useEffect, useState } from "react";
-import { Alert, Card, Link, PropertyItem, PropertyList, Spinner, Text, Title } from "@bixlab/mtone";
+import { Alert, Card, PropertyItem, PropertyList, Spinner, Text, Title } from "@bixlab/mtone";
+import { PageLink as Link } from "../../lib/page-link";
 import { getJob, type Job } from "../jobs/queries";
 import { errorMessage } from "../../lib/api";
 import { backupsPath } from "../../lib/navigation";

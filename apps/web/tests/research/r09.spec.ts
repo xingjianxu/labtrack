@@ -22,14 +22,14 @@ async function expectNoRetiredEntry(page: Page) {
   await expect(page.getByText(/^(请求导师帮助|查看私密指导|查看私人指导|任务讨论|分享摘录)$/)).toHaveCount(0);
 }
 
-test("学生和导师从原入口操作任务与日志，旧指导链接进入名册", async ({ researchPage }) => {
+test("学生和导师从原入口操作任务与日志，旧指导链接提示找不到页面", async ({ researchPage }) => {
   const data = researchData<Fixture>();
   const student = await researchPage("student");
   const advisor = await researchPage("advisor");
   const journal = researchUrl(`/journals?studentId=${data.studentId}&date=${data.day}`);
   for (const page of [student, advisor]) {
     await page.goto(researchUrl(`/guidance?id=${data.retiredId}`));
-    await expect(page.getByRole("heading", { name: "学生名册", exact: true })).toBeVisible();
+    await expect(page.getByRole("alert").getByText("找不到页面", { exact: true })).toBeVisible();
     await expect(page.getByRole("navigation", { name: "主导航" }).getByText("指导", { exact: true })).toHaveCount(0);
     await expectNoRetiredEntry(page);
 

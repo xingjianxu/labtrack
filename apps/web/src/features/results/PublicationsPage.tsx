@@ -9,7 +9,6 @@ import {
   Icon,
   InlineList,
   Input,
-  Link,
   PageLayout,
   Popconfirm,
   PropertyItem,
@@ -25,6 +24,7 @@ import {
   type DatePickerRange,
 } from "@bixlab/mtone";
 import { Plus } from "lucide-react";
+import { PageLink as Link } from "../../lib/page-link";
 import type { components, paths } from "@labtrack/api-client";
 import { api, errorCode, errorMessage, originHeader } from "../../lib/api";
 import { useSession } from "../auth/session";

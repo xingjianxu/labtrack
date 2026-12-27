@@ -1,7 +1,9 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { BackupJobPage } from "../features/backups/BackupJobPage";
 import { navigationRoutes } from "../layout/navigation-routes";
 import { recordParams } from "../lib/route-meta";
+import { lazyPage } from "../layout/page-loading";
+
+const BackupJobPage = lazyPage(() => import("../features/backups/BackupJobPage").then((module) => module.BackupJobPage));
 
 export const Route = createFileRoute("/backups/jobs/$jobId")({
   caseSensitive: false,

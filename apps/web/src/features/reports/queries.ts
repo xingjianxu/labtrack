@@ -9,6 +9,12 @@ export type ProgressInput = components["schemas"]["WeeklyProgressInput"];
 export type NextPlan = components["schemas"]["WeeklyReportPlanInput"];
 export type ReportTarget = { studentId: string; weekStart: string };
 
+export type ReportReview = "unread" | "missing";
+
+export function reportReview(value: unknown): ReportReview | undefined {
+  return value === "unread" || value === "missing" ? value : undefined;
+}
+
 export function reportWeek(value: unknown) {
   const week = planWeek(value);
   return week === value ? week : undefined;

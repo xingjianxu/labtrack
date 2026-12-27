@@ -1,11 +1,12 @@
 import { beijingTime } from "../../lib/business-time";
 import { useEffect, useRef, useState, type MouseEvent } from "react";
 import {
-  Alert, Button, Checkbox, DataTable, DatePicker, Dialog, Empty, Form, Icon, Input, Link, PageLayout,
+  Alert, Button, Checkbox, DataTable, DatePicker, Dialog, Empty, Form, Icon, Input, PageLayout,
   Select, Spinner, Tag, Text, type DataTableColumn,
 } from "@bixlab/mtone";
 import { ChevronDown, ChevronRight, SlidersHorizontal } from "lucide-react";
 import "./research.css";
+import { PageLink as Link } from "../../lib/page-link";
 import { errorMessage } from "../../lib/api";
 import { navigate } from "../../lib/navigation";
 import { journalHref } from "../journals/queries";

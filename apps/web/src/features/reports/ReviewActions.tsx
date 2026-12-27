@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { Alert, Button, Form, Input, Link, Select, Tag, Text, useToast } from "@bixlab/mtone";
+import { Alert, Button, Form, Input, Select, Tag, Text, useToast } from "@bixlab/mtone";
+import { PageLink as Link } from "../../lib/page-link";
 import { api, errorMessage, originHeader } from "../../lib/api";
 import { CreateTaskDialog } from "../tasks/CreateTaskDialog";
 import { TaskConfirmation, TaskConfirmationDialog } from "../tasks/TaskConfirmation";

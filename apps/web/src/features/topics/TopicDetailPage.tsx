@@ -1,9 +1,10 @@
 import { useEffect, useState } from "react";
 import type { components } from "@labtrack/api-client";
 import {
-  Alert, Button, Card, Form, Input, Link, PageLayout, PropertyItem, PropertyList,
+  Alert, Button, Card, Form, Input, PageLayout, PropertyItem, PropertyList,
   Spinner, Tag, Timeline, useToast,
 } from "@bixlab/mtone";
+import { PageLink as Link } from "../../lib/page-link";
 import { errorMessage } from "../../lib/api";
 import { canUseMyResearch } from "../../lib/route-access";
 import { useDetailBreadcrumb } from "../../layout/breadcrumbs";

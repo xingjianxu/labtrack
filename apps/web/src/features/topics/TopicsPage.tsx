@@ -1,8 +1,9 @@
 import { useEffect, useState } from "react";
 import {
-  Alert, Button, DataList, DatePicker, Empty, Form, InlineList, Input, Link,
+  Alert, Button, DataList, DatePicker, Empty, Form, InlineList, Input,
   PageLayout, Select, Tag, Text, Toolbar, useToast,
 } from "@bixlab/mtone";
+import { PageLink as Link } from "../../lib/page-link";
 import { errorMessage } from "../../lib/api";
 import { navigate } from "../../lib/navigation";
 import { useSession } from "../auth/session";

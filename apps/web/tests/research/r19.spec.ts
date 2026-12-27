@@ -453,7 +453,8 @@ test("匿名和纯管理员或导师打开我的科研时沿用相应的入口�
     const identity = await readIdentity(browserPage);
     expect(identity.effective.accountId).toBe(identity.real.accountId);
     await browserPage.goto(researchUrl("/my-research"));
-    await expect(browserPage).toHaveURL(researchUrl("/students"));
+    await expect(browserPage).toHaveURL(researchUrl("/my-research"));
+    await expect(browserPage.getByRole("alert")).toContainText("仅在组学生可使用我的科研");
     await expect(nav(browserPage).getByRole("button", { name: "我的科研", exact: true })).toHaveCount(0);
     await expect(browserPage.getByRole("heading", { name: "我的科研", exact: true })).toHaveCount(0);
   }

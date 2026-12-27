@@ -29,7 +29,7 @@ import {
 import { SetUnreadCount, useUnreadCount } from "../lib/notification-count";
 import { KIND_LABELS, ROLE_LABELS } from "../lib/api";
 import { canUseJournals, canUseMyResearch, canUsePlanning, canUseReports, canUseResearchBoard, canUseTopics } from "../lib/route-access";
-import { useSession } from "../features/auth/session";
+import { runtimeLabel, useSession } from "../features/auth/session";
 import { canBrowseTasks } from "../features/tasks/TaskFields";
 import { WikiBreadcrumb } from "./breadcrumbs";
 import { navigationRoutes, personalHomeRoute } from "./navigation-routes";
@@ -56,7 +56,7 @@ export function AppShell({
   children: ReactNode;
   flushContent?: boolean;
 }) {
-  const { session, runtime, logout } = useSession();
+  const { session, runtime, refreshRuntime, logout } = useSession();
   const { pathname } = useRoute();
   const toast = useToast();
 
@@ -136,8 +136,7 @@ export function AppShell({
   const roleLabel = actor
     ? [KIND_LABELS[actor.kind], ...actor.roles.map((r) => ROLE_LABELS[r])].join(" · ")
     : "";
-  const runtimeTone = runtime.healthy === null ? "secondary" : runtime.healthy ? "success" : "danger";
-  const runtimeLabel = runtime.healthy === null ? "检查中" : runtime.healthy ? "服务正常" : "服务异常";
+  const runtimeTone = runtime.status === "healthy" ? "success" : runtime.status === "database-unavailable" ? "danger" : "secondary";
 
   const handleLogout = async () => {
     try {
@@ -226,12 +225,15 @@ export function AppShell({
           <div className="lt-sha-footer" data-testid="runtime-version">
             <Text
               type={runtimeTone}
-              title={runtimeLabel}
+              title={runtimeLabel(runtime)}
               code
               copyable={runtime.sha ? { text: runtime.sha } : false}
             >
               {runtime.sha?.slice(0, 12) ?? "版本未知"}
             </Text>
+            {runtime.status !== "checking" && runtime.status !== "healthy" && (
+              <Button size="sm" variant="ghost" onClick={() => void refreshRuntime()}>重试诊断</Button>
+            )}
           </div>
         }
       >

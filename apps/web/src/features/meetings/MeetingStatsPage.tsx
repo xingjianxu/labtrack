@@ -5,7 +5,6 @@ import {
   Card,
   DatePicker,
   Empty,
-  Link,
   PageLayout,
   PropertyItem,
   PropertyList,
@@ -14,6 +13,7 @@ import {
   Tag,
   Text,
 } from "@bixlab/mtone";
+import { PageLink as Link } from "../../lib/page-link";
 import { errorMessage } from "../../lib/api";
 import { useSession } from "../auth/session";
 import { navigate } from "../../lib/navigation";

@@ -1,7 +1,9 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { reportReview, ReportsPage } from "../features/reports/ReportsPage";
-import { reportWeek } from "../features/reports/queries";
+import { reportReview, reportWeek } from "../features/reports/queries";
 import { navigationRoutes } from "../layout/navigation-routes";
+import { lazyPage } from "../layout/page-loading";
+
+const ReportsPage = lazyPage(() => import("../features/reports/ReportsPage").then((module) => module.ReportsPage));
 
 export const Route = createFileRoute("/reports/")({
   staticData: { access: "reports", title: navigationRoutes.reports },

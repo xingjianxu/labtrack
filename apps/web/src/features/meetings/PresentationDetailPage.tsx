@@ -8,7 +8,6 @@ import {
   Empty,
   Form,
   Input,
-  Link,
   PageLayout,
   Paragraph,
   Popconfirm,
@@ -20,6 +19,7 @@ import {
   Upload,
   useToast,
 } from "@bixlab/mtone";
+import { PageLink as Link } from "../../lib/page-link";
 import {
   api,
   errorCode,

@@ -1,7 +1,8 @@
 import { useEffect, useRef, useState } from "react";
 import {
-  Alert, Button, Card, DatePicker, Form, Input, Link, PageLayout, Select, Spinner, Tag, Text, useToast,
+  Alert, Button, Card, DatePicker, Form, Input, PageLayout, Select, Spinner, Tag, Text, useToast,
 } from "@bixlab/mtone";
+import { PageLink as Link } from "../../lib/page-link";
 import { api, errorMessage } from "../../lib/api";
 import { useSession } from "../auth/session";
 import { useUnsavedChanges } from "../auth/useUnsavedChanges";

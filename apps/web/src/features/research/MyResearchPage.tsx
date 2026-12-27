@@ -1,5 +1,6 @@
-import { Icon, Link, PageLayout } from "@bixlab/mtone";
+import { Icon, PageLayout } from "@bixlab/mtone";
 import { ClipboardCheck, NotebookPen } from "lucide-react";
+import { PageLink as Link } from "../../lib/page-link";
 import { canUseMyResearch } from "../../lib/route-access";
 import { useSession } from "../auth/session";
 import { ResearchHistory } from "../people/ResearchHistory";

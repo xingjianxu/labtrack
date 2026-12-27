@@ -15,6 +15,7 @@ mod results;
 mod tasks;
 mod thesis;
 mod topics;
+mod web;
 mod wiki;
 
 use std::{env, net::SocketAddr, path::PathBuf, time::Duration};
@@ -24,7 +25,6 @@ use axum::{Json, Router, extract::State, http::StatusCode, routing::get};
 use axum_server::tls_rustls::RustlsConfig;
 use serde::Serialize;
 use sqlx::{PgPool, postgres::PgPoolOptions};
-use tower_http::services::{ServeDir, ServeFile};
 
 const BUILD_SHA: &str = env!("LABTRACK_BUILD_SHA");
 const PUBLIC_URL: &str = "https://wlab.132140.xyz:15101/";
@@ -86,9 +86,7 @@ fn router(
         .merge(job_routes)
         .fallback(|| async { StatusCode::NOT_FOUND });
 
-    let spa = ServeDir::new(&web_dir).fallback(ServeFile::new(web_dir.join("index.html")));
-
-    Router::new().nest("/api", api).fallback_service(spa)
+    Router::new().nest("/api", api).merge(web::routes(web_dir))
 }
 
 fn required(name: &str) -> Result<String> {

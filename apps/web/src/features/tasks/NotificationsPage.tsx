@@ -1,6 +1,7 @@
 import { useContext, useEffect, useState } from "react";
-import { Alert, Button, DataList, Empty, Icon, Link, PageLayout, RadioGroup, Spinner, Tag, Text, Title } from "@bixlab/mtone";
+import { Alert, Button, DataList, Empty, Icon, PageLayout, RadioGroup, Spinner, Tag, Text, Title } from "@bixlab/mtone";
 import { ArrowUpRight, CalendarClock, CheckCheck, ClipboardList } from "lucide-react";
+import { PageLink as Link } from "../../lib/page-link";
 import { beijingTime } from "../../lib/business-time";
 import { SetUnreadCount } from "../../lib/notification-count";
 import "./notifications.css";

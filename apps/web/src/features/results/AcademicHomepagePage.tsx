@@ -5,7 +5,6 @@ import {
   Card,
   Empty,
   InlineList,
-  Link,
   List,
   ListItem,
   PageLayout,
@@ -14,6 +13,7 @@ import {
   Tag,
   Text,
 } from "@bixlab/mtone";
+import { PageLink as Link } from "../../lib/page-link";
 import { DEGREE_LABELS, errorMessage, KIND_LABELS } from "../../lib/api";
 import { navigate } from "../../lib/navigation";
 import { profile } from "../../lib/route-meta";

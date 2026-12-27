@@ -1,11 +1,11 @@
 import * as React from "react";
 import { Alert, Button, Card, Form, Input, Status, Text, Title } from "@bixlab/mtone";
 import { api, errorMessage, originHeader, type SessionInfo } from "../../lib/api";
-import { useSession } from "./session";
+import { runtimeLabel, useSession } from "./session";
 import { changePasswordPath, navigate } from "../../lib/navigation";
 
 export function LoginPage({ returnTo }: { returnTo?: string }) {
-  const { setSession, runtime } = useSession();
+  const { setSession, runtime, refreshRuntime } = useSession();
   const [email, setEmail] = React.useState("");
   const [password, setPassword] = React.useState("");
   const [submitting, setSubmitting] = React.useState(false);
@@ -39,6 +39,8 @@ export function LoginPage({ returnTo }: { returnTo?: string }) {
       } else {
         setError(errorMessage(res.error, "登录失败"));
       }
+    } catch {
+      setError("无法连接服务，请重试");
     } finally {
       setSubmitting(false);
     }
@@ -80,9 +82,12 @@ export function LoginPage({ returnTo }: { returnTo?: string }) {
         </Form>
       </Card>
       <div className="lt-row" data-testid="runtime-version">
-        <Status tone={runtime.healthy ? "green" : runtime.healthy === false ? "red" : "neutral"}>
-          {runtime.healthy ? "服务正常" : runtime.healthy === false ? "数据库异常" : "检查中"}
+        <Status tone={runtime.status === "healthy" ? "green" : runtime.status === "database-unavailable" ? "red" : "neutral"}>
+          {runtimeLabel(runtime)}
         </Status>
+        {runtime.status !== "checking" && runtime.status !== "healthy" && (
+          <Button size="sm" variant="ghost" onClick={() => void refreshRuntime()}>重试诊断</Button>
+        )}
         {runtime.sha && (
           <Text muted code copyable={{ text: runtime.sha }}>
             {runtime.sha.slice(0, 12)}

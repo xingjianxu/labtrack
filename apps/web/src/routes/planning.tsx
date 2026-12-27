@@ -1,7 +1,9 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { PlanningPage } from "../features/planning/WeekPlan";
 import { planWeek } from "../features/planning/queries";
 import { navigationRoutes } from "../layout/navigation-routes";
+import { lazyPage } from "../layout/page-loading";
+
+const PlanningPage = lazyPage(() => import("../features/planning/WeekPlan").then((module) => module.PlanningPage));
 
 function optionalId(value: unknown) {
   if (typeof value === "string" && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(value)) {
