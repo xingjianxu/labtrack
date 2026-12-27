@@ -80,6 +80,7 @@ export function TasksPage({ search, updateSearch }: { search: TaskSearch; update
   const topicId = canFilterTopic && !independent ? search.topicId : undefined;
   const { q, state, priority, confirmation, deadline, transferRequestId } = search;
   const filtered = Boolean(q || state || priority || confirmation || deadline || assigneeId || search.topicId);
+  const queryPending = queryText.trim() !== (q ?? "");
   const selectedTasks = [...selection.values()];
 
   function refresh() {
@@ -209,8 +210,9 @@ export function TasksPage({ search, updateSearch }: { search: TaskSearch; update
           <Button size="sm" variant="outline" disabled={selectedTasks.length > 100}
             onClick={() => setTransfer(selectedTasks)}>转入协作课题</Button>
         </div>}
-        {error ? <Alert tone="error" title={error} action={<Button size="sm" onClick={refresh}>重试</Button>} />
-          : !result ? <Spinner label="加载任务列表" />
+        {queryPending || !error && !result ? <Spinner label="加载任务列表" />
+          : error ? <Alert tone="error" title={error} action={<Button size="sm" onClick={refresh}>重试</Button>} />
+          : !result ? null
           : !result.total ? <Empty title={filtered ? "没有符合条件的任务" : "暂无任务"} />
           : <>
             <div className="lt-task-grid lt-task-heading" aria-hidden="true">

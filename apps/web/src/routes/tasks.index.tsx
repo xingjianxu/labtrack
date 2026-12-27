@@ -11,5 +11,5 @@ export const Route = createFileRoute("/tasks/")({
 function TasksRoute() {
   const search = Route.useSearch();
   const navigate = Route.useNavigate();
-  return <TasksPage search={search} updateSearch={(next) => void navigate({ search: next, replace: true })} />;
+  return <TasksPage search={search} updateSearch={(next) => void navigate({ search: next, replace: true, state: true })} />;
 }

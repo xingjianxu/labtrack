@@ -127,6 +127,7 @@ test("审批前保持原课题读权，重看变化后开放历史并撤销旧�
     });
     expect(unrelated.status()).toBe(201);
     const deepLink = researchUrl(`/tasks?transferRequestId=${id}`);
+    await advisor.goto(researchUrl("/people"));
     await advisor.goto(deepLink);
     const inbox = advisor.getByRole("region", { name: "任务转入申请", exact: true });
     await expect(inbox).toBeFocused();
@@ -200,7 +201,8 @@ test("审批前保持原课题读权，重看变化后开放历史并撤销旧�
     expect(approval.request().postDataJSON().decision).toBe("approve");
     expect(approval.request().postDataJSON().scopeVersion === after.scopeVersion).toBe(true);
     await expect(inbox.getByText("该申请已处理或当前无法查看", { exact: true })).toBeVisible();
-    await expect(inbox.getByRole("button", { name: "返回科研工作台", exact: true })).toBeVisible();
+    await inbox.getByRole("button", { name: "返回科研工作台", exact: true }).click();
+    await expect(advisor).toHaveURL(researchUrl("/research"));
   });
 
   await test.step("目标课题组员直接读版本和两类附件，原课题组员重访旧链接失权", async () => {
