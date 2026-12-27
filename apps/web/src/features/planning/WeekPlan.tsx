@@ -251,7 +251,7 @@ function EligibleTaskSelect({ studentId, taskId, onChange, disabled }: {
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
-    void api.GET("/api/tasks", { signal }).then(({ data, error }) => {
+    void api.GET("/api/tasks", { params: { query: { assigneeId: studentId, executableOnly: true } }, signal }).then(({ data, error }) => {
       if (signal.aborted) return;
       if (data) setTasks(data.filter((task) => task.assignee.id === studentId && task.disposition.state === "active"
         && task.status !== "completed" && task.confirmation !== "declined"));

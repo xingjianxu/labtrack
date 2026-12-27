@@ -14,8 +14,8 @@ import { StudentProfileCard } from "../people/StudentDirectory";
 import { reportHref } from "../reports/queries";
 import { reportListHref } from "../reports/ReportsPage";
 
-type Inbox = components["schemas"]["NotificationInbox"];
-type Notice = components["schemas"]["NotificationView"];
+type Notice = components["schemas"]["NotificationView"] & { read: boolean };
+type Inbox = Omit<components["schemas"]["NotificationInbox"], "items"> & { items: Notice[] };
 type Source = NonNullable<Notice["source"]>;
 
 const sourceLabels: Record<Source["kind"], string> = {
@@ -67,7 +67,7 @@ export function NotificationsPage() {
     }).then(({ data, error }) => {
       if (signal.aborted) return;
       if (!data) return setLoadError(errorMessage(error, "无法读取通知"));
-      setInbox(data);
+      setInbox({ ...data, items: data.items.map((item) => ({ ...item, read: Boolean(item.readAt) })) });
       setUnread(data.unreadCount);
     }).catch(() => { if (!signal.aborted) setLoadError("无法读取通知"); });
     return () => controller.abort();
@@ -106,8 +106,8 @@ export function NotificationsPage() {
       const count = result.data.unreadCount;
       setUnread(count);
       const items = inbox.items.flatMap((item) => {
-        if (item.readAt || (notice && item.id !== notice.id)) return [item];
-        return unreadOnly ? [] : [{ ...item, readAt: new Date().toISOString() }];
+        if (item.read || (notice && item.id !== notice.id)) return [item];
+        return unreadOnly ? [] : [{ ...item, read: true }];
       });
       if (unreadOnly && !items.length && count > 0) {
         setPage({ unreadOnly, cursors: [] });
@@ -148,13 +148,13 @@ export function NotificationsPage() {
       {loadError ? <Alert tone="error" title={loadError} action={
         <Button size="sm" onClick={() => changePage({ ...page })}>重试</Button>
       } /> : !inbox ? <Spinner label="加载通知" /> : <DataList
-        aria-label="通知" className="lt-notices" items={inbox.items}
+        aria-label="通知" items={inbox.items}
         empty={<Empty title={unreadOnly ? "暂无未读通知" : "暂无通知"} />}
         getKey={(notice) => notice.id}
-        getLabel={(notice) => (notice.readAt ? "" : "未读，") + notice.message}
+        getLabel={(notice) => (notice.read ? "" : "未读，") + notice.message}
         renderItem={(notice) => (
-          <div className="lt-notice" data-unread={!notice.readAt}>
-            <Text strong={!notice.readAt}>{notice.message}</Text>
+          <div className="lt-notice" data-unread={!notice.read}>
+            <Text strong={!notice.read}>{notice.message}</Text>
             <time dateTime={notice.createdAt} title={beijingTime(notice.createdAt, true) + " 北京时间"}>
               {beijingTime(notice.createdAt)}
             </time>
@@ -164,7 +164,7 @@ export function NotificationsPage() {
                 if (sourceNotice === notice.id) setSourceAttempt((attempt) => attempt + 1);
                 else navigate(`/notifications?source=${notice.id}`);
               }}>{sourceLabels[notice.source.kind]}</Button>}
-              {!notice.readAt && <Button variant="ghost" size="sm" loading={busy === notice.id}
+              {!notice.read && <Button variant="ghost" size="sm" loading={busy === notice.id}
                 disabled={Boolean(busy)} onClick={() => void markRead(notice)}>标为已读</Button>}
             </div>
           </div>

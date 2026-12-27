@@ -1,8 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { DatePicker, Form, Input, Select, Tag } from "@bixlab/mtone";
 import type { components } from "@labtrack/api-client";
-import { errorMessage, type ActorInfo } from "../../lib/api";
-import { listResearchHistory } from "../people/queries";
+import { api, errorMessage, type ActorInfo } from "../../lib/api";
 import { listTopics, type Topic } from "../topics/queries";
 
 export type TaskSummary = components["schemas"]["TaskSummary"];
@@ -82,6 +81,10 @@ export function useTaskTopics(enabled: boolean, ownerId?: string) {
 
 type AssignableTopic = Pick<components["schemas"]["ResearchOverviewTopic"], "id" | "title" | "role">;
 
+export function listAssignableTopics(studentId: string, signal: AbortSignal) {
+  return api.GET("/api/people/{studentId}/task-topics", { params: { path: { studentId } }, signal });
+}
+
 export function useAssignableTaskTopics(assigneeId?: string) {
   const request = useMemo(() => assigneeId ? { assigneeId } : undefined, [assigneeId]);
   const [result, setResult] = useState<{
@@ -92,12 +95,10 @@ export function useAssignableTaskTopics(assigneeId?: string) {
     if (!request) return;
     const controller = new AbortController();
     const { signal } = controller;
-    void listResearchHistory(request.assigneeId, { view: "overview" }, signal).then(({ data, error }) => {
+    void listAssignableTopics(request.assigneeId, signal).then(({ data, error }) => {
       if (signal.aborted) return;
-      if (data?.overview) {
-        const topics = data.overview.topics.filter((topic) => topic.state === "active")
-          .map(({ id, title, role }) => ({ id, title, role }));
-        setResult({ request, topics });
+      if (data) {
+        setResult({ request, topics: data });
       } else {
         setResult({ request, error: errorMessage(error, "无法读取课题") });
       }

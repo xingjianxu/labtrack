@@ -179,7 +179,7 @@ function ReportEditor({ report, saved, rebased, cancel }: {
     const { signal } = controller;
     setAvailableTasks(undefined);
     setTaskError("");
-    void api.GET("/api/tasks", { signal }).then(({ data, error }) => {
+    void api.GET("/api/tasks", { params: { query: { assigneeId: studentId, executableOnly: true } }, signal }).then(({ data, error }) => {
       if (signal.aborted) return;
       if (!data) {
         setTaskError(errorMessage(error, "无法读取可关联的任务"));

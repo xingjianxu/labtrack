@@ -200,7 +200,7 @@ export function ReviewTasks({ studentId }: { studentId: string }) {
         setError(message);
       }
     };
-    void api.GET("/api/tasks", { signal }).then(({ data, error }) => {
+    void api.GET("/api/tasks", { params: { query: { assigneeId: studentId } }, signal }).then(({ data, error }) => {
       if (signal.aborted) return;
       if (!data) return fail(errorMessage(error, "无法读取待处理任务"));
       setError("");

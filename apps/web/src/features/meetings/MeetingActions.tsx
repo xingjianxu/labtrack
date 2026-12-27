@@ -8,9 +8,9 @@ import { StudentProfileCard } from "../people/StudentDirectory";
 import { listStudentCandidates } from "../people/queries";
 import { TaskDialog } from "../tasks/TaskDialog";
 import {
-  TaskFields, TaskTopicField, confirmationLabels, dispositionLabels, emptyTask, statusLabels, type Task,
+  listAssignableTopics, TaskFields, TaskTopicField, confirmationLabels, dispositionLabels, emptyTask, statusLabels, type Task,
 } from "../tasks/TaskFields";
-import { listTopics, type Topic } from "../topics/queries";
+import type { Topic } from "../topics/queries";
 import type { PresentationDetail } from "./queries";
 
 type Decision = components["schemas"]["MeetingDecision"];
@@ -55,24 +55,10 @@ function taskActions(task?: Task): Action[] {
   return actions;
 }
 
-async function isCurrentTopicMember(topicId: string, studentId: string, signal?: AbortSignal) {
-  const { data, error } = await api.GET("/api/topics/{topicId}/members", {
-    params: { path: { topicId } }, signal,
-  });
-  if (!data) throw new Error(errorMessage(error, "无法读取课题成员"));
-  return data.some((member) => member.id === studentId);
-}
-
 async function assignableTopics(studentId: string, signal: AbortSignal) {
-  const { data, error } = await listTopics(undefined, signal);
+  const { data, error } = await listAssignableTopics(studentId, signal);
   if (!data) throw new Error(errorMessage(error, "无法读取课题"));
-  const active = data.filter((topic) => topic.state === "active");
-  const topics = await Promise.all(active.map(async (topic) => {
-    if (topic.ownerId === studentId) return topic;
-    if (!topic.hasCollaborators) return null;
-    return await isCurrentTopicMember(topic.id, studentId, signal) ? topic : null;
-  }));
-  return topics.filter((topic) => topic !== null);
+  return data;
 }
 
 export function MeetingDecisionList({ decisions }: { decisions: Decision[] }) {
@@ -198,15 +184,9 @@ export function MeetingActions({ detail, advisor, onSaved }: {
 }
 
 async function tasksForStudent(studentId: string, signal?: AbortSignal) {
-  const { data, error } = await api.GET("/api/tasks", { signal });
+  const { data, error } = await api.GET("/api/tasks", { params: { query: { assigneeId: studentId, executableOnly: true } }, signal });
   if (!data) throw new Error(errorMessage(error, "无法读取已有任务"));
-  const assigned = data.filter(({ assignee }) => assignee.id === studentId);
-  const topicIds = new Set(assigned.flatMap(({ topicId }) => topicId ? [topicId] : []));
-  const memberships = await Promise.all([...topicIds].map(async (topicId) => (
-    await isCurrentTopicMember(topicId, studentId, signal) ? topicId : null
-  )));
-  const accessible = new Set(memberships);
-  return assigned.filter(({ topicId }) => !topicId || accessible.has(topicId));
+  return data;
 }
 
 function DecisionDialog({ detail, mode, close, saved }: {
@@ -218,7 +198,7 @@ function DecisionDialog({ detail, mode, close, saved }: {
   const { id: presentationId, presenterId, presenterName } = detail;
   const assigning = mode === "assign";
   const [tasks, setTasks] = useState<Task[]>();
-  const [topics, setTopics] = useState<Topic[]>();
+  const [topics, setTopics] = useState<Pick<Topic, "id" | "title">[]>();
   const [sourceError, setSourceError] = useState("");
   const [taskId, setTaskId] = useState("");
   const [action, setAction] = useState<Action>(assigning ? "assign" : "link");
