@@ -56,6 +56,9 @@ test("组会单栏列表支持分页、汇报学生、举行日期范围和主�
   await rows.last().click();
   await expect(page).toHaveURL(/\/meetings\/[\w-]+$/);
   await expect(page.getByRole("heading", { name: "Calendar meeting 03" })).toBeVisible();
+  await page.goBack();
+  await expect(rows).toHaveText(["Calendar meeting 01", "Calendar meeting 03"]);
+  await expect(rows.last()).toBeFocused();
 });
 
 test("窄屏组会工具栏可以筛选和安排组会", async ({ context, page }) => {

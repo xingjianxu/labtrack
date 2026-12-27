@@ -5,7 +5,7 @@ import {
 } from "@bixlab/mtone";
 import { PageLink as Link } from "../../lib/page-link";
 import { errorMessage } from "../../lib/api";
-import { navigate } from "../../lib/navigation";
+import { navigate, useRoute } from "../../lib/navigation";
 import { useSession } from "../auth/session";
 import { listContributorCandidates } from "../people/queries";
 import { StudentProfileCard } from "../people/StudentDirectory";
@@ -35,21 +35,36 @@ export function TopicsPage() {
   const [topics, setTopics] = useState<Topic[]>();
   const [error, setError] = useState("");
   const [creating, setCreating] = useState(false);
-  const [search, setSearch] = useState("");
-  const [page, setPage] = useState(1);
+  const [retry, setRetry] = useState(0);
+  const { pathname, search: query } = useRoute();
+  const params = new URLSearchParams(query);
+  const search = params.get("q") ?? "";
+  const pageNumber = Number(params.get("page"));
+  const page = Number.isSafeInteger(pageNumber) && pageNumber > 0 ? pageNumber : 1;
+
+  function updateSearch(value: string, nextPage: number) {
+    const params = new URLSearchParams();
+    if (value) params.set("q", value);
+    if (nextPage > 1) params.set("page", String(nextPage));
+    const suffix = params.toString();
+    navigate(suffix ? pathname + "?" + suffix : pathname, { replace: true });
+  }
 
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
     void listTopics(undefined, signal).then(({ data, error }) => {
       if (signal.aborted) return;
-      if (data) setTopics(data);
+      if (data) {
+        setTopics(data);
+        setError("");
+      }
       else setError(errorMessage(error, "无法读取研究课题"));
     }).catch(() => {
       if (!signal.aborted) setError("无法读取研究课题");
     });
     return () => controller.abort();
-  }, []);
+  }, [retry]);
 
   const label = advisor ? "新建课题" : "提出课题";
   return <PageLayout title="研究课题" bordered={false}>
@@ -58,9 +73,11 @@ export function TopicsPage() {
       getKey={(topic) => topic.id}
       getLabel={(topic) => topic.title}
       loading={!topics && !error}
-      empty={error ? <Alert title={error} tone="error" /> : <Empty title="暂无课题" />}
-      search={{ value: search, onChange: (value) => { setSearch(value); setPage(1); } }}
-      pagination={topics && { page, pageSize: 15, onPageChange: setPage }}
+      empty={error ? <Alert title={error} tone="error"
+        action={<Button size="sm" onClick={() => setRetry((count) => count + 1)}>重试</Button>} />
+        : <Empty title={topics?.length ? "没有符合条件的课题" : "暂无课题"} />}
+      search={{ value: search, onChange: (value) => updateSearch(value, 1) }}
+      pagination={topics && { page, pageSize: 15, onPageChange: (value) => updateSearch(search, value) }}
       toolbar={<Toolbar
         aria-label="研究课题操作"
         search={<DataList.Search label="搜索课题名称" placeholder="搜索课题名称" />}

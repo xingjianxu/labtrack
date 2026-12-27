@@ -144,6 +144,7 @@ test("管理员可在工具栏登记并编辑专著与教材，普通学生仅�
   await expect(page.getByRole("link", { name: "现代自然语言处理专著", exact: true })).toBeVisible();
   await page.getByRole("link", { name: "现代自然语言处理专著", exact: true }).click();
   await expect(page).toHaveURL(/\/books\/[\w-]+$/);
+  await expect(page.getByRole("heading", { name: "现代自然语言处理专著", exact: true })).toBeVisible();
   await expect(page.getByText("教材", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "编辑著作" })).toHaveCount(0);
 

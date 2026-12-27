@@ -29,7 +29,7 @@ test("学生和导师从原入口操作任务与日志，旧指导链接提示�
   const journal = researchUrl(`/journals?studentId=${data.studentId}&date=${data.day}`);
   for (const page of [student, advisor]) {
     await page.goto(researchUrl(`/guidance?id=${data.retiredId}`));
-    await expect(page.getByRole("alert").getByText("找不到页面", { exact: true })).toBeVisible();
+    await expect(page.getByRole("main").getByRole("status").getByText("找不到页面", { exact: true })).toBeVisible();
     await expect(page.getByRole("navigation", { name: "主导航" }).getByText("指导", { exact: true })).toHaveCount(0);
     await expectNoRetiredEntry(page);
 

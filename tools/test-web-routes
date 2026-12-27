@@ -95,7 +95,7 @@ with meetings["running"](binary, origin):
         },
         status=201,
     )
-    student_client, _ = meetings["setup_account"](
+    student_client, student_account_id = meetings["setup_account"](
         admin,
         origin,
         student_person["id"],
@@ -343,6 +343,7 @@ with meetings["running"](binary, origin):
             **os.environ,
             "LABTRACK_BROWSER_SESSION": cookie.value,
             "LABTRACK_STUDENT_PERSON_ID": student_person["id"],
+            "LABTRACK_STUDENT_ACCOUNT_ID": student_account_id,
             "LABTRACK_STUDENT_SESSION": student_cookie.value,
             "LABTRACK_DEPARTED_SESSION": departed_cookie.value,
             "LABTRACK_ADVISOR_SESSION": advisor_cookie.value,
