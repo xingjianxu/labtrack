@@ -636,3 +636,18 @@ for (const status of [401, 403] as const) {
     else await expect(history.getByText("无权执行此操作", { exact: true })).toBeVisible();
   });
 }
+
+test("工作台筛选选项加载失败后可原地重试，列表和搜索保留", async ({ researchPage }) => {
+  const { student } = researchData<Fixture>();
+  const advisor = await researchPage("advisor");
+  await advisor.route("**/api/directions", (route) => route.abort("failed"), { times: 1 });
+  await advisor.goto(researchUrl(`/research?name=${encodeURIComponent(student.name)}`));
+  await expect(studentRow(advisor, student)).toBeVisible();
+  const retry = advisor.getByRole("button", { name: "重试加载筛选项" });
+  const response = responseFor(advisor, "/api/directions");
+  await retry.click();
+  expect((await response).status()).toBe(200);
+  await expect(retry).toHaveCount(0);
+  await expect(advisor.getByPlaceholder("按姓名筛选")).toHaveValue(student.name);
+  await expect(studentRow(advisor, student)).toBeVisible();
+});

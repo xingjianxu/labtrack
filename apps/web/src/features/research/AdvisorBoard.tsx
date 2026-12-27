@@ -420,7 +420,7 @@ export function AdvisorBoard({ search, changeSearch }: {
   changeSearch: (search: BoardSearch, replace?: boolean) => void;
 }) {
   const [searchText, setSearchText] = useState(search.name ?? "");
-  const { snapshot, ensureLoaded } = useStudentDirectory();
+  const { snapshot, ensureLoaded, studentError, labelsFailed, invalidate } = useStudentDirectory();
   const [revision, setRevision] = useState(0);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [conflictAlertId, setConflictAlertId] = useState<string>();
@@ -564,6 +564,8 @@ export function AdvisorBoard({ search, changeSearch }: {
     <PageLayout title="科研工作台" bordered={false} actions={<div className="lt-research-board-desktop">{counts}</div>}>
       <div className="lt-stack" onClickCapture={saveReturnPosition}>
         {error && <Alert tone="error" title={error} />}
+        {(studentError || labelsFailed) && <Alert tone="error" title="部分学生筛选选项未能加载"
+          action={<Button size="sm" onClick={invalidate}>重试加载筛选项</Button>} />}
         {conflictAlertId && <Alert tone="error" title="本次跟进未保存"
           description="提醒已更新，请核对最新跟进记录后重新操作。"
           closable onClose={() => setConflictAlertId(undefined)}
