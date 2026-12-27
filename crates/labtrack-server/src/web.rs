@@ -52,7 +52,8 @@ async fn serve(State(files): State<Arc<WebFiles>>, request: Request) -> Response
             mime_guess::from_path(name).first_raw(),
             None | Some("text/html")
         );
-    let is_page = path == "/index.html"
+    let is_entry_file = path == "/index.html";
+    let is_page = is_entry_file
         || (!is_asset
             && accepts_page
             && matches!(*request.method(), Method::GET | Method::HEAD)
@@ -81,7 +82,7 @@ async fn serve(State(files): State<Arc<WebFiles>>, request: Request) -> Response
             .into_response()
     };
     let headers = response.headers_mut();
-    if is_page && path != "/index.html" {
+    if is_page && !is_entry_file {
         headers.insert(header::VARY, "Accept, Sec-Fetch-Dest".parse().unwrap());
     } else if compressed && !headers.contains_key(header::VARY) {
         headers.insert(header::VARY, "Accept-Encoding".parse().unwrap());
