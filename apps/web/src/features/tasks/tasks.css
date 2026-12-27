@@ -1,7 +1,7 @@
 .lt-tasks-page {
-  --task-border: var(--mt-color-border, #dce3ed);
-  --task-divider: var(--mt-color-border-secondary, #e5eaf1);
-  --task-muted: var(--mt-color-text-secondary, #62748a);
+  --task-border: var(--mt-border, #dce3ed);
+  --task-divider: var(--mt-border-subtle, #e5eaf1);
+  --task-muted: var(--mt-text-secondary, #62748a);
 }
 
 .lt-task-toolbar {
@@ -38,7 +38,7 @@
   border: 1px solid var(--task-border);
   border-bottom: 0;
   border-radius: 9px 9px 0 0;
-  background: var(--mt-color-fill-secondary, #f4f7fa);
+  background: var(--mt-surface-hover, #f4f7fa);
   color: var(--task-muted);
 }
 .lt-task-rows {

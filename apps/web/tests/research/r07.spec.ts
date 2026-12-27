@@ -34,7 +34,7 @@ async function openTaskPicker(page: Page) {
   return dialog;
 }
 
-async function selectTask(_page: Page, dialog: Locator, task: Task) {
+async function selectTask(dialog: Locator, task: Task) {
   const picker = dialog.getByRole("textbox", { name: "搜索可关联任务", exact: true });
   await picker.fill(task.title);
   await dialog.getByRole("checkbox", { name: task.title, exact: true }).check();
@@ -58,14 +58,17 @@ test("学生多选和解除关联，自动保存与 Ctrl+S 重叠时正文和关
   await openGroupedNav(student, "过程记录", "实验日志");
   await expect(student).toHaveURL((url) => url.pathname === "/journals");
 
-  await test.step("选择两项本人任务，刷新后仍能从关联跳转", async () => {
+  await test.step("跨页选择两项本人任务，刷新后仍能从关联跳转", async () => {
     const dialog = await openTaskPicker(student);
     const picker = dialog.getByRole("textbox", { name: "搜索可关联任务", exact: true });
     await picker.fill(data.foreignTitle);
     await expect(student.getByText("没有符合条件的任务", { exact: true })).toBeVisible();
     await expect(student.getByRole("checkbox", { name: data.foreignTitle, exact: true })).toHaveCount(0);
-    await selectTask(student, dialog, data.taskA);
-    await selectTask(student, dialog, data.taskB);
+    await picker.clear();
+    await dialog.getByRole("checkbox", { name: data.taskB.title, exact: true }).check();
+    await dialog.getByRole("navigation", { name: "分页", exact: true }).getByRole("button", { name: "下一页" }).click();
+    await dialog.getByRole("checkbox", { name: data.taskA.title, exact: true }).check();
+    await expect(dialog.getByText("已选 2 项", { exact: true })).toBeVisible();
     const written = waitForPut(student, links);
     await dialog.getByRole("button", { name: "保存关联", exact: true }).click();
     expect((await written).status()).toBe(200);
@@ -85,6 +88,10 @@ test("学生多选和解除关联，自动保存与 Ctrl+S 重叠时正文和关
     let releaseBody: () => void = () => {};
     const holdBody = new Promise<void>((resolve) => { releaseBody = resolve; });
     let bodyRequests = 0;
+    const readsAfterSave: string[] = [];
+    student.on("request", (request) => {
+      if (bodyRequests && request.method() === "GET") readsAfterSave.push(new URL(request.url()).pathname);
+    });
     await student.route(entry, async (route) => {
       if (route.request().method() === "PUT") {
         bodyRequests += 1;
@@ -120,6 +127,8 @@ test("学生多选和解除关联，自动保存与 Ctrl+S 重叠时正文和关
       await expect(dialog).toBeHidden();
       await student.clock.runFor(3_100);
       expect(bodyRequests).toBe(1);
+      expect(readsAfterSave).not.toContain("/api/tasks");
+      expect(readsAfterSave).not.toContain("/api/journals");
     } finally {
       releaseBody();
       await student.clock.resume();
@@ -192,7 +201,7 @@ test("刷新后提交旧的关联选择时保留另一会话的改动", async ({
   expect(seeded.status()).toBe(200);
   await first.goto(day);
   const staleDialog = await openTaskPicker(first);
-  await selectTask(first, staleDialog, data.taskB);
+  await selectTask(staleDialog, data.taskB);
 
   const second = await researchPage("admin");
   await second.goto(researchUrl(`/people/${data.studentId}/account`));
@@ -201,7 +210,7 @@ test("刷新后提交旧的关联选择时保留另一会话的改动", async ({
   await second.goto(day);
   const currentDialog = await openTaskPicker(second);
   await currentDialog.getByRole("button", { name: `移除 ${data.taskA.title}`, exact: true }).click();
-  await selectTask(second, currentDialog, data.taskB);
+  await selectTask(currentDialog, data.taskB);
   const written = waitForPut(second, links);
   await currentDialog.getByRole("button", { name: "保存关联", exact: true }).click();
   const response = await written;
@@ -272,7 +281,7 @@ test("关联保存进行中按 Ctrl+S，正文等到新修订号再写入", asyn
     await expect(bodyEditor(student)).toContainText(addition);
 
     const dialog = await openTaskPicker(student);
-    await selectTask(student, dialog, data.taskB);
+    await selectTask(dialog, data.taskB);
     const linksWritten = waitForPut(student, links);
     const bodyWritten = waitForPut(student, entry);
     await dialog.getByRole("button", { name: "保存关联", exact: true }).click();
@@ -331,7 +340,7 @@ test("关联弹窗刷新后屏蔽已转派任务，并要求重新打开", async
   });
   await student.goto(researchUrl(journalPath(data.studentId, data.today)));
   const staleDialog = await openTaskPicker(student);
-  await selectTask(student, staleDialog, task);
+  await selectTask(staleDialog, task);
   const selected = staleDialog.getByRole("button", { name: `移除 ${task.title}`, exact: true });
   await expect(selected).toBeVisible();
 

@@ -3,11 +3,11 @@ import {
   Alert, Button, Form, InlineList, Input, Link, PageLayout, PropertyItem, PropertyList,
   Select, Spinner, Text, Timeline, Title, useToast,
 } from "@bixlab/mtone";
+import { createLink } from "@tanstack/react-router";
 import type { components } from "@labtrack/api-client";
 import { api, errorMessage, originHeader } from "../../lib/api";
 import { useSession } from "../auth/session";
 import { useRoute } from "../../lib/navigation";
-import { journalHref } from "../journals/queries";
 import { StudentProfileCard } from "../people/StudentDirectory";
 import { TaskConfirmation } from "./TaskConfirmation";
 import { dispositionActionLabels, TaskDisposition, TaskDispositionLinks } from "./TaskDisposition";
@@ -20,6 +20,8 @@ import {
   type Task, type TaskDetail, type TaskDraft, type TaskStatus,
 } from "./TaskFields";
 import { useDetailBreadcrumb } from "../../layout/breadcrumbs";
+
+const RouteLink = createLink(Link);
 
 const fieldLabels = { title: "标题", description: "说明", expectedOutcome: "预期成果", priority: "优先级", dueDate: "截止日期" };
 const eventLabels = {
@@ -213,16 +215,16 @@ export function TaskDetailPage({ taskId }: { taskId: string }) {
                 <StudentProfileCard personId={detail.task.assignee.id} name={detail.task.assignee.name} />
               </PropertyItem>
               {canReadTopics && <PropertyItem label="课题">
-                {currentTopic ? <Link href={`/topics/${currentTopic.topicId}`}>{currentTopic.topicTitle}</Link> : "独立任务"}
+                {currentTopic ? <RouteLink to="/topics/$topicId" params={{ topicId: currentTopic.topicId }}>{currentTopic.topicTitle}</RouteLink> : "独立任务"}
               </PropertyItem>}
               <PropertyItem label="创建人">
                 <StudentProfileCard personId={detail.task.createdBy.id} name={detail.task.createdBy.name} />
               </PropertyItem>
               {journalLinks.length > 0 && <PropertyItem label="关联实验日志">
                 <InlineList>
-                  {journalLinks.map(({ studentId, date }) => <Link key={studentId + date} href={journalHref(studentId, date)}>
+                  {journalLinks.map(({ studentId, date }) => <RouteLink key={studentId + date} to="/journals" search={{ studentId, date }}>
                     实验日志 {date}
-                  </Link>)}
+                  </RouteLink>)}
                 </InlineList>
               </PropertyItem>}
               <PropertyItem label="优先级">{priorityLabels[detail.task.priority]}</PropertyItem>
@@ -253,7 +255,7 @@ export function TaskDetailPage({ taskId }: { taskId: string }) {
               <Timeline timeWidth="10em" items={detail.topicPeriods.map((period) => ({
                 key: period.startedAt,
                 time: new Date(period.startedAt).toLocaleString("zh-CN"),
-                title: <Link href={`/topics/${period.topicId}`}>{period.topicTitle}</Link>,
+                title: <RouteLink to="/topics/$topicId" params={{ topicId: period.topicId }}>{period.topicTitle}</RouteLink>,
                 content: <>
                   <p>关联人 <StudentProfileCard personId={period.startedBy.id} name={period.startedBy.name} /></p>
                   {period.endedAt && period.endedBy && <p>

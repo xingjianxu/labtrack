@@ -14025,6 +14025,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
+            422: components["responses"]["InvalidFields"];
         };
     };
     createTaskTopicRequest: {

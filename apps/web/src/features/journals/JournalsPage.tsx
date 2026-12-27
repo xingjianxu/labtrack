@@ -22,15 +22,16 @@ export function JournalsPage({ studentId: requestedStudent, date: requestedDate 
   const [initialToday, setInitialToday] = useState<string>();
   const [lookup, setLookup] = useState<"search" | "pending">();
   const [showNavigation, setShowNavigation] = useState(false);
-  const [localOverview, setLocalOverview] = useState<JournalSummary>();
+  const [localOverviews, setLocalOverviews] = useState(new Map<string, JournalSummary>());
   const changed = useCallback(() => {
-    setLocalOverview(undefined);
+    setLocalOverviews(new Map());
     setRefresh((value) => value + 1);
   }, []);
   const documentChanged = useCallback((detail?: JournalDetail) => {
     if (detail) {
       const { studentId, date, filled, summary, updatedAt, commentCount, state, editableUntil } = detail;
-      setLocalOverview({ studentId, date, filled, summary, updatedAt, commentCount, state, editableUntil });
+      setLocalOverviews((previous) => new Map(previous).set(studentId + ":" + date,
+        { studentId, date, filled, summary, updatedAt, commentCount, state, editableUntil }));
     } else {
       changed();
     }
@@ -113,7 +114,7 @@ export function JournalsPage({ studentId: requestedStudent, date: requestedDate 
             {student && <div id="journal-navigation" className="journal-layout-navigation">
               <JournalNavigator
                 date={date} today={today} studentId={studentId} onOpen={openJournal}
-                students={advisor ? data.students : undefined} refresh={refresh} localOverview={localOverview}
+                students={advisor ? data.students : undefined} refresh={refresh} localOverviews={localOverviews}
               />
             </div>}
             <JournalDocument

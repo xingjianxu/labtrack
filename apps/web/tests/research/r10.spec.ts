@@ -1,7 +1,7 @@
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { expect, type Page } from "@playwright/test";
-import { openGroupedNav, researchData, researchUrl, test } from "./fixtures";
+import { researchData, researchUrl, test } from "./fixtures";
 
 type RecordLink = { id: string; title: string };
 type FileLink = { url: string; filename: string; sha256: string };
@@ -67,13 +67,6 @@ async function submitApplication(page: Page, data: Fixture, tasks: RecordLink[])
   return request.id;
 }
 
-async function openInbox(page: Page) {
-  await openGroupedNav(page, "课题与任务", "任务");
-  const inbox = page.getByRole("region", { name: "任务转入申请", exact: true });
-  await expect(inbox).toBeVisible();
-  return inbox;
-}
-
 test("审批前保持原课题读权，重看变化后开放历史并撤销旧链接", async ({ researchPage }) => {
   test.setTimeout(90_000);
   const data = researchData<Fixture>();
@@ -128,8 +121,19 @@ test("审批前保持原课题读权，重看变化后开放历史并撤销旧�
     await applicant.goto(researchUrl(taskPath));
     const id = await submitApplication(applicant, data, [data.task]);
     const requestPath = `${requestsApi}/${id}`;
-    await advisor.goto(researchUrl(taskPath));
-    const inbox = await openInbox(advisor);
+    const unrelated = await applicant.request.post(researchUrl(requestsApi), {
+      headers: { Origin: new URL(researchUrl("/")).origin },
+      data: { taskIds: [data.companion.id], topicId: data.target.id },
+    });
+    expect(unrelated.status()).toBe(201);
+    const deepLink = researchUrl(`/tasks?transferRequestId=${id}`);
+    await advisor.goto(deepLink);
+    const inbox = advisor.getByRole("region", { name: "任务转入申请", exact: true });
+    await expect(inbox).toBeFocused();
+    await expect(inbox.getByRole("link", { name: data.task.title, exact: true })).toBeVisible();
+    await expect(inbox.getByRole("link", { name: data.companion.title, exact: true })).toHaveCount(0);
+    await oldReader.goto(deepLink);
+    await expect(oldReader.getByText("该申请已处理或当前无法查看", { exact: true })).toBeVisible();
     const previewed = apiResponse(advisor, requestPath + "/preview", "POST");
     await inbox.getByRole("button", { name: "预览", exact: true }).click();
     const firstPreview = await previewed;
@@ -195,6 +199,8 @@ test("审批前保持原课题读权，重看变化后开放历史并撤销旧�
     expect(await approval.json()).toEqual({ id, state: "approved" });
     expect(approval.request().postDataJSON().decision).toBe("approve");
     expect(approval.request().postDataJSON().scopeVersion === after.scopeVersion).toBe(true);
+    await expect(inbox.getByText("该申请已处理或当前无法查看", { exact: true })).toBeVisible();
+    await expect(inbox.getByRole("button", { name: "返回科研工作台", exact: true })).toBeVisible();
   });
 
   await test.step("目标课题组员直接读版本和两类附件，原课题组员重访旧链接失权", async () => {

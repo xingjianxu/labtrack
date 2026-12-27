@@ -149,6 +149,8 @@ export function TasksPage({ search, updateSearch }: { search: TaskSearch; update
   function rememberPosition(event: MouseEvent, taskPosition: string, taskPositionIndex: number) {
     if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     history.replace(history.location.href, { ...history.location.state, taskPosition, taskPositionIndex });
+    // Save this entry before the link queues its destination in the same click.
+    history.flush();
   }
 
   function select(task: TaskSummary, checked: boolean) {
@@ -229,7 +231,7 @@ export function TasksPage({ search, updateSearch }: { search: TaskSearch; update
                   </TaskLink>
                   <span className="lt-task-assignee">
                     {(manager || task.assignee.id !== personId) &&
-                      <StudentProfileCard personId={task.assignee.id} name={task.assignee.name} showAvatar={false} />}
+                      <StudentProfileCard personId={task.assignee.id} name={task.assignee.name} />}
                   </span>
                   <span className="lt-task-priority" data-priority={task.priority}>{priorityLabels[task.priority]}
                     <span className="lt-task-priority-label">优先级</span>

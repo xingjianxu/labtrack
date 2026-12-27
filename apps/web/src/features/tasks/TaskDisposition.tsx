@@ -3,6 +3,7 @@ import {
   Alert, Button, DatePicker, Form, InlineList, Input, Link, Pagination, PropertyItem, PropertyList,
   Select, Spinner, Text, useToast,
 } from "@bixlab/mtone";
+import { createLink } from "@tanstack/react-router";
 import type { components } from "@labtrack/api-client";
 import { api, errorMessage, originHeader } from "../../lib/api";
 import { useSession } from "../auth/session";
@@ -10,6 +11,8 @@ import { StudentProfileCard } from "../people/StudentDirectory";
 import { planWeek } from "../planning/queries";
 import { TaskDialog } from "./TaskDialog";
 import { TaskState, type Task, type TaskDetail, type TaskSummary } from "./TaskFields";
+
+const RouteLink = createLink(Link);
 
 type Action = components["schemas"]["TaskDispositionAction"];
 type Choice = components["schemas"]["TaskChoice"];
@@ -278,17 +281,17 @@ function DispositionDialog({ taskId, close, onChanged }: { taskId: string; close
 export function TaskDispositionLinks({ detail }: { detail: TaskDetail }) {
   const { disposition, assignee } = detail.task;
   const { itemId, weekStart, targetTaskId, targetTitle, reviewOn } = disposition;
-  const planQuery = itemId && weekStart && new URLSearchParams({ studentId: assignee.id, weekStart, itemId });
+  const planQuery = itemId && weekStart && { studentId: assignee.id, weekStart, itemId };
   if (!reviewOn && !targetTaskId && !planQuery && !detail.mergeSources.length) return null;
   return <PropertyList>
     {reviewOn && <PropertyItem label="复查日期"><time dateTime={reviewOn}>{reviewOn}</time></PropertyItem>}
-    {targetTaskId && <PropertyItem label="合并目标"><Link href={`/tasks/${targetTaskId}`}>
+    {targetTaskId && <PropertyItem label="合并目标"><RouteLink to="/tasks/$taskId" params={{ taskId: targetTaskId }}>
       {targetTitle ?? "查看合并目标"}
-    </Link></PropertyItem>}
-    {planQuery && <PropertyItem label="计划事项"><Link href={`/planning?${planQuery}`}>查看周计划</Link></PropertyItem>}
+    </RouteLink></PropertyItem>}
+    {planQuery && <PropertyItem label="计划事项"><RouteLink to="/planning" search={planQuery}>查看周计划</RouteLink></PropertyItem>}
     {detail.mergeSources.length > 0 && <PropertyItem label="合并来源">
       <InlineList>
-        {detail.mergeSources.map((source) => <Link key={source.id} href={`/tasks/${source.id}`}>{source.title}</Link>)}
+        {detail.mergeSources.map((source) => <RouteLink key={source.id} to="/tasks/$taskId" params={{ taskId: source.id }}>{source.title}</RouteLink>)}
       </InlineList>
     </PropertyItem>}
   </PropertyList>;
