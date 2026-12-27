@@ -1,8 +1,9 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import {
-  Alert, Button, Card, DatePicker, Empty, Form, Icon, Link, Select, Spinner, Text, Timeline, Title,
+  Alert, Button, Card, DatePicker, Empty, Form, Icon, Select, Spinner, Text, Timeline, Title,
 } from "@bixlab/mtone";
 import { CalendarClock, ClipboardList, NotebookPen, Presentation, TrendingUp } from "lucide-react";
+import { PageLink as Link } from "../../lib/page-link";
 import { errorMessage } from "../../lib/api";
 import { navigate, useRoute } from "../../lib/navigation";
 import { useSession } from "../auth/session";

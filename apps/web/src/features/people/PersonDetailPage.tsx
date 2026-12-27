@@ -5,7 +5,6 @@ import {
   Button,
   Card,
   ConfirmDialog,
-  Link,
   PageLayout,
   PropertyItem,
   PropertyList,
@@ -14,6 +13,7 @@ import {
   Text,
   useToast,
 } from "@bixlab/mtone";
+import { PageLink as Link } from "../../lib/page-link";
 import {
   api,
   DEGREE_LABELS,

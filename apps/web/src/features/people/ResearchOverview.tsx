@@ -1,7 +1,8 @@
-import { Card, Icon, Link, Tag, Text } from "@bixlab/mtone";
+import { Card, Icon, Tag, Text } from "@bixlab/mtone";
 import { CalendarClock, ListChecks, MessagesSquare, Target } from "lucide-react";
 import "../research/research.css";
 import { useSession } from "../auth/session";
+import { PageLink as Link } from "../../lib/page-link";
 import { meetingDecisionLabels } from "../meetings/MeetingActions";
 import { thisPlanWeek } from "../planning/queries";
 import { resultLabels } from "../planning/WeekPlan";

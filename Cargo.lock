@@ -1161,6 +1161,7 @@ dependencies = [
  "krilla",
  "libc",
  "lopdf",
+ "mime_guess",
  "percent-encoding",
  "serde",
  "serde_json",
