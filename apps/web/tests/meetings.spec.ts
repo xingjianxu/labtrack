@@ -296,3 +296,37 @@ test("纪要与汇报慢回包保留后续输入，断网可重试", async ({ co
     await expect(editor).toHaveText("等待回包期间的第三次输入");
   }
 });
+
+test("纪要冲突后组会已删除时可复制或放弃本地草稿", async ({ context, page }) => {
+  await context.addCookies([{ name: "labtrack_session", value: process.env.LABTRACK_BROWSER_SESSION!, url: origin }]);
+  const meeting = await createDraftMeeting(page, "纪要保存期间删除");
+  const href = origin + "/meetings/" + meeting.id;
+  const apiPath = origin + "/api/meetings/" + meeting.id;
+  const minutesUrl = apiPath + "/minutes";
+  await page.goto(href);
+  await meetingEditor(page, "会议纪要").fill("删除前仅此页存在的纪要");
+
+  const competing = await page.request.put(minutesUrl, {
+    headers: originHeaders, data: { minutesVersion: meeting.minutesVersion, blocks: [] },
+  });
+  expect(competing.status()).toBe(200);
+  await page.route(minutesUrl, async (route) => {
+    const stale = await route.fetch();
+    expect(stale.status()).toBe(409);
+    const deleted = await page.request.delete(apiPath + "?version=" + meeting.version, { headers: originHeaders });
+    expect(deleted.status()).toBe(204);
+    await route.fulfill({ response: stale });
+  }, { times: 1 });
+  await page.getByRole("button", { name: "保存纪要" }).click();
+  await expect(page.locator('[aria-label="会议纪要草稿"]')).toHaveText("删除前仅此页存在的纪要");
+  await expect(page.getByRole("button", { name: "复制草稿" })).toBeVisible();
+
+  const students = page.getByRole("navigation", { name: "主导航" }).getByText("学生名册", { exact: true });
+  await students.click();
+  const confirm = page.getByRole("alertdialog", { name: "离开编辑？" });
+  await confirm.getByRole("button", { name: "继续编辑" }).click();
+  await expect(page).toHaveURL(href);
+  await students.click();
+  await confirm.getByRole("button", { name: "放弃修改" }).click();
+  await expect(page).toHaveURL(origin + "/students");
+});

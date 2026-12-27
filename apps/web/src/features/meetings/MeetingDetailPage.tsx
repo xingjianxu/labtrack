@@ -71,6 +71,7 @@ export function MeetingDetailPage({ meetingId, agendaStudentId }: { meetingId: s
   const [members, setMembers] = React.useState<PersonView[]>([]);
 
   const minutes = useMeetingDraft(meeting?.minutesVersion);
+  const { discard: discardDraft } = minutes;
   const { dialog: leaveMinutes } = useUnsavedChanges(minutes.draft !== null);
   const [minutesError, setMinutesError] = React.useState<string | null>(null);
   const [savingMinutes, setSavingMinutes] = React.useState(false);
@@ -110,7 +111,8 @@ export function MeetingDetailPage({ meetingId, agendaStudentId }: { meetingId: s
         const updated = res.data;
         setMeeting((current) => mergeMeeting(current, updated));
       } else {
-        if ([403, 404].includes(res.response.status)) setMeeting(null);
+        if ([401, 403].includes(res.response.status)) discardDraft();
+        if ([401, 403, 404].includes(res.response.status)) setMeeting(null);
         setError(errorMessage(res.error, "无法读取组会详情"));
       }
     } catch {
@@ -118,7 +120,7 @@ export function MeetingDetailPage({ meetingId, agendaStudentId }: { meetingId: s
     } finally {
       setLoading(false);
     }
-  }, [meetingId]);
+  }, [discardDraft, meetingId]);
 
   React.useEffect(() => {
     void loadMeeting();
@@ -202,7 +204,7 @@ export function MeetingDetailPage({ meetingId, agendaStudentId }: { meetingId: s
         if (!minutes.saved(submitted, updated.minutesVersion)) {
           toast.success({ title: "会议纪要已保存" });
         }
-      } else if (res.response.status === 409) {
+      } else if ([404, 409].includes(res.response.status)) {
         await loadMeeting();
       } else {
         setMinutesError(errorMessage(res.error, "保存纪要失败，请重试"));
@@ -380,7 +382,7 @@ export function MeetingDetailPage({ meetingId, agendaStudentId }: { meetingId: s
 
   useDetailBreadcrumb(meeting?.title);
 
-  if (loading && !meeting) {
+  if (loading && !meeting && !minutes.draft) {
     return (
       <PageLayout title="组会详情" bordered={false}>
         <Spinner label="加载组会" />
@@ -391,7 +393,14 @@ export function MeetingDetailPage({ meetingId, agendaStudentId }: { meetingId: s
   if (!meeting) {
     return (
       <PageLayout title="组会详情" bordered={false}>
-        <Alert tone="error" title={error ?? "组会不存在"} />
+        <div className="lt-stack">
+          <Alert tone="error" title={error ?? "组会不存在"} />
+          {minutes.draft && <>
+            {leaveMinutes}
+            <MeetingTextEditor label="会议纪要草稿" id={`missing-${meetingId}`}
+              version={minutes.draft.version} blocks={[]} edit={minutes} readOnly unavailable />
+          </>}
+        </div>
       </PageLayout>
     );
   }
