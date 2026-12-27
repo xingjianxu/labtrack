@@ -124,6 +124,37 @@ test("三周无组会仍能连续填写周报，并发保存保留首个修改",
     await submitReport(author, firstPath, summaries[0], old);
     const path = detailPath(data.authorId, middle);
     await enterFromList(author, path, middle);
+    const nextPlan = author.getByRole("region", { name: "下周计划", exact: true });
+    await nextPlan.getByRole("button", { name: "添加下周事项" }).click();
+    await nextPlan.getByRole("textbox", { name: "下周目标", exact: true }).fill("验证周报保存锁定嵌套任务字段");
+    await nextPlan.getByRole("combobox", { name: "计划类型", exact: true }).click();
+    await author.getByRole("option", { name: "新建任务", exact: true }).click();
+    const taskDescription = nextPlan.locator('[aria-label="说明"]');
+    await taskDescription.fill("提交时的任务说明");
+    const save = author.getByRole("button", { name: "保存草稿", exact: true });
+    const release = Promise.withResolvers<void>();
+    const committed = Promise.withResolvers<number>();
+    await author.route(researchUrl(`/api${path}`), async (route) => {
+      const response = await route.fetch();
+      committed.resolve(response.status());
+      await release.promise;
+      await route.fulfill({ response });
+    }, { times: 1 });
+    try {
+      await save.click();
+      expect(await committed.promise).toBe(200);
+      expect(await taskDescription.evaluate((input) => {
+        input.focus();
+        return document.activeElement === input;
+      })).toBe(false);
+      await author.keyboard.insertText("保存等待时尝试添加的文本");
+      await expect(taskDescription).toHaveValue("提交时的任务说明");
+    } finally {
+      release.resolve();
+    }
+    await expect(save).toBeEnabled();
+    await expect(taskDescription).toHaveValue("提交时的任务说明");
+    await nextPlan.getByRole("button", { name: "移除下周事项", exact: true }).click();
     await submitReport(author, path, summaries[1], middle);
   });
 

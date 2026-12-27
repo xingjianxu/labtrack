@@ -386,7 +386,9 @@ test("团队 Wiki 采用无内边距 SplitterLayout 左右分栏，默认打开�
     await result.click();
     await expect(title).toHaveValue("搜索时的未保存标题");
     await expect(page).toHaveURL(parentUrl + "/edit");
-    await page.goBack();
+    await page.evaluate(() => history.back());
+    await page.getByRole("alertdialog", { name: "退出编辑？" })
+      .getByRole("button", { name: "放弃修改", exact: true }).click();
     await expect(page).toHaveURL(parentUrl);
     await searchInput.fill("");
     await expect(tree).toBeVisible();
@@ -1013,11 +1015,10 @@ test("Wiki 编辑在侧栏、目录、后退、刷新与退出代办时确认放
   await expect(title).toHaveValue("未保存的 Wiki 标题");
 
   const unload = page.waitForEvent("dialog");
-  const reload = page.reload().catch(() => undefined);
+  await page.evaluate(() => { window.setTimeout(() => location.reload(), 0); });
   const refreshConfirmation = await unload;
   expect(refreshConfirmation.type()).toBe("beforeunload");
   await refreshConfirmation.dismiss();
-  await reload;
   await expect(editor).toHaveText("留在当前窗口的正文");
 
   await pageLink.click();
@@ -1040,7 +1041,7 @@ test("Wiki 编辑在侧栏、目录、后退、刷新与退出代办时确认放
   await restore.click();
   await discard.click();
   await expect(restore).toHaveCount(0);
-  await expect(page).toHaveURL(origin + "/");
+  await expect(page).toHaveURL(origin + "/students");
   await page.goto(path + "/edit");
   await expect(title).toHaveValue("留稿保护测试页");
   await expect(editor).not.toContainText("代办会话里的草稿正文");

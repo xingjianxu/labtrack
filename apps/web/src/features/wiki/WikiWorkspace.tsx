@@ -177,6 +177,14 @@ export function WikiWorkspace() {
     );
   }, [visibleEntries, rawPageId]);
 
+  const priorPageId = useRef(activePageId);
+  useEffect(() => {
+    if (activePageId !== priorPageId.current && activePageId && searchQuery) {
+      void reloadCatalog();
+    }
+    priorPageId.current = activePageId;
+  }, [activePageId, reloadCatalog, searchQuery]);
+
   const firstEntryId = useMemo(
     () => (visibleEntries ? findFirstEntryId(visibleEntries) : undefined),
     [visibleEntries],
