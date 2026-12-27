@@ -77,6 +77,7 @@ export function MeetingDetailPage({ meetingId, agendaStudentId }: { meetingId: s
 
   // Edit meeting metadata dialog
   const [editOpen, setEditOpen] = React.useState(false);
+  const [editBase, setEditBase] = React.useState<MeetingDetail>();
   const [editDate, setEditDate] = React.useState("");
   const [editTime, setEditTime] = React.useState("");
   const [editTitle, setEditTitle] = React.useState("");
@@ -129,6 +130,7 @@ export function MeetingDetailPage({ meetingId, agendaStudentId }: { meetingId: s
 
   const openEditDialog = () => {
     if (!meeting) return;
+    setEditBase(meeting);
     setEditDate(meeting.heldDate);
     setEditTime(formatMeetingTime(meeting.heldAt));
     setEditTitle(meeting.title);
@@ -136,24 +138,36 @@ export function MeetingDetailPage({ meetingId, agendaStudentId }: { meetingId: s
     setEditOpen(true);
   };
 
+  const editConflict = editBase && meeting && editBase.version !== meeting.version;
+  const rebaseMeeting = () => {
+    if (!meeting || !editBase) return;
+    if (editTitle === editBase.title) setEditTitle(meeting.title);
+    if (editDate === editBase.heldDate) setEditDate(meeting.heldDate);
+    if (editTime === formatMeetingTime(editBase.heldAt)) setEditTime(formatMeetingTime(meeting.heldAt));
+    setEditBase(meeting);
+    setEditError(null);
+  };
+
   const handleSaveMeeting = async (e: React.FormEvent) => {
     e.preventDefault();
-    if (!meeting) return;
+    if (!meeting || !editBase || editConflict || editing) return;
     setEditError(null);
     if (!editDate.trim() || !editTitle.trim()) {
       setEditError("请填写日期和主题");
+      return;
+    }
+    const heldDate = editDate === editBase.heldDate ? undefined : editDate;
+    const heldTime = editTime === formatMeetingTime(editBase.heldAt) ? undefined : editTime || null;
+    const title = editTitle.trim() === editBase.title ? undefined : editTitle.trim();
+    if (heldDate === undefined && heldTime === undefined && title === undefined) {
+      setEditOpen(false);
       return;
     }
     setEditing(true);
     try {
       const res = await api.PATCH("/api/meetings/{meetingId}", {
         params: { header: originHeader(), path: { meetingId: meeting.id } },
-        body: {
-          version: meeting.version,
-          heldDate: editDate.trim(),
-          heldTime: editTime !== formatMeetingTime(meeting.heldAt) ? editTime || null : undefined,
-          title: editTitle.trim(),
-        },
+        body: { version: editBase.version, heldDate, heldTime, title },
       });
       if (res.data) {
         const updated = res.data;
@@ -164,6 +178,8 @@ export function MeetingDetailPage({ meetingId, agendaStudentId }: { meetingId: s
         if (errorCode(res.error) === "STALE_VERSION") await loadMeeting();
         setEditError(errorMessage(res.error, "保存失败"));
       }
+    } catch {
+      setEditError("无法保存组会信息，请重试");
     } finally {
       setEditing(false);
     }
@@ -640,17 +656,18 @@ export function MeetingDetailPage({ meetingId, agendaStudentId }: { meetingId: s
 
       <Dialog
         open={editOpen}
-        onOpenChange={setEditOpen}
+        onOpenChange={(open) => { if (!editing) setEditOpen(open); }}
         title="编辑组会信息"
         footer={
           <div className="lt-row">
-            <Button variant="ghost" onClick={() => setEditOpen(false)}>
+            <Button variant="ghost" disabled={editing} onClick={() => setEditOpen(false)}>
               取消
             </Button>
             <Button
               variant="solid"
               tone="accent"
               loading={editing}
+              disabled={Boolean(editConflict)}
               onClick={(e) => {
                 void handleSaveMeeting(e);
               }}
@@ -661,15 +678,18 @@ export function MeetingDetailPage({ meetingId, agendaStudentId }: { meetingId: s
         }
       >
         <Form onSubmit={handleSaveMeeting} className="lt-stack">
-          {editError && <Alert tone="error" title={editError} />}
+          {editConflict ? <Alert tone="warning" title="组会信息已更新"
+            action={<Button size="sm" onClick={rebaseMeeting}>核对后保留我的修改</Button>}>
+            最新信息为 {meeting.heldDate} {formatMeetingTime(meeting.heldAt)} · {meeting.title}
+          </Alert> : editError && <Alert tone="error" title={editError} />}
           <Form.Item label="举行日期" required>
-            <DatePicker value={editDate} onValueChange={setEditDate} />
+            <DatePicker value={editDate} disabled={editing} onValueChange={setEditDate} />
           </Form.Item>
           <Form.Item label="开始时刻（北京时间）">
-            <Input type="time" value={editTime} onChange={(e) => setEditTime(e.target.value)} />
+            <Input type="time" value={editTime} disabled={editing} onChange={(e) => setEditTime(e.target.value)} />
           </Form.Item>
           <Form.Item label="主题" required>
-            <Input value={editTitle} onChange={(e) => setEditTitle(e.target.value)} />
+            <Input value={editTitle} disabled={editing} onChange={(e) => setEditTitle(e.target.value)} />
           </Form.Item>
         </Form>
       </Dialog>

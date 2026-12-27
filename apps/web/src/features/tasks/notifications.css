@@ -27,3 +27,6 @@
   .lt-approval { grid-template-columns: auto minmax(0, 1fr) auto; padding: 12px; }
   .lt-approval-detail { grid-row: 2; grid-column: 2 / -1; padding: 0; border: 0; }
 }
+
+.lt-notices-heading { margin-block: 20px 10px; }
+.lt-notices-heading h4 { margin-block: 0; }

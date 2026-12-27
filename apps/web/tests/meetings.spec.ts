@@ -142,6 +142,31 @@ async function createDraftMeeting(page: Page, title: string) {
   return created.json();
 }
 
+test("修改组会时刻遇到并发编辑，核对后只提交改动字段", async ({ context, page }) => {
+  await context.addCookies([{ name: "labtrack_session", value: process.env.LABTRACK_BROWSER_SESSION!, url: origin }]);
+  const meeting = await createDraftMeeting(page, "排程校对");
+  const path = `${origin}/api/meetings/${meeting.id}`;
+  await page.goto(`${origin}/meetings/${meeting.id}`);
+  await page.getByRole("button", { name: "编辑信息" }).click();
+  const dialog = page.getByRole("dialog", { name: "编辑组会信息" });
+  await dialog.getByLabel("开始时刻（北京时间）").fill("13:15");
+  const other = await page.request.patch(path, {
+    headers: originHeaders, data: { version: meeting.version, title: "其他会话已改主题" },
+  });
+  expect(other.ok()).toBeTruthy();
+  const save = dialog.getByRole("button", { name: "保存", exact: true });
+  await save.click();
+  await expect(dialog).toContainText("其他会话已改主题");
+  await expect(save).toBeDisabled();
+  await dialog.getByRole("button", { name: "核对后保留我的修改" }).click();
+  await expect(dialog.getByRole("textbox", { name: "主题" })).toHaveValue("其他会话已改主题");
+  const saved = page.waitForResponse((res) => res.url() === path && res.request().method() === "PATCH");
+  await save.click();
+  expect((await saved).request().postDataJSON()).toEqual({ version: (await other.json()).version, heldTime: "13:15" });
+  await expect(page.getByRole("heading", { name: "其他会话已改主题" })).toBeVisible();
+  await expect(page.locator('time[datetime="2026-12-21T05:15:00Z"]')).toBeVisible();
+});
+
 test("纪要冲突保留草稿，组会信息和议程回包不会前移纪要基线", async ({ browser, context, page }) => {
   await context.addCookies([{ name: "labtrack_session", value: process.env.LABTRACK_BROWSER_SESSION!, url: origin }]);
   const advisor = await browser.newContext();

@@ -45,7 +45,7 @@ fn require_advisor(principal: &Principal) -> ApiResult<()> {
         .ok_or_else(ApiError::forbidden)
 }
 
-async fn lock_report(
+async fn lock_submitted_report(
     tx: &mut Tx,
     principal: &Principal,
     student: Uuid,
@@ -62,6 +62,17 @@ async fn lock_report(
         .await?
         .filter(|report| report.submitted)
         .ok_or_else(|| ApiError::conflict("REPORT_DRAFT", "请先提交周报"))?;
+    Ok(report)
+}
+
+async fn lock_report(
+    tx: &mut Tx,
+    principal: &Principal,
+    student: Uuid,
+    week: &str,
+    version: i64,
+) -> ApiResult<Stored> {
+    let report = lock_submitted_report(tx, principal, student, week, version).await?;
     if report.version != version {
         return Err(ApiError::stale());
     }
@@ -497,8 +508,9 @@ async fn create_task(
     Body(input): Body<AssignTask>,
 ) -> ApiResult<(StatusCode, Json<TaskDetail>)> {
     let (mut tx, principal) = actor(&app, &headers).await?;
-    let report = lock_report(&mut tx, &principal, student, &week, input.version).await?;
-    // lock_report serializes a retry with the original command, including its receipts.
+    // Lock the report before looking up the receipt. A new revision cannot invalidate
+    // the result of a command that was already committed for an older revision.
+    let report = lock_submitted_report(&mut tx, &principal, student, &week, input.version).await?;
     let advisor = principal.effective.person_id;
     let mut request_hash = None;
     if let Some(request_id) = input.request_id {
@@ -509,7 +521,7 @@ async fn create_task(
              WHERE report_id = $1 AND version = $2 AND advisor_id = $3 AND request_id = $4",
         )
         .bind(report.id)
-        .bind(report.version)
+        .bind(input.version)
         .bind(advisor)
         .bind(request_id)
         .fetch_optional(&mut *tx)
@@ -529,6 +541,9 @@ async fn create_task(
             ));
         }
         request_hash = Some(hash);
+    }
+    if report.version != input.version {
+        return Err(ApiError::stale());
     }
     let task = tasks::create_in_tx(
         &mut tx,

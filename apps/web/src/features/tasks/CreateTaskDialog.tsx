@@ -91,37 +91,39 @@ export function CreateTaskDialog({ assigneeId, topicContext, reportContext, pref
 
   return (
     <TaskDialog title={manager ? "交办任务" : "新建任务"} submitLabel="创建任务" close={onClose} save={save}>
-      {candidateError && <Alert tone="error" title={candidateError} />}
-      {reportContext ? <Form.Item label="执行人">
-        <StudentProfileCard personId={reportContext.studentId} name={reportContext.studentName} />
-      </Form.Item> : manager && (
-        <Form.Item label="执行人" required>
-          <Select
-            searchable
-            label="执行人"
-            placeholder="选择执行人"
-            value={selectedAssignee}
-            onValueChange={(id) => {
-              if (id === selectedAssignee) return;
-              setSelectedAssignee(id);
-              if (!topicContext) setTopicChoice(null);
-            }}
-            options={assignable.map((person) => ({
-              value: person.id,
-              label: assignable.some((other) => other.id !== person.id && other.name === person.name)
-                ? `${person.name}（${person.id.slice(0, 6)}）`
-                : person.name,
-            }))}
-          />
-        </Form.Item>
-      )}
-      {canChooseTopic && <>
-        {topicResult?.error && <Alert tone="error" title={topicResult.error} />}
-        <TaskTopicField topics={topics} value={selectedTopic} onChange={setTopicChoice}
-          loading={loadTopics && !topicResult} />
-        {reportContext && selectedTopic && <Text muted>此任务对该课题当前成员可读。</Text>}
-      </>}
-      <TaskFields value={draft} onChange={setDraft} showDueDate />
+      {(saving) => <div className="lt-stack" inert={saving}>
+        {candidateError && <Alert tone="error" title={candidateError} />}
+        {reportContext ? <Form.Item label="执行人">
+          <StudentProfileCard personId={reportContext.studentId} name={reportContext.studentName} />
+        </Form.Item> : manager && (
+          <Form.Item label="执行人" required>
+            <Select
+              searchable
+              label="执行人"
+              placeholder="选择执行人"
+              value={selectedAssignee}
+              onValueChange={(id) => {
+                if (id === selectedAssignee) return;
+                setSelectedAssignee(id);
+                if (!topicContext) setTopicChoice(null);
+              }}
+              options={assignable.map((person) => ({
+                value: person.id,
+                label: assignable.some((other) => other.id !== person.id && other.name === person.name)
+                  ? `${person.name}（${person.id.slice(0, 6)}）`
+                  : person.name,
+              }))}
+            />
+          </Form.Item>
+        )}
+        {canChooseTopic && <>
+          {topicResult?.error && <Alert tone="error" title={topicResult.error} />}
+          <TaskTopicField topics={topics} value={selectedTopic} onChange={setTopicChoice}
+            loading={loadTopics && !topicResult} />
+          {reportContext && selectedTopic && <Text muted>此任务对该课题当前成员可读。</Text>}
+        </>}
+        <TaskFields value={draft} onChange={setDraft} showDueDate />
+      </div>}
     </TaskDialog>
   );
 }

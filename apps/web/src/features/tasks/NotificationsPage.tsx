@@ -137,7 +137,7 @@ export function NotificationsPage() {
       </div>
     )}>
       {(session?.effective.kind === "advisor" || session?.effective.roles.includes("admin")) && <ApprovalTodos />}
-      <div className="lt-row lt-row--between">
+      <div className="lt-row lt-row--between lt-notices-heading">
         <Title level={4}>消息记录</Title>
         <RadioGroup label="筛选通知" variant="segmented" size="sm" disabled={Boolean(busy)}
           options={[{ value: "all", label: "全部" }, { value: "unread", label: "未读" }]}
@@ -216,7 +216,7 @@ function ApprovalTodos() {
           {journal && <Text muted>{beijingTime(item.createdAt)}</Text>}
           {deadline && <Text muted>{item.currentDueDate ?? "未设置"} → {item.requestedDueDate}</Text>}
         </div>
-        <Button tone="accent" size="sm" onClick={() => navigate(href)} leftSection={<Icon icon={ArrowUpRight} />}>
+        <Button tone="accent" variant="solid" size="sm" onClick={() => navigate(href)} leftSection={<Icon icon={ArrowUpRight} />}>
           {item.kind === "departed_assignee_task" ? "查看任务" : "查看申请"}
         </Button>
       </article>;

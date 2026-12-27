@@ -458,6 +458,12 @@ def check_collaborator_assignment(accounts, old, first_version, owned_topic):
     for result in (owner_task, topic_owner.request("GET", "tasks"), topic_owner.request("GET", "notifications"),
                    topic_owner.request("GET", path, **MISSING), topic_owner.request("GET", historical, **MISSING)):
         assert_absent(result, *private)
+    command = {"version": report["version"], "title": "交办后周报再修订", "requestId": str(uuid4())}
+    old_task = advisor.request("POST", path + "/tasks", command, status=201)["task"]
+    amended = revise(student, path, report["version"], summary="补充记录交办之后的发现")
+    assert amended["version"] > report["version"]
+    assert advisor.request("POST", path + "/tasks", command, status=201)["task"]["id"] == old_task["id"]
+    advisor.request("POST", path + "/tasks", {**command, "requestId": str(uuid4())}, **STALE)
     print("R13 HTTP: advisor can select an active topic the student has joined, with no report access for its owner",
           flush=True)
 
