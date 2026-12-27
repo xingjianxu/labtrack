@@ -1,5 +1,7 @@
 #!/usr/bin/env -S python3 -B
 """Exercise meeting minutes, presentation blocks, slides upload/download/restart, and Q&A over HTTP."""
+from concurrent.futures import ThreadPoolExecutor
+from contextlib import contextmanager
 from hashlib import sha256
 import json
 import os
@@ -11,6 +13,7 @@ import time
 from urllib.error import HTTPError, URLError
 from urllib.parse import quote
 from urllib.request import Request
+from uuid import UUID, uuid4
 
 from host_db import query
 
@@ -107,6 +110,204 @@ class LeaseServer:
                 self.child.kill()
                 self.child.wait()
             self.child = None
+
+
+def schedule_work(advisor, advisor_id, student_id, date, title):
+    meeting = advisor.request("POST", "meetings", {
+        "heldDate": date, "title": title, "attendeeIds": [advisor_id],
+    }, status=201)
+    meeting = advisor.request("POST", f"meetings/{meeting['id']}/presentations", {
+        "presenterId": student_id, "kind": "work",
+    }, status=201)
+    return meeting, meeting["presentations"][0]["id"]
+
+
+def paragraph(text):
+    return {"type": "paragraph", "content": [{"type": "text", "text": text}]}
+
+
+def check_file_reference_conflicts(advisor, advisor_id, student, student_id):
+    date = "2025-12-09"
+    meeting, pid = schedule_work(advisor, advisor_id, student_id, date, "正文引用保护")
+    mpath, ppath = f"meetings/{meeting['id']}", f"presentations/{pid}"
+    pdf = make_pdf("referenced file")
+
+    def upload(actor, domain, id, purpose):
+        path = f"/api/file-owners/{domain}/{id}/{purpose}/files"
+        body, _ = raw_request(actor, "POST", path + "?filename=original.pdf", 201, pdf)
+        fid = json.loads(body)["id"]
+        return fid, path + "/" + fid
+
+    def conflict(actor, fid, path):
+        raw_request(actor, "PUT", path + "?filename=replacement.pdf", 409, pdf, code="FILE_IN_USE")
+        raw_request(actor, "DELETE", path, 409, code="FILE_IN_USE")
+        assert raw_request(student, "GET", f"/api/files/{fid}", 200)[0] == pdf
+
+    def stats(count):
+        result = student.request("GET", f"meeting-stats?from={date}&to={date}")
+        [own] = [row for row in result["members"] if row["personId"] == student_id]
+        assert own["effectiveCount"] == count
+        assert own["averageScore"] == (3 if count else None)
+
+    def save_body(blocks):
+        detail = student.request("GET", ppath)
+        return student.request("PUT", ppath + "/body", {"version": detail["version"], "blocks": blocks})
+
+    media, media_path = upload(student, "presentation", pid, "media")
+    original = {"type": "file", "props": {"url": f"/api/files/{media}"}}
+    only_file = save_body([original])
+    assert only_file["hasEffectiveBody"] and only_file["hasEffectiveMaterial"]
+    conflict(student, media, media_path)
+    assert student.request("GET", ppath) == only_file
+    stats(1)
+    advisor.request("DELETE", mpath + f"/presentations/{pid}", status=409, code="PRESENTATION_NOT_EMPTY")
+    advisor.request("DELETE", mpath + f"?version={meeting['version']}", status=409, code="MEETING_NOT_EMPTY")
+
+    slide, slide_path = upload(student, "presentation", pid, "slides")
+    linked_slide = {"type": "paragraph", "content": [{
+        "type": "link", "href": f"/api/files/{slide}",
+        "content": [{"type": "text", "text": "当前课件"}],
+    }]}
+    mixed = save_body([paragraph("正文与附件"), linked_slide, original])
+    conflict(student, media, media_path)
+    conflict(student, slide, slide_path)
+    assert student.request("GET", ppath) == mixed
+    stats(1)
+
+    # Unreferenced media can be replaced and removed. Standalone slides continue to count.
+    cleared = save_body([])
+    assert not cleared["hasEffectiveBody"] and cleared["hasEffectiveMaterial"]
+    body, _ = raw_request(student, "PUT", media_path + "?filename=replacement.pdf", 200, pdf)
+    replacement = json.loads(body)["id"]
+    raw_request(student, "GET", f"/api/files/{media}", 404)
+    assert raw_request(student, "GET", f"/api/files/{replacement}", 200)[0] == pdf
+    raw_request(student, "DELETE", media_path.rsplit("/", 1)[0] + "/" + replacement, 204)
+    stats(1)
+    raw_request(student, "DELETE", slide_path, 204)
+    stats(0)
+
+    minutes, minutes_path = upload(advisor, "meeting", meeting["id"], "media")
+    saved = advisor.request("PUT", mpath + "/minutes", {
+        "minutesVersion": meeting["minutesVersion"],
+        "blocks": [{"type": "file", "props": {"url": f"/api/files/{minutes}"}}],
+    })
+    conflict(advisor, minutes, minutes_path)
+    assert advisor.request("GET", mpath) == saved and "delete_meeting" not in saved["actions"]
+    cleared = advisor.request("PUT", mpath + "/minutes", {"minutesVersion": saved["minutesVersion"], "blocks": []})
+    raw_request(advisor, "DELETE", minutes_path, 204)
+    assert "delete_meeting" in cleared["actions"] and "delete_presentation" in cleared["presentations"][0]["actions"]
+    raw_request(student, "GET", f"/api/files/{minutes}", 404)
+    advisor.request("DELETE", mpath + f"?version={cleared['version']}", status=204)
+
+
+@contextmanager
+def pause_write(db, table, event, condition, row):
+    query(db, f"""
+        CREATE FUNCTION labtrack.pause_meeting_write() RETURNS trigger LANGUAGE plpgsql
+            AS $$BEGIN PERFORM pg_sleep(2.5); RETURN {row}; END$$;
+        CREATE TRIGGER pause_meeting_write AFTER {event} ON labtrack.{table}
+            FOR EACH ROW WHEN ({condition}) EXECUTE FUNCTION labtrack.pause_meeting_write();
+    """)
+    try:
+        yield
+    finally:
+        query(db, f"""
+            DROP TRIGGER pause_meeting_write ON labtrack.{table};
+            DROP FUNCTION labtrack.pause_meeting_write();
+        """)
+
+
+def wait_for_overlap(db, condition):
+    deadline = time.monotonic() + 2
+    while time.monotonic() < deadline:
+        waiting = query(db, f"""
+            SELECT EXISTS(SELECT 1 FROM pg_stat_activity
+                WHERE datname = current_database() AND pid <> pg_backend_pid() AND ({condition}))
+        """)
+        if waiting == "t":
+            return
+        time.sleep(0.025)
+    raise AssertionError(f"HTTP commands did not overlap: {condition}")
+
+
+def race(db, first, second):
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        one = pool.submit(first)
+        wait_for_overlap(db, "wait_event = 'PgSleep'")
+        two = pool.submit(second)
+        wait_for_overlap(db, "wait_event_type = 'Lock'")
+        return one.result(), two.result()
+
+
+def check_delete_races(db, advisor, advisor_id, student, student_id):
+    editor = Client(advisor.origin)
+    for cookie in advisor.cookies:
+        editor.cookies.set_cookie(cookie)
+    for whole_meeting in (False, True):
+        for action in ("body", "slides", "score", "decision"):
+            for write_first in (True, False):
+                meeting, pid = schedule_work(advisor, advisor_id, student_id, "2025-12-08", f"{action} 并发删除")
+                mpath, ppath = f"meetings/{meeting['id']}", f"presentations/{pid}"
+                detail = student.request("GET", ppath)
+                if action == "decision" and write_first:
+                    detail = student.request("PUT", ppath + "/body", {
+                        "version": detail["version"], "blocks": [paragraph("供会中决定的正文")],
+                    })
+
+                def write():
+                    expected = 200 if write_first else 404
+                    if action == "body":
+                        return student.request("PUT", ppath + "/body", {
+                            "version": detail["version"], "blocks": [paragraph("随后保存的正文")],
+                        }, status=expected)
+                    if action == "score":
+                        return editor.request("PUT", ppath + "/score", {
+                            "scoreVersion": detail["score"]["version"], "score": 5,
+                        }, status=expected)
+                    if action == "decision":
+                        return editor.request("POST", ppath + "/decisions", {
+                            "requestId": str(uuid4()), "decision": "assign", "newTask": {"title": "会中交办"},
+                        }, status=201 if write_first else 404)
+                    body, _ = raw_request(student, "POST",
+                                          f"/api/file-owners/presentation/{pid}/slides/files?filename=race.pdf",
+                                          201 if write_first else 404, make_pdf("first slide"))
+                    return json.loads(body)
+
+                def delete():
+                    if whole_meeting:
+                        return advisor.request("DELETE", mpath + f"?version={meeting['version']}",
+                                               status=409 if write_first else 204,
+                                               code="MEETING_NOT_EMPTY" if write_first else None)
+                    return advisor.request("DELETE", mpath + f"/presentations/{pid}",
+                                           status=409 if write_first else 200,
+                                           code="PRESENTATION_NOT_EMPTY" if write_first else None)
+
+                if write_first:
+                    table, event, key = {
+                        "body": ("presentation", "UPDATE OF body_blocks", "id"),
+                        "slides": ("presentation_file", "INSERT", "presentation_id"),
+                        "score": ("presentation", "UPDATE OF score", "id"),
+                        "decision": ("meeting_decision", "INSERT", "presentation_id"),
+                    }[action]
+                    with pause_write(db, table, event, f"NEW.{key} = '{UUID(pid)}'", "NEW"):
+                        saved, _ = race(db, write, delete)
+                    current = student.request("GET", ppath)
+                    if action == "body":
+                        assert current == saved and current["hasEffectiveBody"]
+                    elif action == "slides":
+                        assert current["hasEffectiveMaterial"] and current["slides"][0]["id"] == saved["id"]
+                        raw_request(student, "GET", f"/api/files/{saved['id']}", 200)
+                    elif action == "score":
+                        assert current["score"]["value"] == 5
+                    else:
+                        assert advisor.request("GET", ppath + "/decisions")[0]["id"] == saved["id"]
+                        student.request("PUT", ppath + "/body", {"version": current["version"], "blocks": []})
+                        delete()
+                else:
+                    table, key = ("meeting", meeting["id"]) if whole_meeting else ("presentation", pid)
+                    with pause_write(db, table, "DELETE", f"OLD.id = '{UUID(key)}'", "OLD"):
+                        race(db, delete, write)
+                    student.request("GET", ppath, status=404, code="NOT_FOUND")
 
 
 def exercise(binary, db, origin, server):
@@ -301,6 +502,9 @@ def exercise(binary, db, origin, server):
     score_check = query(db, f"SELECT score::text || '|' || score_updated_by::text FROM labtrack.presentation WHERE id='{pid}'")
     assert score_check == f"5|{adv_acc}", score_check
 
+    check_file_reference_conflicts(adv, adv_p["id"], stu1, stu1_p["id"])
+    check_delete_races(db, adv, adv_p["id"], stu1, stu1_p["id"])
+
 
 if __name__ == "__main__":
     binary = Path(sys.argv[1] if len(sys.argv) == 2 else "bin/labtrack-server").resolve(strict=True)
@@ -310,6 +514,6 @@ if __name__ == "__main__":
     try:
         server.start()
         exercise(binary, db, origin, server)
-        print("verified meeting report, block content, slides, and restart", server.sha, origin)
+        print("verified meeting material, file references, restart, and concurrent deletion", server.sha, origin)
     finally:
         server.stop()

@@ -64,18 +64,7 @@ async fn target(
         if principal.real.account_id != principal.effective.account_id {
             return Err(ApiError::forbidden());
         }
-        // Meeting updates and deletion lock the meeting before touching presentations.
-        let meeting: Option<Uuid> = sqlx::query_scalar(
-            "SELECT m.id FROM labtrack.meeting m
-             JOIN labtrack.presentation pr ON pr.meeting_id = m.id
-             WHERE pr.id = $1 FOR SHARE OF m",
-        )
-        .bind(id)
-        .fetch_optional(&mut *db)
-        .await?;
-        if meeting.is_none() {
-            return Err(ApiError::missing());
-        }
+        super::lock_presentation_meeting(db, id).await?;
     }
     let lock = if publishing { " FOR UPDATE OF pr" } else { "" };
     let target: Target = sqlx::query_as(AssertSqlSafe(format!(

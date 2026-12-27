@@ -87,6 +87,7 @@ attachment:
       路径中的 fileId 标识预期被替换的文件。切换引用成功后返回新文件，当旧文件已无可读引用时旧下载链接失效。
       任务附件只有原上传者可替换，且须与当前用途的写入权限匹配。
       预期引用对应的任务文件仍存在但已不再是当前附件时返回 409 FILE_REFERENCE_CONFLICT。
+      组会纪要或汇报正文引用的文件返回 409 FILE_IN_USE。请先编辑并保存正文，移除或改用新文件。
       通过生成客户端替换时，传入 `body: file`、`headers: {'Content-Type': file.type}` 和本次请求的 `bodySerializer: () => file`，直接发送新文件字节。
     parameters:
       - {$ref: '#/parameters/Filename'}
@@ -106,6 +107,7 @@ attachment:
     description: |
       逐次核对归属及文件。任务附件只有原上传者可解除当前引用，且须与当前用途的写入权限匹配。
       预期引用对应的任务文件仍存在但已不再是当前附件时返回 409 FILE_REFERENCE_CONFLICT。
+      组会纪要或汇报正文引用的文件返回 409 FILE_IN_USE。请先编辑并保存正文，移除或改用新文件。
       历史版本、导出和备份保留的对象继续按各自的授权和留存范围处理。
     responses:
       '204': {description: 已解除该引用。}
@@ -207,12 +209,13 @@ responses:
         schema: {$ref: '../openapi.yaml#/components/schemas/ApiError'}
         example: {code: PROFILE_REQUIRED, message: 请先补齐本人资料}
   Conflict:
-    description: 提交时归属状态或预期引用已改变。
+    description: 当前归属状态或文件引用与操作冲突。
     content:
       application/json:
         schema: {$ref: '../openapi.yaml#/components/schemas/ApiError'}
         examples:
           reference: {value: {code: FILE_REFERENCE_CONFLICT, message: 文件引用已改变，请刷新}}
+          meetingDocumentReference: {value: {code: FILE_IN_USE, message: 文件仍被已保存的正文引用，请先编辑并保存正文}}
           lockedTaskMaterials: {value: {code: TASK_MATERIALS_LOCKED, message: 任务处于进行中时才能修改学生材料}}
   TooLarge:
     description: 声明长度或实际字节数超过当前用途允许的上限。

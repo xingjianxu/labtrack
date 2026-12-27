@@ -51,10 +51,10 @@ for owner in ("presentation.slides", "task.student_material", "task.advisor_refe
 os.environ["LABTRACK_FILE_POLICIES"] = json.dumps(file_policies)
 
 
-def presentation(accounts, student, day, kind, title, *, body=None, attendees=()):
+def presentation(accounts, student, day, kind, title, *, body=None, attendees=(), held_time=None):
     advisor = accounts.advisor.client
     meeting = advisor.request("POST", "meetings", {
-        "heldDate": str(day), "title": title, "attendeeIds": [accounts.advisor.id, *attendees],
+        "heldDate": str(day), "heldTime": held_time, "title": title, "attendeeIds": [accounts.advisor.id, *attendees],
     }, status=201)
     [scheduled] = advisor.request("POST", f"meetings/{meeting['id']}/presentations", {
         "presenterId": student.id, "kind": kind,
@@ -75,13 +75,13 @@ def save_body(actor, presentation_id, blocks):
 
 
 def set_held_time(db, report, time):
-    # Meeting scheduling takes a date. Exercise the product's stored precise time in the lease.
+    # Imported timestamps may contain seconds or fractions unavailable in scheduling forms.
     day = date.fromisoformat(report["date"])
     key = UUID(report["meetingId"])
     query(db, f"UPDATE labtrack.meeting SET held_at = '{day} {time}+08'::timestamptz WHERE id = '{key}'")
 
 
-def prepare_presentations(db, accounts, today, week):
+def prepare_presentations(accounts, today, week):
     owner, other = accounts.student, accounts.other
     advisor, student = accounts.advisor.client, owner.client
     earlier = presentation(accounts, owner, week - timedelta(days=26), "work", "R16 较早工作汇报",
@@ -107,8 +107,7 @@ def prepare_presentations(db, accounts, today, week):
     assert owner.id in {row["personId"] for row in other_meeting["attendees"]}
 
     current = presentation(accounts, owner, week - timedelta(days=1), "work", CURRENT_TITLE,
-                           body=CURRENT_BODY, attendees=(other.id,))
-    set_held_time(db, current, "12:00:00")
+                           body=CURRENT_BODY, attendees=(other.id,), held_time="12:00")
     current_path = presentation_path(current)
     current_detail = student.request("POST", current_path + "/qa", {"question": QUESTION, "answer": ANSWER}, status=201)
     advisor.request("PUT", current_path + "/score", {"scoreVersion": current_detail["score"]["version"], "score": 4})
@@ -262,6 +261,39 @@ def check_boundaries(db, accounts, today, reports):
     assert recap(student, current)["previousWorkId"] == earlier["presentationId"]
     raw_request(student, "POST", slide_url.rsplit("/", 1)[0] + "?filename=r16-restored.pdf", 201, slide)
     assert recap(student, current)["previousWorkId"] == last["presentationId"]
+
+
+def check_same_day_schedule(accounts, today):
+    advisor, student = accounts.advisor.client, accounts.other
+    day = today - timedelta(days=2)
+
+    def schedule(label, held_time):
+        return presentation(accounts, student, day, "work", label, body="有效材料", held_time=held_time)
+
+    morning = schedule("R16 当天上午", "09:10")
+    same_time = schedule("R16 同时刻", "14:20")
+    date_only = schedule("R16 仅日期", None)
+    afternoon = schedule("R16 当天下午", "14:20")
+
+    def previous():
+        return recap(student.client, afternoon)["previousWorkId"]
+
+    def reschedule(report, **fields):
+        path = f"meetings/{report['meetingId']}"
+        version = advisor.request("GET", path)["version"]
+        return advisor.request("PATCH", path, {"version": version, **fields})
+
+    assert previous() == morning["presentationId"]
+    assert reschedule(date_only, heldTime="11:45")["heldAt"] == f"{day}T03:45:00Z"
+    assert previous() == date_only["presentationId"]
+    assert reschedule(date_only, heldTime=None)["heldAt"] is None
+    assert previous() == morning["presentationId"]
+    next_day = day + timedelta(days=1)
+    adjusted = reschedule(morning, heldDate=str(next_day))
+    assert adjusted["heldAt"] == f"{next_day}T01:10:00Z"
+    assert previous() not in {same_time["presentationId"], date_only["presentationId"], morning["presentationId"]}
+    assert reschedule(same_time, heldTime="10:30")["heldAt"] == f"{day}T02:30:00Z"
+    assert previous() == same_time["presentationId"]
 
 
 def public_snapshot(actor, report):
@@ -488,12 +520,13 @@ def check_publication(origin, accounts, current, value, facts):
 def test_r16(db, origin, accounts):
     today = date.fromisoformat(accounts.student.client.request("GET", "journals")["today"])
     week = REPORTS["week_of"](today)
-    reports = prepare_presentations(db, accounts, today, week)
+    reports = prepare_presentations(accounts, today, week)
     _, last, _, literature, _, current, _, upcoming = reports
     tasks = prepare_tasks(db, accounts, week - timedelta(days=23), date.fromisoformat(current["date"]))
     facts = prepare_private_facts(db, accounts, week, date.fromisoformat(current["date"]))
     check_boundaries(db, accounts, today, reports)
     check_journal_publication_race(db, origin, accounts, today, upcoming, facts)
+    check_same_day_schedule(accounts, today)
     value = check_aggregation(accounts, current, last, tasks, facts)
     check_permissions(origin, accounts, current, facts)
     check_publication(origin, accounts, current, value, facts)

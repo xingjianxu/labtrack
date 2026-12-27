@@ -7,7 +7,7 @@ use crate::{
 use async_trait::async_trait;
 use serde_json::Value;
 use sqlx::{PgConnection, types::Json as DbJson};
-use std::{collections::HashSet, sync::Arc};
+use std::sync::Arc;
 use uuid::Uuid;
 
 pub fn register(registry: Registry) -> Registry {
@@ -17,6 +17,19 @@ pub fn register(registry: Registry) -> Registry {
         .with("presentation", "slides", presentation.clone())
         .with("presentation", "media", presentation)
         .with("meeting", "media", meeting)
+}
+
+fn ensure_file_unreferenced(document: &Value, file_id: Uuid) -> ApiResult<()> {
+    if blocks::inspect_document(document)?
+        .referenced_files
+        .contains(&file_id)
+    {
+        return Err(ApiError::conflict(
+            "FILE_IN_USE",
+            "文件仍被已保存的正文引用，请先编辑并保存正文",
+        ));
+    }
+    Ok(())
 }
 
 struct PresentationFiles;
@@ -49,6 +62,7 @@ impl FileDomain for PresentationFiles {
                 Ok(exists)
             }
             Access::Add | Access::Replace(_) | Access::Unlink(_) => {
+                super::lock_presentation_meeting(db, owner.id).await?;
                 let presenter_id: Option<Uuid> = sqlx::query_scalar(
                     "SELECT presenter_id FROM labtrack.presentation WHERE id = $1 FOR UPDATE",
                 )
@@ -73,8 +87,17 @@ impl FileDomain for PresentationFiles {
                     .bind(owner.id)
                     .bind(old)
                     .bind(&owner.purpose)
-                    .fetch_one(db)
+                    .fetch_one(&mut *db)
                     .await?;
+                    if linked {
+                        let body: DbJson<Value> = sqlx::query_scalar(
+                            "SELECT body_blocks FROM labtrack.presentation WHERE id = $1",
+                        )
+                        .bind(owner.id)
+                        .fetch_one(db)
+                        .await?;
+                        ensure_file_unreferenced(&body.0, old)?;
+                    }
                     return Ok(linked);
                 }
                 Ok(true)
@@ -159,46 +182,15 @@ impl FileDomain for PresentationFiles {
                         "文件引用已改变，请刷新",
                     ));
                 }
-                if owner.purpose == "media" {
-                    let body: DbJson<Value> = sqlx::query_scalar(
-                        "SELECT body_blocks FROM labtrack.presentation WHERE id = $1",
-                    )
-                    .bind(owner.id)
-                    .fetch_one(&mut *db)
-                    .await?;
-                    let remaining: HashSet<Uuid> = sqlx::query_scalar(
-                        "SELECT file_id FROM labtrack.presentation_file WHERE presentation_id = $1",
-                    )
-                    .bind(owner.id)
-                    .fetch_all(&mut *db)
-                    .await?
-                    .into_iter()
-                    .collect();
-                    let effective = blocks::inspect_document(&body.0)
-                        .map(|info| info.is_effective(&remaining))
-                        .unwrap_or(false);
-                    sqlx::query(
-                        "UPDATE labtrack.presentation
-                         SET has_effective_body = $2,
-                             material_updated_at = clock_timestamp(),
-                             version = version + 1
-                         WHERE id = $1",
-                    )
-                    .bind(owner.id)
-                    .bind(effective)
-                    .execute(&mut *db)
-                    .await?;
-                } else {
-                    sqlx::query(
-                        "UPDATE labtrack.presentation
-                         SET material_updated_at = clock_timestamp(),
-                             version = version + 1
-                         WHERE id = $1",
-                    )
-                    .bind(owner.id)
-                    .execute(&mut *db)
-                    .await?;
-                }
+                sqlx::query(
+                    "UPDATE labtrack.presentation
+                     SET material_updated_at = clock_timestamp(),
+                         version = version + 1
+                     WHERE id = $1",
+                )
+                .bind(owner.id)
+                .execute(db)
+                .await?;
             }
             (None, None) => {}
         }
@@ -257,8 +249,17 @@ impl FileDomain for MeetingFiles {
                     .bind(owner.id)
                     .bind(old)
                     .bind(&owner.purpose)
-                    .fetch_one(db)
+                    .fetch_one(&mut *db)
                     .await?;
+                    if linked {
+                        let minutes: DbJson<Value> = sqlx::query_scalar(
+                            "SELECT minutes_blocks FROM labtrack.meeting WHERE id = $1",
+                        )
+                        .bind(owner.id)
+                        .fetch_one(db)
+                        .await?;
+                        ensure_file_unreferenced(&minutes.0, old)?;
+                    }
                     return Ok(linked);
                 }
                 Ok(true)

@@ -18,7 +18,7 @@ use axum::{
     http::{HeaderMap, StatusCode},
     routing::{delete, get, patch, post, put},
 };
-use chrono::{DateTime, NaiveDate, Utc};
+use chrono::{DateTime, NaiveDate, NaiveTime, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use sqlx::{PgConnection, Postgres, Transaction, types::Json as DbJson};
@@ -86,6 +86,7 @@ struct MeetingSummary {
     id: Uuid,
     version: i64,
     held_date: String,
+    held_at: Option<DateTime<Utc>>,
     title: String,
     attendee_count: i64,
     presentation_count: i64,
@@ -262,6 +263,14 @@ pub(crate) fn parse_date(raw: &str) -> ApiResult<NaiveDate> {
         return Err(ApiError::invalid());
     }
     NaiveDate::parse_from_str(raw, "%Y-%m-%d").map_err(|_| ApiError::invalid())
+}
+
+fn parse_held_time(raw: &str) -> ApiResult<NaiveTime> {
+    let time = NaiveTime::parse_from_str(raw, "%H:%M").map_err(|_| ApiError::invalid())?;
+    if time.format("%H:%M").to_string() != raw {
+        return Err(ApiError::invalid());
+    }
+    Ok(time)
 }
 
 fn trim_non_empty(raw: &str) -> ApiResult<&str> {
@@ -551,6 +560,22 @@ async fn lock_meeting(tx: &mut Transaction<'_, Postgres>, meeting_id: Uuid) -> A
         .ok_or_else(ApiError::missing)
 }
 
+// Presentation writers share the parent lock. Agenda changes and deletes take it exclusively.
+async fn lock_presentation_meeting(
+    db: &mut PgConnection,
+    presentation_id: Uuid,
+) -> ApiResult<Uuid> {
+    sqlx::query_scalar(
+        "SELECT m.id FROM labtrack.meeting m
+         JOIN labtrack.presentation pr ON pr.meeting_id = m.id
+         WHERE pr.id = $1 FOR SHARE OF m",
+    )
+    .bind(presentation_id)
+    .fetch_optional(db)
+    .await?
+    .ok_or_else(ApiError::missing)
+}
+
 async fn list_meetings(
     State(app): State<App>,
     headers: HeaderMap,
@@ -559,7 +584,7 @@ async fn list_meetings(
     let p = Principal::load(&mut tx, &headers).await?;
     p.full()?;
     let rows: Vec<MeetingSummary> = sqlx::query_as(
-        "SELECT m.id, m.version, to_char(m.held_date, 'YYYY-MM-DD') AS held_date, m.title,
+        "SELECT m.id, m.version, to_char(m.held_date, 'YYYY-MM-DD') AS held_date, m.held_at, m.title,
                 (SELECT COUNT(*) FROM labtrack.meeting_attendee a WHERE a.meeting_id = m.id) AS attendee_count,
                 agenda.presentation_count, agenda.presenter_ids
          FROM labtrack.meeting m
@@ -580,6 +605,7 @@ async fn list_meetings(
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct CreateMeeting {
     held_date: String,
+    held_time: Option<String>,
     title: String,
     attendee_ids: Vec<Uuid>,
 }
@@ -594,15 +620,22 @@ async fn create_meeting(
     p.advisor_or_admin()?;
 
     let held_date = parse_date(&input.held_date)?;
+    let held_time = input
+        .held_time
+        .as_deref()
+        .map(parse_held_time)
+        .transpose()?;
     let title = trim_non_empty(&input.title)?;
     validate_in_group_attendees(&mut tx, &input.attendee_ids).await?;
 
     let meeting_id: Uuid = sqlx::query_scalar(
-        "INSERT INTO labtrack.meeting (held_date, title, created_by) VALUES ($1, $2, $3) RETURNING id",
+        "INSERT INTO labtrack.meeting (held_date, title, created_by, held_at)
+         VALUES ($1, $2, $3, ($1::date + $4::time) AT TIME ZONE 'Asia/Shanghai') RETURNING id",
     )
     .bind(held_date)
     .bind(title)
     .bind(p.effective.account_id)
+    .bind(held_time)
     .fetch_one(&mut *tx)
     .await?;
 
@@ -621,7 +654,7 @@ async fn create_meeting(
         "create_meeting",
         Some(meeting_id),
         "success",
-        json!({"heldDate": input.held_date, "attendeeCount": input.attendee_ids.len()}),
+        json!({"heldDate": input.held_date, "heldTime": input.held_time, "attendeeCount": input.attendee_ids.len()}),
     )
     .await?;
 
@@ -649,6 +682,8 @@ struct UpdateMeeting {
     #[serde(default, deserialize_with = "present")]
     held_date: Option<String>,
     #[serde(default, deserialize_with = "present")]
+    held_time: Option<Option<String>>,
+    #[serde(default, deserialize_with = "present")]
     title: Option<String>,
 }
 
@@ -667,7 +702,9 @@ async fn update_meeting(
     let mut tx = app.pool.begin().await?;
     let p = Principal::load(&mut tx, &headers).await?;
     p.advisor_or_admin()?;
-    if input.version < 1 || (input.held_date.is_none() && input.title.is_none()) {
+    if input.version < 1
+        || (input.held_date.is_none() && input.held_time.is_none() && input.title.is_none())
+    {
         return Err(ApiError::invalid());
     }
     let current = lock_meeting(&mut tx, meeting_id).await?;
@@ -675,12 +712,20 @@ async fn update_meeting(
         return Err(ApiError::stale());
     }
     let held_date = input.held_date.as_deref().map(parse_date).transpose()?;
+    let held_time = input
+        .held_time
+        .as_ref()
+        .and_then(|time| time.as_deref())
+        .map(parse_held_time)
+        .transpose()?;
     let title = input.title.as_deref().map(trim_non_empty).transpose()?;
     sqlx::query(
         "UPDATE labtrack.meeting
          SET held_date = COALESCE($1, held_date),
-             held_at = CASE WHEN $1 IS NOT NULL AND $1 <> held_date AND held_at IS NOT NULL
-                 THEN ($1::date + (held_at AT TIME ZONE 'Asia/Shanghai')::time) AT TIME ZONE 'Asia/Shanghai'
+             held_at = CASE
+                 WHEN $4 THEN (COALESCE($1, held_date) + $5::time) AT TIME ZONE 'Asia/Shanghai'
+                 WHEN $1 IS NOT NULL AND $1 <> held_date AND held_at IS NOT NULL
+                     THEN ($1::date + (held_at AT TIME ZONE 'Asia/Shanghai')::time) AT TIME ZONE 'Asia/Shanghai'
                  ELSE held_at END,
              title = COALESCE($2, title),
              version = version + 1,
@@ -690,6 +735,8 @@ async fn update_meeting(
     .bind(held_date)
     .bind(title)
     .bind(meeting_id)
+    .bind(input.held_time.is_some())
+    .bind(held_time)
     .execute(&mut *tx)
     .await?;
 
@@ -814,6 +861,13 @@ async fn delete_meeting(
     if current != query.version {
         return Err(ApiError::stale());
     }
+    // Use a fresh snapshot for the guards after waiting on any presentation rows.
+    sqlx::query(
+        "SELECT id FROM labtrack.presentation WHERE meeting_id = $1 ORDER BY id FOR UPDATE",
+    )
+    .bind(meeting_id)
+    .execute(&mut *tx)
+    .await?;
     let has_locked_presentation: bool = sqlx::query_scalar(
         "SELECT EXISTS(
             SELECT 1 FROM labtrack.presentation pr
@@ -1118,6 +1172,14 @@ async fn delete_presentation(
     p.advisor_or_admin()?;
     let _ = lock_meeting(&mut tx, meeting_id).await?;
 
+    sqlx::query(
+        "SELECT id FROM labtrack.presentation WHERE id = $1 AND meeting_id = $2 FOR UPDATE",
+    )
+    .bind(presentation_id)
+    .bind(meeting_id)
+    .execute(&mut *tx)
+    .await?;
+
     let row: Option<(Option<Uuid>, bool, bool, i64)> = sqlx::query_as(
         "SELECT score_updated_by, has_effective_body,
                 EXISTS(SELECT 1 FROM labtrack.meeting_decision d WHERE d.presentation_id = pr.id),
@@ -1218,6 +1280,7 @@ async fn save_presentation_body(
     }
     let inspection = blocks::inspect_document(&input.blocks)?;
 
+    lock_presentation_meeting(&mut tx, presentation_id).await?;
     let row: Option<(Uuid, i64)> = sqlx::query_as(
         "SELECT presenter_id, version FROM labtrack.presentation WHERE id = $1 FOR UPDATE",
     )
@@ -1322,6 +1385,7 @@ async fn add_presentation_qa(
     let question = trim_non_empty(&input.question)?;
     let answer = normalize_optional_answer(input.answer.as_deref());
 
+    lock_presentation_meeting(&mut tx, presentation_id).await?;
     let presenter_id: Option<Uuid> = sqlx::query_scalar(
         "SELECT presenter_id FROM labtrack.presentation WHERE id = $1 FOR UPDATE",
     )
@@ -1399,6 +1463,7 @@ async fn update_presentation_qa(
         .as_ref()
         .and_then(|opt| normalize_optional_answer(opt.as_deref()));
 
+    lock_presentation_meeting(&mut tx, presentation_id).await?;
     let presenter_id: Option<Uuid> = sqlx::query_scalar(
         "SELECT presenter_id FROM labtrack.presentation WHERE id = $1 FOR UPDATE",
     )
@@ -1466,6 +1531,7 @@ async fn delete_presentation_qa(
     let p = Principal::load(&mut tx, &headers).await?;
     p.full()?;
 
+    lock_presentation_meeting(&mut tx, presentation_id).await?;
     let presenter_id: Option<Uuid> = sqlx::query_scalar(
         "SELECT presenter_id FROM labtrack.presentation WHERE id = $1 FOR UPDATE",
     )
