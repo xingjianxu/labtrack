@@ -54,6 +54,7 @@ export function TasksPage({ search, updateSearch }: { search: TaskSearch; update
   const topicId = canFilterTopic && !independent ? search.topicId : undefined;
   const { q, state, priority, confirmation, deadline, transferRequestId } = search;
   const filtered = Boolean(q || state || priority || confirmation || deadline || assigneeId || search.topicId);
+  const queryPending = queryText.trim() !== (q ?? "");
   const selectedTasks = [...selection.values()];
 
   function refresh() {
@@ -123,6 +124,8 @@ export function TasksPage({ search, updateSearch }: { search: TaskSearch; update
   function rememberPosition(event: MouseEvent, taskPosition: string, taskPositionIndex: number) {
     if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
     history.replace(history.location.href, { ...history.location.state, taskPosition, taskPositionIndex });
+    // Save this entry before the link queues its destination in the same click.
+    history.flush();
   }
 
   function select(task: TaskSummary, checked: boolean) {
@@ -181,8 +184,8 @@ export function TasksPage({ search, updateSearch }: { search: TaskSearch; update
           <Button size="sm" variant="outline" disabled={selectedTasks.length > 100}
             onClick={() => setTransfer(selectedTasks)}>转入协作课题</Button>
         </div>}
-        {error ? <Alert tone="error" title={error} action={<Button size="sm" onClick={refresh}>重试</Button>} />
-          : !result ? <Spinner label="加载任务列表" />
+        {error && !queryPending ? <Alert tone="error" title={error} action={<Button size="sm" onClick={refresh}>重试</Button>} />
+          : queryPending || !result ? <Spinner label="加载任务列表" />
           : !result.total ? <Empty title={filtered ? "没有符合条件的任务" : "暂无任务"} />
           : <>
             <div className="lt-task-grid lt-task-heading" aria-hidden="true">
@@ -203,7 +206,7 @@ export function TasksPage({ search, updateSearch }: { search: TaskSearch; update
                   </TaskLink>
                   <span className="lt-task-assignee">
                     {(manager || task.assignee.id !== personId) &&
-                      <StudentProfileCard personId={task.assignee.id} name={task.assignee.name} showAvatar={false} />}
+                      <StudentProfileCard personId={task.assignee.id} name={task.assignee.name} />}
                   </span>
                   <span className="lt-task-priority" data-priority={task.priority}>{priorityLabels[task.priority]}
                     <span className="lt-task-priority-label">优先级</span>

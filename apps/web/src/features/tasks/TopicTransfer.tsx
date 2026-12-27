@@ -155,7 +155,7 @@ export function TopicTransferRequests({ advisor, personId, taskId, requestId, re
   if (!visible.length && !error && !requestId) return null;
   return <section className="lt-stack lt-task-list" aria-label="任务转入申请" tabIndex={requestId ? -1 : undefined} ref={section}>
     {requestId && advisor && <Button size="sm" variant="ghost" onClick={() => {
-      if (history.canGoBack()) history.back();
+      if (history.location.state.taskTransferFromBoard === requestId && history.canGoBack()) history.back();
       else navigate("/research");
     }}>返回科研工作台</Button>}
     {requestId && result?.id !== requestId && <Spinner label="加载任务转入申请" />}

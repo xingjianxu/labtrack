@@ -1,4 +1,4 @@
-import { expect, type Page } from "@playwright/test";
+import { expect, type Locator, type Page } from "@playwright/test";
 import { researchData, researchUrl, test } from "./fixtures";
 
 type Task = { id: string; title: string; version: number; dueDate: string | null };
@@ -33,8 +33,8 @@ function dispositionResponse(page: Page, task: Pick<Task, "id">) {
   return responseFor(page, `/api${taskUrl(task)}/disposition`, "POST");
 }
 
-async function selectAction(page: Page, action: string) {
-  await page.getByRole("button", { name: "处置任务", exact: true }).click();
+async function selectAction(page: Page, action: string, scope: Locator | Page = page) {
+  await scope.getByRole("button", { name: "处置任务", exact: true }).click();
   const dialog = page.getByRole("dialog", { name: "处置任务", exact: true });
   await dialog.getByRole("combobox", { name: "处置方式" }).click();
   await page.getByRole("option", { name: action, exact: true }).click();
@@ -56,8 +56,12 @@ test("导师从任务列表取消处置，从详情合并并回看来源，移�
   await advisor.goto(researchUrl("/tasks"));
   const list = advisor.getByRole("region", { name: "任务列表", exact: true });
   await list.getByRole("textbox", { name: "搜索任务标题", exact: true }).fill(data.source.title);
-  await expect(list.getByRole("link", { name: data.source.title, exact: true })).toBeVisible();
-  const cancelled = await selectAction(advisor, "合并");
+  const sourceLink = list.getByRole("link", { name: data.source.title, exact: true });
+  await expect(sourceLink).toBeVisible();
+  const sourceRow = list.getByRole("listitem").filter({
+    has: advisor.getByRole("link", { name: data.source.title, exact: true }),
+  });
+  const cancelled = await selectAction(advisor, "合并", sourceRow);
   await cancelled.getByRole("button", { name: "取消", exact: true }).click();
   await expect(cancelled).toHaveCount(0);
   await list.getByRole("link", { name: data.source.title, exact: true }).click();

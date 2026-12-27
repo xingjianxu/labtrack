@@ -29,6 +29,7 @@ requests:
           application/json:
             schema: &error {$ref: '../openapi.yaml#/components/schemas/ApiError'}
             example: {code: FORBIDDEN, message: 无权执行此操作}
+      '422': {$ref: '../openapi.yaml#/components/responses/InvalidFields'}
   post:
     operationId: createTaskTopicRequest
     summary: 发起已有任务转入协作课题的申请

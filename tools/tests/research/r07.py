@@ -172,6 +172,12 @@ def check_today(origin, accounts, today, task_a, task_b, foreign):
     assert set(get_links(advisor, path)) == {task_a, task_b}
     detail = student.client.request("GET", path)
     assert not detail["filled"] and detail["versions"] == [] and detail["revision"] == update["revision"]
+    assert {item["id"] for item in detail["tasks"]} == {task_a, task_b}
+    assert all(item["executable"] for item in detail["tasks"])
+    assert all(not item["executable"] for item in advisor.request("GET", path)["tasks"])
+    options = student.client.request("GET", path + "/task-candidates?limit=1&offset=1")
+    assert options["total"] == 2 and len(options["items"]) == 1
+    advisor.request("GET", path + "/task-candidates", status=403, code="FORBIDDEN")
     assert set_links(student.client, path, update["revision"], [task_b, task_a]) == update
 
     peer.request("GET", path + "/tasks", status=404, code="NOT_FOUND")
@@ -266,7 +272,9 @@ def check_reassignment(accounts, day, task_b):
         serialized = json.dumps(result, ensure_ascii=False)
         assert all(private not in serialized for private in (str(day), BODY, LATER_BODY, COMMENT, task_b["title"]))
     assert get_links(student.client, path) == []
-    assert student.client.request("GET", path)["versions"][-1]["taskIds"] == []
+    student_detail = student.client.request("GET", path)
+    assert student_detail["tasks"] == []
+    assert student_detail["versions"][-1]["taskIds"] == []
     assert get_links(advisor, path) == [task_id]
     assert advisor.request("GET", path)["versions"][-1]["taskIds"] == [task_id]
 
@@ -286,6 +294,8 @@ def check_reassignment(accounts, day, task_b):
 def prepare_browser(db, accounts, today):
     student, advisor = accounts.student, accounts.advisor.client
     task_a = create_task(advisor, student, "R07 浏览器甲：光谱校准")
+    for index in range(10):
+        create_task(advisor, student, f"R07 浏览器分页候选 {index + 1:02d}")
     task_b = create_task(advisor, student, "R07 浏览器乙：数据复核")
     foreign = create_task(advisor, accounts.other, "R07 浏览器其他学生任务")
     editor_day = today - timedelta(days=3)

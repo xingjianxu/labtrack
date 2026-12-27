@@ -6,13 +6,13 @@ import {
   type JournalStudent, type JournalSummary,
 } from "./queries";
 
-export function JournalNavigator({ studentId, date, today, students, refresh, localOverview, onOpen }: {
+export function JournalNavigator({ studentId, date, today, students, refresh, localOverviews, onOpen }: {
   studentId: string;
   date: string;
   today: string;
   students?: JournalStudent[];
   refresh: number;
-  localOverview?: JournalSummary;
+  localOverviews: ReadonlyMap<string, JournalSummary>;
   onOpen: (studentId: string, date: string) => void;
 }) {
   const selectedMonth = date.slice(0, 7) + "-01";
@@ -25,14 +25,15 @@ export function JournalNavigator({ studentId, date, today, students, refresh, lo
   }, refresh + retry);
   const { data: recents, error: recentsError } = useJournalList({ studentId, limit: 6 }, refresh + retry);
 
-  const overview = localOverview?.studentId === studentId ? localOverview : undefined;
+  const local = new Map([...localOverviews.values()].filter((entry) => entry.studentId === studentId)
+    .map((entry) => [entry.date, entry]));
   const marks = new Set(calendar?.items.filter(({ filled }) => filled).map((entry) => entry.date));
-  if (overview?.filled) marks.add(overview.date);
-  else if (overview) marks.delete(overview.date);
-  const recentItems = overview && recents
-    ? [...recents.items.filter((entry) => entry.date !== overview.date), overview]
-        .sort((left, right) => right.date.localeCompare(left.date)).slice(0, 6)
-    : recents?.items;
+  for (const overview of local.values()) {
+    if (overview.filled) marks.add(overview.date);
+    else marks.delete(overview.date);
+  }
+  const recentItems = recents && [...recents.items.filter((entry) => !local.has(entry.date)), ...local.values()]
+    .sort((left, right) => right.date.localeCompare(left.date)).slice(0, 6);
   const [year, monthNumber] = month.split("-").map(Number);
   return (
     <aside className="journal-navigator" aria-label="日期和最近日志">

@@ -2,6 +2,7 @@ use super::*;
 use sqlx::types::Json as DbJson;
 
 #[derive(Default, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub(super) struct SearchPage {
     q: Option<String>,
     offset: Option<i64>,
