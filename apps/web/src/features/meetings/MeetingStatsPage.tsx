@@ -16,7 +16,8 @@ import {
 import { PageLink as Link } from "../../lib/page-link";
 import { errorMessage } from "../../lib/api";
 import { useSession } from "../auth/session";
-import { navigate } from "../../lib/navigation";
+import { navigate, useRoute } from "../../lib/navigation";
+import { isJournalDate } from "../journals/queries";
 import { StudentProfileCard } from "../people/StudentDirectory";
 import { PRESENTATION_KIND_LABELS } from "./presentation-kind";
 import { getMeetingStats, type MeetingStats } from "./queries";
@@ -28,33 +29,44 @@ function formatScore(avg: number | null | undefined): string {
 
 export function MeetingStatsPage() {
   const { session } = useSession();
-  const [fromDate, setFromDate] = React.useState("");
-  const [toDate, setToDate] = React.useState("");
+  const { pathname, search } = useRoute();
+  const filters = new URLSearchParams(search);
+  const from = filters.get("from");
+  const to = filters.get("to");
+  const [fromDate, setFromDate] = React.useState(isJournalDate(from) ? from : "");
+  const [toDate, setToDate] = React.useState(isJournalDate(to) ? to : "");
+  const [retry, setRetry] = React.useState(0);
   const [stats, setStats] = React.useState<MeetingStats | null>(null);
   const [loading, setLoading] = React.useState(true);
   const [error, setError] = React.useState<string | null>(null);
 
-  const load = React.useCallback(async (from?: string, to?: string) => {
+  React.useEffect(() => {
+    const controller = new AbortController();
+    const { signal } = controller;
     setLoading(true);
     setError(null);
-    try {
-      const query: { from?: string; to?: string } = {};
-      if (from?.trim()) query.from = from.trim();
-      if (to?.trim()) query.to = to.trim();
-      const res = await getMeetingStats(query);
-      if (res.data) {
-        setStats(res.data);
-      } else {
-        setError(errorMessage(res.error, "无法加载汇报统计"));
-      }
-    } finally {
-      setLoading(false);
-    }
-  }, []);
+    void getMeetingStats({
+      from: isJournalDate(from) ? from : undefined,
+      to: isJournalDate(to) ? to : undefined,
+    }, signal).then((res) => {
+      if (signal.aborted) return;
+      if (res.data) setStats(res.data);
+      else setError(errorMessage(res.error, "无法加载汇报统计"));
+    }).catch(() => {
+      if (!signal.aborted) setError("无法加载汇报统计");
+    }).finally(() => {
+      if (!signal.aborted) setLoading(false);
+    });
+    return () => controller.abort();
+  }, [from, to, retry]);
 
-  React.useEffect(() => {
-    void load();
-  }, [load]);
+  function applyDates(start: string, end: string) {
+    const params = new URLSearchParams();
+    if (start) params.set("from", start);
+    if (end) params.set("to", end);
+    const query = params.toString();
+    navigate(query ? pathname + "?" + query : pathname, { replace: true });
+  }
 
   const selfStats = stats?.members.find((m) => m.isSelf);
   const showScoreColumn = Boolean(
@@ -83,7 +95,7 @@ export function MeetingStatsPage() {
             variant="solid"
             tone="accent"
             onClick={() => {
-              void load(fromDate, toDate);
+              applyDates(fromDate, toDate);
             }}
           >
             筛选
@@ -94,7 +106,7 @@ export function MeetingStatsPage() {
               onClick={() => {
                 setFromDate("");
                 setToDate("");
-                void load("", "");
+                applyDates("", "");
               }}
             >
               重置
@@ -104,7 +116,8 @@ export function MeetingStatsPage() {
       }
     >
       <div className="lt-stack">
-        {error && <Alert tone="error" title={error} />}
+        {error && <Alert tone="error" title={error}
+          action={<Button size="sm" onClick={() => setRetry((count) => count + 1)}>重试</Button>} />}
         {loading ? (
           <Spinner label="加载统计" />
         ) : !stats ? null : (
@@ -169,13 +182,7 @@ export function MeetingStatsPage() {
                                     key={pr.id}
                                     tone={pr.kind === "work" ? "processing" : "info"}
                                   >
-                                    <Link
-                                      href={`/presentations/${pr.id}`}
-                                      onClick={(e) => {
-                                        e.preventDefault();
-                                        navigate(`/presentations/${pr.id}`);
-                                      }}
-                                    >
+                                    <Link href={`/presentations/${pr.id}`}>
                                       {pr.heldDate} · {PRESENTATION_KIND_LABELS[pr.kind]}
                                       {pr.score !== undefined ? ` · ${pr.score}分` : ""}
                                     </Link>

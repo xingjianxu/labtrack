@@ -41,7 +41,7 @@ test("会话加载后进入学生名册，侧栏导航与系统管理分组支�
   for (const path of ["/not-a-route", "/tasks/bad", "/tasks/%"]) {
     await page.goto(new URL(path, origin).href);
     await expect(page).toHaveURL(new URL(path, origin).href);
-    await expect(page.getByRole("alert")).toContainText("找不到页面");
+    await expect(page.getByRole("main").getByRole("status")).toContainText("找不到页面");
     await expect(page.getByRole("link", { name: "返回首页" })).toHaveAttribute("href", "/students");
   }
 
@@ -123,7 +123,7 @@ test("离组成员通过个人首页进入，未知链接与权限受限有独�
   await page.goto(new URL("/audit", origin).href);
   await expect(page.getByRole("alert")).toContainText("当前身份无权访问此页面");
   await page.goto(new URL("/no-such-page", origin).href);
-  await expect(page.getByRole("alert")).toContainText("找不到页面");
+  await expect(page.getByRole("main").getByRole("status")).toContainText("找不到页面");
   const home = page.getByRole("link", { name: "返回首页" });
   await expect(home).toHaveAttribute("href", "/profile");
   await home.click();
@@ -152,12 +152,30 @@ test("诊断失败单独重试，受保护深链接在匿名时不请求编辑�
   await page.unroute("**/api/health");
   await page.getByRole("button", { name: "重试诊断" }).click();
   await expect(page.getByTestId("runtime-version")).toContainText("服务正常");
+  let releaseSession!: () => void;
+  const sessionDelayed = new Promise<void>((resolve) => { releaseSession = resolve; });
+  await page.route("**/api/session", async (route) => {
+    if (route.request().method() === "POST") {
+      await route.continue();
+      return;
+    }
+    await sessionDelayed;
+    await route.fulfill({ status: 401, json: { code: "UNAUTHENTICATED", message: "请先登录" } });
+  });
+  const staleSession = page.waitForRequest((request) => request.url().endsWith("/api/session") && request.method() === "GET");
+  await page.evaluate(() => window.dispatchEvent(new Event("focus")));
+  await staleSession;
   await page.getByRole("textbox", { name: "登录邮箱" }).fill("student-route@example.test");
   await page.locator('input[name="password"]').fill("browser-fixture-passphrase");
   await page.getByRole("button", { name: "登录", exact: true }).click();
   await expect(page).toHaveURL(new URL("/students", origin).href);
   await expect(page.getByRole("heading", { name: "学生名册" })).toBeVisible();
   expect(scripts.some((path) => path.includes("StudentsPage-"))).toBe(true);
+  const staleResponse = page.waitForResponse((response) => response.url().endsWith("/api/session") && response.status() === 401);
+  releaseSession();
+  await staleResponse;
+  await page.unroute("**/api/session");
+  await expect(page).toHaveURL(new URL("/students", origin).href);
 });
 
 test("会话错误不会打开登录或受保护页面，重试后恢复", async ({ page }) => {
@@ -166,7 +184,7 @@ test("会话错误不会打开登录或受保护页面，重试后恢复", async
     status: 503, json: { code: "DATABASE_UNAVAILABLE", message: "数据库暂不可用" },
   }), { times: 1 });
   await page.goto(new URL("/login", origin).href);
-  await expect(page.getByRole("alert")).toContainText("数据库暂不可用");
+  await expect(page.getByRole("status")).toContainText("数据库暂不可用");
   await expect(page.getByRole("textbox", { name: "登录邮箱" })).toHaveCount(0);
   await page.getByRole("button", { name: "重试会话" }).click();
   await expect(page.getByRole("textbox", { name: "登录邮箱" })).toBeVisible();
@@ -211,4 +229,25 @@ test("站内项目链接保留原生新标签行为，普通点击和后退沿�
   await page.goBack();
   await expect(link).toBeVisible();
   expect(requests).toHaveLength(0);
+});
+
+
+test("管理员代办时系统管理深链接按有效身份拒绝", async ({ context, page }) => {
+  const origin = process.env.LABTRACK_PUBLIC_URL!;
+  await context.addCookies([{ name: "labtrack_session", value: process.env.LABTRACK_BROWSER_SESSION!, url: origin }]);
+  const response = await page.request.post(new URL("/api/session/impersonation", origin).href, {
+    headers: { Origin: new URL(origin).origin },
+    data: { targetAccountId: process.env.LABTRACK_STUDENT_ACCOUNT_ID! },
+  });
+  expect(response.ok()).toBe(true);
+  try {
+    await page.goto(new URL("/audit", origin).href);
+    await expect(page.getByRole("status").getByText("正在代办", { exact: false })).toBeVisible();
+    await expect(page.getByRole("alert")).toContainText("当前身份无权访问此页面");
+    await expect(page.getByRole("navigation", { name: "主导航" }).getByText("系统管理", { exact: true })).toHaveCount(0);
+  } finally {
+    await page.request.delete(new URL("/api/session/impersonation", origin).href, {
+      headers: { Origin: new URL(origin).origin },
+    });
+  }
 });

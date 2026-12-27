@@ -11,7 +11,6 @@ import { backups } from "../lib/route-meta";
 import { navigationRoutes } from "../layout/navigation-routes";
 import { businessPage, RouteBreadcrumbs } from "../layout/breadcrumbs";
 import { navigate, useRoute } from "../lib/navigation";
-
 import { PageLoadFailure, UnknownPage } from "../layout/page-loading";
 
 export const Route = createRootRoute({
@@ -57,7 +56,7 @@ function RootLayout() {
   const parent = typeof meta.parent === "function" ? meta.parent(session) : meta.parent;
   let view = businessPage(outlet, meta.title ?? "找不到页面", parent);
   let useFlush = flushContent;
-  if (access === "backup" && !(admin && session.effective.inGroup)) {
+  if (access === "backup" && !admin) {
     view = businessPage(<Alert tone="error" title="仅在组管理员可使用备份与恢复" />, backups.label);
     useFlush = false;
   } else if (access === "journals" && !canUseJournals(session)) {
