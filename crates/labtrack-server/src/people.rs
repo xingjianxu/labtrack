@@ -215,6 +215,10 @@ struct Contributor {
     in_group: bool,
     #[serde(skip_serializing_if = "Option::is_none")]
     affiliation: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    advisor_name: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    enrollment_year: Option<String>,
 }
 
 #[derive(Deserialize)]
@@ -239,12 +243,15 @@ async fn contributors(
     Principal::load(&mut tx, &headers).await?.full()?;
     let advisors_and_students = matches!(filter.scope, Some(ContributorScope::AdvisorsAndStudents));
     let rows = sqlx::query_as(
-        "SELECT id,name,kind,in_group,affiliation FROM labtrack.person
-        WHERE ($1::text IS NULL OR strpos(name,$1)>0)
-        AND (NOT $2 OR kind IN ('advisor','student'))
-        ORDER BY CASE WHEN $2 THEN kind END,
-                 CASE WHEN $2 AND kind='student' THEN left(enrollment_month,4) END DESC NULLS LAST,
-                 name,id",
+        "SELECT p.id,p.name,p.kind,p.in_group,p.affiliation,
+                CASE WHEN p.kind='student' THEN advisor.name END AS advisor_name,
+                CASE WHEN p.kind='student' THEN left(p.enrollment_month,4) END AS enrollment_year
+        FROM labtrack.person p LEFT JOIN labtrack.person advisor ON advisor.id=p.advisor_id
+        WHERE ($1::text IS NULL OR strpos(p.name,$1)>0)
+        AND (NOT $2 OR p.kind IN ('advisor','student'))
+        ORDER BY CASE WHEN $2 THEN p.kind END,
+                 CASE WHEN $2 AND p.kind='student' THEN left(p.enrollment_month,4) END DESC NULLS LAST,
+                 p.name,p.id",
     )
     .bind(filter.name)
     .bind(advisors_and_students)

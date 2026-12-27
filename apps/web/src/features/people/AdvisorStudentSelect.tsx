@@ -1,7 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import { Alert, Select, type SelectSingleProps } from "@bixlab/mtone";
 import type { components } from "@labtrack/api-client";
-import { errorMessage, KIND_LABELS } from "../../lib/api";
+import { errorMessage } from "../../lib/api";
+import { contributorOptions } from "./contributor-options";
 import { listContributorCandidates } from "./queries";
 
 type Candidate = components["schemas"]["ContributorCandidate"];
@@ -35,14 +36,7 @@ export function AdvisorStudentSelect({
     return () => controller.abort();
   }, []);
 
-  const options = useMemo(() => {
-    const counts = new Map<string, number>();
-    for (const { name } of people ?? []) counts.set(name, (counts.get(name) ?? 0) + 1);
-    return (people ?? []).map(({ id, name, kind }) => ({
-      value: id,
-      label: counts.get(name) === 1 ? name : `${name}（${KIND_LABELS[kind]} · ${id.slice(0, 6)}）`,
-    }));
-  }, [people]);
+  const options = useMemo(() => contributorOptions(people), [people]);
 
   return (
     <>

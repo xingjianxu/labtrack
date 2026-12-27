@@ -27,6 +27,7 @@ import { BookDialog, bookKindLabels, bookKindOptions } from "./BookDialog";
 import { ResultMaterials } from "./ResultMaterials";
 import { bookPurposes } from "./material-purposes";
 import { useDetailBreadcrumb } from "../../layout/breadcrumbs";
+import { LEDGER_PAGE_SIZE, ledgerWindow } from "./queries";
 
 type Book = components["schemas"]["Book"];
 type BookKind = Book["kind"];
@@ -35,12 +36,17 @@ const SEARCH_DEBOUNCE_MS = 150;
 const SEARCH_LENGTH_LIMIT = 200;
 const bookKindTones = { monograph: undefined, textbook: "info" } as const;
 
-function useBooks({ authorId, kind, q }: { authorId?: string; kind?: BookKind; q?: string }) {
+function useBooks({ authorId, kind, q, limit, offset }: {
+  authorId?: string; kind?: BookKind; q?: string; limit?: number; offset?: number;
+}) {
   const [result, setResult] = useState<{
     authorId?: string;
     kind?: BookKind;
     q?: string;
+    limit?: number;
+    offset?: number;
     rows?: Book[];
+    total?: number;
     error?: string;
   }>();
 
@@ -49,19 +55,23 @@ function useBooks({ authorId, kind, q }: { authorId?: string; kind?: BookKind; q
     const { signal } = controller;
     setResult(undefined);
     void api
-      .GET("/api/books", { params: { query: { authorId, kind, q } }, signal })
+      .GET("/api/books", { params: { query: { authorId, kind, q, limit, offset } }, signal })
       .then((response) => {
         if (signal.aborted) return;
-        if (response.data) setResult({ authorId, kind, q, rows: response.data });
-        else setResult({ authorId, kind, q, error: errorMessage(response.error, "无法读取著作") });
+        if (response.data) setResult({
+          authorId, kind, q, limit, offset, rows: response.data,
+          total: Number(response.response.headers.get("X-Total-Count") ?? response.data.length),
+        });
+        else setResult({ authorId, kind, q, limit, offset, error: errorMessage(response.error, "无法读取著作") });
       })
       .catch(() => {
-        if (!signal.aborted) setResult({ authorId, kind, q, error: "无法读取著作" });
+        if (!signal.aborted) setResult({ authorId, kind, q, limit, offset, error: "无法读取著作" });
       });
     return () => controller.abort();
-  }, [authorId, kind, q]);
+  }, [authorId, kind, q, limit, offset]);
 
-  return result && result.authorId === authorId && result.kind === kind && result.q === q ? result : undefined;
+  return result && result.authorId === authorId && result.kind === kind && result.q === q
+    && result.limit === limit && result.offset === offset ? result : undefined;
 }
 
 function BookTable({ authorId }: { authorId: string }) {
@@ -109,7 +119,7 @@ export function BooksPage() {
   const [kind, setKind] = useState<BookKind>();
   const [page, setPage] = useState(1);
   const [creating, setCreating] = useState(false);
-  const result = useBooks({ kind, q: query });
+  const result = useBooks({ kind, q: query, ...ledgerWindow(page) });
   const hasFilters = Boolean(query || kind);
 
   useEffect(() => {
@@ -144,7 +154,9 @@ export function BooksPage() {
           value: search,
           onChange: (value) => setSearch([...value].slice(0, SEARCH_LENGTH_LIMIT).join("")),
         }}
-        pagination={result?.rows && { page, pageSize: 10, onPageChange: setPage }}
+        pagination={result?.total === undefined ? undefined : {
+          mode: "remote", page, pageSize: LEDGER_PAGE_SIZE, total: result.total, onPageChange: setPage,
+        }}
         toolbar={
           <Toolbar
             aria-label="著作台账操作"

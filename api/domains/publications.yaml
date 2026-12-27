@@ -8,7 +8,7 @@ publications:
       各筛选条件在当前可见集合内同时生效。authorId 默认匹配任一位次，可用 authorMode 限定为第一作者或任一通讯作者。
       monthFrom 和 monthTo 为含边界的发表年月，可单独使用。填写任一边界时排除无发表年月的记录，开始晚于结束返回 422。
       venueId 匹配期刊或会议系列的 ID，选择会议系列时涵盖其全部届次。q 按标题进行不区分大小写的子串匹配。
-      ledger 按发表年月倒序，缺少年月的记录排在末尾，同月或同为空时依次按标题和记录 ID 排序。
+      ledger 和分页的 drafts 按发表年月倒序，缺少年月的记录排在末尾，同月或同为空时依次按标题和记录 ID 排序。未分页的 drafts 按标题和记录 ID 排序。
     parameters:
       - {in: query, name: view, schema: {type: string, enum: [ledger, drafts], default: ledger}}
       - {in: query, name: authorId, schema: &personId {$ref: '../openapi.yaml#/components/schemas/PersonId'}}
@@ -17,9 +17,13 @@ publications:
       - {in: query, name: monthTo, schema: *monthFilter, example: '2026-12'}
       - {in: query, name: venueId, schema: {type: string, format: uuid}}
       - {in: query, name: q, schema: {type: string, maxLength: 200}}
+      - {$ref: '../openapi.yaml#/components/parameters/LedgerLimit'}
+      - {$ref: '../openapi.yaml#/components/parameters/LedgerOffset'}
     responses:
       '200':
         description: 当前身份可见的论文列表。
+        headers:
+          X-Total-Count: {$ref: '../openapi.yaml#/components/headers/LedgerTotalCount'}
         content:
           application/json:
             schema: {type: array, items: {$ref: '#/schemas/PublicationSummary'}}

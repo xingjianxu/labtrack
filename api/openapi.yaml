@@ -177,6 +177,8 @@ paths:
     $ref: './domains/publications.yaml#/status'
   /api/projects:
     $ref: './domains/projects.yaml#/projects'
+  /api/projects/start-years:
+    $ref: './domains/projects.yaml#/startYears'
   /api/projects/{projectId}:
     $ref: './domains/projects.yaml#/project'
   /api/venues:
@@ -312,6 +314,20 @@ components:
       description: 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
       schema: {type: string, format: uri}
       example: https://wlab.132140.xyz:15101
+    LedgerLimit:
+      in: query
+      name: limit
+      description: 台账分页大小。省略时返回完整的匹配数组。
+      schema: {type: integer, minimum: 1, maximum: 100}
+    LedgerOffset:
+      in: query
+      name: offset
+      description: 在可见且已筛选的稳定排序结果中跳过的记录数。指定 offset 时须同时指定 limit。
+      schema: {type: integer, minimum: 0, maximum: 2147483647, default: 0}
+  headers:
+    LedgerTotalCount:
+      description: 指定 limit 时返回当前身份可见且符合全部筛选条件的总记录数。
+      schema: {type: integer, minimum: 0}
   responses:
     Unauthorized:
       description: 需要有效的已启用账号会话。

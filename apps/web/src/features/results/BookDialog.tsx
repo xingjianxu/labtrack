@@ -1,7 +1,8 @@
 import { useEffect, useId, useState, type FormEvent } from "react";
 import { Alert, Button, Dialog, Form, Input, Select, Spinner, useToast } from "@bixlab/mtone";
 import type { components, operations } from "@labtrack/api-client";
-import { api, errorCode, errorMessage, KIND_LABELS, originHeader } from "../../lib/api";
+import { api, errorCode, errorMessage, originHeader } from "../../lib/api";
+import { contributorOptions } from "../people/contributor-options";
 import { listContributorCandidates } from "../people/queries";
 
 type Book = components["schemas"]["Book"];
@@ -52,20 +53,7 @@ export function BookDialog({ book, close, saved, refresh }: {
     return () => controller.abort();
   }, []);
 
-  const choices = (candidates ?? []).map((person) => ({
-    value: person.id,
-    label: [person.name, KIND_LABELS[person.kind], person.affiliation].filter(Boolean).join(" · "),
-  }));
-  const seen = new Set<string>();
-  const repeated = new Set<string>();
-  for (const { label } of choices) {
-    if (seen.has(label)) repeated.add(label);
-    seen.add(label);
-  }
-  const options = choices.map(({ value, label }) => ({
-    value,
-    label: repeated.has(label) ? `${label} · ${value}` : label,
-  }));
+  const options = contributorOptions(candidates);
   const byId = new Map(options.map(({ value, label }) => [value, label]));
 
   function move(index: number, direction: -1 | 1) {
@@ -165,10 +153,10 @@ export function BookDialog({ book, close, saved, refresh }: {
                     <div className="lt-row">
                       <span>{byId.get(id)}</span>
                       <Button type="button" size="sm" variant="ghost" disabled={index === 0}
-                        aria-label={`上移 ${byId.get(id)}`} onClick={() => move(index, -1)}>上移</Button>
+                        aria-label={`上移 第 ${index + 1} 位作者 ${byId.get(id)}`} onClick={() => move(index, -1)}>上移</Button>
                       <Button type="button" size="sm" variant="ghost" disabled={index === authorIds.length - 1}
-                        aria-label={`下移 ${byId.get(id)}`} onClick={() => move(index, 1)}>下移</Button>
-                      <Button type="button" size="sm" variant="ghost" aria-label={`移除 ${byId.get(id)}`}
+                        aria-label={`下移 第 ${index + 1} 位作者 ${byId.get(id)}`} onClick={() => move(index, 1)}>下移</Button>
+                      <Button type="button" size="sm" variant="ghost" aria-label={`移除 第 ${index + 1} 位作者 ${byId.get(id)}`}
                         onClick={() => setAuthorIds((current) => current.filter((author) => author !== id))}>移除</Button>
                     </div>
                   </li>
