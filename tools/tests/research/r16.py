@@ -74,6 +74,13 @@ def save_body(actor, presentation_id, blocks):
     return actor.request("PUT", path + "/body", {"version": detail["version"], "blocks": blocks})
 
 
+def set_held_time(db, report, time):
+    # Imported timestamps may contain seconds or fractions unavailable in scheduling forms.
+    day = date.fromisoformat(report["date"])
+    key = UUID(report["meetingId"])
+    query(db, f"UPDATE labtrack.meeting SET held_at = '{day} {time}+08'::timestamptz WHERE id = '{key}'")
+
+
 def prepare_presentations(accounts, today, week):
     owner, other = accounts.student, accounts.other
     advisor, student = accounts.advisor.client, owner.client
