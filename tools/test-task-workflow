@@ -178,7 +178,36 @@ def exercise(binary, db, origin, server):
     successor = stu2.request("GET", path)
     assert all(event["assignee"]["id"] == stu1_p["id"] for event in successor["timeline"])
 
+    # A receipt cursor must survive changes to read_at and a timestamp shared by many rows.
+    query(db, f"""INSERT INTO labtrack.notification
+        (event_id, recipient_account_id, source_kind, source_id, message, created_at)
+        SELECT gen_random_uuid(), a.id, 'task', '{task_id}', '测试：已转派',
+               '2027-01-01T00:00:00+08:00' FROM labtrack.account a CROSS JOIN generate_series(1,10000)
+        WHERE a.person_id='{stu1_p["id"]}'""")
+    count_url = "notifications/unread-count"
+    assert stu1.request("GET", count_url) == {"unreadCount": 10000}
+    for invalid in ("limit=0", "limit=101", "cursor=" + receipt, "limit=1&cursor=" + task_id):
+        stu1.request("GET", "notifications?" + invalid, status=422, code="INVALID_FIELDS")
+    seen = []
+    cursor = ""
+    for page in range(100):
+        result = stu1.request("GET", "notifications?limit=100&unreadOnly=true" + cursor)
+        assert result["unreadCount"] == 10000 - page
+        assert len(result["items"]) == 100 and all(row["source"] is None for row in result["items"])
+        seen.extend(row["id"] for row in result["items"])
+        if page < 99:
+            assert result["nextCursor"] == seen[-1]
+            cursor = "&cursor=" + result["nextCursor"]
+        else:
+            assert not result.get("nextCursor")
+        stu1.request("PUT", f"notifications/{seen[-1]}/read")
+    assert seen == sorted(set(seen)) and len(seen) == 10000
+    stu2.request("GET", "notifications?limit=1&cursor=" + seen[0], status=422, code="INVALID_FIELDS")
+    assert stu1.request("PUT", "notifications/read-all") == {"unreadCount": 0}
+    assert stu1.request("GET", "notifications?limit=5&unreadOnly=true")["items"] == []
+
     query(db, f"UPDATE labtrack.person SET in_group=false WHERE id='{stu1_p['id']}'")
+    stu1.request("GET", count_url, status=403, code="FORBIDDEN")
     stu1.request("GET", path, status=403, code="FORBIDDEN")
     stu1.request("GET", "notifications", status=403, code="FORBIDDEN")
     stu1.request("PUT", "notifications/read-all", status=403, code="FORBIDDEN")

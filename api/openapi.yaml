@@ -187,6 +187,8 @@ paths:
     $ref: './domains/venues.yaml#/editions'
   /api/venues/{venueId}/editions/{editionId}:
     $ref: './domains/venues.yaml#/edition'
+  /api/people/{studentId}/task-topics:
+    $ref: './domains/task-topics.yaml#/assignable'
   /api/tasks:
     $ref: './domains/tasks.yaml#/tasks'
   /api/tasks/confirmations:
@@ -259,6 +261,8 @@ paths:
     $ref: './domains/journals.yaml#/finish'
   /api/journals/{studentId}/{date}/comments:
     $ref: './domains/journals.yaml#/comments'
+  /api/notifications/unread-count:
+    $ref: './domains/notifications.yaml#/count'
   /api/notifications:
     $ref: './domains/notifications.yaml#/notifications'
   /api/notifications/{notificationId}/source:

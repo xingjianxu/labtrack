@@ -212,6 +212,8 @@ reportTasks:
     summary: 导师查阅周报时为该学生交办任务
     description: |
       在当前已提交修订中记录后续任务，与标准任务创建使用相同的资格、课题、审计和通知规则。
+      同一有效导师对当前修订重试同一 requestId，返回首次创建的任务现状，不再次写入、审计或投递。
+      重用标识且内容不同返回 409。省略标识时仍逐次新建。非当前修订沿用版本冲突。
       执行人固定为周报学生。任务正文仅使用显式填写的内容。
       周报来源关系只通过有权的周报详情查询，且仅显示当前可访问的任务。
     parameters: [*origin]
@@ -225,6 +227,7 @@ reportTasks:
             required: [version, title]
             properties:
               version: *version
+              requestId: {type: string, format: uuid, description: 每次主动新建时生成，网络重试复用。}
               title: {$ref: './tasks.yaml#/schemas/TaskTitle'}
               description: {type: string, default: ''}
               expectedOutcome: {type: string, default: ''}
@@ -233,7 +236,7 @@ reportTasks:
                 default: medium
               dueDate: {$ref: './tasks.yaml#/schemas/TaskDueDate'}
               topicId: {$ref: './task-topics.yaml#/schemas/TaskTopicId'}
-          example: {version: 3, title: 复核校准参数}
+          example: {version: 3, requestId: 44240ca4-fc72-4005-afab-76e0abfd851b, title: 复核校准参数}
     responses:
       '201':
         description: 按标准 TaskDetail 返回任务和首条事件。周报来源关系在周报详情可见。
@@ -278,7 +281,15 @@ reportTasks:
       '401': *unauthorized
       '403': *forbidden
       '404': *missing
-      '409': *reportConflict
+      '409':
+        description: 周报修订或交办命令冲突，保留原任务。
+        content:
+          application/json:
+            schema: *error
+            examples:
+              stale: {value: {code: STALE_VERSION, message: 记录已更新，请刷新}}
+              draft: {value: {code: REPORT_DRAFT, message: 请先提交周报}}
+              reused: {value: {code: REPORT_TASK_REQUEST_REUSED, message: 此请求标识已用于其他交办内容}}
       '422':
         description: 字段或课题无效，或周报学生目前不能接受任务。整笔操作保持原状。
         content:

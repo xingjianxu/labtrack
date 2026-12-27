@@ -7,6 +7,7 @@ use axum::{
 use chrono::{DateTime, NaiveDate, Utc};
 use serde::{Deserialize, Serialize};
 use serde_json::json;
+use sha2::{Digest, Sha256};
 use sqlx::PgConnection;
 use uuid::Uuid;
 
@@ -421,10 +422,12 @@ async fn list_progress(
     ))
 }
 
-#[derive(Deserialize)]
+#[derive(Deserialize, Serialize)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 struct AssignTask {
     version: i64,
+    #[serde(default, deserialize_with = "present")]
+    request_id: Option<Uuid>,
     title: String,
     #[serde(default)]
     description: String,
@@ -446,17 +449,14 @@ pub(super) async fn task_topics(
     db: &mut PgConnection,
     student: Uuid,
 ) -> ApiResult<Vec<progress::EligibleTopic>> {
-    Ok(sqlx::query_as(
-        "SELECT t.id, COALESCE(th.current_title, t.title) AS title
-         FROM labtrack.research_topic t
-         LEFT JOIN labtrack.research_topic_main main ON main.topic_id = t.id AND main.ended_at IS NULL
-         LEFT JOIN labtrack.thesis_record th ON th.student_id = main.student_id
-         WHERE t.state = 'active' AND labtrack.topic_has_member(t.id, $1)
-         ORDER BY title, t.id",
-    )
-    .bind(student)
-    .fetch_all(db)
-    .await?)
+    Ok(tasks::assignable_topics(db, student)
+        .await?
+        .into_iter()
+        .map(|topic| progress::EligibleTopic {
+            id: topic.id,
+            title: topic.title,
+        })
+        .collect())
 }
 
 pub(super) async fn follow_up_ids(
@@ -498,6 +498,38 @@ async fn create_task(
 ) -> ApiResult<(StatusCode, Json<TaskDetail>)> {
     let (mut tx, principal) = actor(&app, &headers).await?;
     let report = lock_report(&mut tx, &principal, student, &week, input.version).await?;
+    // lock_report serializes a retry with the original command, including its receipts.
+    let advisor = principal.effective.person_id;
+    let mut request_hash = None;
+    if let Some(request_id) = input.request_id {
+        let hash =
+            Sha256::digest(serde_json::to_vec(&input).map_err(|_| ApiError::invalid())?).to_vec();
+        let existing: Option<(Uuid, Vec<u8>)> = sqlx::query_as(
+            "SELECT task_id, request_hash FROM labtrack.weekly_report_task
+             WHERE report_id = $1 AND version = $2 AND advisor_id = $3 AND request_id = $4",
+        )
+        .bind(report.id)
+        .bind(report.version)
+        .bind(advisor)
+        .bind(request_id)
+        .fetch_optional(&mut *tx)
+        .await?;
+        if let Some((id, previous)) = existing {
+            if previous != hash {
+                return Err(ApiError::conflict(
+                    "REPORT_TASK_REQUEST_REUSED",
+                    "此请求标识已用于其他交办内容",
+                ));
+            }
+            let access = tasks::Access::for_principal(&principal)?;
+            let task = tasks::read_task(&mut tx, id, access).await?;
+            return Ok((
+                StatusCode::CREATED,
+                Json(tasks::detail(&mut tx, task, access).await?),
+            ));
+        }
+        request_hash = Some(hash);
+    }
     let task = tasks::create_in_tx(
         &mut tx,
         &principal,
@@ -513,13 +545,15 @@ async fn create_task(
     )
     .await?;
     sqlx::query(
-        "INSERT INTO labtrack.weekly_report_task (task_id, report_id, version, advisor_id)
-         VALUES ($1, $2, $3, $4)",
+        "INSERT INTO labtrack.weekly_report_task (task_id, report_id, version, advisor_id, request_id, request_hash)
+         VALUES ($1, $2, $3, $4, $5, $6)",
     )
     .bind(task.task.id)
     .bind(report.id)
     .bind(report.version)
-    .bind(principal.effective.person_id)
+    .bind(advisor)
+    .bind(input.request_id)
+    .bind(request_hash)
     .execute(&mut *tx)
     .await?;
     audit::record(

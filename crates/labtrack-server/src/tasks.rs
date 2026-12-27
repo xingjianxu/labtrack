@@ -5,10 +5,13 @@ mod handoff;
 mod materials;
 mod scope;
 mod topic;
-pub(crate) use access::{Access, can_access_task, can_execute_task};
+pub(crate) use access::{
+    Access, can_access_task, can_execute_task, can_execute_tasks, lock_tasks, readable_task_ids,
+};
 pub(crate) use confirmation::{Decision as ConfirmationDecision, decide_locked as confirm_locked};
 pub(crate) use handoff::{deadline_todos, departed_assignee_todos};
 pub use materials::register_files;
+pub(crate) use topic::assignable_topics;
 
 use crate::{
     api::{ApiError, ApiResult, Body, Params, Search},
@@ -434,7 +437,11 @@ async fn select_task(
         .ok_or_else(ApiError::missing)
 }
 
-async fn detail(db: &mut PgConnection, mut row: TaskRow, access: Access) -> ApiResult<TaskDetail> {
+pub(crate) async fn detail(
+    db: &mut PgConnection,
+    mut row: TaskRow,
+    access: Access,
+) -> ApiResult<TaskDetail> {
     let current_disposition = row.disposition(access);
     let timeline = sqlx::query_as::<_, EventRow>(
         "SELECT e.id, e.kind, e.actor_id, actor.name AS actor_name, e.assignee_id,

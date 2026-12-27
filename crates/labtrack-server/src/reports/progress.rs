@@ -249,8 +249,8 @@ async fn recorded_task_topic(
 
 #[derive(Clone, Serialize, sqlx::FromRow)]
 pub(super) struct EligibleTopic {
-    id: Uuid,
-    title: String,
+    pub(super) id: Uuid,
+    pub(super) title: String,
 }
 
 pub(super) async fn eligible_topics(

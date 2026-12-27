@@ -253,16 +253,6 @@ pub(super) struct Visible {
     logs: BTreeSet<LogVersion>,
 }
 
-pub(super) async fn lock_tasks(db: &mut PgConnection, ids: &[Uuid]) -> ApiResult<()> {
-    if !ids.is_empty() {
-        sqlx::query("SELECT id FROM labtrack.task WHERE id = ANY($1) ORDER BY id FOR SHARE")
-            .bind(ids)
-            .fetch_all(db)
-            .await?;
-    }
-    Ok(())
-}
-
 impl Visible {
     pub(super) async fn load(
         db: &mut PgConnection,
@@ -274,7 +264,7 @@ impl Visible {
         let advisor = principal.effective.kind == "advisor";
         let viewer = principal.effective.person_id;
         let ids: Vec<_> = tasks.iter().copied().collect();
-        lock_tasks(db, &ids).await?;
+        crate::tasks::lock_tasks(db, &ids).await?;
         let tasks = sqlx::query_scalar(
             "SELECT id FROM labtrack.task WHERE id = ANY($1)
              AND ($2 OR labtrack.task_student_can_read(topic_id, assignee_id, $3))",

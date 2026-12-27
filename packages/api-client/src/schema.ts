@@ -2201,6 +2201,28 @@ export interface paths {
         patch: operations["updateConferenceEdition"];
         trace?: never;
     };
+    "/api/people/{studentId}/task-topics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                studentId: components["schemas"]["PersonId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * 导师按执行人查询当前可交办课题
+         * @description 仅在组导师可读取。列出执行人当前有权参与的已开展课题，创建任务时重新校验资格。
+         */
+        get: operations["listAssignableTaskTopics"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/tasks": {
         parameters: {
             query?: never;
@@ -2865,6 +2887,8 @@ export interface paths {
         /**
          * 导师查阅周报时为该学生交办任务
          * @description 在当前已提交修订中记录后续任务，与标准任务创建使用相同的资格、课题、审计和通知规则。
+         *     同一有效导师对当前修订重试同一 requestId，返回首次创建的任务现状，不再次写入、审计或投递。
+         *     重用标识且内容不同返回 409。省略标识时仍逐次新建。非当前修订沿用版本冲突。
          *     执行人固定为周报学生。任务正文仅使用显式填写的内容。
          *     周报来源关系只通过有权的周报详情查询，且仅显示当前可访问的任务。
          */
@@ -3162,6 +3186,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/notifications/unread-count": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 只读取本人未读通知总数 */
+        get: operations["countMyUnreadNotifications"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/notifications": {
         parameters: {
             query?: never;
@@ -3178,6 +3219,8 @@ export interface paths {
          *     实验日志通知仅包含操作提示，来源按当前实验日志访问权限授权。
          *     进展提醒按学生目前的待办分派授权。
          *     周报反馈按周报权限授权。学生的到期与补交通知按学生本人授权。未交汇总按当前导师分派及未交状态授权。
+         *     传入 limit 时按时间倒序、同一时刻按 ID 升序分页。游标取上次的 nextCursor，已读状态变化不影响定位。
+         *     不传 limit 且没有游标时保留全部记录。未读计数覆盖当前账号所有通知。
          */
         get: operations["listMyNotifications"];
         put?: never;
@@ -5927,6 +5970,7 @@ export interface components {
         JournalTasks: {
             taskIds: string[];
         };
+        UnreadCount: number;
         NotificationSource: {
             /** @constant */
             kind: "task";
@@ -5997,8 +6041,12 @@ export interface components {
             readAt: string | null;
             source: components["schemas"]["NotificationSource"] | null;
         };
-        UnreadCount: number;
         NotificationInbox: {
+            /**
+             * Format: uuid
+             * @description 有下一页时返回本页末条通知 ID。
+             */
+            nextCursor?: string | null;
             items: components["schemas"]["NotificationView"][];
             unreadCount: components["schemas"]["UnreadCount"];
         };
@@ -6925,7 +6973,7 @@ export interface components {
                 "application/json": components["schemas"]["ApiError"];
             };
         };
-        /** @description 写入后本人的未读条数。 */
+        /** @description 本人的未读条数。 */
         UnreadCount: {
             headers: {
                 [name: string]: unknown;
@@ -13219,6 +13267,46 @@ export interface operations {
             422: components["responses"]["InvalidFields"];
         };
     };
+    listAssignableTaskTopics: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                studentId: components["schemas"]["PersonId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 已开展课题，含该生的参与身份。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example [
+                     *       {
+                     *         "id": "5642d201-0853-472d-8955-5564f24b8052",
+                     *         "title": "语料库整理",
+                     *         "role": "collaborator"
+                     *       }
+                     *     ]
+                     */
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        title: string;
+                        /** @enum {string} */
+                        role: "main" | "owner" | "collaborator";
+                    }[];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            422: components["responses"]["InvalidFields"];
+        };
+    };
     listTasks: {
         parameters: {
             query?: {
@@ -15363,11 +15451,17 @@ export interface operations {
                 /**
                  * @example {
                  *       "version": 3,
+                 *       "requestId": "44240ca4-fc72-4005-afab-76e0abfd851b",
                  *       "title": "复核校准参数"
                  *     }
                  */
                 "application/json": {
                     version: components["schemas"]["Revision"];
+                    /**
+                     * Format: uuid
+                     * @description 每次主动新建时生成，网络重试复用。
+                     */
+                    requestId?: string;
                     title: components["schemas"]["TaskTitle"];
                     /** @default  */
                     description?: string;
@@ -15481,7 +15575,15 @@ export interface operations {
                 };
             };
             404: components["responses"]["NotFound"];
-            409: components["responses"]["ReportConflict"];
+            /** @description 周报修订或交办命令冲突，保留原任务。 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
             /** @description 字段或课题无效，或周报学生目前不能接受任务。整笔操作保持原状。 */
             422: {
                 headers: {
@@ -16247,9 +16349,29 @@ export interface operations {
             422: components["responses"]["InvalidFields"];
         };
     };
-    listMyNotifications: {
+    countMyUnreadNotifications: {
         parameters: {
             query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["UnreadCount"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    listMyNotifications: {
+        parameters: {
+            query?: {
+                /** @example 20 */
+                limit?: number;
+                /** @description 本人上一页末条 ID，需同时传 limit。 */
+                cursor?: string;
+                unreadOnly?: boolean;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -16265,6 +16387,7 @@ export interface operations {
                     /**
                      * @example {
                      *       "unreadCount": 2,
+                     *       "nextCursor": null,
                      *       "items": [
                      *         {
                      *           "id": "f1834892-ea41-4177-b2a4-fef701af7237",
@@ -16303,6 +16426,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            422: components["responses"]["InvalidFields"];
         };
     };
     getMyNotificationSource: {

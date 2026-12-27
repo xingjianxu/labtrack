@@ -1,5 +1,5 @@
 use crate::{
-    api::{ApiError, ApiResult, Params},
+    api::{ApiError, ApiResult, Params, Search},
     identity::{App, Principal, protected},
     journals,
     tasks::Access,
@@ -11,7 +11,7 @@ use axum::{
     routing::{get, put},
 };
 use chrono::{DateTime, NaiveDate, Utc};
-use serde::Serialize;
+use serde::{Deserialize, Serialize};
 use sqlx::{PgConnection, Postgres, Transaction};
 use uuid::Uuid;
 
@@ -19,6 +19,7 @@ pub fn routes(app: App) -> Router {
     protected(
         Router::new()
             .route("/notifications", get(list))
+            .route("/notifications/unread-count", get(unread))
             .route("/notifications/{notificationId}/source", get(source))
             .route("/notifications/{notificationId}/read", put(read_one))
             .route("/notifications/read-all", put(read_all))
@@ -154,7 +155,18 @@ impl Receipt {
 #[serde(rename_all = "camelCase")]
 struct Inbox {
     items: Vec<Notification>,
-    unread_count: usize,
+    unread_count: i64,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    next_cursor: Option<Uuid>,
+}
+
+#[derive(Default, Deserialize)]
+#[serde(rename_all = "camelCase", deny_unknown_fields)]
+struct InboxQuery {
+    limit: Option<i64>,
+    cursor: Option<Uuid>,
+    #[serde(default)]
+    unread_only: bool,
 }
 
 async fn principal_in<'a>(
@@ -171,7 +183,16 @@ async fn receipts(
     db: &mut PgConnection,
     principal: &Principal,
     notification: Option<Uuid>,
+    query: &InboxQuery,
 ) -> ApiResult<Vec<Receipt>> {
+    let cursor_time = if let Some(cursor) = query.cursor {
+        Some(sqlx::query_scalar::<_, DateTime<Utc>>(
+            "SELECT created_at FROM labtrack.notification WHERE id = $1 AND recipient_account_id = $2",
+        ).bind(cursor).bind(principal.effective.account_id)
+            .fetch_optional(&mut *db).await?.ok_or_else(ApiError::invalid)?)
+    } else {
+        None
+    };
     let access = Access::for_principal(principal).ok();
     Ok(sqlx::query_as::<_, Receipt>(
         "SELECT n.*, (t.id IS NOT NULL AND
@@ -192,7 +213,13 @@ async fn receipts(
                     WHEN 'research_alert' THEN $5 AND assignment.student_id IS NOT NULL
                         AND (assignment.advisor_id IS NULL OR assignment.advisor_id = $4)
                 END, false) AS research_visible
-         FROM labtrack.notification n
+         FROM (
+             SELECT * FROM labtrack.notification
+             WHERE recipient_account_id = $1 AND ($6::uuid IS NULL OR id = $6)
+               AND (NOT $7 OR read_at IS NULL)
+               AND ($8::timestamptz IS NULL OR created_at <= $8 AND (created_at < $8 OR id > $9))
+             ORDER BY created_at DESC, id LIMIT $10
+         ) n
          LEFT JOIN labtrack.task t ON n.source_kind = 'task' AND t.id = n.source_id
          LEFT JOIN labtrack.thesis_change c ON n.source_kind IN ('thesis_request','thesis_record') AND c.id=n.source_id
          LEFT JOIN labtrack.person s ON s.id=c.student_id
@@ -204,7 +231,6 @@ async fn receipts(
          LEFT JOIN labtrack.research_progress_alert alert ON n.source_kind = 'research_alert' AND alert.id = n.source_id
          LEFT JOIN labtrack.research_advising assignment
              ON assignment.student_id = alert.student_id
-         WHERE n.recipient_account_id = $1 AND ($6::uuid IS NULL OR n.id = $6)
          ORDER BY n.created_at DESC, n.id",
     )
     .bind(principal.effective.account_id)
@@ -213,18 +239,50 @@ async fn receipts(
     .bind(principal.effective.person_id)
     .bind(principal.effective.kind == "advisor")
     .bind(notification)
+    .bind(query.unread_only)
+    .bind(cursor_time)
+    .bind(query.cursor)
+    .bind(query.limit.map(|limit| limit + 1))
     .fetch_all(db)
     .await?)
 }
 
-async fn list(State(app): State<App>, headers: HeaderMap) -> ApiResult<Json<Inbox>> {
+async fn list(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Search(query): Search<InboxQuery>,
+) -> ApiResult<Json<Inbox>> {
     let (mut tx, principal) = principal_in(&app, &headers).await?;
-    let rows = receipts(&mut tx, &principal, None).await?;
-    let unread_count = rows.iter().filter(|row| row.read_at.is_none()).count();
+    if query.limit.is_some_and(|limit| !(1..=100).contains(&limit))
+        || query.cursor.is_some() && query.limit.is_none()
+    {
+        return Err(ApiError::invalid());
+    }
+    let mut rows = receipts(&mut tx, &principal, None, &query).await?;
+    let next_cursor = if query.limit.is_some_and(|limit| rows.len() > limit as usize) {
+        rows.pop();
+        rows.last().map(|row| row.id)
+    } else {
+        None
+    };
+    let unread_count = if query.limit.is_none() || (query.cursor.is_none() && next_cursor.is_none())
+    {
+        rows.iter().filter(|row| row.read_at.is_none()).count() as i64
+    } else {
+        count_unread(&mut tx, principal.effective.account_id)
+            .await?
+            .unread_count
+    };
     Ok(Json(Inbox {
         items: rows.into_iter().map(|row| row.view(&principal)).collect(),
         unread_count,
+        next_cursor,
     }))
+}
+
+async fn unread(State(app): State<App>, headers: HeaderMap) -> ApiResult<Json<UnreadCount>> {
+    let (mut tx, principal) = principal_in(&app, &headers).await?;
+    count_unread(&mut tx, principal.effective.account_id).await
 }
 
 async fn source(
@@ -233,7 +291,7 @@ async fn source(
     Params(id): Params<Uuid>,
 ) -> ApiResult<Json<Source>> {
     let (mut tx, principal) = principal_in(&app, &headers).await?;
-    let source = receipts(&mut tx, &principal, Some(id))
+    let source = receipts(&mut tx, &principal, Some(id), &InboxQuery::default())
         .await?
         .first()
         .and_then(|row| row.source(&principal))

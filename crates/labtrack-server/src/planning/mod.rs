@@ -2,8 +2,6 @@ mod calendar;
 
 pub(crate) use calendar::week_start;
 
-use std::collections::BTreeSet;
-
 use crate::{
     api::{ApiError, ApiResult, Body, Params, Search, present},
     audit,
@@ -200,21 +198,11 @@ async fn views(
     id: Option<Uuid>,
 ) -> ApiResult<Vec<WeekItem>> {
     let mut items = snapshots(db, student_id, week, id).await?;
-    // Use the same task lock order as batch confirmation.
-    let linked: BTreeSet<_> = items.iter().filter_map(|item| item.item.task_id).collect();
-    let mut hidden = BTreeSet::new();
-    for task_id in linked {
-        if !tasks::can_access_task(db, principal, task_id).await? {
-            hidden.insert(task_id);
-        }
-    }
+    let linked: Vec<_> = items.iter().filter_map(WeekItem::task_id).collect();
+    let visible = tasks::readable_task_ids(db, principal, &linked).await?;
     for item in &mut items {
-        if item
-            .item
-            .task_id
-            .is_some_and(|task_id| hidden.contains(&task_id))
-        {
-            item.item.task_id = None;
+        if item.task_id().is_some_and(|task| !visible.contains(&task)) {
+            item.hide_task();
         }
     }
     Ok(items)

@@ -49,13 +49,8 @@ pub(super) async fn retain_readable(
     principal: &Principal,
     task_ids: &mut Vec<Uuid>,
 ) -> ApiResult<()> {
-    let mut readable = Vec::with_capacity(task_ids.len());
-    for &id in task_ids.iter() {
-        if tasks::can_access_task(db, principal, id).await? {
-            readable.push(id);
-        }
-    }
-    *task_ids = readable;
+    let readable = tasks::readable_task_ids(db, principal, task_ids).await?;
+    task_ids.retain(|id| readable.contains(id));
     Ok(())
 }
 
@@ -91,10 +86,8 @@ pub(super) async fn put(
     body.task_ids.dedup();
 
     if !body.task_ids.is_empty() {
-        for &id in &body.task_ids {
-            if !tasks::can_execute_task(&mut day.tx, day.student_id, id).await? {
-                return Err(ApiError::invalid());
-            }
+        if !tasks::can_execute_tasks(&mut day.tx, day.student_id, &body.task_ids).await? {
+            return Err(ApiError::invalid());
         }
         day.recheck_editable().await?;
     }
