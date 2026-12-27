@@ -1,0 +1,37 @@
+.lt-publication-ledger-page .lt-publication-toolbar {
+  margin-block-end: 1rem;
+  padding: 0;
+  background: transparent;
+}
+
+.lt-publication-toolbar .mt-toolbar-end {
+  justify-content: start;
+}
+
+.lt-publication-search {
+  inline-size: 16rem;
+  max-inline-size: 100%;
+}
+
+.lt-publication-ledger {
+  --mt-radius: 0.5rem;
+}
+
+.lt-publication-ledger .lt-publication-row {
+  min-block-size: 3.5rem;
+  padding-inline: 0.375rem;
+}
+
+.lt-publication-ledger .lt-publication-copy {
+  gap: 0.25rem;
+}
+
+.lt-publication-ledger .lt-publication-byline {
+  color: var(--mt-fg-secondary);
+}
+
+@media (max-width: 42rem) {
+  .lt-publication-toolbar .mt-toolbar-end {
+    margin-inline-start: 0;
+  }
+}

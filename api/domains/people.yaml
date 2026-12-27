@@ -292,6 +292,13 @@ schemas:
       kind: {$ref: '#/schemas/Kind'}
       inGroup: {type: boolean}
       affiliation: {$ref: '#/schemas/Text'}
+      advisorName:
+        type: string
+        description: 学生公开的指导导师姓名，有值时返回。
+      enrollmentYear:
+        type: string
+        pattern: '^[0-9]{4}$'
+        description: 学生公开的入学年份，有值时返回。
   PrivateFields:
     type: object
     additionalProperties: false

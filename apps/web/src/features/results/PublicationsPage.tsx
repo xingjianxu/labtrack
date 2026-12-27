@@ -6,12 +6,15 @@ import {
   DataList,
   DatePicker,
   Empty,
+  Icon,
   InlineList,
+  Input,
   Link,
   PageLayout,
   Popconfirm,
   PropertyItem,
   PropertyList,
+  RadioGroup,
   Select,
   Spinner,
   Table,
@@ -21,6 +24,7 @@ import {
   useToast,
   type DatePickerRange,
 } from "@bixlab/mtone";
+import { Plus } from "lucide-react";
 import type { components, paths } from "@labtrack/api-client";
 import { api, errorCode, errorMessage, originHeader } from "../../lib/api";
 import { useSession } from "../auth/session";
@@ -35,6 +39,8 @@ import { ResultMaterials } from "./ResultMaterials";
 import { publicationPurposes } from "./material-purposes";
 import { useVenueList, venueKindLabels } from "./venues";
 import { useDetailBreadcrumb } from "../../layout/breadcrumbs";
+import { LEDGER_PAGE_SIZE, ledgerWindow } from "./queries";
+import "./publications-ledger.css";
 
 const labels = { draft: "草稿", accepted: "已录用", published: "已发表" };
 type PublicationQuery = NonNullable<paths["/api/publications"]["get"]["parameters"]["query"]>;
@@ -47,14 +53,15 @@ const SEARCH_LENGTH_LIMIT = 200;
 const statusTones = { draft: undefined, accepted: "info", published: "success" } as const;
 
 function usePublications({
-  view = "ledger", authorId, authorMode, monthFrom, monthTo, venueId, q,
+  view = "ledger", authorId, authorMode, monthFrom, monthTo, venueId, q, limit, offset,
 }: PublicationQuery) {
   const filters = useMemo(() => ({
-    view, authorId, authorMode, monthFrom, monthTo, venueId, q,
-  }), [view, authorId, authorMode, monthFrom, monthTo, venueId, q]);
+    view, authorId, authorMode, monthFrom, monthTo, venueId, q, limit, offset,
+  }), [view, authorId, authorMode, monthFrom, monthTo, venueId, q, limit, offset]);
   const [result, setResult] = useState<{
     filters: PublicationQuery;
     rows?: Summary[];
+    total?: number;
     error?: string;
   }>();
   useEffect(() => {
@@ -64,7 +71,11 @@ function usePublications({
       .GET("/api/publications", { params: { query: filters }, signal })
       .then((response) => {
         if (signal.aborted) return;
-        if (response.data) setResult({ filters, rows: response.data });
+        if (response.data) setResult({
+          filters,
+          rows: response.data,
+          total: Number(response.response.headers.get("X-Total-Count") ?? response.data.length),
+        });
         else setResult({ filters, error: errorMessage(response.error) });
       })
       .catch(() => {
@@ -140,6 +151,7 @@ export function PublicationsPage() {
   const [creating, setCreating] = useState(false);
   const view = writer ? selectedView : "ledger";
   const result = usePublications({
+    ...ledgerWindow(page),
     view,
     q: query,
     authorId: authorId ?? undefined,
@@ -166,104 +178,115 @@ export function PublicationsPage() {
   }, [search, query]);
 
   return (
-    <PageLayout title="论文台账" bordered={false}>
+    <PageLayout
+      className="lt-publication-ledger-page"
+      title="论文台账"
+      bordered={false}
+      actions={writer && (
+        <Button tone="accent" variant="solid" icon={<Icon icon={Plus} size="sm" />} onClick={() => setCreating(true)}>
+          登记论文
+        </Button>
+      )}
+    >
+      <Toolbar
+        className="lt-publication-toolbar"
+        aria-label="论文台账操作"
+        background="white"
+        size="md"
+        start={writer && (
+          <RadioGroup
+            label="论文范围"
+            variant="segmented"
+            size="md"
+            value={view}
+            onValueChange={(value) => {
+              setView(value === "drafts" ? "drafts" : "ledger");
+              setPage(1);
+            }}
+            options={[
+              { value: "ledger", label: "录用/发表" },
+              { value: "drafts", label: "草稿" },
+            ]}
+          />
+        )}
+        end={
+          <>
+            <Input.Search
+              wrapperClassName="lt-publication-search"
+              aria-label="搜索论文名称"
+              placeholder="搜索论文名称"
+              value={search}
+              allowClear
+              onChange={(event) => setSearch([...event.target.value].slice(0, SEARCH_LENGTH_LIMIT).join(""))}
+            />
+            <AdvisorStudentSelect
+              className="lt-publication-person-filter"
+              value={authorId}
+              onValueChange={(value) => {
+                setAuthorId(value);
+                setPage(1);
+              }}
+            />
+            {authorId && (
+              <Select
+                label="署名模式"
+                value={authorMode}
+                options={[
+                  { value: "first_or_corresponding", label: "一作或通讯" },
+                  { value: "all", label: "所有" },
+                ]}
+                onValueChange={(value) => {
+                  setAuthorMode(value === "all" ? "all" : "first_or_corresponding");
+                  setPage(1);
+                }}
+              />
+            )}
+            <DatePicker
+              className="lt-publication-date-filter"
+              label="发表年月"
+              mode="range"
+              precision="month"
+              value={dateRange}
+              onValueChange={(value) => {
+                setDateRange(value);
+                setPage(1);
+              }}
+            />
+            <Select
+              className="lt-publication-venue-filter"
+              label="发表刊物"
+              placeholder="发表刊物"
+              value={venueId}
+              disabled={!venues.data}
+              options={(venues.data ?? []).map(({ id, kind, name }) => ({
+                value: id,
+                label: `${name}（${venueKindLabels[kind]}）`,
+              }))}
+              searchable
+              clearable
+              onValueChange={(value) => {
+                setVenueId(value);
+                setPage(1);
+              }}
+            />
+          </>
+        }
+      />
+      {venues.error && <Alert tone="error" title={venues.error} />}
       <DataList
         className="lt-publication-ledger"
         items={result?.rows ?? []}
         getKey={(paper) => paper.id}
+        getLabel={(paper) => paper.title}
         loading={!result}
         empty={result?.error ? (
           <Alert tone="error" title={result.error} />
         ) : (
           <Empty title={hasFilters ? "没有符合搜索条件的论文" : "暂无论文"} />
         )}
-        search={{
-          value: search,
-          onChange: (value) => setSearch([...value].slice(0, SEARCH_LENGTH_LIMIT).join("")),
+        pagination={result?.total === undefined ? undefined : {
+          mode: "remote", page, pageSize: LEDGER_PAGE_SIZE, total: result.total, onPageChange: setPage,
         }}
-        pagination={result?.rows && { page, pageSize: 10, onPageChange: setPage }}
-        toolbar={
-          <>
-            <Toolbar
-              aria-label="论文台账操作"
-              controlStyle="default"
-              search={<DataList.Search label="搜索论文名称" placeholder="搜索论文名称" />}
-              start={
-                <>
-                  {writer && (
-                    <Select
-                      label="论文范围"
-                      value={view}
-                      onValueChange={(value) => {
-                        setView(value === "drafts" ? "drafts" : "ledger");
-                        setPage(1);
-                      }}
-                      options={[
-                        { value: "ledger", label: "录用/发表" },
-                        { value: "drafts", label: "草稿" },
-                      ]}
-                    />
-                  )}
-                  <AdvisorStudentSelect
-                    className="lt-publication-person-filter"
-                    value={authorId}
-                    onValueChange={(value) => {
-                      setAuthorId(value);
-                      setPage(1);
-                    }}
-                  />
-                  <Select
-                    label="署名模式"
-                    value={authorMode}
-                    disabled={!authorId}
-                    options={[
-                      { value: "first_or_corresponding", label: "一作或通讯" },
-                      { value: "all", label: "所有" },
-                    ]}
-                    onValueChange={(value) => {
-                      setAuthorMode(value === "all" ? "all" : "first_or_corresponding");
-                      setPage(1);
-                    }}
-                  />
-                  <DatePicker
-                    className="lt-publication-date-filter"
-                    label="发表年月"
-                    mode="range"
-                    precision="month"
-                    value={dateRange}
-                    onValueChange={(value) => {
-                      setDateRange(value);
-                      setPage(1);
-                    }}
-                  />
-                  <Select
-                    className="lt-publication-venue-filter"
-                    label="发表刊物"
-                    placeholder="发表刊物"
-                    value={venueId}
-                    disabled={!venues.data}
-                    options={(venues.data ?? []).map(({ id, kind, name }) => ({
-                      value: id,
-                      label: `${name}（${venueKindLabels[kind]}）`,
-                    }))}
-                    searchable
-                    clearable
-                    onValueChange={(value) => {
-                      setVenueId(value);
-                      setPage(1);
-                    }}
-                  />
-                </>
-              }
-              end={writer && (
-                <Button tone="accent" variant="solid" onClick={() => setCreating(true)}>
-                  登记论文
-                </Button>
-              )}
-            />
-            {venues.error && <Alert tone="error" title={venues.error} />}
-          </>
-        }
         renderItem={(paper) => (
           <div className="lt-publication-row">
             <div className="lt-publication-copy">

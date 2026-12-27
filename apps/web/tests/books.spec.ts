@@ -136,7 +136,7 @@ test("管理员可在工具栏登记并编辑专著与教材，普通学生仅�
   await expect(page.getByRole("button", { name: "编辑著作" })).toHaveCount(0);
 
   await page.goto(new URL("/books", origin).href);
-  await page.route("**/api/books?q=offline", (route) => route.abort("failed"));
+  await page.route((url) => url.pathname === "/api/books" && url.searchParams.get("q") === "offline", (route) => route.abort("failed"));
   await studentToolbar.getByRole("textbox", { name: "搜索题名或出版社" }).fill("offline");
   await expect(page.getByText("无法读取著作")).toBeVisible();
   await studentToolbar.getByRole("button", { name: "清除内容" }).click();

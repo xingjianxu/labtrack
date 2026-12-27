@@ -14,21 +14,28 @@ import { ProjectDialog } from "./ProjectDialog";
 import { ResultMaterials } from "./ResultMaterials";
 import { projectPurposes } from "./material-purposes";
 import { useDetailBreadcrumb } from "../../layout/breadcrumbs";
-import { getProject, listProjects, type Project, type ProjectDetail, type ProjectQuery } from "./queries";
+import {
+  getProject, LEDGER_PAGE_SIZE, ledgerWindow, listProjects, listProjectStartYears,
+  type Project, type ProjectDetail, type ProjectQuery,
+} from "./queries";
 
 const SEARCH_DEBOUNCE_MS = 150;
 const SEARCH_LENGTH_LIMIT = 200;
 
-function useProjectList(filters?: ProjectQuery) {
-  const [result, setResult] = useState<{ filters: ProjectQuery; projects?: Project[]; error?: string }>();
+function useProjectList(filters: ProjectQuery) {
+  const [result, setResult] = useState<{
+    filters: ProjectQuery; projects?: Project[]; total?: number; error?: string;
+  }>();
 
   useEffect(() => {
-    if (!filters) return;
     const controller = new AbortController();
     const { signal } = controller;
     void listProjects({ ...filters, signal }).then((response) => {
       if (signal.aborted) return;
-      if (response.data) setResult({ filters, projects: response.data });
+      if (response.data) setResult({
+        filters, projects: response.data,
+        total: Number(response.response.headers.get("X-Total-Count") ?? response.data.length),
+      });
       else setResult({ filters, error: errorMessage(response.error, "无法读取项目台账") });
     }).catch(() => {
       if (!signal.aborted) setResult({ filters, error: "无法读取项目台账" });
@@ -47,39 +54,33 @@ export function ProjectsPage() {
   const [leaderId, setLeaderId] = useState<string | null>(null);
   const [startYears, setStartYears] = useState<string[]>([]);
   const [page, setPage] = useState(1);
-  const [visibleProjects, setVisibleProjects] = useState<Project[]>();
-  const [yearOptionsQuery, setYearOptionsQuery] = useState<ProjectQuery>({});
+  const [yearOptions, setYearOptions] = useState<{ value: string; label: string }[]>();
+  const [yearError, setYearError] = useState("");
+  const [yearLoadAttempt, setYearLoadAttempt] = useState(0);
   const [creating, setCreating] = useState(false);
 
   const filters = useMemo<ProjectQuery>(() => ({
     ...textFilters,
+    ...ledgerWindow(page),
     leaderId: leaderId ?? undefined,
-  }), [textFilters, leaderId]);
-  const hasServerFilters = Boolean(filters.q || filters.leaderId || filters.fundingSource);
-  const hasFilters = hasServerFilters || startYears.length > 0;
+    startYears: startYears.length ? startYears.join(",") : undefined,
+  }), [textFilters, leaderId, startYears, page]);
+  const hasFilters = Boolean(filters.q || filters.leaderId || filters.fundingSource || filters.startYears);
   const current = useProjectList(filters);
-  // The first search can start before the unfiltered list finishes loading.
-  const fallback = useProjectList(hasServerFilters && !visibleProjects ? yearOptionsQuery : undefined);
-  const unfilteredProjects = hasServerFilters ? fallback?.projects : current?.projects;
-  const projectsForYears = unfilteredProjects ?? visibleProjects;
 
   useEffect(() => {
-    if (unfilteredProjects) setVisibleProjects(unfilteredProjects);
-  }, [unfilteredProjects]);
-
-  const yearOptions = useMemo(() => {
-    const years = new Set<string>();
-    for (const project of projectsForYears ?? []) {
-      if (project.startMonth) years.add(project.startMonth.slice(0, 4));
-    }
-    return [...years].sort().reverse().map((year) => ({ value: year, label: `${year}年` }));
-  }, [projectsForYears]);
-  const projects = useMemo(() => {
-    const rows = current?.projects;
-    if (!startYears.length) return rows;
-    const selectedYears = new Set(startYears);
-    return rows?.filter((project) => project.startMonth && selectedYears.has(project.startMonth.slice(0, 4)));
-  }, [current, startYears]);
+    const controller = new AbortController();
+    const { signal } = controller;
+    setYearError("");
+    void listProjectStartYears(signal).then(({ data, error }) => {
+      if (signal.aborted) return;
+      if (data) setYearOptions(data.map((year) => ({ value: year, label: `${year}年` })));
+      else setYearError(errorMessage(error, "无法读取立项年份"));
+    }).catch(() => {
+      if (!signal.aborted) setYearError("无法读取立项年份");
+    });
+    return () => controller.abort();
+  }, [yearLoadAttempt]);
 
   useEffect(() => {
     const q = search.trim() || undefined;
@@ -101,7 +102,7 @@ export function ProjectsPage() {
     <PageLayout title="项目台账" bordered={false}>
       <DataList
         className="lt-project-list"
-        items={projects ?? []}
+        items={current?.projects ?? []}
         getKey={(project) => project.id}
         getLabel={(project) => project.title}
         loading={!current}
@@ -114,7 +115,9 @@ export function ProjectsPage() {
           value: search,
           onChange: (value) => setSearch([...value].slice(0, SEARCH_LENGTH_LIMIT).join("")),
         }}
-        pagination={projects && { page, pageSize: 10, onPageChange: setPage }}
+        pagination={current?.total === undefined ? undefined : {
+          mode: "remote", page, pageSize: LEDGER_PAGE_SIZE, total: current.total, onPageChange: setPage,
+        }}
         toolbar={
           <Toolbar
             aria-label="项目台账操作"
@@ -137,19 +140,19 @@ export function ProjectsPage() {
                   placeholder="立项年份"
                   mode="multiple"
                   clearable
-                  options={yearOptions}
+                  options={yearOptions ?? []}
                   value={startYears}
-                  disabled={!projectsForYears}
+                  disabled={!yearOptions}
                   onValueChange={(value) => {
                     setStartYears(value);
                     setPage(1);
                   }}
                 />
-                {fallback?.error && current?.projects && (
+                {yearError && (
                   <Alert
-                    title="无法读取立项年份"
+                    title={yearError}
                     tone="error"
-                    action={<Button variant="ghost" onClick={() => setYearOptionsQuery({})}>重试</Button>}
+                    action={<Button variant="ghost" onClick={() => setYearLoadAttempt((attempt) => attempt + 1)}>重试</Button>}
                   />
                 )}
                 <Input

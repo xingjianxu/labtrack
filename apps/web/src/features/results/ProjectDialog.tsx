@@ -1,7 +1,8 @@
 import { useEffect, useId, useState, type FormEvent } from "react";
 import { Alert, Button, Dialog, Form, Input, Select, Spinner, useToast } from "@bixlab/mtone";
 import type { components, operations } from "@labtrack/api-client";
-import { api, errorCode, errorMessage, KIND_LABELS, originHeader } from "../../lib/api";
+import { api, errorCode, errorMessage, originHeader } from "../../lib/api";
+import { contributorOptions } from "../people/contributor-options";
 import { listContributorCandidates } from "../people/queries";
 import type { ProjectDetail } from "./queries";
 
@@ -41,10 +42,7 @@ export function ProjectDialog({ project, close, saved, refresh }: {
     return () => controller.abort();
   }, []);
 
-  const options = (candidates ?? []).map((person) => ({
-    value: person.id,
-    label: [person.name, KIND_LABELS[person.kind], person.affiliation].filter(Boolean).join(" · "),
-  }));
+  const options = contributorOptions(candidates);
   const remaining = options.filter((option) => option.value !== leaderId && !memberIds.includes(option.value));
   const byId = new Map(options.map((option) => [option.value, option.label]));
 
@@ -136,10 +134,10 @@ export function ProjectDialog({ project, close, saved, refresh }: {
                     <div className="lt-row">
                       <span>{byId.get(id)}</span>
                       <Button type="button" size="sm" variant="ghost" disabled={index === 0}
-                        aria-label={`上移 ${byId.get(id)}`} onClick={() => move(index, -1)}>上移</Button>
+                        aria-label={`上移 第 ${index + 1} 位参与人 ${byId.get(id)}`} onClick={() => move(index, -1)}>上移</Button>
                       <Button type="button" size="sm" variant="ghost" disabled={index === memberIds.length - 1}
-                        aria-label={`下移 ${byId.get(id)}`} onClick={() => move(index, 1)}>下移</Button>
-                      <Button type="button" size="sm" variant="ghost" aria-label={`移除 ${byId.get(id)}`}
+                        aria-label={`下移 第 ${index + 1} 位参与人 ${byId.get(id)}`} onClick={() => move(index, 1)}>下移</Button>
+                      <Button type="button" size="sm" variant="ghost" aria-label={`移除 第 ${index + 1} 位参与人 ${byId.get(id)}`}
                         onClick={() => setMemberIds((ids) => ids.filter((memberId) => memberId !== id))}>移除</Button>
                     </div>
                   </li>

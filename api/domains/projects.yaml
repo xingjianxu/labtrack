@@ -11,9 +11,14 @@ projects:
       - {in: query, name: startMonthFrom, schema: {$ref: './people.yaml#/schemas/Month'}, description: 立项年月下界。, example: '2026-01'}
       - {in: query, name: startMonthTo, schema: {$ref: './people.yaml#/schemas/Month'}, description: 立项年月上界。, example: '2026-12'}
       - {in: query, name: fundingSource, schema: {type: string, maxLength: 200}, description: 去除首尾空白后按资助来源进行不区分大小写的子串匹配。}
+      - {$ref: '../openapi.yaml#/components/parameters/LedgerLimit'}
+      - {$ref: '../openapi.yaml#/components/parameters/LedgerOffset'}
+      - {in: query, name: startYears, schema: {type: string, maxLength: 1000, pattern: '^[0-9]{4}(,[0-9]{4})*$'}, description: 以逗号连接的立项年份，匹配任一所选年份。}
     responses:
       '200':
         description: 具有访问权的项目，按立项年月倒序。缺少年月的记录排在末尾，同月或同为空时依次按标题和记录 ID 排序。
+        headers:
+          X-Total-Count: {$ref: '../openapi.yaml#/components/headers/LedgerTotalCount'}
         content:
           application/json:
             schema: {type: array, items: {$ref: '#/schemas/Project'}}
@@ -58,6 +63,22 @@ projects:
       '401': *unauthorized
       '403': *forbidden
       '422': *invalid
+startYears:
+  get:
+    operationId: listProjectStartYears
+    summary: 查询当前身份可见项目的立项年份
+    description: 沿用项目台账的现行读取范围，只返回有立项年月的可见项目的年份，按倒序去重。
+    responses:
+      '200':
+        description: 可用于台账筛选的年份。
+        content:
+          application/json:
+            schema:
+              type: array
+              items: {type: string, pattern: '^[0-9]{4}$'}
+      '401': *unauthorized
+      '403': *forbidden
+
 project:
   parameters:
     - {in: path, name: projectId, required: true, schema: {type: string, format: uuid}}

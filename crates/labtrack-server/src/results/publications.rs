@@ -1,7 +1,11 @@
 mod materials;
 mod writes;
 
-use super::{bounded_text, can_manage, projects::PROJECT_VISIBLE};
+use super::{
+    bounded_text, can_manage,
+    ledger::{CountedRow, ListResponse, Window},
+    projects::PROJECT_VISIBLE,
+};
 use crate::{
     api::{ApiError, ApiResult, Params, Search},
     files::Metadata,
@@ -97,13 +101,15 @@ struct Filters {
     month_to: Option<String>,
     venue_id: Option<Uuid>,
     q: Option<String>,
+    limit: Option<i64>,
+    offset: Option<i32>,
 }
 
 async fn list(
     State(app): State<App>,
     headers: HeaderMap,
     Search(filters): Search<Filters>,
-) -> ApiResult<Json<Vec<Summary>>> {
+) -> ApiResult<ListResponse<Summary>> {
     let mut tx = app.pool.begin().await?;
     let actor = Principal::load(&mut tx, &headers).await?;
     let drafts = filters.view == View::Drafts;
@@ -122,28 +128,42 @@ async fn list(
     if month_from.zip(month_to).is_some_and(|(from, to)| from > to) {
         return Err(ApiError::invalid());
     }
-    let (predicate, order_by) = if drafts {
-        ("p.status='draft'", "p.title, p.id")
+    let window = Window::parse(filters.limit, filters.offset)?;
+    let status = if drafts {
+        "p.status='draft'"
     } else {
-        (
-            "p.status IN ('accepted','published')",
-            "p.publication_month DESC NULLS LAST, p.title, p.id",
-        )
+        "p.status IN ('accepted','published')"
+    };
+    let order = if drafts && window.limit.is_none() {
+        "title, id"
+    } else {
+        "publication_month DESC NULLS LAST, title, id"
     };
     let own_drafts = (drafts && !can_manage(&actor)).then_some(me);
     let statement = format!(
-        "SELECT {SUMMARY} WHERE {predicate} AND strpos(lower(p.title),lower($1))>0
-         AND ($2::uuid IS NULL OR EXISTS(
-             SELECT FROM labtrack.publication_author a WHERE a.publication_id=p.id AND a.person_id=$2
-             AND (NOT $3 OR a.position=1 OR a.corresponding)
-         ))
-         AND ($4::uuid IS NULL OR EXISTS(
-             SELECT FROM labtrack.publication_author a WHERE a.publication_id=p.id AND a.person_id=$4 AND a.position=1
-         ))
-         AND ($5::text IS NULL OR p.publication_month >= $5)
-         AND ($6::text IS NULL OR p.publication_month <= $6)
-         AND ($7::uuid IS NULL OR v.id=$7)
-         ORDER BY {order_by}"
+        "WITH matching AS MATERIALIZED (
+           SELECT p.id, p.title, p.publication_month
+           FROM labtrack.publication p
+           LEFT JOIN labtrack.conference_edition e ON e.id=p.edition_id
+           WHERE {status} AND strpos(lower(p.title),lower($1))>0
+             AND ($2::uuid IS NULL OR EXISTS(
+                 SELECT FROM labtrack.publication_author a WHERE a.publication_id=p.id AND a.person_id=$2
+                 AND (NOT $3 OR a.position=1 OR a.corresponding)
+             ))
+             AND ($4::uuid IS NULL OR EXISTS(
+                 SELECT FROM labtrack.publication_author a WHERE a.publication_id=p.id AND a.person_id=$4 AND a.position=1
+             ))
+             AND ($5::text IS NULL OR p.publication_month >= $5)
+             AND ($6::text IS NULL OR p.publication_month <= $6)
+             AND ($7::uuid IS NULL OR coalesce(p.journal_id,e.conference_id)=$7)
+         ), selected AS MATERIALIZED (
+           SELECT id FROM matching ORDER BY {order} LIMIT $8 OFFSET $9
+         ), totals AS (
+           SELECT CASE WHEN $8 IS NOT NULL THEN (SELECT count(*) FROM matching) END AS total
+         )
+         SELECT totals.total, page_rows.* FROM totals LEFT JOIN (
+           SELECT {SUMMARY} JOIN selected ON selected.id=p.id
+         ) page_rows ON true ORDER BY {order}"
     );
     let result = sqlx::query_as(AssertSqlSafe(statement))
         .bind(bounded_text(filters.q.as_deref().unwrap_or(""))?)
@@ -156,10 +176,12 @@ async fn list(
         .bind(month_from)
         .bind(month_to)
         .bind(filters.venue_id)
+        .bind(window.limit)
+        .bind(window.offset)
         .fetch_all(&mut *tx)
         .await?;
     tx.commit().await?;
-    Ok(Json(result))
+    CountedRow::response(result)
 }
 
 #[derive(sqlx::FromRow)]

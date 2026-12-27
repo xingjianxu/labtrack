@@ -1971,7 +1971,7 @@ export interface paths {
          *     各筛选条件在当前可见集合内同时生效。authorId 默认匹配任一位次，可用 authorMode 限定为第一作者或任一通讯作者。
          *     monthFrom 和 monthTo 为含边界的发表年月，可单独使用。填写任一边界时排除无发表年月的记录，开始晚于结束返回 422。
          *     venueId 匹配期刊或会议系列的 ID，选择会议系列时涵盖其全部届次。q 按标题进行不区分大小写的子串匹配。
-         *     ledger 按发表年月倒序，缺少年月的记录排在末尾，同月或同为空时依次按标题和记录 ID 排序。
+         *     ledger 和分页的 drafts 按发表年月倒序，缺少年月的记录排在末尾，同月或同为空时依次按标题和记录 ID 排序。未分页的 drafts 按标题和记录 ID 排序。
          */
         get: operations["listPublications"];
         put?: never;
@@ -2070,6 +2070,26 @@ export interface paths {
          *     重复参与人按首次出现顺序保留一次，负责人在名单中仅作为负责人。起止年月都有值时，开始月不得晚于结束月。
          */
         post: operations["createProject"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/start-years": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 查询当前身份可见项目的立项年份
+         * @description 沿用项目台账的现行读取范围，只返回有立项年月的可见项目的年份，按倒序去重。
+         */
+        get: operations["listProjectStartYears"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -4747,6 +4767,10 @@ export interface components {
             kind: components["schemas"]["Kind"];
             inGroup: boolean;
             affiliation?: components["schemas"]["Text"];
+            /** @description 学生公开的指导导师姓名，有值时返回。 */
+            advisorName?: string;
+            /** @description 学生公开的入学年份，有值时返回。 */
+            enrollmentYear?: string;
         };
         Direction: {
             id: components["schemas"]["DirectionId"];
@@ -7025,6 +7049,10 @@ export interface components {
          * @example https://wlab.132140.xyz:15101
          */
         Origin: string;
+        /** @description 台账分页大小。省略时返回完整的匹配数组。 */
+        LedgerLimit: number;
+        /** @description 在可见且已筛选的稳定排序结果中跳过的记录数。指定 offset 时须同时指定 limit。 */
+        LedgerOffset: number;
         AccountId: string;
         FileId: string;
         /** @description 由业务域注册的归属类型标识。 */
@@ -7052,7 +7080,10 @@ export interface components {
             };
         };
     };
-    headers: never;
+    headers: {
+        /** @description 指定 limit 时返回当前身份可见且符合全部筛选条件的总记录数。 */
+        LedgerTotalCount: number;
+    };
     pathItems: never;
 }
 export type $defs = Record<string, never>;
@@ -12383,6 +12414,10 @@ export interface operations {
                 kind?: components["schemas"]["BookKind"];
                 /** @description 按题名或出版社筛选。 */
                 q?: string;
+                /** @description 台账分页大小。省略时返回完整的匹配数组。 */
+                limit?: components["parameters"]["LedgerLimit"];
+                /** @description 在可见且已筛选的稳定排序结果中跳过的记录数。指定 offset 时须同时指定 limit。 */
+                offset?: components["parameters"]["LedgerOffset"];
             };
             header?: never;
             path?: never;
@@ -12393,6 +12428,7 @@ export interface operations {
             /** @description 符合范围的去重记录，列表省略附件元数据。按出版年月倒序，缺少年月的记录排在末尾，同月或同为空时依次按标题和记录 ID 排序。 */
             200: {
                 headers: {
+                    "X-Total-Count": components["headers"]["LedgerTotalCount"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -12533,6 +12569,10 @@ export interface operations {
                 monthTo?: string;
                 venueId?: string;
                 q?: string;
+                /** @description 台账分页大小。省略时返回完整的匹配数组。 */
+                limit?: components["parameters"]["LedgerLimit"];
+                /** @description 在可见且已筛选的稳定排序结果中跳过的记录数。指定 offset 时须同时指定 limit。 */
+                offset?: components["parameters"]["LedgerOffset"];
             };
             header?: never;
             path?: never;
@@ -12543,6 +12583,7 @@ export interface operations {
             /** @description 当前身份可见的论文列表。 */
             200: {
                 headers: {
+                    "X-Total-Count": components["headers"]["LedgerTotalCount"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -12799,6 +12840,12 @@ export interface operations {
                 startMonthTo?: components["schemas"]["Month"];
                 /** @description 去除首尾空白后按资助来源进行不区分大小写的子串匹配。 */
                 fundingSource?: string;
+                /** @description 台账分页大小。省略时返回完整的匹配数组。 */
+                limit?: components["parameters"]["LedgerLimit"];
+                /** @description 在可见且已筛选的稳定排序结果中跳过的记录数。指定 offset 时须同时指定 limit。 */
+                offset?: components["parameters"]["LedgerOffset"];
+                /** @description 以逗号连接的立项年份，匹配任一所选年份。 */
+                startYears?: string;
             };
             header?: never;
             path?: never;
@@ -12809,6 +12856,7 @@ export interface operations {
             /** @description 具有访问权的项目，按立项年月倒序。缺少年月的记录排在末尾，同月或同为空时依次按标题和记录 ID 排序。 */
             200: {
                 headers: {
+                    "X-Total-Count": components["headers"]["LedgerTotalCount"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -12864,6 +12912,28 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             422: components["responses"]["InvalidFields"];
+        };
+    };
+    listProjectStartYears: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 可用于台账筛选的年份。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string[];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
         };
     };
     getProject: {
