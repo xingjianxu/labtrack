@@ -1,4 +1,4 @@
-import { useRef, useState } from "react";
+import { useCallback, useRef, useState } from "react";
 import type { BlockEditorBlock } from "@bixlab/mtone-blockeditor";
 
 type Draft = { blocks: BlockEditorBlock[]; version: number; loadedVersion: number };
@@ -8,10 +8,11 @@ export function useMeetingDraft(serverVersion: number | undefined) {
   const latest = useRef<Draft | null>(null);
   const inFlight = useRef(false);
 
-  function update(next: Draft | null) {
+  const update = useCallback((next: Draft | null) => {
     latest.current = next;
     setDraft(next);
-  }
+  }, []);
+  const discard = useCallback(() => update(null), [update]);
 
   function change(blocks: BlockEditorBlock[]) {
     if (serverVersion === undefined) return;
@@ -34,7 +35,7 @@ export function useMeetingDraft(serverVersion: number | undefined) {
   }
 
   return {
-    draft, latest, inFlight, change, accept, saved, discard: () => update(null),
+    draft, latest, inFlight, change, accept, saved, discard,
     loadedVersion: draft?.loadedVersion ?? serverVersion,
     conflict: draft !== null && serverVersion !== undefined && serverVersion > draft.version,
   };

@@ -121,6 +121,7 @@ export function PresentationDetailPage({ presentationId }: { presentationId: str
   const [actionError, setActionError] = React.useState<string | null>(null);
 
   const body = useMeetingDraft(detail?.version);
+  const { discard: discardDraft } = body;
   const { dialog: leaveBody } = useUnsavedChanges(body.draft !== null);
   const [bodyError, setBodyError] = React.useState<string | null>(null);
   const [savingBody, setSavingBody] = React.useState(false);
@@ -188,7 +189,8 @@ export function PresentationDetailPage({ presentationId }: { presentationId: str
         if (next.score !== undefined) setScoreDraft(next.score.value);
         if (next.actions.includes("view_advisor_notes")) void loadAdvisorNotes();
       } else {
-        if ([403, 404].includes(res.response.status)) setDetail(null);
+        if ([401, 403].includes(res.response.status)) discardDraft();
+        if ([401, 403, 404].includes(res.response.status)) setDetail(null);
         setError(errorMessage(res.error, "无法读取汇报详情"));
       }
     } catch {
@@ -196,7 +198,7 @@ export function PresentationDetailPage({ presentationId }: { presentationId: str
     } finally {
       setLoading(false);
     }
-  }, [presentationId, loadAdvisorNotes, receiveDetail]);
+  }, [discardDraft, presentationId, loadAdvisorNotes, receiveDetail]);
 
   React.useEffect(() => {
     void load();
@@ -220,7 +222,7 @@ export function PresentationDetailPage({ presentationId }: { presentationId: str
       if (res.data) {
         receiveDetail(res.data);
         if (!body.saved(submitted, res.data.version)) toast.success({ title: "汇报正文已保存" });
-      } else if (res.response.status === 409) {
+      } else if ([404, 409].includes(res.response.status)) {
         await load();
       } else {
         setBodyError(errorMessage(res.error, "保存正文失败，请重试"));
@@ -379,7 +381,7 @@ export function PresentationDetailPage({ presentationId }: { presentationId: str
     href: `/meetings/${loaded.meetingId}`,
   } : undefined);
 
-  if (loading && !detail) {
+  if (loading && !detail && !body.draft) {
     return (
       <PageLayout title="汇报材料" bordered={false}>
         <Spinner label="加载汇报" />
@@ -390,7 +392,14 @@ export function PresentationDetailPage({ presentationId }: { presentationId: str
   if (!detail) {
     return (
       <PageLayout title="汇报材料" bordered={false}>
-        <Alert tone="error" title={error ?? "汇报不存在"} />
+        <div className="lt-stack">
+          <Alert tone="error" title={error ?? "汇报不存在"} />
+          {body.draft && <>
+            {leaveBody}
+            <MeetingTextEditor label="汇报正文草稿" id={`missing-${presentationId}`}
+              version={body.draft.version} blocks={[]} edit={body} readOnly unavailable />
+          </>}
+        </div>
       </PageLayout>
     );
   }

@@ -5,7 +5,7 @@ import "@bixlab/mtone-blockeditor/styles.css";
 import type { useMeetingDraft } from "./useMeetingDraft";
 import "./meeting-draft.css";
 
-export function MeetingTextEditor({ label, id, version, blocks, attribution, edit, readOnly, busy, uploadFile }: {
+export function MeetingTextEditor({ label, id, version, blocks, attribution, edit, readOnly, busy, unavailable, uploadFile }: {
   label: string;
   id: string;
   version: number;
@@ -13,12 +13,14 @@ export function MeetingTextEditor({ label, id, version, blocks, attribution, edi
   attribution?: string;
   edit: ReturnType<typeof useMeetingDraft>;
   readOnly: boolean;
-  busy: boolean;
+  busy?: boolean;
+  unavailable?: boolean;
   uploadFile?: (file: File) => Promise<string>;
 }) {
   const editor = useRef<BlockEditorRef>(null);
   const toast = useToast();
   const conflict = !readOnly && !busy && edit.conflict;
+  const draftOnly = unavailable && edit.draft !== null;
 
   async function copy() {
     const document = editor.current?.getEditor();
@@ -36,7 +38,7 @@ export function MeetingTextEditor({ label, id, version, blocks, attribution, edi
       description="请核对两个版本，再将需要保留的内容合并到草稿。" />}
     <div className={conflict ? "lt-meeting-draft-comparison" : undefined}>
       <div className="lt-stack lt-stack--sm">
-        {conflict && <div className="lt-row lt-row--between">
+        {(conflict || draftOnly) && <div className="lt-row lt-row--between">
           <Text strong>我的草稿</Text>
           <Button size="sm" variant="ghost" onClick={() => void copy()}>复制草稿</Button>
         </div>}
@@ -55,6 +57,7 @@ export function MeetingTextEditor({ label, id, version, blocks, attribution, edi
         </div>
       </div>}
     </div>
+    {draftOnly && <Button variant="ghost" onClick={edit.discard}>放弃草稿</Button>}
     {conflict && <div className="lt-row lt-row--between">
       <Button variant="ghost" onClick={edit.discard}>放弃草稿并载入最新版</Button>
       <Button tone="accent" variant="solid" onClick={() => edit.accept(version)}>核对完成，继续编辑</Button>
