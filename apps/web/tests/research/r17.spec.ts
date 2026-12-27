@@ -28,6 +28,9 @@ type InboxFixture = {
   digestId: string;
   missingName: string;
   excludedNames: string[];
+  transferId: string;
+  boundaryId: string;
+  boundaryName: string;
 };
 
 type Notice = { id: string; source: { kind: string } | null };
@@ -120,6 +123,26 @@ test("快捷筛选后在窄屏验收任务，返回仍保留页码、学生行�
   await expect(row).toBeInViewport();
   await expect(task).toHaveCount(0);
   await expect(deadline).toBeVisible();
+});
+
+test("第二页的待审转入打开具体申请并保留返回位置", async ({ researchPage }) => {
+  const data = researchData<InboxFixture>();
+  const page = await researchPage("peer");
+  await page.goto(researchUrl("/research?limit=1&offset=1&todo=task_topic_request&name=R17"));
+  const row = studentRow(page, data.boundaryId);
+  await row.getByRole("button", { name: `展开 ${data.boundaryName}`, exact: true }).click();
+  const details = page.locator(`#research-student-${data.boundaryId}-details`);
+  const href = `/tasks?transferRequestId=${data.transferId}`;
+  await expect(details.getByRole("link", { name: "R17 双学生协作课题" })).toHaveAttribute("href", href);
+  await details.getByRole("link", { name: "R17 双学生协作课题" }).click();
+  await expect(page).toHaveURL(researchUrl(href));
+  await expect.poll(() => page.evaluate(() => window.history.state?.taskTransferFromBoard)).toBe(data.transferId);
+  await page.goBack();
+  await expect(page).toHaveURL((url) => url.pathname === "/research"
+    && url.searchParams.get("name") === "R17" && url.searchParams.get("todo") === "task_topic_request"
+    && url.searchParams.get("offset") === "1" && url.searchParams.get("position") === data.boundaryId
+    && url.searchParams.get("positionIndex") === "1");
+  await expect(details.getByRole("link", { name: "R17 双学生协作课题" })).toBeVisible();
 });
 
 test("外部任务页处理唯一命中项，返回筛选后展开下一名学生", async ({ researchPage }) => {

@@ -287,6 +287,7 @@ def check_multi_student_request(accounts):
                 ("task_topic_request", request["id"], "advisor"),
             ]
     print("R17 HTTP: a single association request appears for both affected students and counts once across pages", flush=True)
+    return request["id"]
 
 
 def check_no_arrangement(accounts, today):
@@ -356,7 +357,7 @@ def test_r17(db, origin, accounts):
     check_reassignment(origin, accounts, overdue)
     check_source_todos(accounts, today)
     check_no_arrangement(accounts, today)
-    check_multi_student_request(accounts)
+    transfer_id = check_multi_student_request(accounts)
     browser = accounts.browser
     submitted = status(browser.client, create_task(accounts.peer.client, browser, BROWSER_TASK), "pending_review")
     browser_deadline = create_task(accounts.peer.client, browser, BROWSER_DEADLINE)
@@ -365,7 +366,9 @@ def test_r17(db, origin, accounts):
     return {"studentId": accounts.student.id, "otherId": accounts.other.id, "unopenedId": accounts.unopened["id"],
             "browserId": browser.id, "browserName": browser.person["name"],
             "taskId": submitted["id"], "taskTitle": BROWSER_TASK, "deadlineTaskId": browser_deadline["id"],
-            "workDate": work["date"], "today": str(today)}
+            "workDate": work["date"], "today": str(today),
+            "transferId": transfer_id, "boundaryId": accounts.boundary.id,
+            "boundaryName": accounts.boundary.person["name"]}
 
 
 def alert_path(alert):
