@@ -17,6 +17,9 @@ binary = Path("bin/labtrack-server").resolve(strict=True)
 with meetings["running"](binary, origin):
     admin, admin_person_id = meetings["bootstrap_admin"](binary, origin)
     advisor_person = admin.request("POST", "people", {"name": "张导师", "kind": "advisor"}, status=201)
+    advisor_client, advisor_account_id = meetings["setup_account"](
+        admin, origin, advisor_person["id"], advisor_person["version"], "advisor-route@example.test",
+    )
     direction = admin.request("POST", "directions", {"name": "人工智能"}, status=201)
     other_direction = admin.request("POST", "directions", {"name": "数据库"}, status=201)
     student_person = admin.request(
@@ -270,6 +273,7 @@ with meetings["running"](binary, origin):
     """)
     cookie, = admin.cookies
     student_cookie, = student_client.cookies
+    advisor_cookie, = advisor_client.cookies
     subprocess.run(
         ["pnpm", "--filter", "@labtrack/web", "exec", "playwright", "test",
          "tests/navigation.spec.ts", "tests/wiki.spec.ts", "tests/people.spec.ts", "tests/publications.spec.ts",
@@ -282,6 +286,8 @@ with meetings["running"](binary, origin):
             "LABTRACK_BROWSER_SESSION": cookie.value,
             "LABTRACK_STUDENT_PERSON_ID": student_person["id"],
             "LABTRACK_STUDENT_SESSION": student_cookie.value,
+            "LABTRACK_ADVISOR_SESSION": advisor_cookie.value,
+            "LABTRACK_ADVISOR_ACCOUNT_ID": advisor_account_id,
         },
         check=True,
     )

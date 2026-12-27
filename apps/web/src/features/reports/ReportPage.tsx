@@ -453,8 +453,10 @@ function NextPlanEditor({ plans, available, error, changed, disabled }: {
         {mode === "existing" && <Select label="关联任务" value={plan.taskId ?? ""}
           disabled={disabled || !available} options={options}
           onValueChange={(taskId) => update({ ...plan, taskId: taskId ?? "" })} />}
-        {plan.newTask && <TaskFields value={{ ...emptyTask, ...plan.newTask, dueDate: plan.newTask.dueDate ?? null }}
-          onChange={(newTask) => update({ ...plan, newTask })} showDueDate />}
+        {plan.newTask && <div inert={disabled}>
+          <TaskFields value={{ ...emptyTask, ...plan.newTask, dueDate: plan.newTask.dueDate ?? null }}
+            onChange={(newTask) => update({ ...plan, newTask })} showDueDate />
+        </div>}
         <Button size="sm" variant="ghost" disabled={disabled}
           onClick={() => changed(plans.filter((_, i) => i !== index))}>移除下周事项</Button>
       </div>;

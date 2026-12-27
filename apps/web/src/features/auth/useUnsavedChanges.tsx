@@ -32,7 +32,7 @@ export function useUnsavedChanges(dirty: boolean, title = "离开编辑？") {
   useBlocker({ shouldBlockFn, enableBeforeUnload });
 
   useEffect(() => registerExitGuard(async (exit) => {
-    if (exiting.current || !(await confirmLeave())) return false;
+    if (!(await confirmLeave()) || exiting.current) return false;
     exiting.current = true;
     try {
       await exit();
