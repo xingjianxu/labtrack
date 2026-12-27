@@ -1,8 +1,9 @@
 import { useEffect, useId, useState, type FormEvent } from "react";
 import { Alert, Button, Dialog, Form, Input, Select, Spinner } from "@bixlab/mtone";
 import type { components } from "@labtrack/api-client";
-import { api, errorCode, errorMessage, KIND_LABELS, originHeader } from "../../lib/api";
+import { api, errorCode, errorMessage, originHeader } from "../../lib/api";
 import { useSession } from "../auth/session";
+import { contributorOptions } from "../people/contributor-options";
 import { listContributorCandidates } from "../people/queries";
 import { canManageResults } from "./access";
 import { PublicationVenueSelect, type PublicationVenueChoice } from "./PublicationVenueSelect";
@@ -84,12 +85,8 @@ export function PublicationDialog({
       });
     return () => controller.abort();
   }, []);
-  const names = new Map(
-    options?.people.map((p) => [
-      p.id,
-      [p.name, KIND_LABELS[p.kind], p.affiliation].filter(Boolean).join(" · "),
-    ]),
-  );
+  const authorOptions = contributorOptions(options?.people);
+  const names = new Map(authorOptions.map(({ value, label }) => [value, label]));
   function move(index: number, offset: number) {
     const reordered = [...authors];
     [reordered[index], reordered[index + offset]] = [reordered[index + offset], reordered[index]];
@@ -188,54 +185,64 @@ export function PublicationDialog({
         <Form.Item label="作者署名" required>
           <div className="lt-stack">
             <ol>
-              {authors.map(({ personId, corresponding }, index) => (
-                <li key={personId}>
-                  <div className="lt-row">
-                    <span>{names.get(personId) ?? (personId === actor.personId ? actor.name : "")}</span>
-                    <label>
-                      <input
-                        type="checkbox"
-                        checked={corresponding}
-                        onChange={(e) =>
-                          setAuthors(
-                            authors.map((a) =>
-                              a.personId === personId ? { ...a, corresponding: e.target.checked } : a,
-                            ),
-                          )
-                        }
-                      />{" "}
-                      通讯作者
-                    </label>
-                    <Button
-                      size="sm"
-                      type="button"
-                      variant="ghost"
-                      disabled={index <= (manager ? 0 : 1)}
-                      onClick={() => move(index, -1)}
-                    >
-                      上移
-                    </Button>
-                    <Button
-                      size="sm"
-                      type="button"
-                      variant="ghost"
-                      disabled={index + 1 === authors.length || (!manager && index === 0)}
-                      onClick={() => move(index, 1)}
-                    >
-                      下移
-                    </Button>
-                    <Button
-                      size="sm"
-                      type="button"
-                      variant="ghost"
-                      disabled={!manager && index === 0}
-                      onClick={() => setAuthors(authors.filter((a) => a.personId !== personId))}
-                    >
-                      移除
-                    </Button>
-                  </div>
-                </li>
-              ))}
+              {authors.map(({ personId, corresponding }, index) => {
+                const name = names.get(personId)
+                  ?? paper?.authors.find((author) => author.personId === personId)?.name
+                  ?? (personId === actor.personId ? actor.name : personId.slice(0, 6));
+                const credit = `第 ${index + 1} 位作者 ${name}`;
+                return (
+                  <li key={personId}>
+                    <div className="lt-row">
+                      <span>{name}</span>
+                      <label>
+                        <input
+                          type="checkbox"
+                          aria-label={`通讯作者 ${credit}`}
+                          checked={corresponding}
+                          onChange={(e) =>
+                            setAuthors(
+                              authors.map((a) =>
+                                a.personId === personId ? { ...a, corresponding: e.target.checked } : a,
+                              ),
+                            )
+                          }
+                        />{" "}
+                        通讯作者
+                      </label>
+                      <Button
+                        size="sm"
+                        type="button"
+                        variant="ghost"
+                        disabled={index <= (manager ? 0 : 1)}
+                        aria-label={`上移 ${credit}`}
+                        onClick={() => move(index, -1)}
+                      >
+                        上移
+                      </Button>
+                      <Button
+                        size="sm"
+                        type="button"
+                        variant="ghost"
+                        disabled={index + 1 === authors.length || (!manager && index === 0)}
+                        aria-label={`下移 ${credit}`}
+                        onClick={() => move(index, 1)}
+                      >
+                        下移
+                      </Button>
+                      <Button
+                        size="sm"
+                        type="button"
+                        variant="ghost"
+                        disabled={!manager && index === 0}
+                        aria-label={`移除 ${credit}`}
+                        onClick={() => setAuthors(authors.filter((a) => a.personId !== personId))}
+                      >
+                        移除
+                      </Button>
+                    </div>
+                  </li>
+                );
+              })}
             </ol>
             <Select
               label="添加作者"
@@ -243,7 +250,7 @@ export function PublicationDialog({
               searchable
               value={null}
               disabled={!options}
-              options={Array.from(names, ([value, label]) => ({ value, label })).filter(
+              options={authorOptions.filter(
                 ({ value }) => !authors.some((a) => a.personId === value),
               )}
               onValueChange={(id) => {

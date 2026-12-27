@@ -1,6 +1,10 @@
 mod materials;
 
-use super::{bounded_text, can_manage, require_manager};
+use super::{
+    bounded_text, can_manage,
+    ledger::{CountedRow, ListResponse, Window},
+    require_manager,
+};
 use crate::{
     api::{ApiError, ApiResult, Body, Params, Search, present},
     audit,
@@ -69,6 +73,8 @@ struct BookSearch {
     author_id: Option<Uuid>,
     kind: Option<Kind>,
     q: Option<String>,
+    limit: Option<i64>,
+    offset: Option<i32>,
 }
 
 #[derive(Clone, Copy, Deserialize)]
@@ -226,25 +232,37 @@ async fn list(
     State(app): State<App>,
     headers: HeaderMap,
     Search(search): Search<BookSearch>,
-) -> ApiResult<Json<Vec<Book>>> {
+) -> ApiResult<ListResponse<Book>> {
     let mut tx = app.pool.begin().await?;
     let principal = Principal::load(&mut tx, &headers).await?;
+    let window = Window::parse(search.limit, search.offset)?;
     let books = sqlx::query_as(AssertSqlSafe(format!(
-        "SELECT {BOOK_FIELDS}
-         WHERE {AUTHOR_FILTER}
-           AND ($4::text IS NULL OR book.kind = $4)
-           AND (strpos(lower(book.title), lower($3)) > 0
-                OR strpos(lower(book.publisher), lower($3)) > 0)
-         ORDER BY book.publication_month DESC NULLS LAST, book.title, book.id"
+        "WITH matching AS MATERIALIZED (
+           SELECT book.id, book.title, book.publication_month FROM labtrack.book
+           WHERE {AUTHOR_FILTER}
+             AND ($4::text IS NULL OR book.kind = $4)
+             AND (strpos(lower(book.title), lower($3)) > 0
+                  OR strpos(lower(book.publisher), lower($3)) > 0)
+         ), selected AS MATERIALIZED (
+           SELECT id FROM matching
+           ORDER BY publication_month DESC NULLS LAST, title, id LIMIT $5 OFFSET $6
+         ), totals AS (
+           SELECT CASE WHEN $5 IS NOT NULL THEN (SELECT count(*) FROM matching) END AS total
+         )
+         SELECT totals.total, page_rows.* FROM totals LEFT JOIN (
+           SELECT {BOOK_FIELDS} JOIN selected ON selected.id=book.id
+         ) page_rows ON true ORDER BY publication_month DESC NULLS LAST, title, id"
     )))
     .bind(can_manage(&principal))
     .bind(author_scope(&principal, search.author_id)?)
     .bind(bounded_text(search.q.as_deref().unwrap_or_default())?)
     .bind(search.kind.map(Kind::as_str))
+    .bind(window.limit)
+    .bind(window.offset)
     .fetch_all(&mut *tx)
     .await?;
     tx.commit().await?;
-    Ok(Json(books))
+    CountedRow::response(books)
 }
 
 async fn detail(db: &mut PgConnection, id: Uuid, principal: &Principal) -> ApiResult<BookDetail> {

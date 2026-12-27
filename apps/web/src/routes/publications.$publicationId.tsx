@@ -1,7 +1,9 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { PublicationDetailPage } from "../features/results/PublicationsPage";
 import { resultParent, recordParams } from "../lib/route-meta";
 import { navigationRoutes } from "../layout/navigation-routes";
+import { lazyPage } from "../layout/page-loading";
+
+const PublicationDetailPage = lazyPage(() => import("../features/results/PublicationsPage").then((module) => module.PublicationDetailPage));
 
 export const Route = createFileRoute("/publications/$publicationId")({
   caseSensitive: false,

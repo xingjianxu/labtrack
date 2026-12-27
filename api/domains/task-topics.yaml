@@ -128,3 +128,30 @@ schemas:
         oneOf:
           - {$ref: './people.yaml#/schemas/PersonRef'}
           - {type: 'null'}
+
+assignable:
+  parameters:
+    - {in: path, name: studentId, required: true, schema: {$ref: '../openapi.yaml#/components/schemas/PersonId'}}
+  get:
+    operationId: listAssignableTaskTopics
+    summary: 导师按执行人查询当前可交办课题
+    description: 仅在组导师可读取。列出执行人当前有权参与的已开展课题，创建任务时重新校验资格。
+    responses:
+      '200':
+        description: 已开展课题，含该生的参与身份。
+        content:
+          application/json:
+            schema:
+              type: array
+              items:
+                type: object
+                additionalProperties: false
+                required: [id, title, role]
+                properties:
+                  id: {type: string, format: uuid}
+                  title: {type: string}
+                  role: {type: string, enum: [main, owner, collaborator]}
+            example: [{id: 5642d201-0853-472d-8955-5564f24b8052, title: 语料库整理, role: collaborator}]
+      '401': {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
+      '403': {$ref: '../openapi.yaml#/components/responses/Forbidden'}
+      '422': {$ref: '../openapi.yaml#/components/responses/InvalidFields'}

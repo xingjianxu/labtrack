@@ -20,6 +20,8 @@ GitHub 仓库为 `xingjianxu/labtrack`，默认分支为 `master`。Issue 按工
 
 在路由的 `staticData` 中声明面包屑标题和可访问的上级。需要按身份限制入口时，使用 `access` 标记，由根路由结合当前会话处理跳转或权限提示。新增侧栏栏目时，在布局里登记名称、地址和图标，并让侧栏与面包屑引用同一项。[根路由](../apps/web/src/routes/__root.tsx) · [栏目定义](../apps/web/src/layout/navigation-routes.tsx) · [侧栏布局](../apps/web/src/layout/AppShell.tsx)
 
+业务页面通过 `lazyPage` 加载，页面鉴权通过后再读取模块。站内记录链接使用 `PageLink`，使普通点击走客户端路由，保留浏览器打开新标签和下载的操作。入口不可访问时区分会话失败、权限受限和未知地址。
+
 新增、重命名或删除路由文件后，从仓库根目录执行以下命令。Vite 插件生成 `apps/web/src/routeTree.gen.ts`，将其与路由源文件一起提交。`pnpm web:check` 运行访问规则测试和 TypeScript 检查。
 
 ```bash

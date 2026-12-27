@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { Alert, Button, Form, Input, Link, Select, Tag, Text, useToast } from "@bixlab/mtone";
+import { Alert, Button, Form, Input, Select, Tag, Text, useToast } from "@bixlab/mtone";
+import { PageLink as Link } from "../../lib/page-link";
 import { api, errorMessage, originHeader } from "../../lib/api";
 import { CreateTaskDialog } from "../tasks/CreateTaskDialog";
 import { TaskConfirmation, TaskConfirmationDialog } from "../tasks/TaskConfirmation";
@@ -199,7 +200,7 @@ export function ReviewTasks({ studentId }: { studentId: string }) {
         setError(message);
       }
     };
-    void api.GET("/api/tasks", { signal }).then(({ data, error }) => {
+    void api.GET("/api/tasks", { params: { query: { assigneeId: studentId } }, signal }).then(({ data, error }) => {
       if (signal.aborted) return;
       if (!data) return fail(errorMessage(error, "无法读取待处理任务"));
       setError("");

@@ -1,6 +1,10 @@
 mod materials;
 
-use super::{bounded_text, can_manage, require_manager};
+use super::{
+    bounded_text, can_manage,
+    ledger::{CountedRow, ListResponse, Window},
+    require_manager,
+};
 use crate::{
     api::{ApiError, ApiResult, Body, Params, Search},
     audit,
@@ -26,6 +30,7 @@ pub(super) fn routes(app: App) -> Router {
     protected(
         Router::new()
             .route("/projects", get(list).post(create))
+            .route("/projects/start-years", get(start_years))
             .route("/projects/{projectId}", get(get_project).put(update))
             .with_state(app.clone()),
         app,
@@ -79,6 +84,9 @@ struct ProjectSearch {
     start_month_from: Option<String>,
     start_month_to: Option<String>,
     funding_source: Option<String>,
+    start_years: Option<String>,
+    limit: Option<i64>,
+    offset: Option<i32>,
 }
 
 #[derive(Deserialize)]
@@ -189,7 +197,7 @@ async fn list(
     State(app): State<App>,
     headers: HeaderMap,
     Search(search): Search<ProjectSearch>,
-) -> ApiResult<Json<Vec<Project>>> {
+) -> ApiResult<ListResponse<Project>> {
     let mut tx = app.pool.begin().await?;
     let principal = Principal::load(&mut tx, &headers).await?;
     principal.full()?;
@@ -198,15 +206,31 @@ async fn list(
     if month_from.zip(month_to).is_some_and(|(from, to)| from > to) {
         return Err(ApiError::invalid());
     }
+    let window = Window::parse(search.limit, search.offset)?;
+    let years = search
+        .start_years
+        .as_deref()
+        .map(parse_start_years)
+        .transpose()?;
     let projects = sqlx::query_as(AssertSqlSafe(format!(
-        "SELECT {PROJECT_FIELDS}
-         WHERE {PROJECT_VISIBLE} AND (strpos(lower(project.title), lower($3)) > 0
-             OR strpos(lower(project.funding_number), lower($3)) > 0)
-         AND ($4::uuid IS NULL OR project.leader_id = $4)
-         AND ($5::text IS NULL OR project.start_month >= $5)
-         AND ($6::text IS NULL OR project.start_month <= $6)
-         AND ($7::text IS NULL OR strpos(lower(project.funding_source), lower($7)) > 0)
-         ORDER BY project.start_month DESC NULLS LAST, project.title, project.id",
+        "WITH matching AS MATERIALIZED (
+           SELECT project.id, project.title, project.start_month FROM labtrack.project
+           WHERE {PROJECT_VISIBLE}
+             AND (strpos(lower(project.title), lower($3)) > 0
+                  OR strpos(lower(project.funding_number), lower($3)) > 0)
+             AND ($4::uuid IS NULL OR project.leader_id = $4)
+             AND ($5::text IS NULL OR project.start_month >= $5)
+             AND ($6::text IS NULL OR project.start_month <= $6)
+             AND ($7::text IS NULL OR strpos(lower(project.funding_source), lower($7)) > 0)
+             AND ($8::text[] IS NULL OR left(project.start_month, 4) = ANY($8))
+         ), selected AS MATERIALIZED (
+           SELECT id FROM matching ORDER BY start_month DESC NULLS LAST, title, id LIMIT $9 OFFSET $10
+         ), totals AS (
+           SELECT CASE WHEN $9 IS NOT NULL THEN (SELECT count(*) FROM matching) END AS total
+         )
+         SELECT totals.total, page_rows.* FROM totals LEFT JOIN (
+           SELECT {PROJECT_FIELDS} JOIN selected ON selected.id=project.id
+         ) page_rows ON true ORDER BY start_month DESC NULLS LAST, title, id"
     )))
     .bind(can_manage(&principal))
     .bind(principal.effective.person_id)
@@ -215,10 +239,44 @@ async fn list(
     .bind(month_from)
     .bind(month_to)
     .bind(optional_text(search.funding_source.as_deref())?)
+    .bind(years)
+    .bind(window.limit)
+    .bind(window.offset)
     .fetch_all(&mut *tx)
     .await?;
     tx.commit().await?;
-    Ok(Json(projects))
+    CountedRow::response(projects)
+}
+
+fn parse_start_years(input: &str) -> ApiResult<Vec<&str>> {
+    if input.len() > 1000 {
+        return Err(ApiError::invalid());
+    }
+    let years: Vec<_> = input.split(',').collect();
+    if years
+        .iter()
+        .any(|year| year.len() != 4 || !year.bytes().all(|byte| byte.is_ascii_digit()))
+    {
+        return Err(ApiError::invalid());
+    }
+    Ok(years)
+}
+
+async fn start_years(State(app): State<App>, headers: HeaderMap) -> ApiResult<Json<Vec<String>>> {
+    let mut tx = app.pool.begin().await?;
+    let principal = Principal::load(&mut tx, &headers).await?;
+    principal.full()?;
+    let years = sqlx::query_scalar(AssertSqlSafe(format!(
+        "SELECT DISTINCT left(project.start_month, 4) AS year FROM labtrack.project
+         WHERE {PROJECT_VISIBLE} AND project.start_month IS NOT NULL
+         ORDER BY year DESC"
+    )))
+    .bind(can_manage(&principal))
+    .bind(principal.effective.person_id)
+    .fetch_all(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    Ok(Json(years))
 }
 
 async fn lock_project(db: &mut PgConnection, id: Uuid) -> ApiResult<()> {

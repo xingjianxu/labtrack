@@ -36,6 +36,7 @@ journalTasks:
       关联不影响日志的填写状态。对尚未创建的日志提交空关联时，修订号保持为 0。
     parameters:
       - {$ref: '../openapi.yaml#/components/parameters/Origin'}
+      - {name: includeTasks, in: query, description: 为 true 时同时返回当前关联标签。, schema: {type: boolean, default: false}}
     requestBody:
       required: true
       content:
@@ -63,6 +64,7 @@ journalTasks:
               required: [revision]
               properties:
                 revision: *revision
+                tasks: {type: array, items: {$ref: '#/schemas/JournalTaskLabel'}}
             example: {revision: 3}
       '401': *unauthorized
       '403': *forbidden
@@ -74,6 +76,37 @@ journalTasks:
           application/json:
             schema: {$ref: '../openapi.yaml#/components/schemas/ApiError'}
             example: {code: INVALID_FIELDS, message: 请核对填写的字段}
+journalTaskCandidates:
+  parameters:
+    - {name: studentId, in: path, required: true, schema: {$ref: '../openapi.yaml#/components/schemas/PersonId'}}
+    - {name: date, in: path, required: true, schema: *date}
+  get:
+    operationId: listJournalTaskCandidates
+    summary: 查询本人实验日志当前可关联的任务
+    description: 仅本人在开放日期或获批编辑期间可查询。分页前筛选当前由本人执行且可读的任务，同时复核跨页所选任务。
+    parameters:
+      - {in: query, name: q, schema: {type: string, maxLength: 200}}
+      - {in: query, name: offset, schema: {type: integer, minimum: 0, default: 0}}
+      - {in: query, name: limit, schema: {type: integer, minimum: 1, maximum: 100, default: 10}}
+      - {in: query, name: selected, description: 逗号分隔的已选任务 UUID，响应只返回仍有资格的任务。, schema: {type: string}}
+    responses:
+      '200':
+        description: 可选任务、总数和仍有效的已选任务。
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [items, total, selected]
+              properties:
+                items: &links {type: array, items: {$ref: '#/schemas/JournalTaskLabel'}}
+                total: {type: integer, minimum: 0}
+                selected: *links
+      '401': *unauthorized
+      '403': *forbidden
+      '404': *missing
+      '409': {$ref: './journals.yaml#/responses/JournalConflict'}
+      '422': *invalid
 taskJournalLinks:
   parameters:
     - {name: taskId, in: path, required: true, schema: *taskId}
@@ -101,6 +134,14 @@ taskJournalLinks:
       '404': *missing
       '422': *invalid
 schemas:
+  JournalTaskLabel:
+    type: object
+    additionalProperties: false
+    required: [id, title, executable]
+    properties:
+      id: *taskId
+      title: {type: string}
+      executable: {type: boolean, description: 当前日志所有者仍可选择关联该任务。}
   JournalTasks:
     type: object
     additionalProperties: false

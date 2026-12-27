@@ -1,13 +1,14 @@
+import { beijingTime } from "../../lib/business-time";
 import { useCallback, useEffect, useRef, useState } from "react";
 import {
   Alert, Button, Form, InlineList, Input, Link, PageLayout, PropertyItem, PropertyList,
   Select, Spinner, Text, Timeline, Title, useToast,
 } from "@bixlab/mtone";
+import { createLink } from "@tanstack/react-router";
 import type { components } from "@labtrack/api-client";
 import { api, errorMessage, originHeader } from "../../lib/api";
 import { useSession } from "../auth/session";
 import { useRoute } from "../../lib/navigation";
-import { journalHref } from "../journals/queries";
 import { StudentProfileCard } from "../people/StudentDirectory";
 import { TaskConfirmation } from "./TaskConfirmation";
 import { dispositionActionLabels, TaskDisposition, TaskDispositionLinks } from "./TaskDisposition";
@@ -20,6 +21,8 @@ import {
   type Task, type TaskDetail, type TaskDraft, type TaskStatus,
 } from "./TaskFields";
 import { useDetailBreadcrumb } from "../../layout/breadcrumbs";
+
+const RouteLink = createLink(Link);
 
 const fieldLabels = { title: "标题", description: "说明", expectedOutcome: "预期成果", priority: "优先级", dueDate: "截止日期" };
 const eventLabels = {
@@ -213,23 +216,23 @@ export function TaskDetailPage({ taskId }: { taskId: string }) {
                 <StudentProfileCard personId={detail.task.assignee.id} name={detail.task.assignee.name} />
               </PropertyItem>
               {canReadTopics && <PropertyItem label="课题">
-                {currentTopic ? <Link href={`/topics/${currentTopic.topicId}`}>{currentTopic.topicTitle}</Link> : "独立任务"}
+                {currentTopic ? <RouteLink to="/topics/$topicId" params={{ topicId: currentTopic.topicId }}>{currentTopic.topicTitle}</RouteLink> : "独立任务"}
               </PropertyItem>}
               <PropertyItem label="创建人">
                 <StudentProfileCard personId={detail.task.createdBy.id} name={detail.task.createdBy.name} />
               </PropertyItem>
               {journalLinks.length > 0 && <PropertyItem label="关联实验日志">
                 <InlineList>
-                  {journalLinks.map(({ studentId, date }) => <Link key={studentId + date} href={journalHref(studentId, date)}>
+                  {journalLinks.map(({ studentId, date }) => <RouteLink key={studentId + date} to="/journals" search={{ studentId, date }}>
                     实验日志 {date}
-                  </Link>)}
+                  </RouteLink>)}
                 </InlineList>
               </PropertyItem>}
               <PropertyItem label="优先级">{priorityLabels[detail.task.priority]}</PropertyItem>
               <PropertyItem label="原定截止日期">{detail.task.originalDueDate ?? "—"}</PropertyItem>
               <PropertyItem label="截止日期">{detail.task.dueDate ?? "—"}</PropertyItem>
               {detail.task.completedAt && (
-                <PropertyItem label="完成时间">{new Date(detail.task.completedAt).toLocaleString("zh-CN")}</PropertyItem>
+                <PropertyItem label="完成时间">{beijingTime(detail.task.completedAt, true)}</PropertyItem>
               )}
               {detail.task.description && (
                 <PropertyItem label="说明"><Text style={{ whiteSpace: "pre-wrap" }}>{detail.task.description}</Text></PropertyItem>
@@ -252,12 +255,12 @@ export function TaskDetailPage({ taskId }: { taskId: string }) {
               <Title level={3}>课题归属历史</Title>
               <Timeline timeWidth="10em" items={detail.topicPeriods.map((period) => ({
                 key: period.startedAt,
-                time: new Date(period.startedAt).toLocaleString("zh-CN"),
-                title: <Link href={`/topics/${period.topicId}`}>{period.topicTitle}</Link>,
+                time: beijingTime(period.startedAt, true),
+                title: <RouteLink to="/topics/$topicId" params={{ topicId: period.topicId }}>{period.topicTitle}</RouteLink>,
                 content: <>
                   <p>关联人 <StudentProfileCard personId={period.startedBy.id} name={period.startedBy.name} /></p>
                   {period.endedAt && period.endedBy && <p>
-                    结束于 {new Date(period.endedAt).toLocaleString("zh-CN")} · 操作人{" "}
+                    结束于 {beijingTime(period.endedAt, true)} · 操作人{" "}
                     <StudentProfileCard personId={period.endedBy.id} name={period.endedBy.name} />
                   </p>}
                 </>,
@@ -268,7 +271,7 @@ export function TaskDetailPage({ taskId }: { taskId: string }) {
               <Timeline timeWidth="10em" items={detail.timeline.map((event) => ({
                 key: event.id,
                 id: `event-${event.id}`,
-                time: new Date(event.occurredAt).toLocaleString("zh-CN"),
+                time: beijingTime(event.occurredAt, true),
                 title: eventTitle(event),
                 content: (
                   <div className="lt-stack lt-stack--sm">
@@ -380,13 +383,13 @@ function TaskSubmissions({ submissions }: { submissions: TaskDetail["submissions
       <Title level={3}>提交记录</Title>
       <Timeline timeWidth="10em" items={submissions.map((submission, index) => ({
         key: index,
-        time: new Date(submission.submittedAt).toLocaleString("zh-CN"),
+        time: beijingTime(submission.submittedAt, true),
         title: submission.onTime === true ? "按期提交" : submission.onTime === false ? "逾期提交" : "提交验收",
         content: (
           <PropertyList>
             <PropertyItem label="提交时截止日期">{submission.dueAtSubmission ?? "—"}</PropertyItem>
             {submission.acceptedAt && <PropertyItem label="验收时间">
-              <time dateTime={submission.acceptedAt}>{new Date(submission.acceptedAt).toLocaleString("zh-CN")}</time>
+              <time dateTime={submission.acceptedAt}>{beijingTime(submission.acceptedAt, true)}</time>
             </PropertyItem>}
           </PropertyList>
         ),

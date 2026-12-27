@@ -1,4 +1,5 @@
 use super::*;
+use std::collections::BTreeSet;
 
 #[derive(Clone, Copy)]
 pub(crate) struct Access {
@@ -74,6 +75,42 @@ impl Access {
     }
 }
 
+pub(crate) async fn lock_tasks(db: &mut PgConnection, ids: &[Uuid]) -> ApiResult<()> {
+    if !ids.is_empty() {
+        sqlx::query("SELECT id FROM labtrack.task WHERE id = ANY($1) ORDER BY id FOR SHARE")
+            .bind(ids)
+            .fetch_all(db)
+            .await?;
+    }
+    Ok(())
+}
+// The membership transaction also locks these task rows. Read the current
+// authorization snapshot in a separate statement, after waiting for all locks.
+pub(crate) async fn readable_task_ids(
+    db: &mut PgConnection,
+    principal: &Principal,
+    ids: &[Uuid],
+) -> ApiResult<BTreeSet<Uuid>> {
+    let Ok(access) = Access::for_principal(principal) else {
+        return Ok(BTreeSet::new());
+    };
+    if ids.is_empty() {
+        return Ok(BTreeSet::new());
+    }
+    lock_tasks(db, ids).await?;
+    Ok(sqlx::query_scalar(
+        "SELECT id FROM labtrack.task WHERE id = ANY($1)
+         AND ($2 OR labtrack.task_student_can_read(topic_id, assignee_id, $3))",
+    )
+    .bind(ids)
+    .bind(access.manager)
+    .bind(access.student_id)
+    .fetch_all(db)
+    .await?
+    .into_iter()
+    .collect())
+}
+
 pub(crate) async fn can_access_task(
     db: &mut PgConnection,
     principal: &Principal,
@@ -90,15 +127,28 @@ pub(crate) async fn can_execute_task(
     student_id: Uuid,
     task_id: Uuid,
 ) -> ApiResult<bool> {
-    if !lock_task_id(db, task_id, "FOR SHARE").await? {
-        return Ok(false);
+    can_execute_tasks(db, student_id, &[task_id]).await
+}
+
+pub(crate) async fn can_execute_tasks(
+    db: &mut PgConnection,
+    student_id: Uuid,
+    ids: &[Uuid],
+) -> ApiResult<bool> {
+    if ids.is_empty() {
+        return Ok(true);
     }
+    lock_tasks(db, ids).await?;
     Ok(sqlx::query_scalar(
-        "SELECT assignee_id = $2 AND labtrack.active_task_student($2)
-            AND labtrack.task_student_can_read(topic_id, assignee_id, $2)
-         FROM labtrack.task WHERE id = $1",
+        "SELECT labtrack.active_task_student($2) AND NOT EXISTS (
+            SELECT 1 FROM unnest($1::uuid[]) requested(id)
+            WHERE NOT EXISTS (
+                SELECT FROM labtrack.task t WHERE t.id = requested.id AND t.assignee_id = $2
+                  AND labtrack.task_student_can_read(t.topic_id, t.assignee_id, $2)
+            )
+         )",
     )
-    .bind(task_id)
+    .bind(ids)
     .bind(student_id)
     .fetch_one(db)
     .await?)

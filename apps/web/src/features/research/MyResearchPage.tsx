@@ -1,4 +1,6 @@
-import { Link, PageLayout } from "@bixlab/mtone";
+import { Icon, PageLayout } from "@bixlab/mtone";
+import { ClipboardCheck, NotebookPen } from "lucide-react";
+import { PageLink as Link } from "../../lib/page-link";
 import { canUseMyResearch } from "../../lib/route-access";
 import { useSession } from "../auth/session";
 import { ResearchHistory } from "../people/ResearchHistory";
@@ -13,8 +15,12 @@ export function MyResearchPage() {
   return (
     <PageLayout title="我的科研" bordered={false} actions={
       <div className="lt-row">
-        <Link href="/journals">写实验日志</Link>
-        <Link href={reportHref(personId, thisPlanWeek())}>填写周报</Link>
+        <Link className="lt-research-action" href={reportHref(personId, thisPlanWeek())}>
+          <Icon icon={ClipboardCheck} />填写周报
+        </Link>
+        <Link className="lt-research-action lt-research-action-primary" href="/journals">
+          <Icon icon={NotebookPen} />写实验日志
+        </Link>
       </div>
     }>
       <div className="lt-stack">

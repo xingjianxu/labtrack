@@ -67,7 +67,17 @@ fn require_participant(access: Access) -> ApiResult<()> {
     }
 }
 
-async fn list(State(app): State<App>, headers: HeaderMap) -> ApiResult<Json<Vec<Value>>> {
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct ListFilter {
+    request_id: Option<Uuid>,
+}
+
+async fn list(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Search(filter): Search<ListFilter>,
+) -> ApiResult<Json<Vec<Value>>> {
     let (mut tx, _, access) = principal_in(&app, &headers).await?;
     require_participant(access)?;
     let requests = sqlx::query_scalar(
@@ -89,12 +99,13 @@ async fn list(State(app): State<App>, headers: HeaderMap) -> ApiResult<Json<Vec<
              FROM labtrack.task_topic_request_item i JOIN labtrack.task t ON t.id = i.task_id
              WHERE i.request_id = r.id
          ) selection
-         WHERE r.state = 'pending' AND ($1 OR (
+         WHERE r.state = 'pending' AND ($3::uuid IS NULL OR r.id = $3) AND ($1 OR (
              r.requested_by = $2 AND labtrack.topic_has_member(r.topic_id, $2) AND selection.student_can_read))
          ORDER BY r.created_at DESC, r.id",
     )
     .bind(access.advisor)
     .bind(access.person_id)
+    .bind(filter.request_id)
     .fetch_all(&mut *tx)
     .await?;
     Ok(Json(requests))

@@ -73,6 +73,18 @@ test("著作台账使用带 Toolbar 的 DataList 展示专著与教材，支持�
   await kindFilter.hover();
   await kindFilter.locator("..").getByRole("button", { name: "清除选择" }).click();
   await expect(rows).toHaveCount(10);
+
+  await search.fill("Ledger book");
+  await expect.poll(() => new URL(page.url()).searchParams.get("q")).toBe("Ledger book");
+  await nextPage.click();
+  await expect(pagination).toContainText("2 / 2");
+  const filteredLedger = page.url();
+  await rows.first().click();
+  await expect(page).toHaveURL(/\/books\/[\w-]+$/);
+  await page.goBack();
+  await expect(page).toHaveURL(filteredLedger);
+  await expect(search).toHaveValue("Ledger book");
+  await expect(pagination).toContainText("2 / 2");
 });
 
 test("管理员可在工具栏登记并编辑专著与教材，普通学生仅可查阅", async ({ context, page }) => {
@@ -132,11 +144,12 @@ test("管理员可在工具栏登记并编辑专著与教材，普通学生仅�
   await expect(page.getByRole("link", { name: "现代自然语言处理专著", exact: true })).toBeVisible();
   await page.getByRole("link", { name: "现代自然语言处理专著", exact: true }).click();
   await expect(page).toHaveURL(/\/books\/[\w-]+$/);
+  await expect(page.getByRole("heading", { name: "现代自然语言处理专著", exact: true })).toBeVisible();
   await expect(page.getByText("教材", { exact: true })).toBeVisible();
   await expect(page.getByRole("button", { name: "编辑著作" })).toHaveCount(0);
 
   await page.goto(new URL("/books", origin).href);
-  await page.route("**/api/books?q=offline", (route) => route.abort("failed"));
+  await page.route((url) => url.pathname === "/api/books" && url.searchParams.get("q") === "offline", (route) => route.abort("failed"));
   await studentToolbar.getByRole("textbox", { name: "搜索题名或出版社" }).fill("offline");
   await expect(page.getByText("无法读取著作")).toBeVisible();
   await studentToolbar.getByRole("button", { name: "清除内容" }).click();
@@ -147,4 +160,18 @@ test("管理员可在工具栏登记并编辑专著与教材，普通学生仅�
   const authoredRow = page.locator("tr", { hasText: "Ledger book 02" });
   await expect(authoredRow).toContainText("专著");
   await expect(authoredRow).not.toContainText("著作");
+});
+
+test("成果台账从已失效的页码返回最后一页并保留筛选", async ({ context, page }) => {
+  const origin = process.env.LABTRACK_PUBLIC_URL!;
+  await context.addCookies([{ name: "labtrack_session", value: process.env.LABTRACK_BROWSER_SESSION!, url: origin }]);
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const [path, title] of [["books", "Ledger book 11"], ["publications", "Ledger paper 11"], ["projects", "Ledger project 11"]]) {
+    const url = new URL("/" + path, origin);
+    url.searchParams.set("q", title);
+    url.searchParams.set("page", "2");
+    await page.goto(url.href);
+    await expect(page.getByRole("link", { name: title, exact: true })).toBeVisible();
+    await expect(page).toHaveURL((current) => current.searchParams.get("q") === title && !current.searchParams.has("page"));
+  }
 });

@@ -1,3 +1,4 @@
+import { beijingTime } from "../../lib/business-time";
 import { useState } from "react";
 import { Button, Card, Dialog, Empty, Link, Popconfirm, Table, Upload, useToast } from "@bixlab/mtone";
 import type { components } from "@labtrack/api-client";
@@ -64,7 +65,7 @@ export function TaskAttachments({ taskId, purpose, attachments, canUpload, refre
                     <td><Link href={`/api/files/${file.id}`}>{file.filename}</Link></td>
                     <td>{formatBytes(file.byteLength)}</td>
                     <td><StudentProfileCard personId={uploadedBy.id} name={uploadedBy.name} /></td>
-                    <td>{new Date(uploadedAt).toLocaleString("zh-CN")}</td>
+                    <td>{beijingTime(uploadedAt, true)}</td>
                     {canUpload && <td>{manage && (
                       <div className="lt-row">
                         <Button size="sm" variant="ghost" onClick={() => setUploading(file)}>替换</Button>

@@ -1464,7 +1464,7 @@ export interface paths {
         get?: never;
         /**
          * 用新的不可变文件替换指定业务引用
-         * @description 路径中的 fileId 标识预期被替换的文件。切换引用成功后返回新文件，当旧文件已无可读引用时旧下载链接失效。 任务附件只有原上传者可替换，且须与当前用途的写入权限匹配。 预期引用对应的任务文件仍存在但已不再是当前附件时返回 409 FILE_REFERENCE_CONFLICT。 通过生成客户端替换时，传入 `body: file`、`headers: {'Content-Type': file.type}` 和本次请求的 `bodySerializer: () => file`，直接发送新文件字节。
+         * @description 路径中的 fileId 标识预期被替换的文件。切换引用成功后返回新文件，当旧文件已无可读引用时旧下载链接失效。 任务附件只有原上传者可替换，且须与当前用途的写入权限匹配。 预期引用对应的任务文件仍存在但已不再是当前附件时返回 409 FILE_REFERENCE_CONFLICT。 组会纪要或汇报正文引用的文件返回 409 FILE_IN_USE。请先编辑并保存正文，移除或改用新文件。 通过生成客户端替换时，传入 `body: file`、`headers: {'Content-Type': file.type}` 和本次请求的 `bodySerializer: () => file`，直接发送新文件字节。
          */
         put: operations["replaceAttachment"];
         post?: never;
@@ -1472,6 +1472,7 @@ export interface paths {
          * 解除业务记录对指定文件的引用
          * @description 逐次核对归属及文件。任务附件只有原上传者可解除当前引用，且须与当前用途的写入权限匹配。
          *     预期引用对应的任务文件仍存在但已不再是当前附件时返回 409 FILE_REFERENCE_CONFLICT。
+         *     组会纪要或汇报正文引用的文件返回 409 FILE_IN_USE。请先编辑并保存正文，移除或改用新文件。
          *     历史版本、导出和备份保留的对象继续按各自的授权和留存范围处理。
          */
         delete: operations["unlinkAttachment"];
@@ -1492,7 +1493,7 @@ export interface paths {
         put?: never;
         /**
          * 导师或管理员创建组会并指定初始参会名册
-         * @description 每场至少一位在组参会者，外部合作者与已离组成员不可入选。
+         * @description 每场至少一位在组参会者，外部合作者与已离组成员不可入选。可记录北京时间的开始时刻，省略或传入 null 时只记录日期。
          */
         post: operations["createMeeting"];
         delete?: never;
@@ -1514,11 +1515,14 @@ export interface paths {
         get: operations["getMeeting"];
         put?: never;
         post?: never;
-        /** 删除无已保存有效材料且无人工评分修订记录的空组会 */
+        /** 删除无已保存有效材料、人工评分修订和会中决定的空组会 */
         delete: operations["deleteMeeting"];
         options?: never;
         head?: never;
-        /** 导师或管理员修改组会日期或主题 */
+        /**
+         * 导师或管理员修改组会日期、开始时刻或主题
+         * @description 省略 heldTime 时保留原北京时间时刻，改日期时将原时刻移到新日期。显式传入 null 可清除时刻。
+         */
         patch: operations["updateMeeting"];
         trace?: never;
     };
@@ -1579,7 +1583,7 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** 删除无已保存有效材料且无人工评分修订记录的空汇报 */
+        /** 删除无已保存有效材料、人工评分修订和会中决定的空汇报 */
         delete: operations["deletePresentation"];
         options?: never;
         head?: never;
@@ -1967,7 +1971,7 @@ export interface paths {
          *     各筛选条件在当前可见集合内同时生效。authorId 默认匹配任一位次，可用 authorMode 限定为第一作者或任一通讯作者。
          *     monthFrom 和 monthTo 为含边界的发表年月，可单独使用。填写任一边界时排除无发表年月的记录，开始晚于结束返回 422。
          *     venueId 匹配期刊或会议系列的 ID，选择会议系列时涵盖其全部届次。q 按标题进行不区分大小写的子串匹配。
-         *     ledger 按发表年月倒序，缺少年月的记录排在末尾，同月或同为空时依次按标题和记录 ID 排序。
+         *     ledger 和分页的 drafts 按发表年月倒序，缺少年月的记录排在末尾，同月或同为空时依次按标题和记录 ID 排序。未分页的 drafts 按标题和记录 ID 排序。
          */
         get: operations["listPublications"];
         put?: never;
@@ -2066,6 +2070,26 @@ export interface paths {
          *     重复参与人按首次出现顺序保留一次，负责人在名单中仅作为负责人。起止年月都有值时，开始月不得晚于结束月。
          */
         post: operations["createProject"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/projects/start-years": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 查询当前身份可见项目的立项年份
+         * @description 沿用项目台账的现行读取范围，只返回有立项年月的可见项目的年份，按倒序去重。
+         */
+        get: operations["listProjectStartYears"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2201,6 +2225,28 @@ export interface paths {
         patch: operations["updateConferenceEdition"];
         trace?: never;
     };
+    "/api/people/{studentId}/task-topics": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                studentId: components["schemas"]["PersonId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * 导师按执行人查询当前可交办课题
+         * @description 仅在组导师可读取。列出执行人当前有权参与的已开展课题，创建任务时重新校验资格。
+         */
+        get: operations["listAssignableTaskTopics"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/tasks": {
         parameters: {
             query?: never;
@@ -2225,6 +2271,26 @@ export interface paths {
          *     交办及导师或管理员进行的任务变更另提醒执行人，同一事件对同一账号只发一条。
          */
         post: operations["createTask"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tasks/summaries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 分页读取当前可见的任务摘要
+         * @description 先鉴权和筛选，再按最近变更时间倒序和任务 ID 排序。总数覆盖筛选后的全部记录。
+         */
+        get: operations["listTaskSummaries"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2421,6 +2487,28 @@ export interface paths {
          *     状态、时间线和收件记录同事务提交。任何拒绝均不改变这些记录。
          */
         post: operations["changeTaskStatus"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tasks/{taskId}/merge-candidates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                taskId: components["parameters"]["TaskId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * 导师搜索可合并的同范围任务
+         * @description 候选须活跃且未结、无待审改期。同课题任务可由不同学生执行。独立任务须由同一名学生执行。提交时重新核验源任务和目标。
+         */
+        get: operations["listTaskMergeCandidates"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -2865,6 +2953,8 @@ export interface paths {
         /**
          * 导师查阅周报时为该学生交办任务
          * @description 在当前已提交修订中记录后续任务，与标准任务创建使用相同的资格、课题、审计和通知规则。
+         *     同一有效导师对同一修订重试同一 requestId，返回首次创建的任务现状，不再次写入、审计或投递。
+         *     重用标识且内容不同返回 409。省略标识时仍逐次新建。原命令成功后即使学生再次修订也可重试。旧修订不接受新命令。
          *     执行人固定为周报学生。任务正文仅使用显式填写的内容。
          *     周报来源关系只通过有权的周报详情查询，且仅显示当前可访问的任务。
          */
@@ -3066,6 +3156,29 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/journals/{studentId}/{date}/task-candidates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                studentId: components["schemas"]["PersonId"];
+                date: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * 查询本人实验日志当前可关联的任务
+         * @description 仅本人在开放日期或获批编辑期间可查询。分页前筛选当前由本人执行且可读的任务，同时复核跨页所选任务。
+         */
+        get: operations["listJournalTaskCandidates"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/journals/{studentId}/{date}/requests": {
         parameters: {
             query?: never;
@@ -3162,6 +3275,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/notifications/unread-count": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** 只读取本人未读通知总数 */
+        get: operations["countMyUnreadNotifications"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/notifications": {
         parameters: {
             query?: never;
@@ -3178,6 +3308,8 @@ export interface paths {
          *     实验日志通知仅包含操作提示，来源按当前实验日志访问权限授权。
          *     进展提醒按学生目前的待办分派授权。
          *     周报反馈按周报权限授权。学生的到期与补交通知按学生本人授权。未交汇总按当前导师分派及未交状态授权。
+         *     传入 limit 时按时间倒序、同一时刻按 ID 升序分页。游标取上次的 nextCursor，已读状态变化不影响定位。
+         *     不传 limit 且没有游标时保留全部记录。未读计数覆盖当前账号所有通知。
          */
         get: operations["listMyNotifications"];
         put?: never;
@@ -4029,6 +4161,8 @@ export interface components {
             dueDate: components["schemas"]["TaskDueDate"];
             status: components["schemas"]["TaskStatus"];
             confirmation: components["schemas"]["TaskConfirmation"];
+            /** @description 截止日在任务业务时区的今天之前。 */
+            overdue: boolean;
         };
         ResearchOverviewFeedback: {
             /** @constant */
@@ -4082,7 +4216,7 @@ export interface components {
         ResearchHistory: {
             entries: (components["schemas"]["ResearchTaskEvent"] | components["schemas"]["ResearchTaskLog"] | components["schemas"]["ResearchJournal"] | components["schemas"]["ResearchPresentation"] | components["schemas"]["ResearchProgress"])[];
             nextOffset: number | null;
-            overview: components["schemas"]["ResearchOverview"];
+            overview?: components["schemas"]["ResearchOverview"];
         };
         WeeklyProgress: {
             /** Format: uuid */
@@ -4698,6 +4832,10 @@ export interface components {
             kind: components["schemas"]["Kind"];
             inGroup: boolean;
             affiliation?: components["schemas"]["Text"];
+            /** @description 学生公开的指导导师姓名，有值时返回。 */
+            advisorName?: string;
+            /** @description 学生公开的入学年份，有值时返回。 */
+            enrollmentYear?: string;
         };
         Direction: {
             id: components["schemas"]["DirectionId"];
@@ -4714,19 +4852,23 @@ export interface components {
                 inGroup: boolean;
             }[];
         };
-        /** @description 组会举行日期（YYYY-MM-DD）。 */
+        /** @description 北京时间的组会举行日期（YYYY-MM-DD）。 */
         MeetingDate: string;
         MeetingSummary: {
             /** Format: uuid */
             id: string;
             version: components["schemas"]["Revision"];
             heldDate: components["schemas"]["MeetingDate"];
+            /** Format: date-time */
+            heldAt: string | null;
             title: string;
             attendeeCount: number;
             presentationCount: number;
             /** @description 议程中的汇报学生 ID，包含仍保留在历史议程中的离组学生。没有汇报安排时为空数组。 */
             presenterIds: components["schemas"]["PersonId"][];
         };
+        /** @description 可选的北京时间开始时刻（HH:mm），null 表示只记录日期。 */
+        MeetingTime: string | null;
         MeetingTitle: string;
         /** @description mtone-blockeditor 块数组快照。 */
         BlockDocument: {
@@ -4768,7 +4910,7 @@ export interface components {
             heldDate: components["schemas"]["MeetingDate"];
             title: string;
             /** Format: date-time */
-            heldAt?: string | null;
+            heldAt: string | null;
             location?: string | null;
             minutesVersion: components["schemas"]["Revision"];
             minutesBlocks: components["schemas"]["BlockDocument"];
@@ -5463,6 +5605,28 @@ export interface components {
             /** @description 按开始时间排列的可见课题归属期间。仅列出当前有权读取的课题。 */
             topicPeriods: components["schemas"]["TaskTopicPeriod"][];
         };
+        TaskSummary: {
+            /** Format: uuid */
+            id: string;
+            title: components["schemas"]["TaskTitle"];
+            priority: components["schemas"]["TaskPriority"];
+            dueDate: components["schemas"]["TaskDueDate"];
+            status: components["schemas"]["TaskStatus"];
+            confirmation: components["schemas"]["TaskConfirmation"];
+            disposition: {
+                state: components["schemas"]["TaskDispositionState"];
+            };
+            topicId: components["schemas"]["TaskTopicId"];
+            dueToday: boolean;
+            overdue: boolean;
+            assignee: components["schemas"]["PersonRef"];
+            version: number;
+            permissions: {
+                confirm: boolean;
+                confirmAndAccept: boolean;
+                dispositionActions: components["schemas"]["TaskDispositionAction"][];
+            };
+        };
         /** @enum {string} */
         TaskTopicRequestState: "pending" | "approved" | "rejected" | "cancelled";
         TaskTopicRequest: {
@@ -5498,6 +5662,15 @@ export interface components {
             decision: "approve" | "reject" | "cancel";
             /** @description 批准时必须原样提交预览返回的范围版本，拒绝和取消可省略。 */
             scopeVersion?: components["schemas"]["TopicScopeVersion"];
+        };
+        TaskChoice: {
+            /** Format: uuid */
+            id: string;
+            title: components["schemas"]["TaskTitle"];
+            assigneeName: string;
+            dueDate: components["schemas"]["TaskDueDate"];
+            sameTitle: boolean;
+            sameLabel: boolean;
         };
         TaskDispositionRequest: {
             version: components["schemas"]["Revision"];
@@ -5883,6 +6056,13 @@ export interface components {
             /** @description 锁定时关联且当前身份仍可读取的任务 ID。 */
             taskIds: string[];
         };
+        JournalTaskLabel: {
+            /** Format: uuid */
+            id: string;
+            title: string;
+            /** @description 当前日志所有者仍可选择关联该任务。 */
+            executable: boolean;
+        };
         JournalComment: {
             /** Format: uuid */
             id: string;
@@ -5921,12 +6101,15 @@ export interface components {
             requests: components["schemas"]["JournalRequest"][];
             /** @description 从早到晚排列的不可变正文快照，包含锁定时的任务关联。首次填写锁定后从 V1 开始，后续按正文实际变更增加版本。 */
             versions: components["schemas"]["JournalVersion"][];
+            /** @description 当前关联中获权可读的任务。 */
+            tasks: components["schemas"]["JournalTaskLabel"][];
             /** @description 从早到晚排列的留言和回复。 */
             comments: components["schemas"]["JournalComment"][];
         };
         JournalTasks: {
             taskIds: string[];
         };
+        UnreadCount: number;
         NotificationSource: {
             /** @constant */
             kind: "task";
@@ -5997,8 +6180,12 @@ export interface components {
             readAt: string | null;
             source: components["schemas"]["NotificationSource"] | null;
         };
-        UnreadCount: number;
         NotificationInbox: {
+            /**
+             * Format: uuid
+             * @description 有下一页时返回本页末条通知 ID。
+             */
+            nextCursor?: string | null;
             items: components["schemas"]["NotificationView"][];
             unreadCount: components["schemas"]["UnreadCount"];
         };
@@ -6443,7 +6630,7 @@ export interface components {
                 "application/json": components["schemas"]["FileMetadata"];
             };
         };
-        /** @description 提交时归属状态或预期引用已改变。 */
+        /** @description 当前归属状态或文件引用与操作冲突。 */
         "files_responses-Conflict": {
             headers: {
                 [name: string]: unknown;
@@ -6502,6 +6689,7 @@ export interface components {
                  *       "id": "94f8f54c-1194-41c8-bd95-84bc75b6f36d",
                  *       "version": 1,
                  *       "heldDate": "2026-12-08",
+                 *       "heldAt": "2026-12-08T06:30:00Z",
                  *       "title": "第 12 周组会",
                  *       "minutesVersion": 1,
                  *       "minutesBlocks": [],
@@ -6925,7 +7113,7 @@ export interface components {
                 "application/json": components["schemas"]["ApiError"];
             };
         };
-        /** @description 写入后本人的未读条数。 */
+        /** @description 本人的未读条数。 */
         UnreadCount: {
             headers: {
                 [name: string]: unknown;
@@ -6966,6 +7154,10 @@ export interface components {
          * @example https://wlab.132140.xyz:15101
          */
         Origin: string;
+        /** @description 台账分页大小。省略时返回完整的匹配数组。 */
+        LedgerLimit: number;
+        /** @description 在可见且已筛选的稳定排序结果中跳过的记录数。指定 offset 时须同时指定 limit。 */
+        LedgerOffset: number;
         AccountId: string;
         FileId: string;
         /** @description 由业务域注册的归属类型标识。 */
@@ -6993,7 +7185,10 @@ export interface components {
             };
         };
     };
-    headers: never;
+    headers: {
+        /** @description 指定 limit 时返回当前身份可见且符合全部筛选条件的总记录数。 */
+        LedgerTotalCount: number;
+    };
     pathItems: never;
 }
 export type $defs = Record<string, never>;
@@ -8456,6 +8651,8 @@ export interface operations {
                 advisorId?: components["schemas"]["PersonId"];
                 directionId?: components["schemas"]["DirectionId"];
                 degree?: components["schemas"]["Degree"];
+                /** @description 仅返回名册公开档案字段，用于人员筛选和姓名卡。 */
+                publicOnly?: boolean;
             };
             header?: never;
             path?: never;
@@ -8873,6 +9070,11 @@ export interface operations {
                 /** @description 从筛选和权限裁剪后的结果计数。 */
                 offset?: number;
                 limit?: number;
+                /**
+                 * @description 仅返回历史页或概览。省略时返回两者，并保留课题筛选对两者的作用。
+                 * @example history
+                 */
+                view?: "history" | "overview";
             };
             header?: never;
             path: {
@@ -8882,7 +9084,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 有权查看的记录页及概览。下一页保持原筛选和页大小，使用 nextOffset；没有后续记录时为 null。 */
+            /** @description 有权查看的记录页及概览。view 为 history 时省略 overview，为 overview 时 entries 为空且 nextOffset 为 null。历史下一页保持原筛选和页大小。 */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -9285,6 +9487,8 @@ export interface operations {
                  * @example overdue
                  */
                 attention?: components["schemas"]["BoardAttentionFilter"];
+                /** @description 为 false 时省略跟进明细（history 为空数组）。展开时通过提醒跟进入口按当前权限读取。 */
+                includeAlertHistory?: boolean;
             };
             header?: never;
             path?: never;
@@ -11222,6 +11426,7 @@ export interface operations {
                 /**
                  * @example {
                  *       "heldDate": "2026-12-08",
+                 *       "heldTime": "14:30",
                  *       "title": "第 12 周组会",
                  *       "attendeeIds": [
                  *         "7e20680e-e8f4-4a08-a3ba-f3c4d318f721"
@@ -11230,6 +11435,7 @@ export interface operations {
                  */
                 "application/json": {
                     heldDate: components["schemas"]["MeetingDate"];
+                    heldTime?: components["schemas"]["MeetingTime"];
                     title: components["schemas"]["MeetingTitle"];
                     attendeeIds: components["schemas"]["PersonId"][];
                 };
@@ -11288,7 +11494,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
-            /** @description 版本冲突或组会已包含有效材料／人工评分／纪要不可删除。 */
+            /** @description 版本冲突或组会已包含有效材料、人工评分、纪要或会中决定。 */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -11320,12 +11526,13 @@ export interface operations {
                 /**
                  * @example {
                  *       "version": 1,
-                 *       "title": "第 12 周专题组会"
+                 *       "heldTime": "15:00"
                  *     }
                  */
                 "application/json": {
                     version: components["schemas"]["Revision"];
                     heldDate?: components["schemas"]["MeetingDate"];
+                    heldTime?: components["schemas"]["MeetingTime"];
                     title?: components["schemas"]["MeetingTitle"];
                 };
             };
@@ -11455,7 +11662,7 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             404: components["responses"]["NotFound"];
-            /** @description 该汇报已有保存材料或人工评分记录，不可删除。 */
+            /** @description 该汇报已有有效材料、人工评分修订或会中决定，不可删除。 */
             409: {
                 headers: {
                     [name: string]: unknown;
@@ -11464,7 +11671,7 @@ export interface operations {
                     /**
                      * @example {
                      *       "code": "PRESENTATION_NOT_EMPTY",
-                     *       "message": "汇报已有保存材料或评分记录，不可删除"
+                     *       "message": "汇报已有保存记录，不可删除"
                      *     }
                      */
                     "application/json": components["schemas"]["ApiError"];
@@ -12314,6 +12521,10 @@ export interface operations {
                 kind?: components["schemas"]["BookKind"];
                 /** @description 按题名或出版社筛选。 */
                 q?: string;
+                /** @description 台账分页大小。省略时返回完整的匹配数组。 */
+                limit?: components["parameters"]["LedgerLimit"];
+                /** @description 在可见且已筛选的稳定排序结果中跳过的记录数。指定 offset 时须同时指定 limit。 */
+                offset?: components["parameters"]["LedgerOffset"];
             };
             header?: never;
             path?: never;
@@ -12324,6 +12535,7 @@ export interface operations {
             /** @description 符合范围的去重记录，列表省略附件元数据。按出版年月倒序，缺少年月的记录排在末尾，同月或同为空时依次按标题和记录 ID 排序。 */
             200: {
                 headers: {
+                    "X-Total-Count": components["headers"]["LedgerTotalCount"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -12464,6 +12676,10 @@ export interface operations {
                 monthTo?: string;
                 venueId?: string;
                 q?: string;
+                /** @description 台账分页大小。省略时返回完整的匹配数组。 */
+                limit?: components["parameters"]["LedgerLimit"];
+                /** @description 在可见且已筛选的稳定排序结果中跳过的记录数。指定 offset 时须同时指定 limit。 */
+                offset?: components["parameters"]["LedgerOffset"];
             };
             header?: never;
             path?: never;
@@ -12474,6 +12690,7 @@ export interface operations {
             /** @description 当前身份可见的论文列表。 */
             200: {
                 headers: {
+                    "X-Total-Count": components["headers"]["LedgerTotalCount"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -12730,6 +12947,12 @@ export interface operations {
                 startMonthTo?: components["schemas"]["Month"];
                 /** @description 去除首尾空白后按资助来源进行不区分大小写的子串匹配。 */
                 fundingSource?: string;
+                /** @description 台账分页大小。省略时返回完整的匹配数组。 */
+                limit?: components["parameters"]["LedgerLimit"];
+                /** @description 在可见且已筛选的稳定排序结果中跳过的记录数。指定 offset 时须同时指定 limit。 */
+                offset?: components["parameters"]["LedgerOffset"];
+                /** @description 以逗号连接的立项年份，匹配任一所选年份。 */
+                startYears?: string;
             };
             header?: never;
             path?: never;
@@ -12740,6 +12963,7 @@ export interface operations {
             /** @description 具有访问权的项目，按立项年月倒序。缺少年月的记录排在末尾，同月或同为空时依次按标题和记录 ID 排序。 */
             200: {
                 headers: {
+                    "X-Total-Count": components["headers"]["LedgerTotalCount"];
                     [name: string]: unknown;
                 };
                 content: {
@@ -12795,6 +13019,28 @@ export interface operations {
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
             422: components["responses"]["InvalidFields"];
+        };
+    };
+    listProjectStartYears: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 可用于台账筛选的年份。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": string[];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
         };
     };
     getProject: {
@@ -13219,6 +13465,46 @@ export interface operations {
             422: components["responses"]["InvalidFields"];
         };
     };
+    listAssignableTaskTopics: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                studentId: components["schemas"]["PersonId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 已开展课题，含该生的参与身份。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example [
+                     *       {
+                     *         "id": "5642d201-0853-472d-8955-5564f24b8052",
+                     *         "title": "语料库整理",
+                     *         "role": "collaborator"
+                     *       }
+                     *     ]
+                     */
+                    "application/json": {
+                        /** Format: uuid */
+                        id: string;
+                        title: string;
+                        /** @enum {string} */
+                        role: "main" | "owner" | "collaborator";
+                    }[];
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            422: components["responses"]["InvalidFields"];
+        };
+    };
     listTasks: {
         parameters: {
             query?: {
@@ -13226,6 +13512,9 @@ export interface operations {
                 topicId?: string;
                 /** @description 为 true 时仅返回当前响应中课题归属为空的任务，此时不能同时按课题筛选。 */
                 independent?: boolean;
+                assigneeId?: string;
+                /** @description 为 true 时须指定 assigneeId，只返回仍由该学生执行且当前调用者可读的任务。 */
+                executableOnly?: boolean;
             };
             header?: never;
             path?: never;
@@ -13373,6 +13662,45 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
+        };
+    };
+    listTaskSummaries: {
+        parameters: {
+            query?: {
+                assigneeId?: string;
+                topicId?: string;
+                independent?: boolean;
+                /** @description 任务标题子串。 */
+                q?: string;
+                state?: "not_started" | "in_progress" | "pending_review" | "returned" | "completed" | "paused" | "stopped" | "merged" | "planned";
+                confirmation?: components["schemas"]["TaskConfirmation"];
+                priority?: components["schemas"]["TaskPriority"];
+                deadline?: "today" | "overdue";
+                offset?: number;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 当前页任务摘要及筛选总数。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["TaskSummary"][];
+                        total: number;
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["InvalidFields"];
         };
     };
     decideTaskConfirmations: {
@@ -13817,7 +14145,10 @@ export interface operations {
     };
     listTaskTopicRequests: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description 仅返回仍为待审且当前可见的指定申请。 */
+                requestId?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -13873,6 +14204,7 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
+            422: components["responses"]["InvalidFields"];
         };
     };
     createTaskTopicRequest: {
@@ -14213,6 +14545,42 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    listTaskMergeCandidates: {
+        parameters: {
+            query?: {
+                /** @description 任务标题子串。 */
+                q?: string;
+                offset?: number;
+                limit?: number;
+                /** @description 同时列出有待审改期的同范围任务，供导师打开原任务办理。裁决前不可合并。 */
+                includePendingDeadline?: boolean;
+            };
+            header?: never;
+            path: {
+                taskId: components["parameters"]["TaskId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 按筛选条件分页返回当前可选目标及总数。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["TaskChoice"][];
+                        total: number;
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             422: components["responses"]["InvalidFields"];
         };
     };
@@ -15363,11 +15731,17 @@ export interface operations {
                 /**
                  * @example {
                  *       "version": 3,
+                 *       "requestId": "44240ca4-fc72-4005-afab-76e0abfd851b",
                  *       "title": "复核校准参数"
                  *     }
                  */
                 "application/json": {
                     version: components["schemas"]["Revision"];
+                    /**
+                     * Format: uuid
+                     * @description 每次主动新建时生成，网络重试复用。
+                     */
+                    requestId?: string;
                     title: components["schemas"]["TaskTitle"];
                     /** @default  */
                     description?: string;
@@ -15481,7 +15855,15 @@ export interface operations {
                 };
             };
             404: components["responses"]["NotFound"];
-            409: components["responses"]["ReportConflict"];
+            /** @description 周报修订或交办命令冲突，保留原任务。 */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
             /** @description 字段或课题无效，或周报学生目前不能接受任务。整笔操作保持原状。 */
             422: {
                 headers: {
@@ -15897,7 +16279,8 @@ export interface operations {
                      *       ],
                      *       "requests": [],
                      *       "versions": [],
-                     *       "comments": []
+                     *       "comments": [],
+                     *       "tasks": []
                      *     }
                      */
                     "application/json": components["schemas"]["JournalDetail"];
@@ -16011,7 +16394,10 @@ export interface operations {
     };
     setJournalTasks: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description 为 true 时同时返回当前关联标签。 */
+                includeTasks?: boolean;
+            };
             header: {
                 /**
                  * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
@@ -16057,6 +16443,7 @@ export interface operations {
                      */
                     "application/json": {
                         revision: components["schemas"]["JournalRevision"];
+                        tasks?: components["schemas"]["JournalTaskLabel"][];
                     };
                 };
             };
@@ -16093,6 +16480,58 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
+        };
+    };
+    listJournalTaskCandidates: {
+        parameters: {
+            query?: {
+                q?: string;
+                offset?: number;
+                limit?: number;
+                /** @description 逗号分隔的已选任务 UUID，响应只返回仍有资格的任务。 */
+                selected?: string;
+            };
+            header?: never;
+            path: {
+                studentId: components["schemas"]["PersonId"];
+                date: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 可选任务、总数和仍有效的已选任务。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["JournalTaskLabel"][];
+                        total: number;
+                        selected: components["schemas"]["JournalTaskLabel"][];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description 学生或任务不存在，或当前身份无权查看该记录。 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "NOT_FOUND",
+                     *       "message": "记录不存在"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: components["responses"]["JournalConflict"];
+            422: components["responses"]["InvalidFields"];
         };
     };
     requestJournalEdit: {
@@ -16247,9 +16686,29 @@ export interface operations {
             422: components["responses"]["InvalidFields"];
         };
     };
-    listMyNotifications: {
+    countMyUnreadNotifications: {
         parameters: {
             query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            200: components["responses"]["UnreadCount"];
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+        };
+    };
+    listMyNotifications: {
+        parameters: {
+            query?: {
+                /** @example 20 */
+                limit?: number;
+                /** @description 本人上一页末条 ID，需同时传 limit。 */
+                cursor?: string;
+                unreadOnly?: boolean;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -16265,6 +16724,7 @@ export interface operations {
                     /**
                      * @example {
                      *       "unreadCount": 2,
+                     *       "nextCursor": null,
                      *       "items": [
                      *         {
                      *           "id": "f1834892-ea41-4177-b2a4-fef701af7237",
@@ -16303,6 +16763,7 @@ export interface operations {
             };
             401: components["responses"]["Unauthorized"];
             403: components["responses"]["Forbidden"];
+            422: components["responses"]["InvalidFields"];
         };
     };
     getMyNotificationSource: {

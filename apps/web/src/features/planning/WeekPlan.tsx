@@ -1,13 +1,13 @@
 import { useEffect, useState } from "react";
 import {
   Alert, Button, ButtonGroup, Checkbox, DataList, DatePicker, Empty, Form, InlineList,
-  Input, Link, PageLayout, RadioGroup, Select, Tag, Text, Toolbar, useToast,
+  Input, PageLayout, RadioGroup, Select, Tag, Text, Toolbar, useToast,
 } from "@bixlab/mtone";
-import { api, errorMessage, type PersonView } from "../../lib/api";
+import { PageLink as Link } from "../../lib/page-link";
+import { api, errorMessage } from "../../lib/api";
 import { navigate } from "../../lib/navigation";
 import { useSession } from "../auth/session";
-import { listPeople } from "../people/queries";
-import { StudentProfileCard } from "../people/StudentDirectory";
+import { StudentProfileCard, useStudentDirectory } from "../people/StudentDirectory";
 import { TaskDialog } from "../tasks/TaskDialog";
 import { emptyTask, TaskFields, type Task } from "../tasks/TaskFields";
 import {
@@ -250,7 +250,7 @@ function EligibleTaskSelect({ studentId, taskId, onChange, disabled }: {
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
-    void api.GET("/api/tasks", { signal }).then(({ data, error }) => {
+    void api.GET("/api/tasks", { params: { query: { assigneeId: studentId, executableOnly: true } }, signal }).then(({ data, error }) => {
       if (signal.aborted) return;
       if (data) setTasks(data.filter((task) => task.assignee.id === studentId && task.disposition.state === "active"
         && task.status !== "completed" && task.confirmation !== "declined"));
@@ -281,21 +281,12 @@ export function PlanningPage({ studentId: requestedStudent, weekStart: requested
 }) {
   const { session } = useSession();
   const advisor = session?.effective.kind === "advisor";
-  const [roster, setRoster] = useState<{ students?: PersonView[]; error?: string }>();
-  useEffect(() => {
-    if (!advisor) return;
-    const controller = new AbortController();
-    const { signal } = controller;
-    void listPeople({ query: { kind: "student" }, signal }).then(({ data, error }) => {
-      if (signal.aborted) return;
-      setRoster(data ? { students: data } : { error: errorMessage(error, "无法读取学生名单") });
-    }).catch(() => { if (!signal.aborted) setRoster({ error: "无法读取学生名单" }); });
-    return () => controller.abort();
-  }, [advisor, session?.effective.accountId]);
+  const { ensureLoaded, studentsLoaded, studentError, snapshot } = useStudentDirectory();
+  useEffect(() => { if (advisor) ensureLoaded(); }, [advisor, ensureLoaded]);
 
   const today = thisPlanWeek();
   const weekStart = requestedWeek ?? today;
-  const students = advisor ? roster?.students : undefined;
+  const students = advisor && studentsLoaded ? [...snapshot.students.values()] : undefined;
   const studentId = requestedStudent ?? (advisor ? students?.find((student) => student.inGroup)?.id ?? students?.[0]?.id
     : session?.effective.personId);
   const student = students?.find((student) => student.id === studentId);
@@ -324,7 +315,8 @@ export function PlanningPage({ studentId: requestedStudent, weekStart: requested
           options={students?.map((person) => ({ value: person.id, label: person.name })) ?? []} />
         {student && <StudentProfileCard personId={student.id} name={student.name} label="学生档案" showAvatar={false} />}
       </>} />
-      {advisor && roster?.error && <Alert tone="error" title={roster.error} />}
+      {advisor && studentError && <Alert tone="error" title="无法读取学生名单"
+        action={<Button size="sm" onClick={ensureLoaded}>重试</Button>} />}
       {students?.length === 0 && !studentId && <Empty title="暂无学生" />}
       {studentId && <WeekPlan studentId={studentId} weekStart={weekStart}
         readOnly={student?.inGroup === false} focusItemId={itemId} />}

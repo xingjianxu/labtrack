@@ -1,11 +1,14 @@
 #!/usr/bin/env -S python3 -B
 """Exercise browser routing against the built application in one tools/test-run lease."""
 from base64 import b64decode
+from gzip import decompress
 from hashlib import sha256
+from http.client import HTTPConnection
 import os
 from pathlib import Path
 import runpy
 import subprocess
+from urllib.parse import urlsplit
 from uuid import uuid4
 
 from host_db import query
@@ -14,9 +17,69 @@ meetings = runpy.run_path(str(Path(__file__).with_name("test-meetings")))
 db, origin = meetings["lease_config"]()
 binary = Path("bin/labtrack-server").resolve(strict=True)
 
+def assert_web_assets():
+    endpoint = urlsplit(origin)
+    http = HTTPConnection(endpoint.hostname, endpoint.port, timeout=10)
+
+    def get(path, headers=None):
+        http.request("GET", path, headers=headers or {})
+        response = http.getresponse()
+        return response.status, response.headers, response.read()
+
+    status, entry, html = get("/")
+    assert status == 200 and entry["Cache-Control"] == "no-cache"
+    assert b'/favicon.svg' in html
+    assert get("/login")[2] == html
+    assert get("/", {"If-None-Match": entry["ETag"]})[0] == 304
+    status, icon, svg = get("/favicon.svg")
+    assert status == 200 and icon["Content-Type"].startswith("image/svg+xml") and svg.startswith(b"<svg")
+
+    web = Path(os.environ["LABTRACK_WEB_DIR"])
+    for suffix in ("js", "css"):
+        asset = sorted((web / "assets").glob(f"index-*.{suffix}"))[-1]
+        location = "/assets/" + asset.name
+        status, plain, original = get(location)
+        assert status == 200 and original == asset.read_bytes()
+        assert plain["Content-Encoding"] is None and plain["Vary"].lower() == "accept-encoding"
+        assert plain["Cache-Control"] == "public, max-age=31536000, immutable"
+        status, gzipped, compressed = get(location, {"Accept-Encoding": "br;q=0, gzip;q=0.8"})
+        assert status == 200 and gzipped["Content-Encoding"] == "gzip" and decompress(compressed) == original
+        status, brotli, compressed = get(location, {"Accept-Encoding": "gzip;q=0.5, br"})
+        assert status == 200 and brotli["Content-Encoding"] == "br"
+        assert len(compressed) < len(original)
+        assert brotli["Vary"].lower() == "accept-encoding"
+        decoded = subprocess.check_output(
+            ["node", "-e", "process.stdout.write(require('node:zlib').brotliDecompressSync(require('node:fs').readFileSync(0)))"],
+            input=compressed,
+        )
+        assert decoded == original
+        status, headers, body = get(location, {"Accept-Encoding": "br", "If-None-Match": brotli["ETag"]})
+        assert status == 304 and headers["Vary"].lower() == "accept-encoding" and not body
+        assert get(location + ".br")[0] == 404
+
+    document = {"Accept": "text/html", "Sec-Fetch-Dest": "document", "Accept-Encoding": "br"}
+    assert get("/no-such-page.html", document)[2] == html
+    assert get("/not/a.page-example", document)[2] == html
+    for invalid in ("/assets/missing.js", "/missing.css", "/missing.ico", "/api/missing", "/assets"):
+        status, headers, body = get(invalid, document)
+        assert status == 404 and b'<div id="root"' not in body, invalid
+    assert get("/unknown-page", {"Accept": "application/json"})[0] == 404
+    assert get("/no-such-page.html", {"Accept": "text/html", "Sec-Fetch-Dest": "empty"})[0] == 404
+    for api in ("/api/session", "/api/health", "/api/files/00000000-0000-4000-8000-000000000000"):
+        status, headers, _ = get(api, {"Accept-Encoding": "br, gzip"})
+        assert status in (200, 401, 404) and headers["Content-Encoding"] is None
+        assert "immutable" not in headers.get("Cache-Control", "")
+    http.close()
+    print("static assets: identity/gzip/Brotli, validators, favicon and missing paths", flush=True)
+
+
 with meetings["running"](binary, origin):
+    assert_web_assets()
     admin, admin_person_id = meetings["bootstrap_admin"](binary, origin)
     advisor_person = admin.request("POST", "people", {"name": "张导师", "kind": "advisor"}, status=201)
+    advisor_client, advisor_account_id = meetings["setup_account"](
+        admin, origin, advisor_person["id"], advisor_person["version"], "advisor-route@example.test",
+    )
     direction = admin.request("POST", "directions", {"name": "人工智能"}, status=201)
     other_direction = admin.request("POST", "directions", {"name": "数据库"}, status=201)
     student_person = admin.request(
@@ -36,12 +99,13 @@ with meetings["running"](binary, origin):
         },
         status=201,
     )
-    student_client, _ = meetings["setup_account"](
+    student_client, student_account_id = meetings["setup_account"](
         admin,
         origin,
         student_person["id"],
         student_person["version"],
         "student-route@example.test",
+        password="browser-fixture-passphrase",
     )
     portrait_id = uuid4()
     portrait = b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAIAAACQd1PeAAAADElEQVR4nGOwyFgBAAIkAUk4MMtNAAAAAElFTkSuQmCC")
@@ -66,7 +130,7 @@ with meetings["running"](binary, origin):
         },
         status=201,
     )
-    meetings["setup_account"](
+    departed_client, _ = meetings["setup_account"](
         admin, origin, graduated_student["id"], graduated_student["version"], "graduate-route@example.test",
     )
     for index in range(1, 13):
@@ -268,20 +332,31 @@ with meetings["running"](binary, origin):
                'login', '00000000-0000-4000-8000-000000000178', 'denied'
         FROM generate_series(1, 52) AS n
     """)
+    query(db, f"""
+        INSERT INTO labtrack.notification (event_id, recipient_account_id, source_kind, source_id, message, created_at)
+        SELECT gen_random_uuid(), '{advisor_account_id}', 'task', gen_random_uuid(), '通知回归 ' || n,
+               '2099-12-31T16:03:04Z'::timestamptz FROM generate_series(1, 25) n
+    """)
     cookie, = admin.cookies
     student_cookie, = student_client.cookies
+    departed_cookie, = departed_client.cookies
+    advisor_cookie, = advisor_client.cookies
     subprocess.run(
         ["pnpm", "--filter", "@labtrack/web", "exec", "playwright", "test",
          "tests/navigation.spec.ts", "tests/wiki.spec.ts", "tests/people.spec.ts", "tests/publications.spec.ts",
          "tests/venues.spec.ts", "tests/projects.spec.ts", "tests/books.spec.ts",
-         "tests/audit.spec.ts", "tests/meetings.spec.ts", "tests/tasks.spec.ts",
+         "tests/audit.spec.ts", "tests/notifications.spec.ts", "tests/meetings.spec.ts", "tests/tasks.spec.ts",
          "--workers=1", "--reporter=list",
          "--output", str(Path(os.environ["LABTRACK_OUTPUT_DIR"]) / "browser-results")],
         env={
             **os.environ,
             "LABTRACK_BROWSER_SESSION": cookie.value,
             "LABTRACK_STUDENT_PERSON_ID": student_person["id"],
+            "LABTRACK_STUDENT_ACCOUNT_ID": student_account_id,
             "LABTRACK_STUDENT_SESSION": student_cookie.value,
+            "LABTRACK_DEPARTED_SESSION": departed_cookie.value,
+            "LABTRACK_ADVISOR_SESSION": advisor_cookie.value,
+            "LABTRACK_ADVISOR_ACCOUNT_ID": advisor_account_id,
         },
         check=True,
     )

@@ -1,3 +1,4 @@
+import { beijingTime } from "../../lib/business-time";
 import * as React from "react";
 import { Alert, Button, Card, Text } from "@bixlab/mtone";
 import type { operations } from "@labtrack/api-client";
@@ -49,7 +50,7 @@ export function SetupPanel({
     <div className="lt-stack">
       {error && <Alert tone="error" title={error} />}
       {state && <div className="lt-row">
-        <Text>{LINK_STATUS[state.status]}{state.expiresAt && ` · 有效至 ${new Date(state.expiresAt).toLocaleString()}`}</Text>
+        <Text>{LINK_STATUS[state.status]}{state.expiresAt && ` · 有效至 ${beijingTime(state.expiresAt, true)}`}</Text>
         {enabled && ["active", "expired", "revoked"].includes(state.status) &&
           <Button disabled={busy} onClick={() => void change(true)}>重发设密链接</Button>}
         {state.status === "active" && <Button disabled={busy} onClick={() => void change(false)}>作废设密链接</Button>}

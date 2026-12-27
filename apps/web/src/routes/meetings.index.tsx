@@ -1,7 +1,9 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { MeetingsPage } from "../features/meetings/MeetingsPage";
 import { navigationRoutes } from "../layout/navigation-routes";
 import { recordParams } from "../lib/route-meta";
+import { lazyPage } from "../layout/page-loading";
+
+const MeetingsPage = lazyPage(() => import("../features/meetings/MeetingsPage").then((module) => module.MeetingsPage));
 
 export const Route = createFileRoute("/meetings/")({
   staticData: { title: navigationRoutes.meetings },

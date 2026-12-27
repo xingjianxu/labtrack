@@ -1,5 +1,7 @@
+import { beijingTime } from "../../lib/business-time";
 import { useEffect, useState } from "react";
-import { Alert, Button, DatePicker, Form, Input, Link, Select, Spinner, Tag, Text, useToast } from "@bixlab/mtone";
+import { Alert, Button, DatePicker, Form, Input, Select, Spinner, Tag, Text, useToast } from "@bixlab/mtone";
+import { PageLink as Link } from "../../lib/page-link";
 import type { operations } from "@labtrack/api-client";
 import { api, errorMessage, originHeader } from "../../lib/api";
 import { reportHref } from "../reports/queries";
@@ -70,7 +72,7 @@ function AlertHistory({ alert, onFollowUp }: { alert: ResearchAlert; onFollowUp?
       <div key={event.version} className="lt-stack lt-stack--sm">
         <div className="lt-row">
           <Tag>{event.state === "resolved" ? "已解除" : index === 0 ? "已触发" : "已重算"}</Tag>
-          <Text muted>{new Date(event.occurredAt).toLocaleString("zh-CN", { timeZone: "Asia/Shanghai" })}</Text>
+          <Text muted>{beijingTime(event.occurredAt, true)}</Text>
         </div>
         <Weeks studentId={alert.studentId} weeks={event.evidence} />
       </div>

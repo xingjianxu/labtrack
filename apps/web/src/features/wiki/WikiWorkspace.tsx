@@ -65,7 +65,7 @@ function useCompactViewport(query = "(max-width: 767px)") {
   return compact;
 }
 
-function useWikiDirectory(query: string | undefined, includeArchived: boolean, revalidateKey?: string) {
+function useWikiDirectory(query: string | undefined, includeArchived: boolean) {
   const [entries, setEntries] = useState<Entry[]>();
   const [loading, setLoading] = useState(true);
   const [loadedKey, setLoadedKey] = useState<string>();
@@ -104,7 +104,7 @@ function useWikiDirectory(query: string | undefined, includeArchived: boolean, r
   useEffect(() => {
     void reload();
     return () => abortRef.current?.abort();
-  }, [query, includeArchived, revalidateKey, reload]);
+  }, [query, includeArchived, reload]);
 
   const stale = loadedKey !== JSON.stringify([query, includeArchived]);
   return {
@@ -130,6 +130,8 @@ export function WikiWorkspace() {
   );
 
   const [query, setQuery] = useState("");
+  const [composing, setComposing] = useState(false);
+  const [debouncedQuery, setDebouncedQuery] = useState("");
   const [archived, setArchived] = useState(false);
 
   const [creating, setCreating] = useState(false);
@@ -139,20 +141,27 @@ export function WikiWorkspace() {
   const [parents, setParents] = useState<Entry[]>([]);
   const [busy, setBusy] = useState(false);
 
-  const createSeqRef = useRef(0);
+  const inputQuery = query.trim();
+  useEffect(() => {
+    if (composing || !inputQuery) {
+      setDebouncedQuery("");
+      return;
+    }
+    const timer = window.setTimeout(() => setDebouncedQuery(inputQuery), 250);
+    return () => window.clearTimeout(timer);
+  }, [composing, inputQuery]);
 
-  const searchQuery = query.trim() || undefined;
-  const directoryView = JSON.stringify([Boolean(searchQuery), archived]);
+  const searchQuery = !composing && inputQuery === debouncedQuery ? debouncedQuery || undefined : undefined;
   const { entries: catalog, loading: catalogLoading, error: catalogError, reload: reloadCatalog } =
-    useWikiDirectory("", manager, directoryView);
+    useWikiDirectory("", manager);
   const { entries: matches, loading: searchLoading, error: searchError, reload: reloadSearch } =
-    useWikiDirectory(searchQuery, manager, directoryView);
+    useWikiDirectory(searchQuery, manager);
   const visibleEntries = useMemo(() => {
-    const entries = searchQuery ? matches : catalog;
+    const entries = inputQuery ? matches : catalog;
     return archived ? entries : entries?.filter((entry) => entry.state !== "archived");
-  }, [searchQuery, matches, archived, catalog]);
-  const loading = searchQuery ? searchLoading : catalogLoading;
-  const error = searchQuery ? searchError : catalogError;
+  }, [inputQuery, matches, archived, catalog]);
+  const loading = inputQuery ? !searchQuery || searchLoading : catalogLoading;
+  const error = inputQuery ? searchQuery ? searchError : "" : catalogError;
 
   const refreshDirectory = useCallback(async () => {
     await Promise.all([reloadCatalog(), reloadSearch()]);
@@ -168,35 +177,30 @@ export function WikiWorkspace() {
     );
   }, [visibleEntries, rawPageId]);
 
+  const priorPageId = useRef(activePageId);
+  useEffect(() => {
+    if (activePageId !== priorPageId.current && activePageId && searchQuery) {
+      void reloadCatalog();
+    }
+    priorPageId.current = activePageId;
+  }, [activePageId, reloadCatalog, searchQuery]);
+
   const firstEntryId = useMemo(
     () => (visibleEntries ? findFirstEntryId(visibleEntries) : undefined),
     [visibleEntries],
   );
 
-  const openCreate = useCallback(
-    async (initialParentId: string | null = null) => {
-      const seq = ++createSeqRef.current;
-      try {
-        const result = await listWikiPages();
-        if (seq !== createSeqRef.current) return;
-        if (!result.data) {
-          throw new Error(errorMessage(result.error, "目录加载失败"));
-        }
-        setParents(result.data);
-        setTitle("");
-        setParent(initialParentId);
-        setCreateError("");
-        setCreating(true);
-      } catch (e) {
-        if (seq === createSeqRef.current) {
-          toastRef.current.error({
-            title: e instanceof Error ? e.message : "目录加载失败",
-          });
-        }
-      }
-    },
-    [],
-  );
+  const openCreate = useCallback(async (initialParentId: string | null = null) => {
+    if (!catalog) {
+      toastRef.current.error({ title: catalogError || "目录正在加载，请稍候" });
+      return;
+    }
+    setParents(catalog.filter((page) => page.state !== "archived"));
+    setTitle("");
+    setParent(initialParentId);
+    setCreateError("");
+    setCreating(true);
+  }, [catalog, catalogError]);
 
   async function create() {
     setBusy(true);
@@ -278,6 +282,7 @@ export function WikiWorkspace() {
             error={error}
             query={query}
             onQueryChange={setQuery}
+            onCompositionChange={setComposing}
             archived={archived}
             onArchivedChange={setArchived}
             manager={manager}

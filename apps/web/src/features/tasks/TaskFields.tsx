@@ -1,10 +1,10 @@
 import { useEffect, useMemo, useState } from "react";
 import { DatePicker, Form, Input, Select, Tag } from "@bixlab/mtone";
 import type { components } from "@labtrack/api-client";
-import { errorMessage, type ActorInfo } from "../../lib/api";
-import { listResearchHistory } from "../people/queries";
+import { api, errorMessage, type ActorInfo } from "../../lib/api";
 import { listTopics, type Topic } from "../topics/queries";
 
+export type TaskSummary = components["schemas"]["TaskSummary"];
 export type Task = components["schemas"]["TaskView"];
 export type TaskDetail = components["schemas"]["TaskDetail"];
 export type TaskStatus = components["schemas"]["TaskStatus"];
@@ -19,7 +19,7 @@ export const dispositionLabels = {
   planned: "已转周计划",
 } satisfies Record<Exclude<TaskDispositionState, "active">, string>;
 
-export function canTransferTask(task: Task) {
+export function canTransferTask(task: Pick<Task, "disposition">) {
   return task.disposition.state === "active" || task.disposition.state === "paused";
 }
 
@@ -81,6 +81,10 @@ export function useTaskTopics(enabled: boolean, ownerId?: string) {
 
 type AssignableTopic = Pick<components["schemas"]["ResearchOverviewTopic"], "id" | "title" | "role">;
 
+export function listAssignableTopics(studentId: string, signal: AbortSignal) {
+  return api.GET("/api/people/{studentId}/task-topics", { params: { path: { studentId } }, signal });
+}
+
 export function useAssignableTaskTopics(assigneeId?: string) {
   const request = useMemo(() => assigneeId ? { assigneeId } : undefined, [assigneeId]);
   const [result, setResult] = useState<{
@@ -91,12 +95,10 @@ export function useAssignableTaskTopics(assigneeId?: string) {
     if (!request) return;
     const controller = new AbortController();
     const { signal } = controller;
-    void listResearchHistory(request.assigneeId, { limit: 1 }, signal).then(({ data, error }) => {
+    void listAssignableTopics(request.assigneeId, signal).then(({ data, error }) => {
       if (signal.aborted) return;
       if (data) {
-        const topics = data.overview.topics.filter((topic) => topic.state === "active")
-          .map(({ id, title, role }) => ({ id, title, role }));
-        setResult({ request, topics });
+        setResult({ request, topics: data });
       } else {
         setResult({ request, error: errorMessage(error, "无法读取课题") });
       }
@@ -200,8 +202,9 @@ export function TaskFields({
   );
 }
 
-export function TaskState({ task, showConfirmation = true, awaitingOnTime = false }: {
-  task: Task;
+export function TaskState({ task, showConfirmation = true, showDeadline = true, awaitingOnTime = false }: {
+  task: Pick<Task, "disposition" | "status" | "confirmation" | "dueToday" | "overdue">;
+  showDeadline?: boolean;
   showConfirmation?: boolean;
   awaitingOnTime?: boolean;
 }) {
@@ -217,8 +220,8 @@ export function TaskState({ task, showConfirmation = true, awaitingOnTime = fals
         {awaitingOnTime ? "按期提交，等待验收" : statusLabels[task.status]}
       </Tag>
       {showConfirmation && task.confirmation === "pending" && <Tag tone="warning">{confirmationLabels.pending}</Tag>}
-      {task.dueToday && <Tag tone="warning">今日到期</Tag>}
-      {task.overdue && <Tag tone="error">已超期</Tag>}
+      {showDeadline && task.dueToday && <Tag tone="warning">今日到期</Tag>}
+      {showDeadline && task.overdue && <Tag tone="error">已超期</Tag>}
     </span>
   );
 }

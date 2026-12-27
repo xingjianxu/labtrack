@@ -10,6 +10,7 @@ people:
       - {in: query, name: advisorId, schema: {$ref: '../openapi.yaml#/components/schemas/PersonId'}}
       - {in: query, name: directionId, schema: {$ref: './directions.yaml#/schemas/DirectionId'}}
       - {in: query, name: degree, schema: {$ref: '#/schemas/Degree'}}
+      - {in: query, name: publicOnly, description: 仅返回名册公开档案字段，用于人员筛选和姓名卡。, schema: {type: boolean, default: false}}
     responses:
       '200':
         description: 符合条件的档案。
@@ -292,6 +293,13 @@ schemas:
       kind: {$ref: '#/schemas/Kind'}
       inGroup: {type: boolean}
       affiliation: {$ref: '#/schemas/Text'}
+      advisorName:
+        type: string
+        description: 学生公开的指导导师姓名，有值时返回。
+      enrollmentYear:
+        type: string
+        pattern: '^[0-9]{4}$'
+        description: 学生公开的入学年份，有值时返回。
   PrivateFields:
     type: object
     additionalProperties: false

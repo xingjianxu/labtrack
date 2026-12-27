@@ -27,7 +27,7 @@ task_path = MEMBERSHIP["task_path"]
 transition = MEMBERSHIP["transition"]
 upload = MEMBERSHIP["upload"]
 
-EXPECTED_MIGRATION = 45
+EXPECTED_MIGRATION = 46
 REQUESTS = "task-topic-requests"
 FORBIDDEN = MEMBERSHIP["FORBIDDEN"]
 MISSING = MEMBERSHIP["MISSING"]

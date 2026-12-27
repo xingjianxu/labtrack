@@ -87,7 +87,19 @@ test("导师从议程确认和交办，学生打开通知并在下次回顾对�
   await deadline.fill(oldDue);
   await deadline.press("Tab");
   const assigned = decisionResponse(advisor, report);
-  await assignment.getByRole("button", { name: "创建任务", exact: true }).click();
+  let release = () => {};
+  const hold = new Promise<void>((resolve) => { release = resolve; });
+  await advisor.route(`**/api/presentations/${report.presentationId}/decisions`, async (route) => {
+    if (route.request().method() === "POST") await hold;
+    await route.continue();
+  }, { times: 1 });
+  try {
+    await assignment.getByRole("button", { name: "创建任务", exact: true }).click();
+    await expect(assignment.locator("form")).toHaveJSProperty("inert", true);
+    await expect(assignment.getByRole("button", { name: "取消", exact: true })).toBeDisabled();
+  } finally {
+    release();
+  }
   const response = await assigned;
   expect(response.status()).toBe(201);
   const { taskId, then } = await response.json();

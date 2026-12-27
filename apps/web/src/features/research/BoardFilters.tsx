@@ -46,12 +46,14 @@ export function BoardFilters({ todo, attention, change }: {
 }) {
   return (
     <div className="lt-row">
-      <Button aria-pressed={!todo && !attention} variant={todo || attention ? "outline" : "solid"}
-        onClick={() => change({ todo: undefined, attention: undefined })}>全部学生</Button>
-      <Button aria-pressed={Boolean(todo)} variant={todo ? "solid" : "outline"}
-        onClick={() => change({ todo: todo ?? "all", attention: undefined })}>我的待办</Button>
-      <Button aria-pressed={Boolean(attention)} variant={attention ? "solid" : "outline"}
-        onClick={() => change({ todo: undefined, attention: attention ?? "all" })}>需要关注</Button>
+      <div className="lt-research-board-views" role="group" aria-label="工作台视图">
+        <Button size="sm" variant="ghost" toggle pressed={!todo && !attention}
+          onClick={() => change({ todo: undefined, attention: undefined })}>全部学生</Button>
+        <Button size="sm" variant="ghost" toggle pressed={Boolean(todo)}
+          onClick={() => change({ todo: todo ?? "all", attention: undefined })}>我的待办</Button>
+        <Button size="sm" variant="ghost" toggle pressed={Boolean(attention)}
+          onClick={() => change({ todo: undefined, attention: attention ?? "all" })}>需要关注</Button>
+      </div>
       {todo && <Select label="待办类型" value={todo}
         options={Object.entries(todoLabels).map(([value, label]) => ({ value, label }))}
         onValueChange={(value) => change({ todo: boardTodo(value) ?? "all" })} />}

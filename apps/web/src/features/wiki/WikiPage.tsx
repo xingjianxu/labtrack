@@ -1,12 +1,12 @@
+import { beijingTime } from "../../lib/business-time";
 import { getWikiPage, listWikiPages } from "./queries";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Navigate } from "@tanstack/react-router";
 import { Ellipsis, Pencil, Save, Send, X } from "lucide-react";
 import {
   AdminLayout,
   Alert,
   Button,
-  ConfirmDialog,
   Dialog,
   Form,
   Input,
@@ -30,22 +30,24 @@ import { api, errorMessage, originHeader, uploadOwnedFile } from "../../lib/api"
 import { history as routerHistory, navigate } from "../../lib/navigation";
 import { collectAncestors, states, type Entry } from "./WikiDirectory";
 import { useWikiWorkspace } from "./WikiWorkspace";
+import { useUnsavedChanges } from "../auth/useUnsavedChanges";
 import { useDetailBreadcrumbTrail } from "../../layout/breadcrumbs";
 
 type S = components["schemas"];
 type Page = S["EditorPage"] | S["ReaderPage"];
 type Panel = "published" | "history" | "placement" | "delete";
+type DraftContent = { title: string; blocks: BlockEditorBlock[] | null };
 
 export function WikiPage({ pageId, editing = false }: { pageId: string; editing?: boolean }) {
   const workspace = useWikiWorkspace();
   const toast = useToast();
   const [page, setPage] = useState<Page>();
-  const [title, setTitle] = useState("");
-  const [blocks, setBlocks] = useState<BlockEditorBlock[] | null>(null);
+  const latestContent = useRef<DraftContent>({ title: "", blocks: null });
+  const [{ title, blocks }, setContent] = useState(latestContent.current);
   const [restoredSnapshotId, setRestoredSnapshotId] = useState<string>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
-  const [confirmExit, setConfirmExit] = useState(false);
+  const [writingContent, setWritingContent] = useState(false);
   const [panel, setPanel] = useState<Panel | null>(null);
   const [snapshot, setSnapshot] = useState<S["Snapshot"]>();
   const [history, setHistory] = useState<S["VersionSummary"][]>([]);
@@ -55,14 +57,22 @@ export function WikiPage({ pageId, editing = false }: { pageId: string; editing?
   const pagePath = "/wiki/pages/" + pageId;
   const params = { path: { pageId }, header: originHeader() };
 
-  function apply(next: Page, submittedBlocks?: BlockEditorBlock[] | null) {
+  function changeContent(next: DraftContent) {
+    latestContent.current = next;
+    setContent(next);
+  }
+
+  function apply(next: Page, submitted?: DraftContent) {
+    const current = latestContent.current;
+    const content = {
+      title: !submitted || current.title === submitted.title ? next.snapshot.title : current.title,
+      blocks: !submitted || current.blocks === submitted.blocks ? null : current.blocks,
+    };
     setPage(next);
-    setTitle(next.snapshot.title);
-    setBlocks((current) =>
-      submittedBlocks === undefined || current === submittedBlocks ? null : current,
-    );
+    changeContent(content);
     setPanel(null);
     setSnapshot(undefined);
+    return content.title !== next.snapshot.title || content.blocks !== null;
   }
   useEffect(() => {
     const controller = new AbortController();
@@ -86,9 +96,9 @@ export function WikiPage({ pageId, editing = false }: { pageId: string; editing?
     try {
       await action();
     } catch (error) {
-      const message = error instanceof Error ? error.message : "Wiki 操作失败";
-      if (panel) setError(message);
-      else toast.error({ title: message });
+      const message = error instanceof TypeError ? "无法连接服务，请重试。"
+        : error instanceof Error ? error.message : "Wiki 操作失败";
+      setError(message);
     } finally {
       setBusy(false);
     }
@@ -96,16 +106,17 @@ export function WikiPage({ pageId, editing = false }: { pageId: string; editing?
   function updated(
     result: { data?: S["EditorPage"]; error?: unknown },
     message: string,
-    submittedBlocks?: BlockEditorBlock[] | null,
+    submitted?: DraftContent,
   ) {
     if (!result.data)
       throw new Error(errorMessage(result.error, "页面更新失败"));
-    apply(result.data, submittedBlocks);
-    toast.success({ title: message });
+    const hasNewEdits = apply(result.data, submitted);
+    toast.success({ title: hasNewEdits ? `${message}，仍有未保存修改` : message });
     void workspace?.refreshDirectory();
     return result.data;
   }
   const dirty = editing && !!draft && (title !== draft.snapshot.title || blocks !== null);
+  const { dialog: leaveConfirmation } = useUnsavedChanges(dirty, "退出编辑？");
   function leaveEditor() {
     const { state } = routerHistory.location;
     if ("wikiBrowsePath" in state && state.wikiBrowsePath === pagePath && routerHistory.canGoBack()) {
@@ -126,7 +137,10 @@ export function WikiPage({ pageId, editing = false }: { pageId: string; editing?
   ) {
     if (!draft || busy) return;
     const body = { revision: draft.revision };
-    const content = { ...body, title, blocks: blocks ?? draft.snapshot.blocks };
+    const submitted = latestContent.current;
+    const content = { ...body, title: submitted.title, blocks: submitted.blocks ?? draft.snapshot.blocks };
+    const isContentWrite = action === "save" || action === "publish";
+    if (isContentWrite) setWritingContent(true);
     await run(async () => {
       switch (action) {
         case "save":
@@ -136,7 +150,7 @@ export function WikiPage({ pageId, editing = false }: { pageId: string; editing?
               body: content,
             }),
             "草稿已保存",
-            blocks,
+            submitted,
           );
           break;
         case "publish":
@@ -146,7 +160,7 @@ export function WikiPage({ pageId, editing = false }: { pageId: string; editing?
               body: dirty ? content : body,
             }),
             "页面已发布",
-            blocks,
+            submitted,
           );
           break;
         case "archive":
@@ -202,6 +216,7 @@ export function WikiPage({ pageId, editing = false }: { pageId: string; editing?
         }
       }
     });
+    if (isContentWrite) setWritingContent(false);
   }
   async function open(next: Panel) {
     await run(async () => {
@@ -217,9 +232,9 @@ export function WikiPage({ pageId, editing = false }: { pageId: string; editing?
         if (!r.data) throw new Error(errorMessage(r.error, "无法读取版本"));
         setHistory(r.data);
       } else if (next === "placement") {
-        const r = await listWikiPages({ includeArchived: true });
-        if (!r.data) throw new Error(errorMessage(r.error, "无法读取目录"));
-        setEntries(r.data);
+        const directory = workspace?.catalog ?? (await listWikiPages({ includeArchived: true })).data;
+        if (!directory) throw new Error("无法读取目录");
+        setEntries(directory);
         setParent(page?.parentId ?? null);
         setBefore(null);
       }
@@ -277,6 +292,7 @@ export function WikiPage({ pageId, editing = false }: { pageId: string; editing?
                 ) : (
                   <span>{states[draft.state]}</span>
                 )}
+                {dirty && <Tag size="sm" tone="warning">尚未保存</Tag>}
                 {draft.publishedVersionId &&
                   draft.publishedVersionId !== draft.snapshot.id && (
                     <span>有未发布修订</span>
@@ -327,10 +343,7 @@ export function WikiPage({ pageId, editing = false }: { pageId: string; editing?
                       title="退出编辑"
                       icon={<X />}
                       disabled={busy}
-                      onClick={() => {
-                        if (dirty) setConfirmExit(true);
-                        else leaveEditor();
-                      }}
+                      onClick={leaveEditor}
                     />
                   </>
                 )}
@@ -384,25 +397,26 @@ export function WikiPage({ pageId, editing = false }: { pageId: string; editing?
         </AdminLayout.HeaderActions>
       )}
       <div className="lt-stack">
+        {!panel && formError}
         {editing && (
           <Form.Item label="标题">
             <Input
               aria-label="标题"
-              readOnly={busy}
+              readOnly={busy && !writingContent}
               maxLength={200}
               value={title}
-              onChange={(e) => setTitle(e.target.value)}
+              onChange={(e) => changeContent({ ...latestContent.current, title: e.target.value })}
             />
           </Form.Item>
         )}
-        <div inert={editing && busy} aria-busy={editing && busy}>
+        <div inert={editing && busy && !writingContent} aria-busy={editing && busy}>
           <BlockEditor
             documentKey={restoredSnapshotId ?? pageId}
             initialContent={page.snapshot.blocks as BlockEditorInput[]}
             label="Wiki 正文"
             locale="zh"
             readOnly={!editing}
-            onChange={editing ? setBlocks : undefined}
+            onChange={editing ? (blocks) => changeContent({ ...latestContent.current, blocks }) : undefined}
             uploadFile={
               editing
                 ? async (file) =>
@@ -419,18 +433,7 @@ export function WikiPage({ pageId, editing = false }: { pageId: string; editing?
           </a>
         ))}
       </div>
-      {editing && (
-        <ConfirmDialog
-          open={confirmExit}
-          onOpenChange={setConfirmExit}
-          title="退出编辑？"
-          description="未保存的修改将丢失。"
-          cancelText="继续编辑"
-          confirmText="放弃修改"
-          danger
-          onConfirm={leaveEditor}
-        />
-      )}
+      {editing && leaveConfirmation}
       {panel && (
         <Dialog
           open
@@ -463,7 +466,7 @@ export function WikiPage({ pageId, editing = false }: { pageId: string; editing?
                   disabled={busy}
                   onClick={() => inspect(v.id)}
                 >
-                  {v.title} · {new Date(v.createdAt).toLocaleString()}
+                  {v.title} · {beijingTime(v.createdAt, true)}
                 </Button>
               ))}
             {(panel === "history" || panel === "published") && snapshot && (

@@ -1,0 +1,16 @@
+.lt-meeting-draft-comparison {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 19rem), 1fr));
+  gap: 16px;
+}
+
+.lt-meeting-draft-comparison > div {
+  min-width: 0;
+}
+
+.lt-meeting-draft-latest {
+  min-height: 8rem;
+  border: 1px solid var(--mt-border, #dce3eb);
+  border-radius: 6px;
+  background: var(--mt-bg-muted, #f4f6f8);
+}

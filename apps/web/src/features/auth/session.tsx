@@ -4,22 +4,36 @@ import { api, errorMessage, originHeader, type ActorInfo, type SessionInfo } fro
 
 export interface RuntimeStatus {
   sha: string | null;
-  healthy: boolean | null;
+  status: "checking" | "healthy" | "database-unavailable" | "unreachable" | "unknown";
 }
 
-type ExitGuard = (exit: () => Promise<void>) => Promise<void>;
+const runtimeLabels: Record<RuntimeStatus["status"], string> = {
+  checking: "检查中",
+  healthy: "服务正常",
+  "database-unavailable": "数据库异常",
+  unreachable: "无法连接诊断接口",
+  unknown: "服务状态未知",
+};
+
+export function runtimeLabel(runtime: RuntimeStatus) {
+  return runtimeLabels[runtime.status];
+}
+
+type ExitGuard = (exit: () => Promise<void>) => Promise<boolean | void>;
 
 interface SessionContextValue {
   session: SessionInfo | null;
   loading: boolean;
   invalidSwitch: boolean;
   sessionUnavailable: string | null;
-  restore: () => Promise<void>;
+  restore: () => Promise<boolean>;
   registerExitGuard: (guard: ExitGuard) => () => void;
+  withExitGuard: (exit: () => Promise<void>) => Promise<boolean>;
   runtime: RuntimeStatus;
+  refreshRuntime: () => Promise<void>;
   refreshSession: () => Promise<SessionInfo | null>;
-  setSession: React.Dispatch<React.SetStateAction<SessionInfo | null>>;
-  logout: () => Promise<void>;
+  setSession: (session: SessionInfo | null) => void;
+  logout: () => Promise<boolean>;
 }
 
 const SessionContext = React.createContext<SessionContextValue | null>(null);
@@ -38,79 +52,109 @@ function updateSession(current: SessionInfo | null, next: SessionInfo) {
 }
 
 export function SessionProvider({ children }: { children: React.ReactNode }) {
-  const [session, setSession] = React.useState<SessionInfo | null>(null);
+  const [session, commitSession] = React.useState<SessionInfo | null>(null);
   const [invalidSwitch, setInvalidSwitch] = React.useState(false);
   const [sessionUnavailable, setSessionUnavailable] = React.useState<string | null>(null);
   const [loading, setLoading] = React.useState(true);
-  const [runtime, setRuntime] = React.useState<RuntimeStatus>({ sha: null, healthy: null });
+  const [runtime, setRuntime] = React.useState<RuntimeStatus>({ sha: null, status: "checking" });
+  const currentSession = React.useRef<SessionInfo | null>(null);
+  const identityGeneration = React.useRef(0);
+  const sessionGeneration = React.useRef(0);
+  const runtimeRequest = React.useRef<AbortController | null>(null);
+
+  const applySession = React.useCallback((session: SessionInfo | null, invalid = false) => {
+    const next = session ? updateSession(currentSession.current, session) : null;
+    if (currentSession.current !== next || invalid) identityGeneration.current++;
+    currentSession.current = next;
+    commitSession(next);
+    setInvalidSwitch(invalid);
+    setSessionUnavailable(null);
+    setLoading(false);
+  }, []);
+
+  const setSession = React.useCallback((next: SessionInfo | null) => {
+    sessionGeneration.current++;
+    applySession(next);
+  }, [applySession]);
 
   const refreshSession = React.useCallback(async (): Promise<SessionInfo | null> => {
-    const res = await getSession().catch(() => undefined);
-    if (!res) {
-      setSessionUnavailable("无法连接服务，请稍后重试");
-      return null;
+    const generation = ++sessionGeneration.current;
+    const res = await getSession(AbortSignal.timeout(8000)).catch(() => undefined);
+    if (generation !== sessionGeneration.current) return currentSession.current;
+
+    if (res?.data) {
+      applySession(res.data);
+      return res.data;
     }
-    if (res.response.status === 503) {
-      setSessionUnavailable(errorMessage(res.error, "服务暂时不可用，请稍后重试"));
-      return null;
+    if (res?.response.status === 401 || res?.error?.code === "IMPERSONATION_INVALID") {
+      applySession(null, res.error?.code === "IMPERSONATION_INVALID");
+    } else {
+      setSessionUnavailable(res
+        ? errorMessage(res.error, "暂时无法读取会话，请重试")
+        : "无法连接服务，请重试");
+      setLoading(false);
     }
-    setSessionUnavailable(null);
-    setInvalidSwitch(res.error?.code === "IMPERSONATION_INVALID");
-    if (res.data) {
-      const next = res.data as SessionInfo;
-      setSession((current) => updateSession(current, next));
-      return next;
-    }
-    setSession(null);
     return null;
-  }, []);
+  }, [applySession]);
 
   const refreshRuntime = React.useCallback(async () => {
-    const [versionRes, healthRes] = await Promise.all([
-      api.GET("/api/version").catch(() => undefined),
-      api.GET("/api/health").catch(() => undefined),
+    runtimeRequest.current?.abort();
+    const controller = new AbortController();
+    runtimeRequest.current = controller;
+    const identity = identityGeneration.current;
+    const signal = AbortSignal.any([controller.signal, AbortSignal.timeout(5000)]);
+    const isCurrent = () => !controller.signal.aborted && identity === identityGeneration.current;
+    setRuntime({ sha: null, status: "checking" });
+
+    await Promise.all([
+      api.GET("/api/version", { signal }).then((res) => {
+        const sha = res.data?.sha;
+        if (isCurrent() && sha) setRuntime((current) => ({ ...current, sha }));
+      }).catch(() => undefined),
+      api.GET("/api/health", { signal }).then((res) => {
+        if (!isCurrent()) return;
+        const status = res.data?.status === "ok" ? "healthy"
+          : res.response.status === 503 && res.error?.code === "DATABASE_UNAVAILABLE" ? "database-unavailable"
+          : "unknown";
+        const sha = res.data?.sha;
+        setRuntime((current) => ({ status, sha: current.sha ?? sha ?? null }));
+      }).catch(() => {
+        if (isCurrent()) setRuntime((current) => ({ ...current, status: "unreachable" }));
+      }),
     ]);
-    setRuntime({
-      sha: versionRes?.data?.sha ?? healthRes?.data?.sha ?? null,
-      healthy: healthRes?.data?.status === "ok",
-    });
   }, []);
 
   React.useEffect(() => {
-    let active = true;
-    Promise.all([refreshSession(), refreshRuntime()]).finally(() => {
-      if (active) setLoading(false);
-    });
-    return () => {
-      active = false;
-    };
-  }, [refreshSession, refreshRuntime]);
-
-  React.useEffect(() => {
-    if (!sessionUnavailable || session) return;
-    const timer = window.setInterval(() => { void refreshSession(); }, 5000);
-    return () => window.clearInterval(timer);
-  }, [refreshSession, session, sessionUnavailable]);
-
-  React.useEffect(() => {
+    const requestIdentity = new WeakMap<Request, number>();
     const middleware = {
-      async onResponse({ response, schemaPath }: { response: Response; schemaPath: string }) {
-        if (response.status === 401 || response.status === 403) {
-          const error = await response.clone().json().catch(() => null);
-          if (error?.code === "UNAUTHENTICATED" || error?.code === "IMPERSONATION_INVALID") {
-            setSession(null);
-            setInvalidSwitch(error.code === "IMPERSONATION_INVALID");
-          } else if (response.status === 403 && schemaPath !== "/api/session") {
-            const refreshed = await getSession().catch(() => undefined);
-            const next = refreshed?.data;
-            if (next) setSession((current) => updateSession(current, next));
-          }
+      onRequest({ request }: { request: Request }) {
+        requestIdentity.set(request, identityGeneration.current);
+      },
+      async onResponse({ request, response, schemaPath }: { request: Request; response: Response; schemaPath: string }) {
+        if (schemaPath === "/api/session" || schemaPath === "/api/version" || schemaPath === "/api/health"
+          || (response.status !== 401 && response.status !== 403)) return;
+        const error = await response.clone().json().catch(() => null);
+        if (requestIdentity.get(request) !== identityGeneration.current) return;
+        if (error?.code === "UNAUTHENTICATED" || error?.code === "IMPERSONATION_INVALID") {
+          sessionGeneration.current++;
+          applySession(null, error.code === "IMPERSONATION_INVALID");
+        } else if (response.status === 403 && currentSession.current) {
+          void refreshSession();
         }
       },
     };
     api.use(middleware);
-    return () => api.eject(middleware);
-  }, []);
+    void refreshSession();
+    return () => {
+      api.eject(middleware);
+      sessionGeneration.current++;
+    };
+  }, [applySession, refreshSession]);
+
+  React.useEffect(() => {
+    void refreshRuntime();
+    return () => runtimeRequest.current?.abort();
+  }, [refreshRuntime, session, invalidSwitch]);
 
   const exitGuard = React.useRef<ExitGuard | null>(null);
 
@@ -123,7 +167,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
 
   const withExitGuard = React.useCallback(async (exit: () => Promise<void>) => {
     const guard = exitGuard.current;
-    await (guard ? guard(exit) : exit());
+    return (await (guard ? guard(exit) : exit())) !== false;
   }, []);
 
   const restore = React.useCallback(() => withExitGuard(async () => {
@@ -134,7 +178,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     } else {
       throw new Error(res.error?.message ?? "退出切换失败");
     }
-  }), [withExitGuard]);
+  }), [setSession, withExitGuard]);
 
   React.useEffect(() => {
     const refresh = () => { void refreshSession(); };
@@ -149,14 +193,14 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
     }
     setSession(null);
     setInvalidSwitch(false);
-  }), [withExitGuard]);
+  }), [setSession, withExitGuard]);
 
   const value = React.useMemo(
     () => ({
       session, loading, invalidSwitch, sessionUnavailable, restore, registerExitGuard,
-      runtime, refreshSession, setSession, logout,
+      withExitGuard, runtime, refreshRuntime, refreshSession, setSession, logout,
     }),
-    [session, loading, invalidSwitch, sessionUnavailable, restore, registerExitGuard, runtime, refreshSession, logout],
+    [session, loading, invalidSwitch, sessionUnavailable, restore, registerExitGuard, withExitGuard, runtime, refreshRuntime, refreshSession, setSession, logout],
   );
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;

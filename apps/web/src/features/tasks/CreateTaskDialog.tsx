@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Alert, Form, Select, Text } from "@bixlab/mtone";
 import type { components } from "@labtrack/api-client";
 import { api, errorMessage, originHeader } from "../../lib/api";
@@ -27,6 +27,7 @@ export function CreateTaskDialog({ assigneeId, topicContext, reportContext, pref
   const manager = canManageTasks(session?.effective);
   const advisor = session?.access === "full" && session.effective.inGroup && session.effective.kind === "advisor";
   const student = session?.access === "full" && session.effective.inGroup && session.effective.kind === "student";
+  const reportCommand = useRef<{ payload: string; requestId: string }>(undefined);
   const [draft, setDraft] = useState(emptyTask);
   const [candidates, setCandidates] = useState<Candidate[]>([]);
   const [selectedAssignee, setSelectedAssignee] = useState<string | null>(assigneeId ?? null);
@@ -69,10 +70,16 @@ export function CreateTaskDialog({ assigneeId, topicContext, reportContext, pref
     if (manager && !studentId) throw new Error("请选择执行人");
     if (selectedTopic === undefined) throw new Error(topicResult?.error ?? "正在加载课题，请稍候");
     const body = { ...draft, topicId: selectedTopic };
+    if (reportContext) {
+      const payload = JSON.stringify([reportContext.studentId, reportContext.weekStart, reportContext.version, body]);
+      if (reportCommand.current?.payload !== payload) {
+        reportCommand.current = { payload, requestId: crypto.randomUUID() };
+      }
+    }
     const result = reportContext
       ? await api.POST("/api/reports/{studentId}/{weekStart}/tasks", {
         params: { path: { studentId: reportContext.studentId, weekStart: reportContext.weekStart }, header: originHeader() },
-        body: { ...body, version: reportContext.version },
+        body: { ...body, version: reportContext.version, requestId: reportCommand.current?.requestId },
       })
       : await api.POST("/api/tasks", {
         params: { header: originHeader() },

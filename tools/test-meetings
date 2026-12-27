@@ -16,7 +16,7 @@ lease_config = identity["lease_config"]
 running = identity["running"]
 
 
-def setup_account(admin, origin, person_id, person_version, email, *, complete_student=False):
+def setup_account(admin, origin, person_id, person_version, email, *, complete_student=False, password=None):
     opened = admin.request(
         "POST",
         "admin/accounts",
@@ -25,7 +25,7 @@ def setup_account(admin, origin, person_id, person_version, email, *, complete_s
     )
     fragment = parse_qs(urlsplit(opened["setupUrl"]).fragment)
     token = fragment["token"][0]
-    password = secrets.token_urlsafe(18)
+    password = password or secrets.token_urlsafe(18)
     client = Client(origin)
     client.request(
         "POST",
@@ -145,6 +145,13 @@ def exercise(binary, db, origin):
 
     summaries = {row["id"]: row for row in stu1.request("GET", "meetings")}
     assert summaries[m1["id"]]["presenterIds"] == []
+
+    assert summaries[m1["id"]]["heldAt"] is None
+    for held_time in ("24:00", "9:00", "09:60", "09:00:00", 900):
+        adv1.request("PATCH", f"meetings/{m1['id']}", {
+            "version": m1["version"], "heldTime": held_time,
+        }, status=422, code="INVALID_FIELDS")
+    assert adv1.request("GET", f"meetings/{m1['id']}") == m1
 
     # Schedule two eligible students (including profile-incomplete stu2) into m1; auto-added to attendees
     m1 = adv1.request(

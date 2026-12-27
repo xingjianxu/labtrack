@@ -1,7 +1,50 @@
 use super::*;
 
 pub(super) fn routes() -> Router<App> {
-    Router::new().route("/tasks/{taskId}/topic", post(set_topic))
+    Router::new()
+        .route("/tasks/{taskId}/topic", post(set_topic))
+        .route(
+            "/people/{studentId}/task-topics",
+            get(list_assignable_topics),
+        )
+}
+
+#[derive(Serialize, sqlx::FromRow)]
+pub(crate) struct AssignableTopic {
+    pub id: Uuid,
+    pub title: String,
+    role: String,
+}
+
+pub(crate) async fn assignable_topics(
+    db: &mut PgConnection,
+    student: Uuid,
+) -> ApiResult<Vec<AssignableTopic>> {
+    Ok(sqlx::query_as(
+        "SELECT t.id, COALESCE(th.current_title, t.title) AS title,
+                CASE WHEN m.student_id = $1 THEN 'main'
+                     WHEN t.owner_id = $1 THEN 'owner' ELSE 'collaborator' END AS role
+         FROM labtrack.research_topic t
+         LEFT JOIN labtrack.research_topic_main m ON m.topic_id = t.id AND m.ended_at IS NULL
+         LEFT JOIN labtrack.thesis_record th ON th.student_id = m.student_id
+         WHERE t.state = 'active' AND labtrack.topic_has_member(t.id, $1)
+         ORDER BY title, t.id",
+    )
+    .bind(student)
+    .fetch_all(db)
+    .await?)
+}
+
+async fn list_assignable_topics(
+    State(app): State<App>,
+    headers: HeaderMap,
+    Params(student): Params<Uuid>,
+) -> ApiResult<Json<Vec<AssignableTopic>>> {
+    let (mut tx, _, access) = principal_in(&app, &headers).await?;
+    if !access.advisor || !access.manager {
+        return Err(ApiError::forbidden());
+    }
+    Ok(Json(assignable_topics(&mut tx, student).await?))
 }
 
 pub(super) async fn require_readable(

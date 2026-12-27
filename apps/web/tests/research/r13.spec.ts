@@ -155,11 +155,25 @@ test("导师按待阅顺序处理周报，第二位导师和学生各自按当�
     await assignment.getByRole("textbox", { name: "标题", exact: true }).fill(assignedTitle);
     await assignment.getByRole("combobox", { name: "课题", exact: true }).click();
     await firstAdvisor.getByRole("option", { name: data.sharedTopic.title, exact: true }).click();
+    let lostCommand: string | undefined;
+    let lostTask: string | undefined;
+    await firstAdvisor.route(researchUrl(`/api${data.path}/tasks`), async (route) => {
+      lostCommand = route.request().postDataJSON().requestId;
+      const committed = await route.fetch();
+      expect(committed.status()).toBe(201);
+      lostTask = (await committed.json()).task.id;
+      await route.abort("failed");
+    }, { times: 1 });
+    await assignment.getByRole("button", { name: "创建任务", exact: true }).click();
+    await expect(assignment.getByRole("alert")).toBeVisible();
+    expect(lostCommand).toBeTruthy();
     const assigning = waitForWrite(firstAdvisor, `${data.path}/tasks`);
     await assignment.getByRole("button", { name: "创建任务", exact: true }).click();
     const assigned = await assigning;
     expect(assigned.status()).toBe(201);
     const payload = await assigned.json();
+    expect(assigned.request().postDataJSON().requestId).toBe(lostCommand);
+    expect(payload.task.id).toBe(lostTask);
     expect(payload).toMatchObject({
       task: {
         title: assignedTitle, topicId: data.sharedTopic.id, assignee: { id: data.studentId },

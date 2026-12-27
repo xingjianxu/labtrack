@@ -32,7 +32,7 @@ export function TaskConfirmation({ task, onSaved, onConflict }: {
 }
 
 export function TaskConfirmationDialog({ tasks, onSaved, onClose, onConflict }: {
-  tasks: Task[];
+  tasks: (Pick<Task, "id" | "title" | "assignee" | "version"> & { permissions: Pick<Task["permissions"], "confirmAndAccept"> })[];
   onSaved: () => void;
   onClose: () => void;
   onConflict?: (message: string) => void;

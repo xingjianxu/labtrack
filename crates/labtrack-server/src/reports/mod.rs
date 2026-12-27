@@ -22,6 +22,7 @@ use crate::{
     identity::{App, Principal, protected},
     planning::{self, PlanInput, week_start},
     research::alerts,
+    tasks,
 };
 
 use aggregate::{Aggregate, Visible};
@@ -681,7 +682,7 @@ async fn lock_sources(
     let references = References::load(db, student, aggregate, content, &progress).await?;
     // Batch task changes lock rows by ID. Acquire all existing sources in that order before
     // progress validation or week-plan creation checks individual tasks.
-    aggregate::lock_tasks(db, &references.tasks.into_iter().collect::<Vec<_>>()).await
+    tasks::lock_tasks(db, &references.tasks.into_iter().collect::<Vec<_>>()).await
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]

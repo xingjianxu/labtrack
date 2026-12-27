@@ -23,8 +23,11 @@ test("离组身份按直达页面资格处理，正常会话从登录页进入�
   for (const route of ["departed", "own", "backup"] as const) {
     assert.equal(routeRedirect(route, "departed_read_only"), undefined);
   }
-  assert.equal(routeRedirect("admin", "departed_read_only"), "/profile");
-  assert.equal(routeRedirect(undefined, "departed_read_only"), "/profile");
+  assert.equal(routeRedirect("home", "departed_read_only"), "/profile");
+  assert.equal(routeRedirect("login", "departed_read_only"), "/profile");
+  assert.equal(routeRedirect("admin", "departed_read_only"), undefined);
+  assert.equal(routeRedirect("unknown", "departed_read_only"), undefined);
+  assert.equal(routeRedirect(undefined, "departed_read_only"), undefined);
   assert.equal(routeRedirect("login", "full"), "/students");
   assert.equal(routeRedirect("home", "full"), "/students");
   assert.equal(routeRedirect(undefined, "full"), undefined);
@@ -70,6 +73,6 @@ test("我的科研仅面向具有完整权限的在组学生身份", () => {
   assert.equal(routeRedirect("my-research", undefined), "/login");
   assert.equal(routeRedirect("my-research", "change_password"), "/change-password");
   assert.equal(routeRedirect("my-research", "complete_profile"), "/complete-profile");
-  assert.equal(routeRedirect("my-research", "departed_read_only"), "/profile");
+  assert.equal(routeRedirect("my-research", "departed_read_only"), undefined);
   assert.equal(routeRedirect("my-research", "full"), undefined);
 });

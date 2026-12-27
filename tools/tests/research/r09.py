@@ -15,7 +15,7 @@ TOOLS = Path(__file__).resolve().parents[2]
 MATERIALS = runpy.run_path(str(TOOLS / "test-task-materials"))
 document = MATERIALS["document"]
 raw_request = MATERIALS["raw_request"]
-EXPECTED_MIGRATION = 45
+EXPECTED_MIGRATION = 46
 PREVIOUS_MIGRATION = 44
 
 JOURNAL_TEXT = "R09 保留在实验日志中的样品校准过程"

@@ -379,3 +379,8 @@ body,
   align-items: center;
   justify-content: center;
 }
+
+/* Narrow screens keep notifications in the account menu so breadcrumbs remain readable. */
+@media (max-width: 380px) {
+  .lt-app-header .lt-header-unread { display: none; }
+}

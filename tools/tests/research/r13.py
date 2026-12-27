@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 import runpy
 from urllib.parse import urlencode
-from uuid import UUID
+from uuid import UUID, uuid4
 
 from host_db import query
 
@@ -295,7 +295,7 @@ def check_progress_events(db, member, week, original, changed, main, added):
     assert [event["kind"] for event in late_evidence] == ["submitted", "withdrawn", "restored"]
 
 
-def check_history_and_privacy(accounts, old, first, latest, original, changed, task, evidence, files, main):
+def check_history_and_privacy(db, accounts, old, first, latest, original, changed, task, evidence, files, main):
     member, collaborator = accounts.student, accounts.other
     advisor, student, other = accounts.advisor.client, member.client, collaborator.client
     path = report_path(member, old)
@@ -319,13 +319,23 @@ def check_history_and_privacy(accounts, old, first, latest, original, changed, t
         assert datetime.fromisoformat(event["createdAt"]).utcoffset() is not None
 
     add_collaborator(advisor, changed, collaborator)
-    assignment = {"version": latest["version"], "title": FOLLOW_UP_TITLE, "topicId": changed["id"]}
+    assignment = {"requestId": str(uuid4()), "version": latest["version"], "title": FOLLOW_UP_TITLE, "topicId": changed["id"]}
     advisor.request("POST", path + "/tasks", {**assignment, "version": first["version"]}, **STALE)
     student.request("POST", path + "/tasks", assignment, **FORBIDDEN)
     advisor.request("POST", path + "/tasks", {**assignment, "title": " "}, status=422, code="INVALID_FIELDS")
     assert advisor.request("GET", path)["followUpTasks"] == []
     created = advisor.request("POST", path + "/tasks", assignment, status=201)
     follow_up = created["task"]
+    retried = advisor.request("POST", path + "/tasks", assignment, status=201)
+    assert retried == created
+    advisor.request("POST", path + "/tasks", {**assignment, "title": "另一个命令"},
+                    status=409, code="REPORT_TASK_REQUEST_REUSED")
+    assert query(db, f"""SELECT count(*) FROM labtrack.audit_event WHERE action='weekly_report_create_task'
+                     AND details->>'taskId'='{follow_up["id"]}'""") == "1"
+    assert query(db, f"""SELECT count(*) FROM labtrack.weekly_report_task
+                     WHERE request_id='{assignment["requestId"]}'""") == "1"
+    assert query(db, f"""SELECT count(*) = count(DISTINCT recipient_account_id) AND count(*) >= 1
+                     FROM labtrack.notification WHERE source_id='{follow_up["id"]}'""") == "t"
     assert (follow_up["assignee"]["id"], follow_up["topicId"], follow_up["status"], follow_up["confirmation"]) == (
         member.id, changed["id"], "not_started", "confirmed",
     )
@@ -396,6 +406,8 @@ def check_history_and_privacy(accounts, old, first, latest, original, changed, t
     assert advisor.request("GET", path)["followUpTasks"] == [{"id": follow_up["id"], "title": FOLLOW_UP_TITLE}]
     student.request("GET", task_path(follow_up), **MISSING)
     assert_absent(other.request("GET", task_path(follow_up)), *private)
+    intentional = advisor.request("POST", path + "/tasks", {**assignment, "requestId": str(uuid4())}, status=201)
+    assert intentional["task"]["id"] != follow_up["id"]
     print("R13 HTTP: shared task parent stays private, historical source and files honor current permissions", flush=True)
 
 
@@ -407,6 +419,11 @@ def check_collaborator_assignment(accounts, old, first_version, owned_topic):
     unjoined = create_topic(advisor, owner, "R13 周报学生未参与的课题")
     paused = create_topic(advisor, member, "R13 暂停后不可交办的课题")
     add_collaborator(advisor, joined, member)
+    candidates = f"people/{member.id}/task-topics"
+    student.request("GET", candidates, **FORBIDDEN)
+    topic_owner.request("GET", candidates, **FORBIDDEN)
+    accounts.admin.request("GET", candidates, **FORBIDDEN)
+    assert {"id": joined["id"], "title": joined["title"], "role": "collaborator"} in advisor.request("GET", candidates)
     paused = advisor.request("POST", f"topics/{paused['id']}/decision", {
         "version": paused["version"], "action": "pause",
     })
@@ -441,6 +458,12 @@ def check_collaborator_assignment(accounts, old, first_version, owned_topic):
     for result in (owner_task, topic_owner.request("GET", "tasks"), topic_owner.request("GET", "notifications"),
                    topic_owner.request("GET", path, **MISSING), topic_owner.request("GET", historical, **MISSING)):
         assert_absent(result, *private)
+    command = {"version": report["version"], "title": "交办后周报再修订", "requestId": str(uuid4())}
+    old_task = advisor.request("POST", path + "/tasks", command, status=201)["task"]
+    amended = revise(student, path, report["version"], summary="补充记录交办之后的发现")
+    assert amended["version"] > report["version"]
+    assert advisor.request("POST", path + "/tasks", command, status=201)["task"]["id"] == old_task["id"]
+    advisor.request("POST", path + "/tasks", {**command, "requestId": str(uuid4())}, **STALE)
     print("R13 HTTP: advisor can select an active topic the student has joined, with no report access for its owner",
           flush=True)
 
@@ -570,7 +593,7 @@ def test_r13(db, origin, accounts):
     latest, added = check_late_report(accounts, old, middle, original, changed, revised, invalidated, independent, source)
     check_progress_events(db, member, old, original, changed, invalidated, added)
     print("R13 HTTP: per-revision reads, private feedback, one concurrent correction, and actual-week progress", flush=True)
-    check_history_and_privacy(accounts, old, first, latest, original, changed, task, evidence, files, main)
+    check_history_and_privacy(db, accounts, old, first, latest, original, changed, task, evidence, files, main)
     check_collaborator_assignment(accounts, old, first["version"], changed)
     browser = prepare_browser(accounts, current)
     check_task_only_identity(accounts, current)

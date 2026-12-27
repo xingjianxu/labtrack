@@ -24,18 +24,19 @@ pub(super) async fn advisor(
     Ok((tx, principal))
 }
 
-pub(super) const ALERT_VIEW: &str = r#"jsonb_build_object(
+pub(super) const ALERT_SUMMARY: &str = r#"
     'id', a.id, 'studentId', a.student_id, 'topicId', a.topic_id, 'reason', a.reason,
     'weeks', a.weeks, 'state', a.state, 'version', a.version, 'readAt', seen.read_at,
-    'reviewOn', a.review_on,
-    'history', COALESCE((
+    'reviewOn', a.review_on
+"#;
+
+pub(super) const ALERT_HISTORY: &str = r#"COALESCE((
         SELECT jsonb_agg(jsonb_build_object(
             'version', f.version, 'action', f.action, 'occurredAt', f.occurred_at,
             'advisorId', f.advisor_id, 'reviewOn', f.review_on, 'note', f.note
         ) ORDER BY f.sequence)
         FROM labtrack.research_alert_followup f WHERE f.alert_id = a.id
-    ), '[]'::jsonb)
-)"#;
+    ), '[]'::jsonb)"#;
 
 async fn view(
     tx: &mut Transaction<'static, Postgres>,
@@ -43,7 +44,7 @@ async fn view(
     id: Uuid,
 ) -> ApiResult<Json<Value>> {
     let data = sqlx::query_scalar(AssertSqlSafe(format!(
-        "SELECT {ALERT_VIEW}
+        "SELECT jsonb_build_object({ALERT_SUMMARY}, 'history', {ALERT_HISTORY})
          FROM labtrack.research_inbox_alert a
          JOIN labtrack.research_advising assignment ON assignment.student_id = a.student_id
          LEFT JOIN labtrack.research_alert_read seen ON seen.alert_id = a.id AND seen.account_id = $2

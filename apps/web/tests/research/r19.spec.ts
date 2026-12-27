@@ -97,6 +97,16 @@ async function expectBoardPosition(advisor: Page, data: Fixture) {
 
 async function assignFromProfile(advisor: Page, data: Fixture, title: string, deadline: string) {
   await expect(advisor.getByText(data.plan, { exact: true })).toBeVisible();
+  const requests: string[] = [];
+  const observe = (request: import("@playwright/test").Request) => {
+    if (request.resourceType() === "document") requests.push(request.url());
+  };
+  advisor.on("request", observe);
+  const agenda = advisor.getByRole("link", { name: "加入组会议程", exact: true });
+  await agenda.click();
+  await expect(advisor).toHaveURL(researchUrl(`/meetings?agendaStudentId=${data.student.id}`));
+  await advisor.goBack();
+  await expect(advisor).toHaveURL(researchUrl(profilePath(data.student)));
   const evidence = advisor.getByRole("link", { name: "周报留言", exact: true });
   await expect(evidence).toHaveAttribute("href", reportPath(data));
   await evidence.click();
@@ -104,6 +114,8 @@ async function assignFromProfile(advisor: Page, data: Fixture, title: string, de
   await expect(advisor.getByText(data.feedback, { exact: true })).toBeVisible();
   await advisor.goBack();
   await expect(advisor).toHaveURL(researchUrl(profilePath(data.student)));
+  advisor.off("request", observe);
+  expect(requests).toEqual([]);
 
   await advisor.getByRole("button", { name: "交办任务", exact: true }).click();
   const dialog = advisor.getByRole("dialog", { name: "交办任务", exact: true });
@@ -338,9 +350,6 @@ test("组会列表先于学生名册加载时，选择会议仍预选科研档�
   const data = researchData<Fixture>();
   const advisor = await researchPage("advisor");
   const meeting = data.meetings[0];
-  await advisor.goto(researchUrl(profilePath(data.student)));
-  await expect(advisor.getByRole("heading", { name: data.student.name, exact: true })).toBeVisible();
-
   let unblockRoster = () => {};
   let markRosterRequested = () => {};
   const rosterHeld = new Promise<void>((resolve) => { unblockRoster = resolve; });
@@ -352,6 +361,9 @@ test("组会列表先于学生名册加载时，选择会议仍预选科研档�
     await route.continue();
   });
   try {
+    // The profile and meeting list can now share an in-flight directory request.
+    await advisor.goto(researchUrl(profilePath(data.student)));
+    await expect(advisor.getByRole("heading", { name: data.student.name, exact: true })).toBeVisible();
     const meetings = responseFor(advisor, "/api/meetings");
     await advisor.getByRole("link", { name: "加入组会议程", exact: true }).click();
     await rosterRequested;
@@ -453,7 +465,8 @@ test("匿名和纯管理员或导师打开我的科研时沿用相应的入口�
     const identity = await readIdentity(browserPage);
     expect(identity.effective.accountId).toBe(identity.real.accountId);
     await browserPage.goto(researchUrl("/my-research"));
-    await expect(browserPage).toHaveURL(researchUrl("/students"));
+    await expect(browserPage).toHaveURL(researchUrl("/my-research"));
+    await expect(browserPage.getByRole("alert")).toContainText("仅在组学生可使用我的科研");
     await expect(nav(browserPage).getByRole("button", { name: "我的科研", exact: true })).toHaveCount(0);
     await expect(browserPage.getByRole("heading", { name: "我的科研", exact: true })).toHaveCount(0);
   }
@@ -534,4 +547,107 @@ test("档案可为无任务协作者交办在研共享课题，任务列表换�
   const next = await nextPost;
   expect(next.status()).toBe(201);
   expect((await next.json()).task).toMatchObject({ topicId: null, assignee: { id: data.nonmember.id } });
+});
+
+test("筛选仅更新科研历史并取消旧请求，失权时移除概览", async ({ researchPage }) => {
+  const data = researchData<Fixture>();
+  const student = await researchPage("student");
+  const endpoint = researchUrl(`/api/people/${data.student.id}/research`);
+  const history = student.getByRole("region", { name: "科研档案", exact: true });
+  const overview = student.getByRole("region", { name: "科研概览", exact: true });
+  const kind = history.getByRole("combobox", { name: "记录类型" });
+  const filter = history.getByRole("button", { name: "筛选", exact: true });
+  let release: () => void = () => {};
+  const hold = new Promise<void>((resolve) => { release = resolve; });
+  let overviewReads = 0;
+  const revokedTopic = data.main.id;
+  await student.route((url) => url.origin + url.pathname === endpoint, async (route) => {
+    const params = new URL(route.request().url()).searchParams;
+    if (params.get("view") === "overview" && ++overviewReads > 1) {
+      const response = await route.fetch();
+      const body = await response.json();
+      body.overview.topics = body.overview.topics.filter((topic: { id: string }) => topic.id !== revokedTopic);
+      await route.fulfill({ response, json: body });
+    } else if (params.get("topicId") === revokedTopic) {
+      await route.fulfill({ status: 404, json: { code: "NOT_FOUND", message: "记录不存在" } });
+    } else {
+      if (params.get("kind") === "task_event") await hold;
+      await route.continue().catch(() => undefined);
+    }
+  });
+
+  await student.goto(researchUrl("/my-research"));
+  await expect(overview.getByText(data.plan, { exact: true })).toBeVisible();
+  const first = student.waitForRequest((request) => request.url().includes("kind=task_event"));
+  await kind.click();
+  await student.getByRole("option", { name: "任务事件", exact: true }).click();
+  await filter.click();
+  await first;
+  await expect(filter).toBeFocused();
+  await expect(overview.getByText(data.plan, { exact: true })).toBeVisible();
+  await expect(history.locator('[aria-busy="true"]')).toBeVisible();
+
+  await kind.click();
+  await student.getByRole("option", { name: "实验日志", exact: true }).click();
+  await filter.click();
+  await expect(student).toHaveURL((url) => url.searchParams.get("kind") === "journal");
+  await expect(history.getByRole("link", { name: "查看当天日志" }).first()).toBeVisible();
+  release();
+  await expect(history.getByText("创建任务", { exact: true })).toHaveCount(0);
+  await expect(filter).toBeFocused();
+  await expect(overview.getByText(data.plan, { exact: true })).toBeVisible();
+  expect(overviewReads).toBe(1);
+
+  const topic = history.getByRole("combobox", { name: "课题", exact: true });
+  await topic.click();
+  await student.getByRole("option", { name: data.main.title, exact: true }).click();
+  await filter.click();
+  await expect(history.getByText("记录不存在", { exact: true })).toBeVisible();
+  await expect(overview).toHaveCount(0);
+  await expect(history.getByRole("link")).toHaveCount(0);
+
+  await student.goBack();
+  await expect(history.getByRole("link", { name: "查看当天日志" }).first()).toBeVisible();
+  await expect(overview.getByText(data.plan, { exact: true })).toBeVisible();
+  expect(overviewReads).toBe(2);
+  await topic.click();
+  await expect(student.getByRole("option", { name: data.main.title, exact: true })).toHaveCount(0);
+  await expect(student.getByRole("option").first()).toBeVisible();
+});
+
+for (const status of [401, 403] as const) {
+  test(`筛选收到 ${status} 时清除此前可读内容`, async ({ researchPage }) => {
+    const data = researchData<Fixture>();
+    const student = await researchPage("student");
+    const history = student.getByRole("region", { name: "科研档案", exact: true });
+    const overview = student.getByRole("region", { name: "科研概览", exact: true });
+    await student.goto(researchUrl("/my-research"));
+    await expect(overview.getByText(data.plan, { exact: true })).toBeVisible();
+    await expect(history.getByRole("link").first()).toBeVisible();
+    await student.route((url) => url.pathname === `/api/people/${data.student.id}/research`
+      && url.searchParams.get("view") === "history", (route) => route.fulfill({
+      status,
+      json: status === 401 ? { code: "UNAUTHENTICATED", message: "请登录" } : { code: "FORBIDDEN", message: "无权执行此操作" },
+    }));
+    await history.getByRole("button", { name: "筛选", exact: true }).click();
+    await expect(overview).toHaveCount(0);
+    await expect(history.getByRole("link")).toHaveCount(0);
+    if (status === 401) await expect(student).toHaveURL((url) => url.pathname === "/login");
+    else await expect(history.getByText("无权执行此操作", { exact: true })).toBeVisible();
+  });
+}
+
+test("工作台筛选选项加载失败后可原地重试，列表和搜索保留", async ({ researchPage }) => {
+  const { student } = researchData<Fixture>();
+  const advisor = await researchPage("advisor");
+  await advisor.route("**/api/directions", (route) => route.abort("failed"), { times: 1 });
+  await advisor.goto(researchUrl(`/research?name=${encodeURIComponent(student.name)}`));
+  await expect(studentRow(advisor, student)).toBeVisible();
+  const retry = advisor.getByRole("button", { name: "重试加载筛选项" });
+  const response = responseFor(advisor, "/api/directions");
+  await retry.click();
+  expect((await response).status()).toBe(200);
+  await expect(retry).toHaveCount(0);
+  await expect(advisor.getByPlaceholder("按姓名筛选")).toHaveValue(student.name);
+  await expect(studentRow(advisor, student)).toBeVisible();
 });

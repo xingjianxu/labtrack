@@ -22,6 +22,9 @@ type StudentDirectoryContextValue = {
   enabled: boolean;
   snapshot: StudentDirectorySnapshot;
   ensureLoaded: () => void;
+  studentError?: string;
+  labelsFailed: boolean;
+  studentsLoaded: boolean;
   invalidate: () => void;
 };
 
@@ -37,6 +40,8 @@ const StudentDirectoryContext = createContext<StudentDirectoryContextValue>({
   enabled: false,
   snapshot: EMPTY_SNAPSHOT,
   ensureLoaded: NOOP,
+  studentsLoaded: false,
+  labelsFailed: false,
   invalidate: NOOP,
 });
 
@@ -48,6 +53,9 @@ export function StudentDirectoryProvider({
   children: ReactNode;
 }) {
   const [snapshot, setSnapshot] = useState<StudentDirectorySnapshot>(EMPTY_SNAPSHOT);
+  const [studentError, setStudentError] = useState<string>();
+  const [labelsFailed, setLabelsFailed] = useState(false);
+  const [studentsLoaded, setStudentsLoaded] = useState(false);
   const statusRef = useRef<"idle" | "loading" | "loaded" | "error">("idle");
   const generationRef = useRef(0);
   const controllerRef = useRef<AbortController | null>(null);
@@ -59,37 +67,41 @@ export function StudentDirectoryProvider({
     controllerRef.current = controller;
     const generation = ++generationRef.current;
     statusRef.current = "loading";
+    setStudentError(undefined);
+    setLabelsFailed(false);
 
-    void Promise.all([
-      listPeople({ query: { kind: "student" }, signal: controller.signal }),
-      listPeople({ query: { kind: "advisor" }, signal: controller.signal }),
-      listDirections({ signal: controller.signal }),
-    ])
-      .then(([studentsRes, advisorsRes, directionsRes]) => {
-        if (controller.signal.aborted || generation !== generationRef.current) return;
-        if (!studentsRes.data) {
-          statusRef.current = "error";
-          return;
-        }
-        const students = new Map(studentsRes.data.map((person) => [person.id.toLowerCase(), person]));
-        const advisorNames = advisorsRes.data
-          ? new Map(advisorsRes.data.map(({ id, name }) => [id.toLowerCase(), name]))
-          : new Map<string, string>();
-        const directionNames = directionsRes.data
-          ? new Map(directionsRes.data.map(({ id, name }) => [id.toLowerCase(), name]))
-          : new Map<string, string>();
-        setSnapshot((previous) => ({
-          students,
-          advisorNames: advisorsRes.data ? advisorNames : previous.advisorNames,
-          directionNames: directionsRes.data ? directionNames : previous.directionNames,
-        }));
-        statusRef.current = advisorsRes.data && directionsRes.data ? "loaded" : "error";
-      })
-      .catch(() => {
-        if (!controller.signal.aborted && generation === generationRef.current) {
-          statusRef.current = "error";
-        }
-      });
+    const { signal } = controller;
+    const current = () => !signal.aborted && generation === generationRef.current;
+    const failed = () => {
+      if (!current()) return;
+      statusRef.current = "error";
+      setStudentsLoaded(false);
+      setSnapshot(EMPTY_SNAPSHOT);
+      setStudentError("无法读取执行人");
+    };
+    void listPeople({ query: { kind: "student", publicOnly: true }, signal }).then(({ data }) => {
+      if (!current()) return;
+      if (!data) return failed();
+      const students = new Map(data.map((person) => [person.id.toLowerCase(), person]));
+      setSnapshot((previous) => ({ ...previous, students }));
+      setStudentsLoaded(true);
+      statusRef.current = "loaded";
+    }).catch(failed);
+
+    // Profile labels are optional. They must not gate the student selectors.
+    function names(key: "advisorNames" | "directionNames", data?: { id: string; name: string }[]) {
+      if (!current()) return;
+      if (!data) {
+        setLabelsFailed(true);
+        return;
+      }
+      const values = new Map(data.map(({ id, name }) => [id.toLowerCase(), name]));
+      setSnapshot((previous) => ({ ...previous, [key]: values }));
+    }
+    void listPeople({ query: { kind: "advisor", publicOnly: true }, signal })
+      .then(({ data }) => names("advisorNames", data), () => names("advisorNames"));
+    void listDirections({ signal })
+      .then(({ data }) => names("directionNames", data), () => names("directionNames"));
   }, [enabled]);
 
   const ensureLoaded = useCallback(() => {
@@ -116,6 +128,9 @@ export function StudentDirectoryProvider({
       generationRef.current += 1;
       statusRef.current = "idle";
       setSnapshot(EMPTY_SNAPSHOT);
+      setStudentsLoaded(false);
+      setStudentError(undefined);
+      setLabelsFailed(false);
     }
     return () => {
       controllerRef.current?.abort();
@@ -126,8 +141,8 @@ export function StudentDirectoryProvider({
   }, [enabled]);
 
   const value = useMemo<StudentDirectoryContextValue>(
-    () => ({ enabled, snapshot, ensureLoaded, invalidate }),
-    [enabled, snapshot, ensureLoaded, invalidate],
+    () => ({ enabled, snapshot, ensureLoaded, invalidate, studentError, labelsFailed, studentsLoaded }),
+    [enabled, snapshot, ensureLoaded, invalidate, studentError, labelsFailed, studentsLoaded],
   );
 
   return (

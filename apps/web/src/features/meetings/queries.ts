@@ -28,6 +28,6 @@ export function listAdvisorNotes(presentationId: string) {
   });
 }
 
-export function getMeetingStats(query: MeetingStatsQuery) {
-  return api.GET("/api/meeting-stats", { params: { query } });
+export function getMeetingStats(query: MeetingStatsQuery, signal?: AbortSignal) {
+  return api.GET("/api/meeting-stats", { params: { query }, signal });
 }

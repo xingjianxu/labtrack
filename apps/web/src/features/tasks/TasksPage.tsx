@@ -1,321 +1,235 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState, type MouseEvent } from "react";
 import {
-  Alert,
-  Button,
-  Checkbox,
-  DataList,
-  Empty,
-  InlineList,
-  Link,
-  PageLayout,
-  Select,
-  Text,
-  Toolbar,
-  useToast,
+  Alert, Button, Checkbox, Empty, Input, Link, PageLayout, Pagination, Select, Spinner, Tag, Text, useToast,
 } from "@bixlab/mtone";
-import { api, errorMessage, type PersonView } from "../../lib/api";
+import { createLink } from "@tanstack/react-router";
+import type { operations } from "@labtrack/api-client";
+import { Plus, SlidersHorizontal } from "lucide-react";
+import { api, errorMessage } from "../../lib/api";
 import { useSession } from "../auth/session";
-import { navigate } from "../../lib/navigation";
-import { StudentProfileCard } from "../people/StudentDirectory";
-import { listPeople } from "../people/queries";
+import { history, navigate } from "../../lib/navigation";
+import { StudentProfileCard, useStudentDirectory } from "../people/StudentDirectory";
 import { CreateTaskDialog } from "./CreateTaskDialog";
 import { TaskConfirmationDialog } from "./TaskConfirmation";
 import { TaskDisposition } from "./TaskDisposition";
 import { TopicTransfer, TopicTransferRequests } from "./TopicTransfer";
 import {
-  canManageTasks,
-  canTransferTask,
-  confirmationOptions,
-  dispositionLabels,
-  independentTopicOption,
-  priorityLabels,
-  priorityOptions,
-  statusOptions,
-  taskTopicOptions,
-  TaskState,
-  useTaskTopics,
-  type Task,
-  type TaskConfirmationState,
-  type TaskDispositionState,
-  type TaskPriority,
-  type TaskStatus,
+  canManageTasks, canTransferTask, confirmationOptions, independentTopicOption,
+  priorityLabels, priorityOptions, taskTopicOptions, TaskState, useTaskTopics,
+  type TaskSummary,
 } from "./TaskFields";
+import { stateOptions, deadlineOptions, type Query, type TaskSearch } from "./task-search";
+import "./tasks.css";
 
-type TaskStateFilter = TaskStatus | Exclude<TaskDispositionState, "active">;
-const stateOptions = [...statusOptions, ...Object.entries(dispositionLabels).map(([value, label]) => ({ value, label }))];
+type TaskPage = operations["listTaskSummaries"]["responses"][200]["content"]["application/json"];
+type Position = { taskPosition?: string; taskPositionIndex?: number };
+const TaskLink = createLink(Link);
+const pageSize = 10;
 
-export function TasksPage() {
+export function TasksPage({ search, updateSearch }: { search: TaskSearch; updateSearch: (next: TaskSearch) => void }) {
   const { session } = useSession();
   const toast = useToast();
   const manager = canManageTasks(session?.effective);
   const advisor = session?.effective.kind === "advisor";
+  const student = session?.effective.kind === "student";
   const personId = session?.effective.personId;
-  const canCreate = manager || session?.effective.kind === "student";
-  const canFilterTopic = session?.effective.kind === "advisor" || session?.effective.kind === "student";
+  const canCreate = manager || student;
+  const canFilterTopic = advisor || student;
   const topicResult = useTaskTopics(canFilterTopic);
-  const [tasks, setTasks] = useState<Task[] | null>(null);
-  const [error, setError] = useState<string | null>(null);
-  const [search, setSearch] = useState("");
-  const [status, setStatus] = useState<TaskStateFilter | null>(null);
-  const [priority, setPriority] = useState<TaskPriority | null>(null);
-  const [confirmation, setConfirmation] = useState<TaskConfirmationState | null>(null);
-  const [deadline, setDeadline] = useState<string | null>(null);
-  const [assigneeId, setAssigneeId] = useState<string | null>(null);
-  const [topicFilter, setTopicFilter] = useState<string | null>(null);
-  const [students, setStudents] = useState<PersonView[] | null>(null);
-  const [studentError, setStudentError] = useState<string | null>(null);
-  const [page, setPage] = useState(1);
+  const { snapshot, ensureLoaded, studentError, studentsLoaded } = useStudentDirectory();
+  const [result, setResult] = useState<TaskPage>();
+  const [error, setError] = useState<string>();
+  const [queryText, setQueryText] = useState(search.q ?? "");
+  const [showFilters, setShowFilters] = useState(false);
   const [creating, setCreating] = useState(false);
-  const [selectedIds, setSelectedIds] = useState<string[]>([]);
-  const [batch, setBatch] = useState<Task[]>();
-  const [transfer, setTransfer] = useState<Task[]>();
+  const [selection, setSelection] = useState<Map<string, TaskSummary>>(new Map());
+  const [batch, setBatch] = useState<TaskSummary[]>();
+  const [transfer, setTransfer] = useState<TaskSummary[]>();
   const [reload, setReload] = useState(0);
-  const createLabel = manager ? "交办任务" : "新建任务";
-  const selectedTasks = tasks?.filter((task) => selectedIds.includes(task.id)) ?? [];
+  const returnPosition = useRef(history.location.state as Position);
+  const list = useRef<HTMLElement>(null);
+  const page = search.page ?? 1;
+  const independent = search.topicId === independentTopicOption.value;
+  const assigneeId = manager ? search.assigneeId : undefined;
+  const topicId = canFilterTopic && !independent ? search.topicId : undefined;
+  const { q, state, priority, confirmation, deadline, transferRequestId } = search;
+  const filtered = Boolean(q || state || priority || confirmation || deadline || assigneeId || search.topicId);
+  const queryPending = queryText.trim() !== (q ?? "");
+  const selectedTasks = [...selection.values()];
 
   function refresh() {
-    setSelectedIds([]);
+    setSelection(new Map());
     setReload((value) => value + 1);
   }
 
-  function resetFilteredSelection() {
-    setSelectedIds([]);
-    setPage(1);
+  function filter(value: Partial<TaskSearch>) {
+    returnPosition.current = {};
+    setSelection(new Map());
+    updateSearch({ ...search, ...value, page: undefined });
   }
 
   useEffect(() => {
-    setSelectedIds([]);
-    setBatch(undefined);
-    setTransfer(undefined);
-    setTopicFilter(null);
-  }, [session?.effective.personId, manager]);
+    const value = queryText.trim();
+    if (value === (q ?? "")) return;
+    const timer = window.setTimeout(() => filter({ q: value || undefined }), 200);
+    return () => window.clearTimeout(timer);
+  }, [queryText, search, updateSearch]);
+
+  useEffect(() => { if (manager) ensureLoaded(); }, [manager, ensureLoaded]);
 
   useEffect(() => {
     const controller = new AbortController();
     const { signal } = controller;
-    setTasks(null);
-    setError(null);
-    setPage(1);
-    async function load() {
-      try {
-        const result = await api.GET("/api/tasks", { signal });
-        if (signal.aborted) return;
-        if (result.data) setTasks(result.data);
-        else setError(errorMessage(result.error, "无法读取任务"));
-      } catch {
-        if (!signal.aborted) setError("无法读取任务");
-      }
-    }
-    void load();
+    setResult(undefined);
+    setError(undefined);
+    void api.GET("/api/tasks/summaries", {
+      params: { query: {
+        q, state, priority, confirmation, deadline, assigneeId, topicId,
+        independent: canFilterTopic && independent, offset: (page - 1) * pageSize, limit: pageSize,
+      } }, signal,
+    }).then(({ data, error }) => {
+      if (signal.aborted) return;
+      if (data) setResult(data);
+      else setError(errorMessage(error, "无法读取任务"));
+    }).catch(() => { if (!signal.aborted) setError("无法读取任务"); });
     return () => controller.abort();
-  }, [session?.effective.personId, manager, reload]);
+  }, [q, state, priority, confirmation, deadline, assigneeId, topicId, independent, canFilterTopic, page, reload]);
 
   useEffect(() => {
-    if (!manager) {
-      setStudents(null);
-      setStudentError(null);
-      setAssigneeId(null);
+    if (!result) return;
+    const last = Math.max(1, Math.ceil(result.total / pageSize));
+    if (page > last) {
+      updateSearch({ ...search, page: last > 1 ? last : undefined });
       return;
     }
-    const controller = new AbortController();
-    const { signal } = controller;
-    setStudentError(null);
-    void listPeople({ query: { kind: "student" }, signal })
-      .then((res) => {
-        if (signal.aborted) return;
-        if (res.data) setStudents(res.data);
-        else setStudentError(errorMessage(res.error, "无法读取执行人"));
-      })
-      .catch(() => {
-        if (!signal.aborted) setStudentError("无法读取执行人");
-      });
-    return () => controller.abort();
-  }, [manager]);
+    const { taskPosition, taskPositionIndex } = returnPosition.current;
+    if (!taskPosition) return;
+    const row = result.items.find(({ id }) => id === taskPosition) ?? result.items[Math.min(taskPositionIndex ?? 0, result.items.length - 1)];
+    const target = row ? document.getElementById("task-title-" + row.id) : list.current;
+    target?.scrollIntoView({ block: "nearest" });
+    target?.focus({ preventScroll: true });
+    returnPosition.current = {};
+  }, [page, result, search, updateSearch]);
 
   const studentOptions = useMemo(() => {
+    const students = Array.from(snapshot.students.values());
     const nameCounts = new Map<string, number>();
-    for (const { name } of students ?? []) {
-      nameCounts.set(name, (nameCounts.get(name) ?? 0) + 1);
-    }
-    return (students ?? []).map(({ id, name }) => ({
+    for (const { name } of students) nameCounts.set(name, (nameCounts.get(name) ?? 0) + 1);
+    return students.map(({ id, name }) => ({
       value: id,
       label: nameCounts.get(name) === 1 ? name : `${name}（${id.slice(0, 6)}）`,
     }));
-  }, [students]);
+  }, [snapshot.students]);
 
+  function rememberPosition(event: MouseEvent, taskPosition: string, taskPositionIndex: number) {
+    if (event.button !== 0 || event.ctrlKey || event.metaKey || event.shiftKey || event.altKey) return;
+    history.replace(history.location.href, { ...history.location.state, taskPosition, taskPositionIndex });
+    // Save this entry before the link queues its destination in the same click.
+    history.flush();
+  }
+
+  function select(task: TaskSummary, checked: boolean) {
+    setSelection((previous) => {
+      const next = new Map(previous);
+      if (checked) next.set(task.id, task);
+      else next.delete(task.id);
+      return next;
+    });
+  }
+
+  const transferRequests = canFilterTopic && personId && (
+    <TopicTransferRequests key={personId} advisor={advisor} personId={personId} revision={reload}
+      requestId={transferRequestId} onChanged={refresh} />
+  );
   return (
-    <PageLayout title="任务" bordered={false}>
-      <DataList
-        aria-label="任务列表"
-        items={tasks ?? []}
-        getKey={(task) => task.id}
-        getLabel={(task) => task.title}
-        loading={tasks === null && !error}
-        empty={
-          error ? (
-            <Alert tone="error" title={error} />
-          ) : (
-            <Empty title={tasks?.length ? "没有符合条件的任务" : "暂无任务"} />
-          )
-        }
-        search={{
-          value: search,
-          onChange: (value) => {
-            setSearch(value);
-            resetFilteredSelection();
-          },
-          match: (task, query) => task.title.toLocaleLowerCase().includes(query.toLocaleLowerCase()),
-        }}
-        filter={(task) =>
-          (!status || (task.disposition.state === "active" ? task.status : task.disposition.state) === status) &&
-          (!priority || task.priority === priority) &&
-          (!confirmation || task.confirmation === confirmation) &&
-          (!deadline || (deadline === "today" && task.dueToday) || (deadline === "overdue" && task.overdue)) &&
-          (!topicFilter || task.topicId === (topicFilter === independentTopicOption.value ? null : topicFilter)) &&
-          (!manager || !assigneeId || task.assignee.id === assigneeId)
-        }
-        pagination={tasks ? { page, pageSize: 10, onPageChange: setPage } : undefined}
-        toolbar={
-          <>
-            <Toolbar
-              aria-label="任务列表操作"
-              controlStyle="default"
-              search={<DataList.Search label="搜索任务标题" placeholder="搜索任务标题" />}
-              start={
-                <>
-                  {manager && (
-                    <Select
-                      className="lt-task-assignee-filter"
-                      label="执行人"
-                      placeholder="执行人"
-                      options={studentOptions}
-                      searchable
-                      clearable
-                      disabled={students === null}
-                      aria-busy={students === null && !studentError}
-                      value={assigneeId}
-                      onValueChange={(value) => {
-                        setAssigneeId(value);
-                        resetFilteredSelection();
-                      }}
-                    />
-                  )}
-                  {canFilterTopic && <Select
-                    label="课题"
-                    placeholder="课题"
-                    options={[independentTopicOption, ...taskTopicOptions(topicResult?.topics ?? [])]}
-                    searchable
-                    clearable
-                    value={topicFilter}
-                    onValueChange={(value) => {
-                      setTopicFilter(value);
-                      resetFilteredSelection();
-                    }}
-                  />}
-                  <Select
-                    className="lt-task-status-filter"
-                    label="状态"
-                    placeholder="状态"
-                    options={stateOptions}
-                    clearable
-                    value={status}
-                    onValueChange={(value) => {
-                      setStatus(value as TaskStateFilter | null);
-                      resetFilteredSelection();
-                    }}
-                  />
-                  <Select
-                    label="确认状态"
-                    placeholder="确认状态"
-                    options={confirmationOptions}
-                    clearable
-                    value={confirmation}
-                    onValueChange={(value) => {
-                      setConfirmation(value as TaskConfirmationState | null);
-                      resetFilteredSelection();
-                    }}
-                  />
-                  <Select
-                    label="截止日期"
-                    placeholder="截止日期"
-                    options={[{ value: "today", label: "今日到期" }, { value: "overdue", label: "已超期" }]}
-                    clearable
-                    value={deadline}
-                    onValueChange={(value) => {
-                      setDeadline(value);
-                      resetFilteredSelection();
-                    }}
-                  />
-                  <Select
-                    className="lt-task-priority-filter"
-                    label="优先级"
-                    placeholder="优先级"
-                    options={priorityOptions}
-                    clearable
-                    value={priority}
-                    onValueChange={(value) => {
-                      setPriority(value ? (value as TaskPriority) : null);
-                      resetFilteredSelection();
-                    }}
-                  />
-                </>
-              }
-              end={
-                <>
-                  {selectedTasks.length > 0 && <>
-                    <Text aria-live="polite">已选 {selectedTasks.length} 项</Text>
-                    {selectedTasks.every((task) => task.permissions.confirm) &&
-                      <Button variant="outline" onClick={() => setBatch(selectedTasks)}>批量确认</Button>}
-                    <Button variant="outline" disabled={selectedTasks.length > 100}
-                      onClick={() => setTransfer(selectedTasks)}>转入协作课题</Button>
-                  </>}
-                  {canCreate && <Button tone="accent" variant="solid" onClick={() => setCreating(true)}>
-                    {createLabel}
-                  </Button>}
-                </>
-              }
-            />
-            {manager && studentError && <Alert tone="error" title={studentError} />}
-            {topicResult?.error && <Alert tone="error" title={topicResult.error} />}
-          </>
-        }
-        renderItem={(task) => (
-          <DataList.Item
-            title={
-              <Link href={`/tasks/${task.id}`}>
-                <Text strong>{task.title}</Text>
-              </Link>
-            }
-            meta={
-              <InlineList>
-                {(manager || task.assignee.id !== session?.effective.personId) && (
-                  <span>
-                    <StudentProfileCard personId={task.assignee.id} name={task.assignee.name} />
+    <PageLayout title="任务" bordered={false} className="lt-tasks-page" actions={canCreate && (
+      <Button tone="accent" variant="solid" icon={<Plus size={16} />} onClick={() => setCreating(true)}>
+        {manager ? "交办任务" : "新建任务"}
+      </Button>
+    )}>
+      {transferRequestId && (transferRequests || <Alert tone="info" title="该申请已处理或当前无法查看" />)}
+      <section aria-label="任务列表" className="lt-task-list" tabIndex={-1} ref={list}>
+        <div role="group" aria-label="任务列表操作" className="lt-task-toolbar">
+          <Input.Search aria-label="搜索任务标题" placeholder="搜索任务标题" value={queryText} maxLength={200}
+            onChange={(event) => setQueryText(event.target.value)} />
+          <Button className="lt-task-more" variant="outline" aria-expanded={showFilters} aria-controls="task-filters"
+            icon={<SlidersHorizontal size={16} />} onClick={() => setShowFilters(!showFilters)}>
+            <span className="lt-task-more-desktop">更多筛选</span><span className="lt-task-more-mobile">筛选</span>
+          </Button>
+          <div className="lt-task-filters" data-expanded={showFilters} id="task-filters">
+            {manager && <Select className="lt-task-assignee-filter" label="执行人" placeholder="执行人"
+              options={studentOptions} searchable clearable disabled={!studentsLoaded} value={assigneeId ?? null}
+              onValueChange={(value) => filter({ assigneeId: value ?? undefined })} />}
+            {canFilterTopic && <Select label="课题" placeholder="课题"
+              options={[independentTopicOption, ...taskTopicOptions(topicResult?.topics ?? [])]} searchable clearable
+              value={search.topicId ?? null} onValueChange={(value) => filter({ topicId: value ?? undefined })} />}
+            <Select label="状态" placeholder="状态" options={stateOptions} clearable
+              value={state ?? null} onValueChange={(value) => filter({ state: value as Query["state"] ?? undefined })} />
+            <Select label="截止日期" placeholder="截止日期" options={deadlineOptions} clearable
+              value={deadline ?? null} onValueChange={(value) => filter({ deadline: value as Query["deadline"] ?? undefined })} />
+            {(showFilters || priority || confirmation) && <>
+              <Select className="lt-task-priority-filter" label="优先级" placeholder="优先级" options={priorityOptions}
+                clearable value={priority ?? null} onValueChange={(value) => filter({ priority: value as Query["priority"] ?? undefined })} />
+              <Select label="确认状态" placeholder="确认状态" options={confirmationOptions} clearable
+                value={confirmation ?? null} onValueChange={(value) => filter({ confirmation: value as Query["confirmation"] ?? undefined })} />
+            </>}
+          </div>
+        </div>
+        {manager && studentError && <Alert tone="error" title={studentError} />}
+        {topicResult?.error && <Alert tone="error" title={topicResult.error} />}
+        {selectedTasks.length > 0 && <div className="lt-row lt-task-selection">
+          <Text aria-live="polite">已选 {selectedTasks.length} 项</Text>
+          {selectedTasks.every((task) => task.permissions.confirm) &&
+            <Button size="sm" variant="outline" onClick={() => setBatch(selectedTasks)}>批量确认</Button>}
+          <Button size="sm" variant="outline" disabled={selectedTasks.length > 100}
+            onClick={() => setTransfer(selectedTasks)}>转入协作课题</Button>
+        </div>}
+        {error && !queryPending ? <Alert tone="error" title={error} action={<Button size="sm" onClick={refresh}>重试</Button>} />
+          : queryPending || !result ? <Spinner label="加载任务列表" />
+          : !result.total ? <Empty title={filtered ? "没有符合条件的任务" : "暂无任务"} />
+          : <>
+            <div className="lt-task-grid lt-task-heading" aria-hidden="true">
+              <span /><span>任务标题</span><span>执行人</span><span>优先级</span><span>截止日期</span>
+              <span>执行与确认</span><span>操作</span>
+            </div>
+            <ul className="lt-task-rows">
+              {result.items.map((task, index) => (
+                <li className="lt-task-grid lt-task-row" key={task.id}>
+                  <span className="lt-task-check">
+                    {canTransferTask(task) && (advisor || student && task.assignee.id === personId) &&
+                      <Checkbox aria-label={`选择${task.title}`} checked={selection.has(task.id)}
+                        onCheckedChange={(checked) => select(task, checked)} />}
                   </span>
-                )}
-                <span>{priorityLabels[task.priority]}优先级</span>
-                {task.dueDate && (
-                  <span>
-                    截止 <time dateTime={task.dueDate}>{task.dueDate}</time>
+                  <TaskLink className="lt-task-title" id={"task-title-" + task.id} to="/tasks/$taskId"
+                    params={{ taskId: task.id }} onClick={(event) => rememberPosition(event, task.id, index)}>
+                    <Text strong>{task.title}</Text>
+                  </TaskLink>
+                  <span className="lt-task-assignee">
+                    {(manager || task.assignee.id !== personId) &&
+                      <StudentProfileCard personId={task.assignee.id} name={task.assignee.name} />}
                   </span>
-                )}
-              </InlineList>
-            }
-            trailing={
-              <div className="lt-row">
-                <TaskState task={task} />
-                <TaskDisposition task={task} onChanged={refresh} />
-                {canTransferTask(task) && (advisor || session?.effective.kind === "student" && task.assignee.id === personId) && <Checkbox aria-label={`选择${task.title}`}
-                  checked={selectedIds.includes(task.id)} onCheckedChange={(checked) => {
-                    setSelectedIds((ids) => checked ? [...ids, task.id] : ids.filter((id) => id !== task.id));
-                  }} />}
-              </div>
-            }
-          />
-        )}
-      />
-      {canFilterTopic && personId && <TopicTransferRequests key={personId}
-        advisor={advisor} personId={personId} revision={reload} onChanged={refresh} />}
+                  <span className="lt-task-priority" data-priority={task.priority}>{priorityLabels[task.priority]}
+                    <span className="lt-task-priority-label">优先级</span>
+                  </span>
+                  <span className="lt-task-deadline" data-overdue={task.overdue} data-due-today={task.dueToday}>
+                    {task.dueDate ? <time dateTime={task.dueDate}>{task.dueDate}</time> : <span className="lt-task-no-date">—</span>}
+                  </span>
+                  <span className="lt-task-state">
+                    <TaskState task={task} showDeadline={false} />
+                    {task.overdue && <Tag size="sm" className="lt-task-deadline-tag" tone="error">已超期</Tag>}
+                    {task.dueToday && <Tag size="sm" className="lt-task-deadline-tag" tone="warning">今日到期</Tag>}
+                  </span>
+                  <div className="lt-task-operation"><TaskDisposition task={task} onChanged={refresh} compact /></div>
+                </li>
+              ))}
+            </ul>
+            <Pagination className="lt-task-footer" size="sm" page={page} pageSize={pageSize} total={result.total} onPageChange={(next) => {
+              returnPosition.current = {};
+              updateSearch({ ...search, page: next > 1 ? next : undefined });
+            }} />
+          </>}
+      </section>
+      {!transferRequestId && transferRequests}
       {transfer && <TopicTransfer key={personId} tasks={transfer} advisor={advisor}
         close={() => setTransfer(undefined)} onChanged={refresh} />}
       {creating && <CreateTaskDialog onClose={() => setCreating(false)}

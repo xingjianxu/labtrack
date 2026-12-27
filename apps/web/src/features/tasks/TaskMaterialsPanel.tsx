@@ -1,3 +1,4 @@
+import { beijingTime } from "../../lib/business-time";
 import { useEffect, useState } from "react";
 import {
   Alert, Button, Card, Dialog, Empty, Popconfirm, Select, Spinner, Text, useToast,
@@ -14,7 +15,7 @@ type Materials = components["schemas"]["TaskMaterials"];
 type Log = components["schemas"]["TaskLog"];
 type LogVersion = components["schemas"]["TaskLogVersion"];
 function dateLabel(value: string) {
-  return new Date(value).toLocaleString("zh-CN");
+  return beijingTime(value, true);
 }
 
 export function TaskMaterialsPanel({ taskId, taskVersion, refreshTask }: {

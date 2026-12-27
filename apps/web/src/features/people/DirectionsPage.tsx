@@ -1,3 +1,4 @@
+import { PageLink as Link } from "../../lib/page-link";
 import * as React from "react";
 import {
   Alert,
@@ -7,7 +8,6 @@ import {
   Empty,
   Form,
   Input,
-  Link,
   PageLayout,
   Spinner,
   Table,

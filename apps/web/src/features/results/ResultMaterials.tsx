@@ -1,5 +1,6 @@
 import { useState } from "react";
-import { Alert, Button, Card, Link, Popconfirm, Table, Upload, useToast } from "@bixlab/mtone";
+import { Alert, Button, Card, Popconfirm, Table, Upload, useToast } from "@bixlab/mtone";
+import { PageLink as Link } from "../../lib/page-link";
 import type { components } from "@labtrack/api-client";
 import { replaceOwnedFile, unlinkOwnedFile, uploadOwnedFile } from "../../lib/api";
 

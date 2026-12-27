@@ -52,6 +52,20 @@ test("项目台账在窄屏工具栏登记、按名称或资助编号搜索并�
   await expect(page.getByText("负责人", { exact: true })).toBeVisible();
   await expect(page.getByText("资助编号", { exact: true })).toBeVisible();
 
+  await page.goBack();
+  await expect(rows.first()).toHaveText("Ledger project 11");
+  await search.fill("Ledger project");
+  await expect.poll(() => new URL(page.url()).searchParams.get("q")).toBe("Ledger project");
+  await pagination.getByRole("button", { name: "下一页" }).click();
+  await expect(pagination).toContainText("2 / 2");
+  const filteredLedger = page.url();
+  await rows.first().click();
+  await expect(page).toHaveURL(/\/projects\/[\w-]+$/);
+  await page.goBack();
+  await expect(page).toHaveURL(filteredLedger);
+  await expect(search).toHaveValue("Ledger project");
+  await expect(pagination).toContainText("2 / 2");
+
   await page.goto(new URL("/projects", origin).href);
   await register.click();
   const dialog = page.getByRole("dialog", { name: "登记项目" });
@@ -146,7 +160,9 @@ test("项目台账多选立项年份并叠加主持人、资助来源和关键�
 test("普通学生只能搜索自己参与的项目，读取失败时显示错误", async ({ context, page }) => {
   const origin = process.env.LABTRACK_PUBLIC_URL!;
   await context.addCookies([{ name: "labtrack_session", value: process.env.LABTRACK_STUDENT_SESSION!, url: origin }]);
-  await page.route("**/api/projects", (route) => route.abort("failed"), { times: 2 });
+  await page.route((url) => url.pathname === "/api/projects" && !url.searchParams.has("q"),
+    (route) => route.abort("failed"), { times: 1 });
+  await page.route("**/api/projects/start-years", (route) => route.abort("failed"), { times: 1 });
   await page.goto(new URL("/projects", origin).href);
 
   const toolbar = page.getByRole("group", { name: "项目台账操作" });
@@ -181,7 +197,7 @@ test("普通学生只能搜索自己参与的项目，读取失败时显示错�
   await search.fill("FUND-11");
   await expect(page.getByText("没有符合搜索条件的项目")).toBeVisible();
 
-  await page.route("**/api/projects?q=offline", (route) => route.abort("failed"));
+  await page.route((url) => url.pathname === "/api/projects" && url.searchParams.get("q") === "offline", (route) => route.abort("failed"));
   await search.fill("offline");
   await expect(page.getByText("无法读取项目台账")).toBeVisible();
   await toolbar.getByRole("button", { name: "清除内容" }).click();

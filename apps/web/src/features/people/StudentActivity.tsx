@@ -1,6 +1,7 @@
+import { PageLink as Link } from "../../lib/page-link";
 import { useEffect, useState } from "react";
 import {
-  Alert, Button, Card, DatePicker, Empty, Form, Link, Spinner, Text, Timeline,
+  Alert, Button, Card, DatePicker, Empty, Form, Spinner, Text, Timeline,
 } from "@bixlab/mtone";
 import type { components } from "@labtrack/api-client";
 import { api, errorMessage } from "../../lib/api";

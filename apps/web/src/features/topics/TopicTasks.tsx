@@ -1,5 +1,6 @@
 import { useEffect, useState } from "react";
-import { Alert, Button, Card, DataList, Empty, InlineList, Link, Toolbar } from "@bixlab/mtone";
+import { Alert, Button, Card, DataList, Empty, InlineList, Toolbar } from "@bixlab/mtone";
+import { PageLink as Link } from "../../lib/page-link";
 import type { components } from "@labtrack/api-client";
 import { api, errorMessage } from "../../lib/api";
 import { navigate } from "../../lib/navigation";

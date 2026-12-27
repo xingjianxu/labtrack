@@ -1,5 +1,7 @@
+import { PageLink as Link } from "../../lib/page-link";
+import { beijingTime } from "../../lib/business-time";
 import { Fragment, useCallback, useEffect, useState, type ReactNode } from "react";
-import { Alert, Button, Card, DataList, Form, Input, Link, PropertyItem, PropertyList, Select, Spinner, Tag, Upload, useToast } from "@bixlab/mtone";
+import { Alert, Button, Card, DataList, Form, Input, PropertyItem, PropertyList, Select, Spinner, Tag, Upload, useToast } from "@bixlab/mtone";
 import type { components } from "@labtrack/api-client";
 import { api, errorMessage, originHeader, replaceOwnedFile, uploadOwnedFile } from "../../lib/api";
 import { useRoute } from "../../lib/navigation";
@@ -184,7 +186,7 @@ export function ThesisRecord({ personId, revision = 0 }: { personId: string; rev
               parts.push(
                 <Fragment key="requested">
                   <StudentProfileCard personId={row.requestedBy.id} name={row.requestedBy.name} />
-                  {` · ${new Date(row.createdAt).toLocaleString("zh-CN")}`}
+                  {` · ${beijingTime(row.createdAt, true)}`}
                 </Fragment>,
               );
               if (row.decidedBy && row.decidedAt) {
@@ -192,7 +194,7 @@ export function ThesisRecord({ personId, revision = 0 }: { personId: string; rev
                   <Fragment key="decided">
                     {`${outcomes[row.outcome]}：`}
                     <StudentProfileCard personId={row.decidedBy.id} name={row.decidedBy.name} />
-                    {` · ${new Date(row.decidedAt).toLocaleString("zh-CN")}`}
+                    {` · ${beijingTime(row.decidedAt, true)}`}
                   </Fragment>,
                 );
               }

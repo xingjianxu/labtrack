@@ -1,7 +1,9 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { WikiPage } from "../features/wiki/WikiPage";
 import { recordParams } from "../lib/route-meta";
 import { navigationRoutes } from "../layout/navigation-routes";
+import { lazyPage } from "../layout/page-loading";
+
+const WikiPage = lazyPage(() => import("../features/wiki/WikiPage").then((module) => module.WikiPage));
 
 export const Route = createFileRoute("/wiki/pages/$pageId")({
   caseSensitive: false,

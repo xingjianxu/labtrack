@@ -10,7 +10,14 @@ notifications:
       实验日志通知仅包含操作提示，来源按当前实验日志访问权限授权。
       进展提醒按学生目前的待办分派授权。
       周报反馈按周报权限授权。学生的到期与补交通知按学生本人授权。未交汇总按当前导师分派及未交状态授权。
+      传入 limit 时按时间倒序、同一时刻按 ID 升序分页。游标取上次的 nextCursor，已读状态变化不影响定位。
+      不传 limit 且没有游标时保留全部记录。未读计数覆盖当前账号所有通知。
+    parameters:
+      - {in: query, name: limit, schema: {type: integer, minimum: 1, maximum: 100}, example: 20}
+      - {in: query, name: cursor, schema: {type: string, format: uuid}, description: 本人上一页末条 ID，需同时传 limit。}
+      - {in: query, name: unreadOnly, schema: {type: boolean, default: false}}
     responses:
+      '422': {$ref: '../openapi.yaml#/components/responses/InvalidFields'}
       '200':
         description: 本人的收件记录及未读总数。
         content:
@@ -18,6 +25,7 @@ notifications:
             schema: {$ref: '#/schemas/NotificationInbox'}
             example:
               unreadCount: 2
+              nextCursor: null
               items:
                 - id: f1834892-ea41-4177-b2a4-fef701af7237
                   message: 实验日志收到新留言
@@ -89,6 +97,14 @@ read:
       '401': {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
       '403': {$ref: '../openapi.yaml#/components/responses/Forbidden'}
       '404': {$ref: '../openapi.yaml#/components/responses/NotFound'}
+count:
+  get:
+    operationId: countMyUnreadNotifications
+    summary: 只读取本人未读通知总数
+    responses:
+      '200': {$ref: '#/responses/UnreadCount'}
+      '401': {$ref: '../openapi.yaml#/components/responses/Unauthorized'}
+      '403': {$ref: '../openapi.yaml#/components/responses/Forbidden'}
 readAll:
   put:
     operationId: markAllMyNotificationsRead
@@ -102,7 +118,7 @@ readAll:
       '403': {$ref: '../openapi.yaml#/components/responses/Forbidden'}
 responses:
   UnreadCount:
-    description: 写入后本人的未读条数。
+    description: 本人的未读条数。
     content:
       application/json:
         schema:
@@ -180,5 +196,6 @@ schemas:
     additionalProperties: false
     required: [items, unreadCount]
     properties:
+      nextCursor: {type: [string, 'null'], format: uuid, description: 有下一页时返回本页末条通知 ID。}
       items: {type: array, items: {$ref: '#/schemas/NotificationView'}}
       unreadCount: {$ref: '#/schemas/UnreadCount'}

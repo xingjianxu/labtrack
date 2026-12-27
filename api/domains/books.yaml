@@ -7,9 +7,13 @@ books:
       - {in: query, name: authorId, schema: {$ref: '../openapi.yaml#/components/schemas/PersonId'}}
       - {in: query, name: kind, schema: {$ref: '#/schemas/BookKind'}, description: 按著作类型筛选（专著或教材）。}
       - {in: query, name: q, schema: {type: string, maxLength: 200}, description: 按题名或出版社筛选。}
+      - {$ref: '../openapi.yaml#/components/parameters/LedgerLimit'}
+      - {$ref: '../openapi.yaml#/components/parameters/LedgerOffset'}
     responses:
       '200':
         description: 符合范围的去重记录，列表省略附件元数据。按出版年月倒序，缺少年月的记录排在末尾，同月或同为空时依次按标题和记录 ID 排序。
+        headers:
+          X-Total-Count: {$ref: '../openapi.yaml#/components/headers/LedgerTotalCount'}
         content:
           application/json:
             schema: {type: array, items: {$ref: '#/schemas/Book'}}

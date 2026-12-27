@@ -38,7 +38,7 @@ export function useResearchBoard({
   offset, limit, name, advisorId, directionId, year, mine, todo, attention,
 }: BoardQuery, revision: number) {
   const load = useCallback((signal: AbortSignal) => api.GET("/api/research/board", {
-    params: { query: { offset, limit, name, advisorId, directionId, year, mine, todo, attention } }, signal,
+    params: { query: { offset, limit, name, advisorId, directionId, year, mine, todo, attention, includeAlertHistory: false } }, signal,
   }), [offset, limit, name, advisorId, directionId, year, mine, todo, attention]);
   return useBoardRead(load, "无法读取科研工作台", revision);
 }

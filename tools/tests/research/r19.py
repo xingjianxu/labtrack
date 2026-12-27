@@ -503,8 +503,14 @@ def test_r19(db, origin, accounts):
     print("R19 HTTP: 正式改题保留旧任务归属；类型、日期、课题筛选；决定原期限与当前执行状态并存", flush=True)
     assert initial["overview"]["upcoming"] == [{
         "id": independent["id"], "title": OWN_TITLE, "topicId": None, "dueDate": due, "status": "not_started",
-        "confirmation": "confirmed",
+        "confirmation": "confirmed", "overdue": False,
     }]
+
+    combined = profile(student.client, student)
+    overview_only = profile(student.client, student, {"view": "overview"})
+    assert overview_only == {"entries": [], "nextOffset": None, "overview": combined["overview"]}
+    history_only = profile(student.client, student, {"view": "history"})
+    assert history_only == {k: v for k, v in combined.items() if k != "overview"}
 
     progress_scoped = check_deleted_progress_source(accounts, personal["week"])
     feedback_scoped = check_report_feedback_scope(db, accounts, personal["week"])

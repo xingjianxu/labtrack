@@ -1,53 +1,13 @@
+import { beijingTime } from "../../lib/business-time";
 import * as React from "react";
 import { Alert, Button, Card, Form, Input, Text, Title } from "@bixlab/mtone";
 import { api, errorMessage, originHeader, type PersonView } from "../../lib/api";
 import { useSession } from "../auth/session";
-import { SetupPanel } from "../people/SetupPanel";
 import { StudentProfileCard } from "../people/StudentDirectory";
+import { SetupPanel } from "../people/SetupPanel";
 import { getPerson } from "../people/queries";
 import { navigate } from "../../lib/navigation";
 import { useDetailBreadcrumb } from "../../layout/breadcrumbs";
-
-export function SwitchBanner() {
-  const { session, invalidSwitch, restore } = useSession();
-  const [error, setError] = React.useState("");
-  if (
-    !invalidSwitch &&
-    (!session || session.real.accountId === session.effective.accountId)
-  )
-    return null;
-  async function exit() {
-    try {
-      await restore();
-      navigate("/", { replace: true });
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "退出切换失败");
-    }
-  }
-  return (
-    <div className="lt-row lt-switch-banner" role="status">
-      <Text strong>
-        {invalidSwitch ? (
-          "当前代办身份已失效"
-        ) : (
-          <>
-            <StudentProfileCard
-              personId={session!.real.personId}
-              name={session!.real.name}
-            />
-            {" 正在代办 "}
-            <StudentProfileCard
-              personId={session!.effective.personId}
-              name={session!.effective.name}
-            />
-          </>
-        )}
-      </Text>
-      <Button onClick={() => void exit()}>退出切换</Button>
-      {error && <Alert tone="error" title={error} />}
-    </div>
-  );
-}
 
 export function OwnPasswordPage({ required = false }: { required?: boolean }) {
   const { logout, refreshSession } = useSession();
@@ -163,7 +123,7 @@ export function OwnPasswordPage({ required = false }: { required?: boolean }) {
 }
 
 export function AccountPage({ personId }: { personId: string }) {
-  const { session, setSession, refreshSession } = useSession();
+  const { session, setSession, refreshSession, withExitGuard } = useSession();
   const [person, setPerson] = React.useState<PersonView | null>(null);
   const [error, setError] = React.useState("");
   const [notice, setNotice] = React.useState("");
@@ -223,13 +183,15 @@ export function AccountPage({ personId }: { personId: string }) {
         if (res.error) throw new Error(errorMessage(res.error));
         setLink(res.data);
       } else {
-        const res = await api.POST("/api/session/impersonation", {
-          params: { header: originHeader() },
-          body: { targetAccountId: acct.id },
+        const switched = await withExitGuard(async () => {
+          const res = await api.POST("/api/session/impersonation", {
+            params: { header: originHeader() },
+            body: { targetAccountId: acct.id },
+          });
+          if (res.error) throw new Error(errorMessage(res.error));
+          setSession(res.data);
         });
-        if (res.error) throw new Error(errorMessage(res.error));
-        setSession(res.data);
-        navigate("/", { replace: true });
+        if (switched) navigate("/", { replace: true });
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "账号操作失败");
@@ -279,7 +241,7 @@ export function AccountPage({ personId }: { personId: string }) {
             {link && (
               <div className="lt-stack">
                 <Text>
-                  重置链接有效至 {new Date(link.expiresAt).toLocaleString()}
+                  重置链接有效至 {beijingTime(link.expiresAt, true)}
                 </Text>
                 <Text code copyable={{ text: link.resetUrl }}>
                   {link.resetUrl}

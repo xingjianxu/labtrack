@@ -5,6 +5,8 @@ requests:
     description: |
       在组导师查看全部待处理申请，在组学生仅查看本人待处理、全部任务仍由本人执行且任务及目标课题仍可读取的申请。
       按创建时间倒序、申请 ID 排序。申请列表只提供处理所需的任务及课题名称；接收名单和材料范围仅在导师预览中返回。
+    parameters:
+      - {in: query, name: requestId, description: 仅返回仍为待审且当前可见的指定申请。, schema: {type: string, format: uuid}}
     responses:
       '200':
         description: 当前身份可见的待处理申请。没有符合条件的申请时返回空数组。
@@ -27,6 +29,7 @@ requests:
           application/json:
             schema: &error {$ref: '../openapi.yaml#/components/schemas/ApiError'}
             example: {code: FORBIDDEN, message: 无权执行此操作}
+      '422': {$ref: '../openapi.yaml#/components/responses/InvalidFields'}
   post:
     operationId: createTaskTopicRequest
     summary: 发起已有任务转入协作课题的申请

@@ -1,8 +1,10 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { TaskDetailPage } from "../features/tasks/TaskDetailPage";
 import { recordParams } from "../lib/route-meta";
 import { navigationRoutes } from "../layout/navigation-routes";
 import { canBrowseTasks } from "../features/tasks/TaskFields";
+import { lazyPage } from "../layout/page-loading";
+
+const TaskDetailPage = lazyPage(() => import("../features/tasks/TaskDetailPage").then((module) => module.TaskDetailPage));
 
 export const Route = createFileRoute("/tasks/$taskId")({
   caseSensitive: false,

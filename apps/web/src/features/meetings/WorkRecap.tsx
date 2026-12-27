@@ -1,5 +1,6 @@
 import { useEffect, useRef, useState } from "react";
-import { Alert, Button, Card, Checkbox, DatePicker, Dialog, Empty, Link, Spinner, Tag, Text, useToast } from "@bixlab/mtone";
+import { Alert, Button, Card, Checkbox, DatePicker, Dialog, Empty, Spinner, Tag, Text, useToast } from "@bixlab/mtone";
+import { PageLink as Link } from "../../lib/page-link";
 import type { components } from "@labtrack/api-client";
 import { api, errorMessage, originHeader, type SessionInfo } from "../../lib/api";
 import { useRoute } from "../../lib/navigation";

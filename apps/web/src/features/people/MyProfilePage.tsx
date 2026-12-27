@@ -1,3 +1,4 @@
+import { PageLink as Link } from "../../lib/page-link";
 import * as React from "react";
 import {
   Alert,
@@ -5,7 +6,6 @@ import {
   Card,
   Form,
   Input,
-  Link,
   PageLayout,
   PropertyItem,
   PropertyList,

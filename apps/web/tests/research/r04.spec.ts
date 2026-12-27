@@ -103,6 +103,10 @@ test("导师从工作台按日期回顾来源并返回原学生，转派后原�
   await filterJournalDay(advisor, data);
   await section.getByRole("button", { name: "重置", exact: true }).click();
   await expect(historyLink(advisor, logPath(data))).toBeVisible();
+  const documents: string[] = [];
+  advisor.on("request", (request) => {
+    if (request.resourceType() === "document") documents.push(request.url());
+  });
   await historyLink(advisor, journalPath(data)).click();
   await expect(advisor).toHaveURL(researchUrl(journalPath(data)));
   await expect(advisor.getByRole("textbox", { name: "实验日志正文", exact: true })
@@ -120,6 +124,7 @@ test("导师从工作台按日期回顾来源并返回原学生，转派后原�
   await expect(advisor).toHaveURL(researchUrl(eventPath));
   await expect(advisor.locator(`#event-${data.eventId}`)).toBeInViewport();
   await advisor.goBack();
+  expect(documents).toEqual([]);
 
   const student = await researchPage("student");
   await student.goto(researchUrl("/profile"));

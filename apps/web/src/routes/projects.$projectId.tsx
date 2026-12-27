@@ -1,7 +1,9 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { ProjectDetailPage } from "../features/results/ProjectsPage";
 import { recordParams } from "../lib/route-meta";
 import { navigationRoutes } from "../layout/navigation-routes";
+import { lazyPage } from "../layout/page-loading";
+
+const ProjectDetailPage = lazyPage(() => import("../features/results/ProjectsPage").then((module) => module.ProjectDetailPage));
 
 export const Route = createFileRoute("/projects/$projectId")({
   caseSensitive: false,

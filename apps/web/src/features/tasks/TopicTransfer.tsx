@@ -1,6 +1,8 @@
-import { useEffect, useState } from "react";
-import { Alert, Button, Dialog, Form, InlineList, Link, Select, Text, Title, useToast } from "@bixlab/mtone";
+import { useEffect, useRef, useState } from "react";
+import { Alert, Button, Dialog, Form, InlineList, Link, Select, Spinner, Text, Title, useToast } from "@bixlab/mtone";
+import { createLink } from "@tanstack/react-router";
 import type { components } from "@labtrack/api-client";
+import { history, navigate } from "../../lib/navigation";
 import { api, errorMessage, originHeader } from "../../lib/api";
 import { StudentProfileCard } from "../people/StudentDirectory";
 import { taskTopicOptions, type Task, useTaskTopics } from "./TaskFields";
@@ -11,6 +13,7 @@ type Decision = components["schemas"]["TaskTopicRequestDecision"]["decision"];
 type TransferTask = Pick<Task, "id" | "title" | "topicId">;
 type DecisionRequest = Pick<Request, "id" | "topicTitle" | "tasks"> & { scope?: Scope; error?: string };
 
+const RouteLink = createLink(Link);
 const resultLabels = { approve: "任务已转入协作课题", reject: "已拒绝申请", cancel: "已取消申请" };
 
 function previewRequest(id: string) {
@@ -93,29 +96,42 @@ export function TopicTransfer({ tasks, advisor, initialTopicId, close, onChanged
   </Dialog>;
 }
 
-export function TopicTransferRequests({ advisor, personId, taskId, revision, onChanged }: {
+export function TopicTransferRequests({ advisor, personId, taskId, requestId, revision, onChanged }: {
   advisor: boolean;
   personId: string;
   taskId?: string;
+  requestId?: string;
   revision: number;
   onChanged: () => void;
 }) {
-  const [requests, setRequests] = useState<Request[]>([]);
+  const [result, setResult] = useState<{ id?: string; requests: Request[] }>();
+  const requests = result?.id === requestId ? result?.requests ?? [] : [];
+  const section = useRef<HTMLElement>(null);
   const [selected, setSelected] = useState<DecisionRequest>();
   const [error, setError] = useState("");
   const [loading, setLoading] = useState("");
 
   useEffect(() => {
     const controller = new AbortController();
-    void api.GET("/api/task-topic-requests", { signal: controller.signal }).then(({ data, error }) => {
+    void api.GET("/api/task-topic-requests", { params: { query: { requestId } }, signal: controller.signal }).then(({ data, error }) => {
       if (controller.signal.aborted) return;
-      setRequests(data ?? []);
+      setResult({ id: requestId, requests: data ?? [] });
       setError(data ? "" : errorMessage(error, "无法读取任务转入申请"));
     }).catch(() => {
-      if (!controller.signal.aborted) setError("无法读取任务转入申请");
+      if (!controller.signal.aborted) {
+        setResult({ id: requestId, requests: [] });
+        setError("无法读取任务转入申请");
+      }
     });
     return () => controller.abort();
-  }, [personId, revision]);
+  }, [personId, requestId, revision]);
+
+  useEffect(() => {
+    if (requestId && result?.id === requestId) {
+      section.current?.scrollIntoView({ block: "nearest" });
+      section.current?.focus({ preventScroll: true });
+    }
+  }, [requestId, result]);
 
   async function open(request: Request) {
     const current = { id: request.id, topicTitle: request.topicTitle, tasks: request.tasks };
@@ -136,16 +152,23 @@ export function TopicTransferRequests({ advisor, personId, taskId, revision, onC
   }
 
   const visible = taskId ? requests.filter((request) => request.taskIds.includes(taskId)) : requests;
-  if (!visible.length && !error) return null;
-  return <section className="lt-stack" aria-label="任务转入申请">
+  if (!visible.length && !error && !requestId) return null;
+  return <section className="lt-stack lt-task-list" aria-label="任务转入申请" tabIndex={requestId ? -1 : undefined} ref={section}>
+    {requestId && advisor && <Button size="sm" variant="ghost" onClick={() => {
+      if (history.location.state.taskTransferFromBoard === requestId && history.canGoBack()) history.back();
+      else navigate("/research");
+    }}>返回科研工作台</Button>}
+    {requestId && result?.id !== requestId && <Spinner label="加载任务转入申请" />}
+    {requestId && result?.id === requestId && !visible.length && !error &&
+      <Alert tone="info" title="该申请已处理或当前无法查看" />}
     <Title level={3}>任务转入申请</Title>
     {error && <Alert tone="error" title={error} />}
     <ul className="lt-stack">
       {visible.map((request) => <li key={request.id}>
         <div className="lt-row">
-          <Link href={`/topics/${request.topicId}`}>{request.topicTitle}</Link>
+          <RouteLink to="/topics/$topicId" params={{ topicId: request.topicId }}>{request.topicTitle}</RouteLink>
           {!taskId && <InlineList>{request.tasks.map((task) =>
-            <Link key={task.id} href={`/tasks/${task.id}`}>{task.title}</Link>)}</InlineList>}
+            <RouteLink key={task.id} to="/tasks/$taskId" params={{ taskId: task.id }}>{task.title}</RouteLink>)}</InlineList>}
           <Button variant="outline" disabled={Boolean(loading)} loading={loading === request.id}
             onClick={() => void open(request)}>{advisor ? "预览" : "取消申请"}</Button>
         </div>
