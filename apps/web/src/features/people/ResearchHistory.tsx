@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Alert, Button, Card, DatePicker, Empty, Form, Icon, Link, Select, Spinner, Text, Timeline, Title,
 } from "@bixlab/mtone";
@@ -96,6 +96,9 @@ function ResearchRecord({ personId }: { personId: string }) {
   const [overview, setOverview] = useState<ResearchOverviewData>();
   const [overviewError, setOverviewError] = useState<{ message: string; denied?: boolean }>();
   const [overviewRevision, setOverviewRevision] = useState(0);
+  const overviewRequest = useRef<AbortController>(null);
+  // A successful history read can restore the cleared overview after browser navigation.
+  const overviewNeedsRecheck = useRef(false);
   const [result, setResult] = useState<{ query: ResearchHistoryQuery; page?: ResearchPage; error?: string; denied?: boolean }>();
 
   useEffect(() => {
@@ -106,7 +109,9 @@ function ResearchRecord({ personId }: { personId: string }) {
   }, [query.from, query.to, query.topicId, query.kind]);
 
   useEffect(() => {
+    if (overviewNeedsRecheck.current) return;
     const controller = new AbortController();
+    overviewRequest.current = controller;
     const { signal } = controller;
     void listResearchHistory(personId, { view: "overview" }, signal).then((response) => {
       if (signal.aborted) return;
@@ -114,8 +119,10 @@ function ResearchRecord({ personId }: { personId: string }) {
         setOverview(response.data.overview);
         setOverviewError(undefined);
       } else {
+        const blocked = denied(response.response.status);
+        if (blocked) overviewNeedsRecheck.current = true;
         setOverview(undefined);
-        setOverviewError({ message: errorMessage(response.error, loadError), denied: denied(response.response.status) });
+        setOverviewError({ message: errorMessage(response.error, loadError), denied: blocked });
       }
     }).catch(() => {
       if (!signal.aborted) setOverviewError({ message: loadError });
@@ -129,11 +136,18 @@ function ResearchRecord({ personId }: { personId: string }) {
     void listResearchHistory(personId, { ...query, limit: pageSize, view: "history" }, signal).then((response) => {
       if (signal.aborted) return;
       if (response.data) {
+        if (overviewNeedsRecheck.current) {
+          overviewNeedsRecheck.current = false;
+          setOverviewRevision((value) => value + 1);
+        }
         setResult({ query, page: response.data });
       } else {
         const blocked = denied(response.response.status);
         if (blocked) {
+          overviewNeedsRecheck.current = true;
+          overviewRequest.current?.abort();
           setOverview(undefined);
+          setOverviewError(undefined);
           setTopicId(null);
         }
         setResult({ query, denied: blocked, error: errorMessage(response.error, loadError) });
@@ -145,7 +159,7 @@ function ResearchRecord({ personId }: { personId: string }) {
   }, [personId, query, revision]);
 
   function apply(next: ResearchHistoryQuery) {
-    if (result?.denied || overviewError) {
+    if (overviewError && !overviewError.denied) {
       setOverview(undefined);
       setOverviewRevision((value) => value + 1);
     }

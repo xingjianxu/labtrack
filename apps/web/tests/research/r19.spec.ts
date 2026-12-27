@@ -546,16 +546,21 @@ test("筛选仅更新科研历史并取消旧请求，失权时移除概览", as
   const filter = history.getByRole("button", { name: "筛选", exact: true });
   let release: () => void = () => {};
   const hold = new Promise<void>((resolve) => { release = resolve; });
-  let denied = false;
   let overviewReads = 0;
+  const revokedTopic = data.main.id;
   await student.route((url) => url.origin + url.pathname === endpoint, async (route) => {
     const params = new URL(route.request().url()).searchParams;
-    if (params.get("view") === "overview") overviewReads += 1;
-    if (params.get("kind") === "task_event") {
-      await hold;
+    if (params.get("view") === "overview" && ++overviewReads > 1) {
+      const response = await route.fetch();
+      const body = await response.json();
+      body.overview.topics = body.overview.topics.filter((topic: { id: string }) => topic.id !== revokedTopic);
+      await route.fulfill({ response, json: body });
+    } else if (params.get("topicId") === revokedTopic) {
+      await route.fulfill({ status: 404, json: { code: "NOT_FOUND", message: "记录不存在" } });
+    } else {
+      if (params.get("kind") === "task_event") await hold;
+      await route.continue().catch(() => undefined);
     }
-    if (denied) await route.fulfill({ status: 404, json: { code: "NOT_FOUND", message: "记录不存在" } });
-    else await route.continue().catch(() => undefined);
   });
 
   await student.goto(researchUrl("/my-research"));
@@ -580,11 +585,21 @@ test("筛选仅更新科研历史并取消旧请求，失权时移除概览", as
   await expect(overview.getByText(data.plan, { exact: true })).toBeVisible();
   expect(overviewReads).toBe(1);
 
-  denied = true;
-  await history.getByRole("button", { name: "重置", exact: true }).click();
+  const topic = history.getByRole("combobox", { name: "课题", exact: true });
+  await topic.click();
+  await student.getByRole("option", { name: data.main.title, exact: true }).click();
+  await filter.click();
   await expect(history.getByText("记录不存在", { exact: true })).toBeVisible();
   await expect(overview).toHaveCount(0);
   await expect(history.getByRole("link")).toHaveCount(0);
+
+  await student.goBack();
+  await expect(history.getByRole("link", { name: "查看当天日志" }).first()).toBeVisible();
+  await expect(overview.getByText(data.plan, { exact: true })).toBeVisible();
+  expect(overviewReads).toBe(2);
+  await topic.click();
+  await expect(student.getByRole("option", { name: data.main.title, exact: true })).toHaveCount(0);
+  await expect(student.getByRole("option").first()).toBeVisible();
 });
 
 for (const status of [401, 403] as const) {
