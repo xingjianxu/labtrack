@@ -40,7 +40,7 @@ import { publicationPurposes } from "./material-purposes";
 import { useVenueList, venueKindLabels } from "./venues";
 import { useDetailBreadcrumb } from "../../layout/breadcrumbs";
 import { LEDGER_PAGE_SIZE, ledgerWindow } from "./queries";
-import { useLedgerLocation } from "./ledger-location";
+import { useLedgerLocation, useLedgerPageBounds } from "./ledger-location";
 import "./publications-ledger.css";
 
 const labels = { draft: "草稿", accepted: "已录用", published: "已发表" };
@@ -163,6 +163,7 @@ export function PublicationsPage() {
     venueId: venueId ?? undefined,
   });
   const hasFilters = query || authorId || dateRange || venueId;
+  useLedgerPageBounds(page, result?.total, setPage);
 
   useEffect(() => {
     const nextQuery = search.trim() || undefined;

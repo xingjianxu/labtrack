@@ -161,3 +161,17 @@ test("管理员可在工具栏登记并编辑专著与教材，普通学生仅�
   await expect(authoredRow).toContainText("专著");
   await expect(authoredRow).not.toContainText("著作");
 });
+
+test("成果台账从已失效的页码返回最后一页并保留筛选", async ({ context, page }) => {
+  const origin = process.env.LABTRACK_PUBLIC_URL!;
+  await context.addCookies([{ name: "labtrack_session", value: process.env.LABTRACK_BROWSER_SESSION!, url: origin }]);
+  await page.setViewportSize({ width: 390, height: 844 });
+  for (const [path, title] of [["books", "Ledger book 11"], ["publications", "Ledger paper 11"], ["projects", "Ledger project 11"]]) {
+    const url = new URL("/" + path, origin);
+    url.searchParams.set("q", title);
+    url.searchParams.set("page", "2");
+    await page.goto(url.href);
+    await expect(page.getByRole("link", { name: title, exact: true })).toBeVisible();
+    await expect(page).toHaveURL((current) => current.searchParams.get("q") === title && !current.searchParams.has("page"));
+  }
+});

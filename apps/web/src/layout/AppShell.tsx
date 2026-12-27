@@ -394,7 +394,7 @@ export function AppShell({
           className="lt-app-header"
           breadcrumb={pathname.toLowerCase().startsWith(wiki.href + "/pages/") ? <WikiBreadcrumb /> : undefined}
           extra={actor && <div className="lt-row">
-            {isFull && <Badge count={unread} max={99} size="sm">
+            {isFull && <Badge className="lt-header-unread" count={unread} max={99} size="sm">
               <Button variant="ghost" size="sm" aria-label={unread ? `个人通知，${unread} 条未读` : "个人通知"}
                 onClick={() => navigate("/notifications")}><Icon icon={Bell} /></Button>
             </Badge>}

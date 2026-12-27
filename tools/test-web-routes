@@ -332,6 +332,11 @@ with meetings["running"](binary, origin):
                'login', '00000000-0000-4000-8000-000000000178', 'denied'
         FROM generate_series(1, 52) AS n
     """)
+    query(db, f"""
+        INSERT INTO labtrack.notification (event_id, recipient_account_id, source_kind, source_id, message, created_at)
+        SELECT gen_random_uuid(), '{advisor_account_id}', 'task', gen_random_uuid(), '通知回归 ' || n,
+               '2099-12-31T16:03:04Z'::timestamptz FROM generate_series(1, 25) n
+    """)
     cookie, = admin.cookies
     student_cookie, = student_client.cookies
     departed_cookie, = departed_client.cookies
@@ -340,7 +345,7 @@ with meetings["running"](binary, origin):
         ["pnpm", "--filter", "@labtrack/web", "exec", "playwright", "test",
          "tests/navigation.spec.ts", "tests/wiki.spec.ts", "tests/people.spec.ts", "tests/publications.spec.ts",
          "tests/venues.spec.ts", "tests/projects.spec.ts", "tests/books.spec.ts",
-         "tests/audit.spec.ts", "tests/meetings.spec.ts", "tests/tasks.spec.ts",
+         "tests/audit.spec.ts", "tests/notifications.spec.ts", "tests/meetings.spec.ts", "tests/tasks.spec.ts",
          "--workers=1", "--reporter=list",
          "--output", str(Path(os.environ["LABTRACK_OUTPUT_DIR"]) / "browser-results")],
         env={

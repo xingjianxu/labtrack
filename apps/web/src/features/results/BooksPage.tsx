@@ -28,7 +28,7 @@ import { ResultMaterials } from "./ResultMaterials";
 import { bookPurposes } from "./material-purposes";
 import { useDetailBreadcrumb } from "../../layout/breadcrumbs";
 import { LEDGER_PAGE_SIZE, ledgerWindow } from "./queries";
-import { useLedgerLocation } from "./ledger-location";
+import { useLedgerLocation, useLedgerPageBounds } from "./ledger-location";
 
 type Book = components["schemas"]["Book"];
 type BookKind = Book["kind"];
@@ -123,6 +123,7 @@ export function BooksPage() {
   const [creating, setCreating] = useState(false);
   const result = useBooks({ kind, q: query, ...ledgerWindow(page) });
   const hasFilters = Boolean(query || kind);
+  useLedgerPageBounds(page, result?.total, setPage);
 
   useEffect(() => {
     const nextQuery = search.trim() || undefined;

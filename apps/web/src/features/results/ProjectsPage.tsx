@@ -19,7 +19,7 @@ import {
   getProject, LEDGER_PAGE_SIZE, ledgerWindow, listProjects, listProjectStartYears,
   type Project, type ProjectDetail, type ProjectQuery,
 } from "./queries";
-import { useLedgerLocation } from "./ledger-location";
+import { useLedgerLocation, useLedgerPageBounds } from "./ledger-location";
 
 const SEARCH_DEBOUNCE_MS = 150;
 const SEARCH_LENGTH_LIMIT = 200;
@@ -71,6 +71,7 @@ export function ProjectsPage() {
   }), [q, fundingSource, leaderId, years, page]);
   const hasFilters = Boolean(filters.q || filters.leaderId || filters.fundingSource || filters.startYears);
   const current = useProjectList(filters);
+  useLedgerPageBounds(page, current?.total, setPage);
 
   useEffect(() => {
     const controller = new AbortController();

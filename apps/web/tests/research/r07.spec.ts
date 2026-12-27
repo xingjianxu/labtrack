@@ -273,6 +273,8 @@ test("关联保存进行中按 Ctrl+S，正文等到新修订号再写入", asyn
 
   await student.clock.install();
   await student.goto(researchUrl(journalPath(data.studentId, data.today)));
+  // The editor chunk must be mounted before freezing animation frames and autosave timers.
+  await expect(bodyEditor(student).getByText("关键结果", { exact: true })).toBeVisible();
   await student.clock.pauseAt(await student.evaluate(() => Date.now() + 1_000));
   try {
     await bodyEditor(student).getByText("关键结果", { exact: true }).click();

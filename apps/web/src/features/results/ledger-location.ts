@@ -1,4 +1,5 @@
-import { useCallback, useMemo } from "react";
+import { useCallback, useEffect, useMemo } from "react";
+import { LEDGER_PAGE_SIZE } from "./queries";
 import { navigate, useRoute } from "../../lib/navigation";
 
 export function useLedgerLocation() {
@@ -23,4 +24,13 @@ export function useLedgerLocation() {
 
   const setPage = useCallback((nextPage: number) => change({}, nextPage), [change]);
   return { filters, page, change, setPage };
+}
+
+// A saved link or a return from the last detail can point beyond the new total.
+export function useLedgerPageBounds(page: number, total: number | undefined, setPage: (page: number) => void) {
+  useEffect(() => {
+    if (total === undefined) return;
+    const last = Math.max(1, Math.ceil(total / LEDGER_PAGE_SIZE));
+    if (page > last) setPage(last);
+  }, [page, total, setPage]);
 }

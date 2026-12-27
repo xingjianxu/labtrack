@@ -29,7 +29,7 @@ import { history, navigate, useRoute } from "../../lib/navigation";
 import { canUseResearchBoard } from "../../lib/route-access";
 import { isJournalDate } from "../journals/queries";
 import { listPeople } from "../people/queries";
-import { StudentProfileCard } from "../people/StudentDirectory";
+import { StudentProfileCard, useStudentDirectory } from "../people/StudentDirectory";
 import { formatMeetingDateTime, todayMeetingDate } from "./meeting-time";
 import { listMeetings, type MeetingSummary } from "./queries";
 
@@ -43,8 +43,10 @@ export function MeetingsPage({ agendaStudentId }: { agendaStudentId?: string }) 
 
   const [meetings, setMeetings] = React.useState<MeetingSummary[] | null>(null);
   const [error, setError] = React.useState<string | null>(null);
-  const [students, setStudents] = React.useState<PersonView[] | null>(null);
-  const [studentError, setStudentError] = React.useState<string | null>(null);
+  const directory = useStudentDirectory();
+  const { ensureLoaded, studentsLoaded, snapshot } = directory;
+  const students = React.useMemo(() => studentsLoaded ? [...snapshot.students.values()] : null, [studentsLoaded, snapshot]);
+  const studentError = directory.studentError && "无法读取汇报学生";
   const [retry, setRetry] = React.useState(0);
   const { pathname, search: searchQuery } = useRoute();
   const filters = new URLSearchParams(searchQuery);
@@ -113,22 +115,7 @@ export function MeetingsPage({ agendaStudentId }: { agendaStudentId?: string }) 
     return () => controller.abort();
   }, [retry]);
 
-  React.useEffect(() => {
-    const controller = new AbortController();
-    const { signal } = controller;
-    void listPeople({ query: { kind: "student" }, signal }).then((res) => {
-      if (signal.aborted) return;
-      if (res.data) {
-        setStudents(res.data);
-        setStudentError(null);
-      } else {
-        setStudentError(errorMessage(res.error, "无法读取汇报学生"));
-      }
-    }).catch(() => {
-      if (!signal.aborted) setStudentError("无法读取汇报学生");
-    });
-    return () => controller.abort();
-  }, [retry]);
+  React.useEffect(() => { ensureLoaded(); }, [ensureLoaded, retry]);
 
   const studentOptions = React.useMemo(() => {
     const nameCounts = new Map<string, number>();
@@ -151,7 +138,7 @@ export function MeetingsPage({ agendaStudentId }: { agendaStudentId?: string }) 
       ...(agendaTargetId ? [agendaTargetId] : []),
     ])]);
     setCreateOpen(true);
-    const res = await listPeople().catch(() => undefined);
+    const res = await listPeople({ query: { publicOnly: true } }).catch(() => undefined);
     if (res?.data) {
       setMembers(res.data.filter((p) => p.inGroup && p.kind !== "external"));
     } else {

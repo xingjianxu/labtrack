@@ -120,7 +120,7 @@ test("组会列表区分无排期和请求失败", async ({ context, page }) => 
 
 test("学生选项读取失败后仍可查询组会主题", async ({ context, page }) => {
   await context.addCookies([{ name: "labtrack_session", value: process.env.LABTRACK_STUDENT_SESSION!, url: origin }]);
-  await page.route("**/api/people?kind=student", (route) => route.abort("failed"));
+  await page.route("**/api/people?kind=student&publicOnly=true", (route) => route.abort("failed"));
   await page.goto(new URL("/meetings", origin).href);
 
   await expect(page.getByRole("alert")).toContainText("无法读取汇报学生");

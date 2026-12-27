@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-test.use({ timezoneId: "Asia/Shanghai", launchOptions: { executablePath: process.env.LABTRACK_CHROMIUM } });
+test.use({ timezoneId: "UTC", launchOptions: { executablePath: process.env.LABTRACK_CHROMIUM } });
 
 test("管理员在日志页筛选、前后翻页并看到查询反馈", async ({ context, page }) => {
   const origin = process.env.LABTRACK_PUBLIC_URL!;
@@ -46,7 +46,8 @@ test("管理员在日志页筛选、前后翻页并看到查询反馈", async ({
   expect(Object.fromEntries(new URL(filtered.url()).searchParams)).toEqual(filtersUsed);
   const firstBatch = await filtered.json();
   const displayTimes = (items: Array<{ occurredAt: string }>) => page.evaluate(
-    (isoTimes) => isoTimes.map((value) => new Date(value).toLocaleString()),
+    (isoTimes) => isoTimes.map((value) => new Date(Date.parse(value) + 8 * 3600_000)
+      .toISOString().slice(0, 19).replace("T", " ")),
     items.map(({ occurredAt }) => occurredAt),
   );
   const initialTimes = await displayTimes(firstBatch.items);
