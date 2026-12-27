@@ -567,7 +567,7 @@ test("筛选仅更新科研历史并取消旧请求，失权时移除概览", as
   await first;
   await expect(filter).toBeFocused();
   await expect(overview.getByText(data.plan, { exact: true })).toBeVisible();
-  await expect(history.getByText("加载科研档案", { exact: true })).toBeVisible();
+  await expect(history.locator('[aria-busy="true"]')).toBeVisible();
 
   await kind.click();
   await student.getByRole("option", { name: "实验日志", exact: true }).click();
@@ -586,3 +586,25 @@ test("筛选仅更新科研历史并取消旧请求，失权时移除概览", as
   await expect(overview).toHaveCount(0);
   await expect(history.getByRole("link")).toHaveCount(0);
 });
+
+for (const status of [401, 403] as const) {
+  test(`筛选收到 ${status} 时清除此前可读内容`, async ({ researchPage }) => {
+    const data = researchData<Fixture>();
+    const student = await researchPage("student");
+    const history = student.getByRole("region", { name: "科研档案", exact: true });
+    const overview = student.getByRole("region", { name: "科研概览", exact: true });
+    await student.goto(researchUrl("/my-research"));
+    await expect(overview.getByText(data.plan, { exact: true })).toBeVisible();
+    await expect(history.getByRole("link").first()).toBeVisible();
+    await student.route((url) => url.pathname === `/api/people/${data.student.id}/research`
+      && url.searchParams.get("view") === "history", (route) => route.fulfill({
+      status,
+      json: status === 401 ? { code: "UNAUTHENTICATED", message: "请登录" } : { code: "FORBIDDEN", message: "无权执行此操作" },
+    }));
+    await history.getByRole("button", { name: "筛选", exact: true }).click();
+    await expect(overview).toHaveCount(0);
+    await expect(history.getByRole("link")).toHaveCount(0);
+    if (status === 401) await expect(student).toHaveURL((url) => url.pathname === "/login");
+    else await expect(history.getByText("无权执行此操作", { exact: true })).toBeVisible();
+  });
+}

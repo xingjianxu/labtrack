@@ -1,6 +1,7 @@
 import { Card, Icon, Link, Tag, Text } from "@bixlab/mtone";
 import { CalendarClock, ListChecks, MessagesSquare, Target } from "lucide-react";
 import "../research/research.css";
+import { useSession } from "../auth/session";
 import { meetingDecisionLabels } from "../meetings/MeetingActions";
 import { thisPlanWeek } from "../planning/queries";
 import { resultLabels } from "../planning/WeekPlan";
@@ -19,6 +20,7 @@ export function ResearchOverview({ personId, overview }: {
   personId: string;
   overview: ResearchOverviewData;
 }) {
+  const { session } = useSession();
   const { weekItems, upcoming, feedback, lastDecisions, topics } = overview;
   const plans = `/planning?${new URLSearchParams({ studentId: personId, weekStart: weekItems[0]?.weekStart ?? thisPlanWeek() })}`;
   const ownTopics = topics.filter(({ role }) => role !== "collaborator");
@@ -29,7 +31,7 @@ export function ResearchOverview({ personId, overview }: {
       <div className="lt-research-overview-grid">
         <Card className="lt-research-upcoming" size="small" role="region" aria-label="到期任务"
           title={<span className="lt-research-card-title"><Icon icon={CalendarClock} />到期任务</span>}
-          extra={<Link href="/tasks">全部任务</Link>}>
+          extra={session?.effective.personId === personId && <Link href="/tasks">全部任务</Link>}>
           {upcoming.length ? <ul className="lt-research-task-list">
             {upcoming.map((item) => <li key={item.id}>
               <Link href={`/tasks/${item.id}`}>{item.title}</Link>
@@ -66,8 +68,8 @@ export function ResearchOverview({ personId, overview }: {
           </ul>}
         </Card>
       </div>
-      {lastDecisions.length > 0 && <Card role="region" aria-label="上次决定" title="上次决定">
-        <ul className="lt-stack lt-stack--sm">
+      {lastDecisions.length > 0 && <Card size="small" role="region" aria-label="上次决定" title="上次决定">
+        <ul className="lt-stack lt-stack--sm lt-research-plan-list">
           {lastDecisions.map((item) => <li key={item.id} className="lt-stack lt-stack--sm">
             <div className="lt-row" style={{ overflowWrap: "anywhere" }}>
               <Link href={`/presentations/${item.presentationId}`}>{item.date} {meetingDecisionLabels[item.decision]}</Link>
@@ -84,9 +86,9 @@ export function ResearchOverview({ personId, overview }: {
         </ul>
       </Card>}
       {topics.length > 0 && <div className="lt-research-topic-grid">
-        {ownTopics.length > 0 && <Card size="small" role="region" aria-label="负责课题"
+        {ownTopics.length > 0 && <Card size="small" role="region" aria-label="负责课题" className={ownTopics.length === 1 ? "lt-research-single-topic" : undefined}
           title={<span className="lt-research-card-title"><Icon icon={Target} />负责课题</span>}>
-          <ul className="lt-stack lt-stack--sm">
+          <ul className="lt-stack lt-stack--sm lt-research-plan-list">
             {ownTopics.map((topic) => <li key={topic.id} className="lt-row" style={{ overflowWrap: "anywhere" }}>
               <Link href={`/topics/${topic.id}`}>{topic.title}</Link>
               {topic.role === "main" && <Tag size="sm" tone="info">主课题</Tag>}
@@ -94,8 +96,8 @@ export function ResearchOverview({ personId, overview }: {
             </li>)}
           </ul>
         </Card>}
-        {sharedTopics.length > 0 && <Card role="region" aria-label="协作课题" title="协作课题">
-          <ul className="lt-stack lt-stack--sm">
+        {sharedTopics.length > 0 && <Card size="small" role="region" aria-label="协作课题" title="协作课题">
+          <ul className="lt-stack lt-stack--sm lt-research-plan-list">
             {sharedTopics.map((topic) => <li key={topic.id} className="lt-row" style={{ overflowWrap: "anywhere" }}>
               <Link href={`/topics/${topic.id}`}>{topic.title}</Link>
               <TopicState state={topic.state} />

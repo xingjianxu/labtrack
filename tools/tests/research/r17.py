@@ -118,6 +118,10 @@ def check_inbox_items(accounts, today):
     review = status(student.client, review_task, "pending_review")
     extended_task = create_task(mentor, student, "R17 用户保留的待审改期")
     deadline = open_deadline(student, extended_task, today + timedelta(days=7))
+    overview = student.client.request("GET", f"people/{student.id}/research?view=overview")["overview"]
+    assert {t["id"]: t["overdue"] for t in overview["upcoming"]} == {
+        overdue["id"]: True, extended_task["id"]: False, review["id"]: False,
+    }
     expected = {("deadline_change", deadline["id"], "advisor"), ("overdue", overdue["id"], "student"),
                 ("pending_review", review["id"], "advisor")}
     for filters in ({}, {"todo": "all"}, {"todo": "deadline_change"}, {"todo": "pending_review"},
@@ -437,6 +441,48 @@ def check_weekly_notifications(db, accounts, current, older, newer):
     print("R17 scheduler: recovered two missed weeks, one digest per advisor and week, Beijing Monday boundary, excluded departed student", flush=True)
 
 
+def check_latest_report_against_legacy_view(db, accounts, older, newer):
+    advisor, person = accounts.advisor, accounts.unopened
+    student = UUID(person["id"])
+    original = query(db, f"""SELECT started_at FROM labtrack.weekly_report_membership
+                              WHERE student_id = '{student}' AND ended_at IS NULL""")
+    try:
+        query(db, f"""
+            UPDATE labtrack.weekly_report_membership
+            SET started_at = '{older} 00:00:00+08', ended_at = '{newer} 00:00:00+08'
+            WHERE student_id = '{student}' AND ended_at IS NULL;
+            INSERT INTO labtrack.weekly_report_membership (student_id, started_at)
+            VALUES ('{student}', '{newer} 00:00:01+08');
+        """)
+        for start, expected_week in ((f"{newer} 00:00:01+08", older), (f"{newer} 00:00:00+08", newer)):
+            query(db, f"""UPDATE labtrack.weekly_report_membership SET started_at = '{start}'
+                          WHERE student_id = '{student}' AND ended_at IS NULL""")
+            baseline = json.loads(query(db, f"""
+                SELECT jsonb_build_object(
+                    'weekStart', r.week_start, 'state', CASE WHEN r.submitted THEN 'submitted' ELSE 'missing' END,
+                    'version', CASE WHEN r.submitted THEN r.version END, 'readAt', seen.read_at
+                )
+                FROM labtrack.research_required_report r
+                LEFT JOIN labtrack.weekly_report_read seen ON seen.report_id = r.id AND seen.version = r.version
+                    AND seen.advisor_account_id = '{UUID(advisor.account_id)}'
+                WHERE r.student_id = '{student}' AND r.week_start < date_trunc(
+                    'week', transaction_timestamp() AT TIME ZONE 'Asia/Shanghai'
+                )::date
+                ORDER BY r.week_start DESC LIMIT 1
+            """))
+            page = board(advisor.client, name=person["name"])
+            assert page["rows"][0]["report"] == baseline
+            assert baseline["weekStart"] == str(expected_week)
+            assert board(advisor.client, name=person["name"], offset=10) == {**page, "rows": []}
+    finally:
+        query(db, f"""
+            DELETE FROM labtrack.weekly_report_membership WHERE student_id = '{student}' AND ended_at IS NULL;
+            UPDATE labtrack.weekly_report_membership SET started_at = '{original}', ended_at = NULL
+            WHERE student_id = '{student}' AND ended_at IS NOT NULL;
+        """)
+    print("R17 HTTP: board and original report view agree after leaving and rejoining, including Monday midnight and out-of-range page", flush=True)
+
+
 def check_snooze(accounts, other, today, older, newer):
     old, new = accounts.advisor.client, accounts.peer.client
     page, row = board_row(old, other, attention="missing_report")
@@ -474,6 +520,9 @@ def check_snooze(accounts, other, today, older, newer):
     change_person(accounts.admin, other, advisorId=accounts.peer.id)
     current = new.request("GET", path + "/follow-up")
     assert current == {**snoozed, "readAt": None}
+    _, slim = board_row(new, other, includeAlertHistory="false")
+    [summary] = [item for item in slim["alerts"] if item["id"] == alert["id"]]
+    assert summary == {**current, "history": []}
     [retained] = [item for item in notices(old) if item["id"] == old_notice["id"]]
     assert retained["source"] is None
     for response in (retained, old.request("GET", source_path(old_notice), **MISSING),
@@ -757,6 +806,7 @@ def test_restarts(db, origin, accounts, data, restart):
     assert all(notices(actor, "weekly_report_missing") == [] for actor in (accounts.advisor.client, accounts.peer.client))
     restart(lambda: start_reporting_while_stopped(db, origin, accounts, older, newer))
     check_weekly_notifications(db, accounts, current, older, newer)
+    check_latest_report_against_legacy_view(db, accounts, older, newer)
     alert, old_notice = check_snooze(accounts, accounts.other, today, older, newer)
     peer = accounts.peer.client
     [same_event] = notices(peer, "research_alert", id=alert["id"])

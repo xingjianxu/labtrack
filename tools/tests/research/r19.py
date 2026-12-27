@@ -506,10 +506,11 @@ def test_r19(db, origin, accounts):
         "confirmation": "confirmed", "overdue": False,
     }]
 
+    combined = profile(student.client, student)
     overview_only = profile(student.client, student, {"view": "overview"})
-    assert overview_only == {"entries": [], "nextOffset": None, "overview": overview}
+    assert overview_only == {"entries": [], "nextOffset": None, "overview": combined["overview"]}
     history_only = profile(student.client, student, {"view": "history"})
-    assert history_only == {k: v for k, v in profile(student.client, student).items() if k != "overview"}
+    assert history_only == {k: v for k, v in combined.items() if k != "overview"}
 
     progress_scoped = check_deleted_progress_source(accounts, personal["week"])
     feedback_scoped = check_report_feedback_scope(db, accounts, personal["week"])
