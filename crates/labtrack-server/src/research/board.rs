@@ -150,6 +150,8 @@ pub(super) async fn list(
     } else {
         "'[]'::jsonb"
     };
+    // Truncate each period's latest possible start before checking full-week
+    // eligibility. The newest qualifying period wins even after a student returns.
     let (total, people, items, rows): (i64, i64, i64, Value) =
         sqlx::query_as(AssertSqlSafe(format!(
             r#"WITH students AS (

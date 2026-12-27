@@ -1,6 +1,7 @@
 import { useCallback } from "react";
 import { createFileRoute } from "@tanstack/react-router";
 import type { BoardSearch } from "../features/research/AdvisorBoard";
+import { useSession } from "../features/auth/session";
 import { boardAttention, boardTodo } from "../features/research/BoardFilters";
 import { navigationRoutes } from "../layout/navigation-routes";
 import { lazyPage } from "../layout/page-loading";
@@ -43,10 +44,13 @@ export const Route = createFileRoute("/research/")({
 });
 
 function ResearchRoute() {
+  const { session } = useSession();
   const search = Route.useSearch();
   const navigate = Route.useNavigate();
   const changeSearch = useCallback((next: BoardSearch, replace = false) => {
     void navigate({ search: next, replace, resetScroll: false });
   }, [navigate]);
-  return <AdvisorBoard search={search} changeSearch={changeSearch} />;
+  if (!session) return null;
+  const identity = [session.real.accountId, session.effective.accountId, session.effective.roles.join(",")].join(":");
+  return <AdvisorBoard key={identity} search={search} changeSearch={changeSearch} />;
 }

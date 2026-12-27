@@ -47,11 +47,11 @@ export function BoardFilters({ todo, attention, change }: {
   return (
     <div className="lt-row">
       <div className="lt-research-board-views" role="group" aria-label="工作台视图">
-        <Button size="sm" aria-pressed={!todo && !attention} variant={todo || attention ? "ghost" : "solid"} tone="accent"
+        <Button size="sm" variant="ghost" toggle pressed={!todo && !attention}
           onClick={() => change({ todo: undefined, attention: undefined })}>全部学生</Button>
-        <Button size="sm" aria-pressed={Boolean(todo)} variant={todo ? "solid" : "ghost"} tone="accent"
+        <Button size="sm" variant="ghost" toggle pressed={Boolean(todo)}
           onClick={() => change({ todo: todo ?? "all", attention: undefined })}>我的待办</Button>
-        <Button size="sm" aria-pressed={Boolean(attention)} variant={attention ? "solid" : "ghost"} tone="accent"
+        <Button size="sm" variant="ghost" toggle pressed={Boolean(attention)}
           onClick={() => change({ todo: undefined, attention: attention ?? "all" })}>需要关注</Button>
       </div>
       {todo && <Select label="待办类型" value={todo}

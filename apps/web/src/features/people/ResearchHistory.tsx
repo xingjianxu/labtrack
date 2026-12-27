@@ -1,9 +1,8 @@
 import { useEffect, useMemo, useState } from "react";
 import {
-  Alert, Button, Card, DatePicker, Empty, Form, Link, Select, Spinner, Text, Timeline, Title,
+  Alert, Button, Card, DatePicker, Empty, Form, Icon, Link, Select, Spinner, Text, Timeline, Title,
 } from "@bixlab/mtone";
 import { CalendarClock, ClipboardList, NotebookPen, Presentation, TrendingUp } from "lucide-react";
-import { Icon } from "@bixlab/mtone";
 import { errorMessage } from "../../lib/api";
 import { navigate, useRoute } from "../../lib/navigation";
 import { useSession } from "../auth/session";
@@ -189,7 +188,7 @@ function ResearchRecord({ personId }: { personId: string }) {
               <Select label="课题" placeholder="全部课题" clearable searchable value={topicId} onValueChange={setTopicId}
                 options={topics.map((topic) => ({ value: topic.id, label: topic.title }))} />
               <Select label="记录类型" placeholder="全部类型" clearable value={kind} onValueChange={setKind} options={kindOptions} />
-              <Button type="submit" variant="solid" tone="accent">筛选</Button>
+              <Button type="submit" variant="outline">筛选</Button>
               {(from || to || topicId || kind || query.from || query.to || query.topicId || query.kind) && (
                 <Button type="button" variant="ghost" onClick={() => {
                   setFrom("");
@@ -213,6 +212,7 @@ function ResearchRecord({ personId }: { personId: string }) {
                       key: `${entry.kind}-${entry.id}`,
                       time: entry.date !== page.entries[index - 1]?.date
                         && <time dateTime={entry.date}>{entry.date}</time>,
+                      tone: "info",
                       icon: <Icon icon={entryIcons[entry.kind]} />,
                       title: <div className="lt-research-history-entry">
                         <Text muted>{label ?? entry.title}</Text>

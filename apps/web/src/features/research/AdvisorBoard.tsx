@@ -582,7 +582,7 @@ export function AdvisorBoard({ search, changeSearch }: {
           </div>
         </div>
         {filtersOpen && <Dialog open title="学生筛选" onOpenChange={setFiltersOpen}>
-          <div className="lt-stack">
+          <div className="lt-stack lt-research-board-dialog">
             {advancedFilters}
             <div className="lt-row">{reset}<Button onClick={() => setFiltersOpen(false)}>完成</Button></div>
           </div>
@@ -639,7 +639,6 @@ export function AdvisorBoard({ search, changeSearch }: {
               />
             ),
           }}
-
         />
       </div>
     </PageLayout>
