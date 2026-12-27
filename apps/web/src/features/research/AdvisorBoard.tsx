@@ -33,6 +33,10 @@ const wide: DataTableColumn<StudentRow>["responsive"] = ["lg", "xl", "xxl"];
 const rowId = (studentId: string) => `research-student-${studentId}`;
 const taskHref = (task: BoardTask) => `/tasks/${task.taskId}`;
 
+function isPlainClick(event: MouseEvent) {
+  return event.button === 0 && !event.metaKey && !event.ctrlKey && !event.altKey && !event.shiftKey;
+}
+
 const noFact = <Text muted>—</Text>;
 
 function RowFlags({ row, owner }: { row: StudentRow; owner: "advisor" | "student" }) {
@@ -353,7 +357,11 @@ function StudentDetails({ row, revision, changed, onResult, next }: {
               {sourceTodos.map((item) => {
                 const href = todoHref(item, studentId);
                 return <li className="lt-row" key={`${item.kind}:${item.id}`}>
-                  {href ? <Link href={href}>{item.title}</Link> : <Text>{item.title}</Text>}
+                  {href ? <Link href={href} onClick={item.kind === "task_topic_request" ? (event) => {
+                    if (!isPlainClick(event) || event.defaultPrevented) return;
+                    event.preventDefault();
+                    history.push(href, { taskTransferFromBoard: item.id });
+                  } : undefined}>{item.title}</Link> : <Text>{item.title}</Text>}
                   {item.title !== todoLabel(item.kind) && <Tag>{todoLabel(item.kind)}</Tag>}
                   {item.date && <Text muted>{item.date}</Text>}
                 </li>;
@@ -513,7 +521,7 @@ export function AdvisorBoard({ search, changeSearch }: {
   }
 
   function saveReturnPosition(event: MouseEvent<HTMLDivElement>) {
-    if (event.button !== 0 || event.metaKey || event.ctrlKey || event.altKey || event.shiftKey) return;
+    if (!isPlainClick(event)) return;
     if (!(event.target instanceof Element) || !event.target.closest("a[href]")) return;
     const student = event.target.closest<HTMLElement>("[data-board-student]")?.dataset.boardStudent;
     if (student && position !== student) {

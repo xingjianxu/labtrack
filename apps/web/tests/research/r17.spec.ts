@@ -136,6 +136,7 @@ test("第二页的待审转入打开具体申请并保留返回位置", async ({
   await expect(details.getByRole("link", { name: "R17 双学生协作课题" })).toHaveAttribute("href", href);
   await details.getByRole("link", { name: "R17 双学生协作课题" }).click();
   await expect(page).toHaveURL(researchUrl(href));
+  await expect.poll(() => page.evaluate(() => window.history.state?.taskTransferFromBoard)).toBe(data.transferId);
   await page.goBack();
   await expect(page).toHaveURL((url) => url.pathname === "/research"
     && url.searchParams.get("name") === "R17" && url.searchParams.get("todo") === "task_topic_request"
