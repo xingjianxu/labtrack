@@ -7,19 +7,20 @@ export interface RuntimeStatus {
   healthy: boolean | null;
 }
 
-type ExitGuard = (exit: () => Promise<void>) => Promise<void>;
+type ExitGuard = (exit: () => Promise<void>) => Promise<boolean | void>;
 
 interface SessionContextValue {
   session: SessionInfo | null;
   loading: boolean;
   invalidSwitch: boolean;
   sessionUnavailable: string | null;
-  restore: () => Promise<void>;
+  restore: () => Promise<boolean>;
   registerExitGuard: (guard: ExitGuard) => () => void;
+  withExitGuard: (exit: () => Promise<void>) => Promise<boolean>;
   runtime: RuntimeStatus;
   refreshSession: () => Promise<SessionInfo | null>;
   setSession: React.Dispatch<React.SetStateAction<SessionInfo | null>>;
-  logout: () => Promise<void>;
+  logout: () => Promise<boolean>;
 }
 
 const SessionContext = React.createContext<SessionContextValue | null>(null);
@@ -123,7 +124,7 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
 
   const withExitGuard = React.useCallback(async (exit: () => Promise<void>) => {
     const guard = exitGuard.current;
-    await (guard ? guard(exit) : exit());
+    return (await (guard ? guard(exit) : exit())) !== false;
   }, []);
 
   const restore = React.useCallback(() => withExitGuard(async () => {
@@ -154,9 +155,9 @@ export function SessionProvider({ children }: { children: React.ReactNode }) {
   const value = React.useMemo(
     () => ({
       session, loading, invalidSwitch, sessionUnavailable, restore, registerExitGuard,
-      runtime, refreshSession, setSession, logout,
+      withExitGuard, runtime, refreshSession, setSession, logout,
     }),
-    [session, loading, invalidSwitch, sessionUnavailable, restore, registerExitGuard, runtime, refreshSession, logout],
+    [session, loading, invalidSwitch, sessionUnavailable, restore, registerExitGuard, withExitGuard, runtime, refreshSession, logout],
   );
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;

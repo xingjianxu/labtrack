@@ -20,8 +20,6 @@ import {
   Upload,
   useToast,
 } from "@bixlab/mtone";
-import { BlockEditor, type BlockEditorBlock, type BlockEditorInput } from "@bixlab/mtone-blockeditor";
-import "@bixlab/mtone-blockeditor/styles.css";
 import {
   api,
   errorCode,
@@ -33,8 +31,11 @@ import {
 } from "../../lib/api";
 import { useDetailBreadcrumb } from "../../layout/breadcrumbs";
 import { useSession } from "../auth/session";
+import { useUnsavedChanges } from "../auth/useUnsavedChanges";
 import { StudentProfileCard } from "../people/StudentDirectory";
 import { MeetingActions } from "./MeetingActions";
+import { MeetingTextEditor } from "./MeetingTextEditor";
+import { useMeetingDraft } from "./useMeetingDraft";
 import { WorkRecap, canViewWorkRecap } from "./WorkRecap";
 import { PRESENTATION_KIND_LABELS } from "./presentation-kind";
 import {
@@ -120,12 +121,9 @@ export function PresentationDetailPage({ presentationId }: { presentationId: str
   const [error, setError] = React.useState<string | null>(null);
   const [actionError, setActionError] = React.useState<string | null>(null);
 
-  const [bodyDraft, setBodyDraft] = React.useState<BlockEditorBlock[] | null>(null);
-  const bodyDraftRef = React.useRef<BlockEditorBlock[] | null>(null);
-  const updateBodyDraft = React.useCallback((blocks: BlockEditorBlock[] | null) => {
-    bodyDraftRef.current = blocks;
-    setBodyDraft(blocks);
-  }, []);
+  const body = useMeetingDraft(detail?.version);
+  const { dialog: leaveBody } = useUnsavedChanges(body.draft !== null);
+  const [bodyError, setBodyError] = React.useState<string | null>(null);
   const [savingBody, setSavingBody] = React.useState(false);
   const [publishingRecap, setPublishingRecap] = React.useState(false);
   const [decisionRevision, setDecisionRevision] = React.useState(0);
@@ -166,6 +164,20 @@ export function PresentationDetailPage({ presentationId }: { presentationId: str
     }
   }, [presentationId]);
 
+  const receiveDetail = React.useCallback((next: PresentationDetail) => {
+    setDetail((current) => {
+      if (!current) return next;
+      const material = current.version > next.version ? current : next;
+      const score = current.score && next.score && current.score.version > next.score.version
+        ? current.score : next.score;
+      return { ...next, version: material.version, bodyBlocks: material.bodyBlocks,
+        slides: material.slides, materialUpdatedByName: material.materialUpdatedByName,
+        materialUpdatedByPersonId: material.materialUpdatedByPersonId,
+        materialUpdatedAt: material.materialUpdatedAt, hasEffectiveBody: material.hasEffectiveBody,
+        hasEffectiveMaterial: material.hasEffectiveMaterial, score };
+    });
+  }, []);
+
   const load = React.useCallback(async () => {
     setLoading(true);
     setError(null);
@@ -173,21 +185,19 @@ export function PresentationDetailPage({ presentationId }: { presentationId: str
       const res = await getPresentation(presentationId);
       if (res.data) {
         const next = res.data;
-        setDetail(next);
-        updateBodyDraft(null);
-        if (next.score !== undefined) {
-          setScoreDraft(next.score.value);
-        }
-        if (next.actions.includes("view_advisor_notes")) {
-          void loadAdvisorNotes();
-        }
+        receiveDetail(next);
+        if (next.score !== undefined) setScoreDraft(next.score.value);
+        if (next.actions.includes("view_advisor_notes")) void loadAdvisorNotes();
       } else {
+        if ([403, 404].includes(res.response.status)) setDetail(null);
         setError(errorMessage(res.error, "无法读取汇报详情"));
       }
+    } catch {
+      setError("无法读取汇报详情");
     } finally {
       setLoading(false);
     }
-  }, [presentationId, loadAdvisorNotes, updateBodyDraft]);
+  }, [presentationId, loadAdvisorNotes, receiveDetail]);
 
   React.useEffect(() => {
     void load();
@@ -197,46 +207,29 @@ export function PresentationDetailPage({ presentationId }: { presentationId: str
   const canEditScore = detail?.actions.includes("edit_score") ?? false;
   const canViewNotes = detail?.actions.includes("view_advisor_notes") ?? false;
 
-  const refreshAfterRecapConflict = async () => {
-    setActionError(null);
-    try {
-      const { data, error } = await getPresentation(presentationId);
-      if (!data) {
-        setActionError(errorMessage(error, "无法刷新汇报正文，请重试"));
-      } else if (bodyDraftRef.current && data.version !== detail?.version) {
-        setActionError("汇报正文已更新，本页草稿已保留。请复制草稿后刷新，核对最新版。");
-      } else if (!bodyDraftRef.current) {
-        setDetail((current) => current && current.version > data.version ? current : data);
-      }
-    } catch {
-      setActionError("无法刷新汇报正文，请重试");
-    }
-  };
-
   const handleSaveBody = async () => {
-    if (!detail) return;
-    setActionError(null);
+    const submitted = body.latest.current;
+    if (!detail || !submitted || body.inFlight.current || body.conflict || publishingRecap) return;
+    setBodyError(null);
+    body.inFlight.current = true;
     setSavingBody(true);
     try {
-      const blocks = (bodyDraft ?? detail.bodyBlocks) as Record<string, unknown>[];
       const res = await api.PUT("/api/presentations/{presentationId}/body", {
         params: { header: originHeader(), path: { presentationId: detail.id } },
-        body: { version: detail.version, blocks },
+        body: { version: submitted.version, blocks: submitted.blocks },
       });
       if (res.data) {
-        const updated = res.data;
-        setDetail(updated);
-        updateBodyDraft(null);
-        toast.success({ title: "汇报正文已保存" });
+        receiveDetail(res.data);
+        if (!body.saved(submitted, res.data.version)) toast.success({ title: "汇报正文已保存" });
+      } else if (res.response.status === 409) {
+        await load();
       } else {
-        if (errorCode(res.error) === "STALE_VERSION" && bodyDraftRef.current) {
-          setActionError("汇报正文已更新，本页草稿已保留。请复制草稿后刷新，核对最新版。");
-        } else {
-          if (errorCode(res.error) === "STALE_VERSION") await load();
-          setActionError(errorMessage(res.error, "保存正文失败"));
-        }
+        setBodyError(errorMessage(res.error, "保存正文失败，请重试"));
       }
+    } catch {
+      setBodyError("无法连接服务，草稿仍保留。请重试。");
     } finally {
+      body.inFlight.current = false;
       setSavingBody(false);
     }
   };
@@ -252,7 +245,7 @@ export function PresentationDetailPage({ presentationId }: { presentationId: str
       });
       if (res.data) {
         const updated = res.data;
-        setDetail(updated);
+        receiveDetail(updated);
         if (updated.score) setScoreDraft(updated.score.value);
         toast.success({ title: "评分已保存" });
       } else {
@@ -356,7 +349,7 @@ export function PresentationDetailPage({ presentationId }: { presentationId: str
             body: { question: qaQuestion.trim(), answer: answerVal },
           });
       if (res.data) {
-        setDetail(res.data);
+        receiveDetail(res.data);
         setQaOpen(false);
         toast.success({ title: editingQa ? "问答已更新" : "问答已添加" });
       } else {
@@ -374,20 +367,20 @@ export function PresentationDetailPage({ presentationId }: { presentationId: str
       params: { header: originHeader(), path: { presentationId: detail.id, qaId } },
     });
     if (res.data) {
-      setDetail(res.data);
+      receiveDetail(res.data);
       toast.success({ title: "问答已删除" });
     } else {
       setActionError(errorMessage(res.error, "删除问答失败"));
     }
   };
 
-  const loaded = !loading && !error ? detail : null;
+  const loaded = detail;
   useDetailBreadcrumb(loaded?.presenterName, loaded ? {
     label: loaded.meetingTitle,
     href: `/meetings/${loaded.meetingId}`,
   } : undefined);
 
-  if (loading) {
+  if (loading && !detail) {
     return (
       <PageLayout title="汇报材料" bordered={false}>
         <Spinner label="加载汇报" />
@@ -395,7 +388,7 @@ export function PresentationDetailPage({ presentationId }: { presentationId: str
     );
   }
 
-  if (error || !detail) {
+  if (!detail) {
     return (
       <PageLayout title="汇报材料" bordered={false}>
         <Alert tone="error" title={error ?? "汇报不存在"} />
@@ -433,22 +426,18 @@ export function PresentationDetailPage({ presentationId }: { presentationId: str
       bordered={false}
     >
       <div className="lt-stack">
+        {error && <Alert tone="error" title={error} />}
         {actionError && <Alert tone="error" title={actionError} />}
+        {leaveBody}
 
         {canViewWorkRecap(session, detail) && <WorkRecap
           key={`work-recap:${session?.real.accountId}:${session?.effective.accountId}:${detail.id}`}
           detail={detail}
           author={session?.effective.kind === "student" && session.effective.accountId === session.real.accountId}
-          blocked={bodyDraft !== null || savingBody}
+          blocked={body.draft !== null || savingBody}
           onPublishing={setPublishingRecap}
-          onPublished={(published) => {
-            if (bodyDraftRef.current) {
-              setActionError("公开摘录已加入正文，本页草稿已保留。请复制草稿后刷新，核对最新版。");
-            } else {
-              setDetail((current) => current && current.version > published.version ? current : published);
-            }
-          }}
-          onConflict={refreshAfterRecapConflict}
+          onPublished={receiveDetail}
+          onConflict={load}
           decisionRevision={decisionRevision}
         />}
 
@@ -502,39 +491,23 @@ export function PresentationDetailPage({ presentationId }: { presentationId: str
 
         <Card
           title="汇报正文"
-          extra={
-            canEdit ? (
-              <Button
-                size="sm"
-                variant="solid"
-                tone="accent"
-                loading={savingBody}
-                disabled={publishingRecap}
-                onClick={() => {
-                  void handleSaveBody();
-                }}
-              >
-                保存正文
-              </Button>
-            ) : undefined
-          }
+          extra={canEdit && <div className="lt-row">
+            {body.draft && <Tag tone="warning">尚未保存</Tag>}
+            {!body.conflict && <Button size="sm" variant="solid" tone="accent" loading={savingBody}
+              disabled={publishingRecap || !body.draft} onClick={() => void handleSaveBody()}>
+              保存正文
+            </Button>}
+          </div>}
         >
-          <BlockEditor
-            documentKey={`presentation-body-${detail.id}-${detail.version}`}
-            initialContent={detail.bodyBlocks as unknown as BlockEditorInput[]}
-            readOnly={!canEdit || publishingRecap}
-            locale="zh"
-            label="汇报正文"
-            onChange={updateBodyDraft}
-            uploadFile={
-              canEdit
-                ? async (file) => {
-                    const meta = await uploadOwnedFile("presentation", detail.id, "media", file);
-                    return `/api/files/${meta.id}`;
-                  }
-                : undefined
-            }
-          />
+          {bodyError && <Alert tone="error" title={bodyError} />}
+          <MeetingTextEditor label="汇报正文" id={`presentation-body-${detail.id}`}
+            version={detail.version} blocks={detail.bodyBlocks}
+            attribution={detail.materialUpdatedByName ?? undefined}
+            edit={body} readOnly={!canEdit || publishingRecap} busy={savingBody}
+            uploadFile={canEdit ? async (file) => {
+              const meta = await uploadOwnedFile("presentation", detail.id, "media", file);
+              return `/api/files/${meta.id}`;
+            } : undefined} />
         </Card>
 
         <Card title="汇报课件">

@@ -19,8 +19,6 @@ import {
   Text,
   useToast,
 } from "@bixlab/mtone";
-import { BlockEditor, type BlockEditorBlock, type BlockEditorInput } from "@bixlab/mtone-blockeditor";
-import "@bixlab/mtone-blockeditor/styles.css";
 import {
   api,
   errorCode,
@@ -34,12 +32,28 @@ import { navigate } from "../../lib/navigation";
 import { canUseResearchBoard } from "../../lib/route-access";
 import { useDetailBreadcrumb } from "../../layout/breadcrumbs";
 import { useSession } from "../auth/session";
+import { useUnsavedChanges } from "../auth/useUnsavedChanges";
 import { StudentProfileCard } from "../people/StudentDirectory";
 import { listPeople, listStudentCandidates } from "../people/queries";
 import { formatMeetingDateTime, formatMeetingTime } from "./meeting-time";
 import { PRESENTATION_KIND_LABELS, type PresentationKind } from "./presentation-kind";
 import { getMeeting, type MeetingDetail } from "./queries";
 import { canViewWorkRecap } from "./WorkRecap";
+import { MeetingTextEditor } from "./MeetingTextEditor";
+import { useMeetingDraft } from "./useMeetingDraft";
+
+function mergeMeeting(current: MeetingDetail | null, next: MeetingDetail): MeetingDetail {
+  if (!current) return next;
+  const metadata = current.version > next.version ? current : next;
+  const minutes = current.minutesVersion > next.minutesVersion ? current : next;
+  return {
+    ...metadata,
+    minutesVersion: minutes.minutesVersion,
+    minutesBlocks: minutes.minutesBlocks,
+    minutesUpdatedByName: minutes.minutesUpdatedByName,
+    minutesUpdatedAt: minutes.minutesUpdatedAt,
+  };
+}
 
 const PRESENTATION_KIND_OPTIONS: Array<{ value: PresentationKind; label: string }> = [
   { value: "work", label: PRESENTATION_KIND_LABELS.work },
@@ -56,8 +70,9 @@ export function MeetingDetailPage({ meetingId, agendaStudentId }: { meetingId: s
   const [candidates, setCandidates] = React.useState<Array<{ id: string; name: string }> | null>(null);
   const [members, setMembers] = React.useState<PersonView[]>([]);
 
-  // Minutes editor state
-  const [minutesDraft, setMinutesDraft] = React.useState<BlockEditorBlock[] | null>(null);
+  const minutes = useMeetingDraft(meeting?.minutesVersion);
+  const { dialog: leaveMinutes } = useUnsavedChanges(minutes.draft !== null);
+  const [minutesError, setMinutesError] = React.useState<string | null>(null);
   const [savingMinutes, setSavingMinutes] = React.useState(false);
 
   // Edit meeting metadata dialog
@@ -91,11 +106,14 @@ export function MeetingDetailPage({ meetingId, agendaStudentId }: { meetingId: s
     try {
       const res = await getMeeting(meetingId);
       if (res.data) {
-        setMeeting(res.data);
-        setMinutesDraft(null);
+        const updated = res.data;
+        setMeeting((current) => mergeMeeting(current, updated));
       } else {
+        if ([403, 404].includes(res.response.status)) setMeeting(null);
         setError(errorMessage(res.error, "无法读取组会详情"));
       }
+    } catch {
+      setError("无法读取组会详情");
     } finally {
       setLoading(false);
     }
@@ -106,7 +124,7 @@ export function MeetingDetailPage({ meetingId, agendaStudentId }: { meetingId: s
   }, [loadMeeting]);
 
   const canManage = meeting?.actions.includes("manage_meeting") ?? false;
-  const canDeleteMeeting = meeting?.actions.includes("delete_meeting") ?? false;
+  const canDeleteMeeting = meeting?.actions.includes("delete_meeting") && !minutes.draft;
   const showScoreColumn = meeting?.presentations.some((p) => p.score !== undefined) ?? false;
 
   const openEditDialog = () => {
@@ -138,7 +156,8 @@ export function MeetingDetailPage({ meetingId, agendaStudentId }: { meetingId: s
         },
       });
       if (res.data) {
-        setMeeting(res.data);
+        const updated = res.data;
+        setMeeting((current) => mergeMeeting(current, updated));
         setEditOpen(false);
         toast.success({ title: "组会信息已更新" });
       } else {
@@ -151,24 +170,31 @@ export function MeetingDetailPage({ meetingId, agendaStudentId }: { meetingId: s
   };
 
   const handleSaveMinutes = async () => {
-    if (!meeting) return;
-    setActionError(null);
+    const submitted = minutes.latest.current;
+    if (!meeting || !submitted || minutes.inFlight.current || minutes.conflict) return;
+    setMinutesError(null);
+    minutes.inFlight.current = true;
     setSavingMinutes(true);
     try {
-      const blocks = (minutesDraft ?? meeting.minutesBlocks) as Record<string, unknown>[];
       const res = await api.PUT("/api/meetings/{meetingId}/minutes", {
         params: { header: originHeader(), path: { meetingId: meeting.id } },
-        body: { minutesVersion: meeting.minutesVersion, blocks },
+        body: { minutesVersion: submitted.version, blocks: submitted.blocks },
       });
       if (res.data) {
-        setMeeting(res.data);
-        setMinutesDraft(null);
-        toast.success({ title: "会议纪要已保存" });
+        const updated = res.data;
+        setMeeting((current) => mergeMeeting(current, updated));
+        if (!minutes.saved(submitted, updated.minutesVersion)) {
+          toast.success({ title: "会议纪要已保存" });
+        }
+      } else if (res.response.status === 409) {
+        await loadMeeting();
       } else {
-        if (errorCode(res.error) === "STALE_VERSION") await loadMeeting();
-        setActionError(errorMessage(res.error, "保存纪要失败"));
+        setMinutesError(errorMessage(res.error, "保存纪要失败，请重试"));
       }
+    } catch {
+      setMinutesError("无法连接服务，草稿仍保留。请重试。");
     } finally {
+      minutes.inFlight.current = false;
       setSavingMinutes(false);
     }
   };
@@ -217,7 +243,8 @@ export function MeetingDetailPage({ meetingId, agendaStudentId }: { meetingId: s
         body: { presenterId, kind: presentationKind },
       });
       if (res.data) {
-        setMeeting(res.data);
+        const updated = res.data;
+        setMeeting((current) => mergeMeeting(current, updated));
         setAddOpen(false);
         toast.success({ title: "已安排汇报并同步加入参会名册" });
       } else {
@@ -236,7 +263,8 @@ export function MeetingDetailPage({ meetingId, agendaStudentId }: { meetingId: s
       body: { direction },
     });
     if (res.data) {
-      setMeeting(res.data);
+      const updated = res.data;
+      setMeeting((current) => mergeMeeting(current, updated));
     } else {
       setActionError(errorMessage(res.error, "调整顺序失败"));
     }
@@ -249,7 +277,8 @@ export function MeetingDetailPage({ meetingId, agendaStudentId }: { meetingId: s
       params: { header: originHeader(), path: { meetingId: meeting.id, presentationId } },
     });
     if (res.data) {
-      setMeeting(res.data);
+      const updated = res.data;
+      setMeeting((current) => mergeMeeting(current, updated));
       toast.success({ title: "已删除空汇报" });
     } else {
       setActionError(errorMessage(res.error, "删除汇报失败"));
@@ -282,7 +311,8 @@ export function MeetingDetailPage({ meetingId, agendaStudentId }: { meetingId: s
         body: { version: meeting.version, attendeeIds: rosterIds },
       });
       if (res.data) {
-        setMeeting(res.data);
+        const updated = res.data;
+        setMeeting((current) => mergeMeeting(current, updated));
         setRosterOpen(false);
         toast.success({ title: "参会名册已更新" });
       } else {
@@ -332,9 +362,9 @@ export function MeetingDetailPage({ meetingId, agendaStudentId }: { meetingId: s
     [members],
   );
 
-  useDetailBreadcrumb(!loading && !error && meeting ? meeting.title : undefined);
+  useDetailBreadcrumb(meeting?.title);
 
-  if (loading) {
+  if (loading && !meeting) {
     return (
       <PageLayout title="组会详情" bordered={false}>
         <Spinner label="加载组会" />
@@ -342,7 +372,7 @@ export function MeetingDetailPage({ meetingId, agendaStudentId }: { meetingId: s
     );
   }
 
-  if (error || !meeting) {
+  if (!meeting) {
     return (
       <PageLayout title="组会详情" bordered={false}>
         <Alert tone="error" title={error ?? "组会不存在"} />
@@ -517,21 +547,25 @@ export function MeetingDetailPage({ meetingId, agendaStudentId }: { meetingId: s
           )}
         </Card>
 
+        {error && <Alert tone="error" title={error} />}
+        {leaveMinutes}
         <Card
           title="会议纪要"
           extra={
             <div className="lt-row">
-              {meeting.minutesUpdatedByName && meeting.minutesUpdatedAt && (
+              {minutes.draft && <Tag tone="warning">尚未保存</Tag>}
+              {!minutes.conflict && meeting.minutesUpdatedByName && meeting.minutesUpdatedAt && (
                 <Text muted>
                   {meeting.minutesUpdatedByName} ·{" "}
                   {beijingTime(meeting.minutesUpdatedAt, true)}
                 </Text>
               )}
-              {canManage && (
+              {canManage && !minutes.conflict && (
                 <Button
                   size="sm"
                   variant="solid"
                   tone="accent"
+                  disabled={!minutes.draft}
                   loading={savingMinutes}
                   onClick={() => {
                     void handleSaveMinutes();
@@ -543,22 +577,17 @@ export function MeetingDetailPage({ meetingId, agendaStudentId }: { meetingId: s
             </div>
           }
         >
-          <BlockEditor
-            documentKey={`meeting-minutes-${meeting.id}-${meeting.minutesVersion}`}
-            initialContent={meeting.minutesBlocks as unknown as BlockEditorInput[]}
-            readOnly={!canManage}
-            locale="zh"
-            label="会议纪要"
-            onChange={setMinutesDraft}
-            uploadFile={
-              canManage
-                ? async (file) => {
-                    const meta = await uploadOwnedFile("meeting", meeting.id, "media", file);
-                    return `/api/files/${meta.id}`;
-                  }
-                : undefined
-            }
-          />
+          {minutesError && <Alert tone="error" title={minutesError} />}
+          <MeetingTextEditor label="会议纪要" id={`meeting-minutes-${meeting.id}`}
+            version={meeting.minutesVersion} blocks={meeting.minutesBlocks}
+            attribution={meeting.minutesUpdatedByName && meeting.minutesUpdatedAt
+              ? `${meeting.minutesUpdatedByName} · ${beijingTime(meeting.minutesUpdatedAt, true)}`
+              : undefined}
+            edit={minutes} readOnly={!canManage} busy={savingMinutes}
+            uploadFile={canManage ? async (file) => {
+              const meta = await uploadOwnedFile("meeting", meeting.id, "media", file);
+              return `/api/files/${meta.id}`;
+            } : undefined} />
         </Card>
 
         <Card

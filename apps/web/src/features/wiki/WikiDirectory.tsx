@@ -94,6 +94,7 @@ export function WikiDirectoryPanel({
   error,
   query,
   onQueryChange,
+  onCompositionChange,
   archived,
   onArchivedChange,
   manager,
@@ -105,6 +106,7 @@ export function WikiDirectoryPanel({
   error: string;
   query: string;
   onQueryChange: (next: string) => void;
+  onCompositionChange: (composing: boolean) => void;
   archived: boolean;
   onArchivedChange: (next: boolean) => void;
   manager: boolean;
@@ -162,6 +164,11 @@ export function WikiDirectoryPanel({
           maxLength={200}
           value={query}
           onChange={(e) => onQueryChange(e.target.value)}
+          onCompositionStart={() => onCompositionChange(true)}
+          onCompositionEnd={(event) => {
+            onQueryChange(event.currentTarget.value);
+            onCompositionChange(false);
+          }}
         />
       }
       footer={

@@ -1,9 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import {
-  Alert, Button, DatePicker, Form, Input, Link, PageLayout, Select, Spinner, Tag, Text, useToast,
+  Alert, Button, Card, DatePicker, Form, Input, Link, PageLayout, Select, Spinner, Tag, Text, useToast,
 } from "@bixlab/mtone";
 import { api, errorMessage } from "../../lib/api";
 import { useSession } from "../auth/session";
+import { useUnsavedChanges } from "../auth/useUnsavedChanges";
 import { journalHref } from "../journals/queries";
 import { StudentProfileCard } from "../people/StudentDirectory";
 import { shiftPlanDate } from "../planning/queries";
@@ -36,6 +37,7 @@ function ReportDetail({ studentId, weekStart, version, review, showName }: PageP
   const [error, setError] = useState("");
   const [reload, setReload] = useState(0);
   const [revising, setRevising] = useState(false);
+  const [editorGeneration, setEditorGeneration] = useState(0);
 
   const refreshReview = () => setReload((value) => value + 1);
   const refresh = () => {
@@ -106,9 +108,14 @@ function ReportDetail({ studentId, weekStart, version, review, showName }: PageP
           ))}
           {version && <Link href={reviewReportHref(studentId, weekStart, review)}>返回当前版本</Link>}
         </div>}
-        {editing ? <ReportEditor key={report.version} report={report} refresh={refresh}
+        {editing ? <ReportEditor key={editorGeneration} report={report}
           cancel={revising ? () => setRevising(false) : undefined}
-          saved={(data) => { setReport(data); setRevising(false); }} />
+          rebased={(data) => { setReport(data); setRevising(data.state === "submitted"); }}
+          saved={(data) => {
+            setReport(data);
+            setRevising(false);
+            setEditorGeneration((generation) => generation + 1);
+          }} />
           : <ReportContent report={report} refresh={refreshReview} />}
         {report.canReview && <ReviewTasks studentId={studentId} />}
         <ReportSources report={report} />
@@ -125,19 +132,26 @@ const manualFields = {
 } as const;
 type Manual = Record<keyof typeof manualFields, string>;
 
-function ReportEditor({ report, saved, refresh, cancel }: {
+function reportManual(report: Report): Manual {
+  return {
+    summary: report.summary, difficulties: report.difficulties, noProgressReason: report.noProgressReason,
+    nextPlanReason: report.nextPlanReason,
+  };
+}
+
+function reportProgress(report: Report): DraftProgress[] {
+  return report.state === "draft" ? report.progressDraft : report.progress.map(({ id }) => ({ id }));
+}
+
+function ReportEditor({ report, saved, rebased, cancel }: {
   report: Report;
   saved: (report: Report) => void;
-  refresh: () => void;
+  rebased: (report: Report) => void;
   cancel?: () => void;
 }) {
   const toast = useToast();
-  const [manual, setManual] = useState<Manual>({
-    summary: report.summary, difficulties: report.difficulties, noProgressReason: report.noProgressReason,
-    nextPlanReason: report.nextPlanReason,
-  });
-  const [progress, setProgress] = useState<DraftProgress[]>(() =>
-    report.state === "draft" ? [...report.progressDraft] : report.progress.map(({ id }) => ({ id })));
+  const [manual, setManual] = useState(() => reportManual(report));
+  const [progress, setProgress] = useState(() => reportProgress(report));
   const [changesProgress, setChangesProgress] = useState(false);
   const [plans, setPlans] = useState<DraftPlan[]>(report.nextPlans);
   const [changesPlans, setChangesPlans] = useState(false);
@@ -145,11 +159,17 @@ function ReportEditor({ report, saved, refresh, cancel }: {
   const [taskError, setTaskError] = useState("");
   const [refreshTasks, setRefreshTasks] = useState(0);
   const [busy, setBusy] = useState(false);
+  const writing = useRef(false);
   const [error, setError] = useState("");
   const [conflict, setConflict] = useState(false);
+  const [latest, setLatest] = useState<Report>();
+  const [reading, setReading] = useState(false);
   const [prior, setPrior] = useState<Report["progress"]>();
   const [priorError, setPriorError] = useState("");
   const studentId = report.studentId;
+  const manualKeys = Object.keys(manualFields) as Array<keyof Manual>;
+  const dirty = changesProgress || changesPlans || manualKeys.some((field) => manual[field] !== report[field]);
+  const { dialog: leaveConfirmation, confirmLeave } = useUnsavedChanges(dirty);
   const needsTasks = plans.some((plan) => "unavailable" in plan || "taskId" in plan);
 
   useEffect(() => {
@@ -201,7 +221,38 @@ function ReportEditor({ report, saved, refresh, cancel }: {
     }
   }
 
+  async function readLatest() {
+    if (reading || writing.current) return;
+    setReading(true);
+    try {
+      const response = await getReport({ studentId, weekStart: report.weekStart });
+      if (response.data) setLatest(response.data);
+      else setError(errorMessage(response.error, "无法读取最新周报，请重试"));
+    } catch {
+      setError("无法连接服务，草稿仍保留。请重试。");
+    } finally {
+      setReading(false);
+    }
+  }
+
+  function acceptLatest() {
+    if (!latest?.canEdit) return;
+    const nextManual = reportManual(latest);
+    for (const field of manualKeys) {
+      if (manual[field] !== report[field]) nextManual[field] = manual[field];
+    }
+    setManual(nextManual);
+    if (!changesProgress) setProgress(reportProgress(latest));
+    if (!changesPlans) setPlans(latest.nextPlans);
+    setLatest(undefined);
+    setConflict(false);
+    setError("");
+    setRefreshTasks((value) => value + 1);
+    rebased(latest);
+  }
+
   async function save(action: Action) {
+    if (writing.current || reading || latest) return;
     if ((action !== "save" || changesProgress) && progress.some((item) => "unavailable" in item)) {
       setError("部分进展来源已不可用，请移除或更换");
       return;
@@ -210,6 +261,7 @@ function ReportEditor({ report, saved, refresh, cancel }: {
       setError("部分下周计划关联任务已不可用，请移除或更换");
       return;
     }
+    writing.current = true;
     setBusy(true);
     setError("");
     setConflict(false);
@@ -231,8 +283,9 @@ function ReportEditor({ report, saved, refresh, cancel }: {
       toast.success({ title: action === "save" ? "草稿已保存" : action === "submit" ? "周报已提交" : "修订已保存" });
       saved(response.data);
     } catch {
-      setError("无法保存周报");
+      setError("无法连接服务，草稿仍保留。请重试。");
     } finally {
+      writing.current = false;
       setBusy(false);
     }
   }
@@ -248,8 +301,18 @@ function ReportEditor({ report, saved, refresh, cancel }: {
   const allProgress = [...report.progress, ...prior ?? []];
   const topicOptions = [{ value: "independent", label: "独立进展" }, ...taskTopicOptions(report.eligibleTopics)];
   return <div className="lt-stack">
+    {leaveConfirmation}
     {error && <Alert tone="error" title={error}
-      action={conflict ? <Button onClick={refresh}>重新读取周报</Button> : undefined} />}
+      action={conflict && <Button loading={reading} onClick={() => void readLatest()}>查看最新版</Button>} />}
+    {latest && <Card title="最新周报">
+      <div className="lt-stack">
+        <ReportContent report={latest} refresh={() => void readLatest()} />
+        <div className="lt-row lt-row--between">
+          <Button variant="ghost" onClick={() => saved(latest)}>放弃草稿并载入最新版</Button>
+          {latest.canEdit && <Button variant="solid" tone="accent" onClick={acceptLatest}>核对完成，继续编辑</Button>}
+        </div>
+      </div>
+    </Card>}
     <ReportText label={manualFields.summary} value={manual.summary} disabled={busy}
       onChange={(summary) => setManual({ ...manual, summary })} />
     <section className="lt-stack lt-stack--sm" aria-label="关键进展">
@@ -330,10 +393,10 @@ function ReportEditor({ report, saved, refresh, cancel }: {
         onChange={(nextPlanReason) => setManual({ ...manual, nextPlanReason })} />
     </section>
     <div className="lt-row">
-      {report.state === "draft" && <Button disabled={busy} onClick={() => void save("save")}>保存草稿</Button>}
-      <Button variant="solid" tone="accent" disabled={busy} onClick={() => void save(
+      {report.state === "draft" && <Button disabled={busy || reading || !!latest} onClick={() => void save("save")}>保存草稿</Button>}
+      <Button variant="solid" tone="accent" disabled={busy || reading || !!latest} onClick={() => void save(
         report.state === "draft" ? "submit" : "revise")}>{report.state === "draft" ? "提交周报" : "保存修订"}</Button>
-      {cancel && <Button disabled={busy} onClick={cancel}>取消修订</Button>}
+      {cancel && <Button disabled={busy} onClick={async () => { if (await confirmLeave()) cancel(); }}>取消修订</Button>}
     </div>
   </div>;
 }
