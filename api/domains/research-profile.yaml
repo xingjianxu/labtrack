@@ -43,9 +43,14 @@ research:
       - in: query
         name: limit
         schema: {type: integer, minimum: 1, maximum: 100, default: 30}
+      - in: query
+        name: view
+        description: 仅返回历史页或概览。省略时返回两者，并保留课题筛选对两者的作用。
+        schema: {type: string, enum: [history, overview]}
+        example: history
     responses:
       '200':
-        description: 有权查看的记录页及概览。下一页保持原筛选和页大小，使用 nextOffset；没有后续记录时为 null。
+        description: 有权查看的记录页及概览。view 为 history 时省略 overview，为 overview 时 entries 为空且 nextOffset 为 null。历史下一页保持原筛选和页大小。
         content:
           application/json:
             schema: {$ref: '#/schemas/ResearchHistory'}
@@ -93,6 +98,7 @@ research:
                         dueDate: '2026-12-18'
                         status: in_progress
                         confirmation: confirmed
+                        overdue: false
                     feedback: []
                     lastDecisions:
                       - id: 304179eb-44ba-4ae8-becb-f3cf821a5d14
@@ -139,7 +145,7 @@ schemas:
   ResearchHistory:
     type: object
     additionalProperties: false
-    required: [entries, nextOffset, overview]
+    required: [entries, nextOffset]
     properties:
       entries:
         type: array
@@ -280,7 +286,7 @@ schemas:
   ResearchOverviewTask:
     type: object
     additionalProperties: false
-    required: [id, title, topicId, dueDate, status, confirmation]
+    required: [id, title, topicId, dueDate, status, confirmation, overdue]
     properties:
       id: *id
       title: *title
@@ -288,6 +294,7 @@ schemas:
       dueDate: *dueDate
       status: &taskStatus {$ref: './tasks.yaml#/schemas/TaskStatus'}
       confirmation: &taskConfirmation {$ref: './tasks.yaml#/schemas/TaskConfirmation'}
+      overdue: {type: boolean, description: 截止日在任务业务时区的今天之前。}
   ResearchOverviewFeedback:
     type: object
     additionalProperties: false

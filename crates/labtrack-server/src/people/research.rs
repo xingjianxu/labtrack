@@ -21,6 +21,14 @@ pub(super) struct Filter {
     kind: Option<HistoryKind>,
     offset: Option<i64>,
     limit: Option<i64>,
+    view: Option<ResearchView>,
+}
+
+#[derive(Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+enum ResearchView {
+    History,
+    Overview,
 }
 
 #[derive(Deserialize, sqlx::Type)]
@@ -46,7 +54,7 @@ struct Entry {
 #[derive(sqlx::FromRow)]
 struct Research {
     entries: DbJson<Vec<Entry>>,
-    overview: DbJson<Value>,
+    overview: Option<DbJson<Value>>,
 }
 
 #[derive(Serialize)]
@@ -54,7 +62,8 @@ struct Research {
 pub(super) struct Page {
     entries: Vec<Entry>,
     next_offset: Option<i64>,
-    overview: Value,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    overview: Option<Value>,
 }
 
 pub(super) async fn list(
@@ -176,8 +185,10 @@ pub(super) async fn list(
             ORDER BY occurred_at DESC, id
             LIMIT 10
         )
-        SELECT coalesce((SELECT jsonb_agg(to_jsonb(p) ORDER BY p.date DESC, p.id, p.kind) FROM page p), '[]') AS entries,
-               jsonb_build_object(
+        SELECT CASE WHEN $11 THEN
+                   coalesce((SELECT jsonb_agg(to_jsonb(p) ORDER BY p.date DESC, p.id, p.kind) FROM page p), '[]')
+                   ELSE '[]'::jsonb END AS entries,
+               CASE WHEN $12 THEN jsonb_build_object(
                    'topics', coalesce((
                        SELECT jsonb_agg(to_jsonb(t) ORDER BY
                            CASE t.role WHEN 'main' THEN 0 WHEN 'owner' THEN 1 ELSE 2 END, t.title, t.id)
@@ -194,7 +205,8 @@ pub(super) async fn list(
                    ), '[]'),
                    'upcoming', coalesce((
                        SELECT jsonb_agg(jsonb_build_object('id', t.id, 'title', t.title, 'topicId', t.topic_id,
-                           'dueDate', t.due_date, 'status', t.status, 'confirmation', t.confirmation)
+                           'dueDate', t.due_date, 'status', t.status, 'confirmation', t.confirmation,
+                           'overdue', COALESCE(t.due_date < (transaction_timestamp() AT TIME ZONE $4)::date, false))
                            ORDER BY t.due_date NULLS LAST, t.id)
                        FROM visible_tasks t
                        WHERE t.assignee_id = $1 AND t.disposition_state = 'active'
@@ -214,7 +226,7 @@ pub(super) async fn list(
                            ORDER BY d.recorded_at DESC, d.id)
                        FROM (SELECT * FROM decisions ORDER BY recorded_at DESC, id LIMIT 10) d
                    ), '[]')
-               ) AS overview
+               ) END AS overview
         FROM student
         WHERE $9 IS NULL OR EXISTS (
             SELECT 1 FROM labtrack.research_topic t WHERE t.id = $9 AND ($5 OR labtrack.topic_has_member(t.id, $6))
@@ -222,7 +234,7 @@ pub(super) async fn list(
     );
     let Research {
         entries: DbJson(mut entries),
-        overview: DbJson(overview),
+        overview,
     } = sqlx::query_as(AssertSqlSafe(sql))
         .bind(id)
         .bind(from)
@@ -234,6 +246,8 @@ pub(super) async fn list(
         .bind(offset)
         .bind(filter.topic_id)
         .bind(filter.kind)
+        .bind(filter.view != Some(ResearchView::Overview))
+        .bind(filter.view != Some(ResearchView::History))
         .fetch_optional(&mut *tx)
         .await?
         .ok_or_else(ApiError::missing)?;
@@ -245,6 +259,6 @@ pub(super) async fn list(
     Ok(Json(Page {
         entries,
         next_offset,
-        overview,
+        overview: overview.map(|DbJson(value)| value),
     }))
 }

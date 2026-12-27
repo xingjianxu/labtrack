@@ -1,4 +1,4 @@
-use super::inbox::{ALERT_VIEW, advisor};
+use super::inbox::{ALERT_HISTORY, ALERT_SUMMARY, advisor};
 
 use crate::{
     api::{ApiError, ApiResult, Params, Search},
@@ -24,6 +24,7 @@ pub(super) struct Filter {
     mine: Option<bool>,
     todo: Option<TodoFilter>,
     attention: Option<AttentionFilter>,
+    include_alert_history: Option<bool>,
 }
 
 #[derive(Serialize)]
@@ -144,6 +145,11 @@ pub(super) async fn list(
         .unwrap_or(false)
         .then_some(principal.effective.person_id);
     let recent_sources = recent_sources();
+    let alert_history = if filter.include_alert_history.unwrap_or(true) {
+        ALERT_HISTORY
+    } else {
+        "'[]'::jsonb"
+    };
     let (total, people, items, rows): (i64, i64, i64, Value) =
         sqlx::query_as(AssertSqlSafe(format!(
             r#"WITH students AS (
@@ -167,11 +173,19 @@ pub(super) async fn list(
             ), calendar AS (
                 SELECT date_trunc('week', transaction_timestamp() AT TIME ZONE 'Asia/Shanghai')::date AS week
             ), reports AS (
-                SELECT DISTINCT ON (r.student_id) r.*
-                FROM labtrack.research_required_report r
-                JOIN students s ON s.id = r.student_id CROSS JOIN calendar c
-                WHERE r.week_start < c.week
-                ORDER BY r.student_id, r.week_start DESC
+                SELECT DISTINCT ON (m.student_id) m.student_id, w.week_start::date AS week_start,
+                       r.id, r.version, COALESCE(r.submitted, false) AS submitted
+                FROM labtrack.weekly_report_membership m
+                JOIN students s ON s.id = m.student_id CROSS JOIN calendar c
+                CROSS JOIN labtrack.weekly_report_settings settings
+                CROSS JOIN LATERAL (
+                    SELECT date_trunc('week', LEAST(c.week - interval '7 days',
+                        (m.ended_at AT TIME ZONE 'Asia/Shanghai') - interval '7 days')) AS week_start
+                ) w
+                LEFT JOIN labtrack.weekly_report r
+                    ON r.student_id = m.student_id AND r.week_start = w.week_start::date
+                WHERE w.week_start >= GREATEST(m.started_at, settings.enabled_at) AT TIME ZONE 'Asia/Shanghai'
+                ORDER BY m.student_id, w.week_start DESC
             ), plans AS (
                 SELECT w.student_id, count(DISTINCT COALESCE(w.task_id, w.id)) AS planned,
                        count(DISTINCT COALESCE(w.task_id, w.id)) FILTER (WHERE w.carry_count > 0) AS repeated,
@@ -310,7 +324,8 @@ pub(super) async fn list(
                            FROM todos t WHERE t.student_id = s.id
                        ) todo ON true
                        LEFT JOIN LATERAL (
-                           SELECT jsonb_agg({ALERT_VIEW} ORDER BY a.state, a.reason, a.id) AS items
+                           SELECT jsonb_agg(jsonb_build_object({ALERT_SUMMARY}, 'history', {alert_history})
+                               ORDER BY a.state, a.reason, a.id) AS items
                            FROM visible_alerts a
                            LEFT JOIN labtrack.research_alert_read seen ON seen.alert_id = a.id AND seen.account_id = $10
                            WHERE a.student_id = s.id AND a.state <> 'resolved'

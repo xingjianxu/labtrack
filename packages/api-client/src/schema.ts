@@ -4029,6 +4029,8 @@ export interface components {
             dueDate: components["schemas"]["TaskDueDate"];
             status: components["schemas"]["TaskStatus"];
             confirmation: components["schemas"]["TaskConfirmation"];
+            /** @description 截止日在任务业务时区的今天之前。 */
+            overdue: boolean;
         };
         ResearchOverviewFeedback: {
             /** @constant */
@@ -4082,7 +4084,7 @@ export interface components {
         ResearchHistory: {
             entries: (components["schemas"]["ResearchTaskEvent"] | components["schemas"]["ResearchTaskLog"] | components["schemas"]["ResearchJournal"] | components["schemas"]["ResearchPresentation"] | components["schemas"]["ResearchProgress"])[];
             nextOffset: number | null;
-            overview: components["schemas"]["ResearchOverview"];
+            overview?: components["schemas"]["ResearchOverview"];
         };
         WeeklyProgress: {
             /** Format: uuid */
@@ -8873,6 +8875,11 @@ export interface operations {
                 /** @description 从筛选和权限裁剪后的结果计数。 */
                 offset?: number;
                 limit?: number;
+                /**
+                 * @description 仅返回历史页或概览。省略时返回两者，并保留课题筛选对两者的作用。
+                 * @example history
+                 */
+                view?: "history" | "overview";
             };
             header?: never;
             path: {
@@ -8882,7 +8889,7 @@ export interface operations {
         };
         requestBody?: never;
         responses: {
-            /** @description 有权查看的记录页及概览。下一页保持原筛选和页大小，使用 nextOffset；没有后续记录时为 null。 */
+            /** @description 有权查看的记录页及概览。view 为 history 时省略 overview，为 overview 时 entries 为空且 nextOffset 为 null。历史下一页保持原筛选和页大小。 */
             200: {
                 headers: {
                     [name: string]: unknown;
@@ -9285,6 +9292,8 @@ export interface operations {
                  * @example overdue
                  */
                 attention?: components["schemas"]["BoardAttentionFilter"];
+                /** @description 为 false 时省略跟进明细（history 为空数组）。展开时通过提醒跟进入口按当前权限读取。 */
+                includeAlertHistory?: boolean;
             };
             header?: never;
             path?: never;

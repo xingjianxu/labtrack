@@ -5,6 +5,7 @@ export type Direction = components["schemas"]["Direction"];
 export type DirectionDetail = components["schemas"]["DirectionDetail"];
 export type PeopleQuery = NonNullable<operations["listPeople"]["parameters"]["query"]>;
 export type ResearchHistoryQuery = NonNullable<operations["listResearchHistory"]["parameters"]["query"]>;
+export type ResearchOverviewData = components["schemas"]["ResearchOverview"];
 export type ResearchPage = operations["listResearchHistory"]["responses"][200]["content"]["application/json"];
 
 export function researchAgendaHref(studentId: string) {

@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState, type MouseEvent } from "react";
 import {
-  Alert, Button, Checkbox, DataTable, DatePicker, Empty, Form, Icon, Input, Link, PageLayout,
-  Select, Spinner, Tag, Text, Toolbar, type DataTableColumn,
+  Alert, Button, Checkbox, DataTable, DatePicker, Dialog, Empty, Form, Icon, Input, Link, PageLayout,
+  Select, Spinner, Tag, Text, type DataTableColumn,
 } from "@bixlab/mtone";
-import { ChevronDown, ChevronRight } from "lucide-react";
+import { ChevronDown, ChevronRight, SlidersHorizontal } from "lucide-react";
+import "./research.css";
 import { errorMessage } from "../../lib/api";
 import { navigate } from "../../lib/navigation";
 import { journalHref } from "../journals/queries";
@@ -32,28 +33,43 @@ const wide: DataTableColumn<StudentRow>["responsive"] = ["lg", "xl", "xxl"];
 const rowId = (studentId: string) => `research-student-${studentId}`;
 const taskHref = (task: BoardTask) => `/tasks/${task.taskId}`;
 
+const noFact = <Text muted>—</Text>;
+
+function RowFlags({ row, owner }: { row: StudentRow; owner: "advisor" | "student" }) {
+  const counts = new Map<string, { amount: number; tone: "info" | "warning" | "error" }>();
+  function add(label: string, tone: "info" | "warning" | "error") {
+    counts.set(label, { amount: (counts.get(label)?.amount ?? 0) + 1, tone });
+  }
+  for (const todo of row.todos) {
+    if (todo.owner !== owner) continue;
+    if (todo.kind === "overdue") add("已超期", "error");
+    else add(todoLabel(todo.kind), todo.kind === "deadline_change" || owner === "student" ? "warning" : "info");
+  }
+  if (owner === "student") {
+    for (const alert of row.alerts) {
+      if (alert.state === "active") add(alertLabel(alert.reason), "warning");
+    }
+  }
+  if (!counts.size) return null;
+  return <>{[...counts.entries()].map(([label, { amount, tone }]) => (
+    <Tag key={label} tone={tone} size="sm">{label}{amount > 1 ? ` ${amount} 项` : ""}</Tag>
+  ))}</>;
+}
+
 const columns: DataTableColumn<StudentRow>[] = [
   {
     key: "name",
-    title: "姓名",
-    render: (_, { studentId, name, enrollmentYear }) => (
-      <div className="lt-row">
-        <StudentProfileCard personId={studentId} name={name} fallback={<Link href={`/people/${studentId}`}>{name}</Link>} />
-        {enrollmentYear !== null && <Text muted>{enrollmentYear} 级</Text>}
+    title: "学生 / 学位论文题目",
+    render: (_, row) => (
+      <div className="lt-research-board-name">
+        <div className="lt-row">
+          <StudentProfileCard personId={row.studentId} name={row.name}
+            fallback={<Link href={`/people/${row.studentId}`}>{row.name}</Link>} />
+          {row.enrollmentYear !== null && <Text muted>{row.enrollmentYear} 级</Text>}
+        </div>
+        <Text className="lt-research-board-thesis" muted>{row.thesisTitle ?? "未设题目"}</Text>
       </div>
     ),
-  },
-  {
-    key: "thesis",
-    title: "学位论文题目",
-    responsive: wide,
-    render: (_, row) => row.thesisTitle ?? <Text muted>尚未设置</Text>,
-  },
-  {
-    key: "progress",
-    title: "最近有效结论",
-    responsive: wide,
-    render: (_, { progress }) => progress?.conclusion ?? <Text muted>暂无有效结论</Text>,
   },
   {
     key: "nextTask",
@@ -62,44 +78,42 @@ const columns: DataTableColumn<StudentRow>[] = [
     render: (_, { nextTask }) => nextTask ? (
       <div>
         <Link href={taskHref(nextTask)}>{nextTask.title}</Link>
-        <div className="lt-row">
-          <Text muted>{nextTask.dueDate ?? "未设截止日"}</Text>
-          <Tag>{statusLabels[nextTask.status]}</Tag>
+        <div className="lt-row lt-research-board-task-meta">
+          <Text muted={!nextTask.overdue} type={nextTask.overdue ? "danger" : undefined}>
+            {nextTask.dueDate ?? "未设截止日"}
+          </Text>
+          <Text muted>{statusLabels[nextTask.status]}</Text>
         </div>
       </div>
-    ) : <Text muted>暂无需推进的任务</Text>,
+    ) : noFact,
   },
   {
-    key: "lastJournal",
-    title: "最近有效日志",
+    key: "progress",
+    title: "最近有效结论",
     responsive: wide,
-    render: (_, row) => row.lastJournalDate ?? <Text muted>尚无有效日志</Text>,
+    render: (_, { progress }) => progress?.conclusion ?? noFact,
   },
   {
-    key: "lastWork",
-    title: "上次工作汇报",
+    key: "advisor",
+    title: "导师待办",
     responsive: wide,
-    render: (_, row) => row.lastWorkDate ?? <Text muted>尚无工作汇报</Text>,
+    render: (_, row) => row.todos.some(({ owner }) => owner === "advisor")
+      ? <div className="lt-research-board-flags"><RowFlags row={row} owner="advisor" /></div>
+      : noFact,
   },
   {
-    key: "todos",
-    title: "待办与提醒",
-    render: (_, { todos, alerts }) => {
-      const labels = new Map<string, number>();
-      for (const item of todos) {
-        const label = todoLabel(item.kind);
-        labels.set(label, (labels.get(label) ?? 0) + 1);
-      }
-      for (const alert of alerts) {
-        if (alert.state !== "active") continue;
-        const label = alertLabel(alert.reason);
-        labels.set(label, (labels.get(label) ?? 0) + 1);
-      }
-      const all = [...labels];
-      return <div className="lt-row">
-        {all.length === 0 && <Text muted>暂无待处理事项</Text>}
-        {all.slice(0, 3).map(([label, count]) => <Tag key={label}>{label}{count > 1 ? ` ${count} 项` : ""}</Tag>)}
-        {all.length > 3 && <Tag>另有 {all.length - 3} 类</Tag>}
+    key: "student",
+    title: "学生提醒",
+    render: (_, row) => {
+      const advice = row.todos.some(({ owner }) => owner === "advisor");
+      const attention = row.todos.some(({ owner }) => owner === "student") || row.alerts.some(({ state }) => state === "active");
+      return <div className="lt-research-board-flags">
+        <span className="lt-research-board-phone-flags">
+          <RowFlags row={row} owner="advisor" />
+          {!advice && !attention && <Text muted>暂无待处理事项</Text>}
+        </span>
+        <RowFlags row={row} owner="student" />
+        {!attention && <span className="lt-research-board-desktop">{noFact}</span>}
       </div>;
     },
   },
@@ -127,7 +141,7 @@ function TaskItems({ tasks, todos, showStatus = true }: { tasks: BoardTask[]; to
 function todoHref(item: BoardTodo, studentId: string) {
   switch (item.kind) {
     case "topic_confirmation": return `/topics/${item.id}`;
-    case "task_topic_request": return "/tasks";
+    case "task_topic_request": return `/tasks?transferRequestId=${item.id}`;
     case "thesis_request": return `/people/${studentId}`;
     case "journal_edit": return item.date && journalHref(studentId, item.date);
     case "report_review":
@@ -243,6 +257,15 @@ function AlertItem({ value, changed, onResult }: {
   </article>;
 }
 
+function ExpandedAlert({ id, revision, changed, onResult }: {
+  id: string; revision: number; changed: () => void; onResult: OnFollowUpResult;
+}) {
+  const { data, error } = useAlertFollowUp(id, revision);
+  if (error) return <Alert tone="error" title={error} />;
+  if (!data) return <Spinner label="加载提醒" />;
+  return <AlertItem value={data} changed={changed} onResult={onResult} />;
+}
+
 function FollowUpLink({ id, revision, changed, onResult, close, evidence = true }: {
   id: string; revision: number; changed: () => void; onResult: OnFollowUpResult;
   close: () => void; evidence?: boolean;
@@ -337,7 +360,7 @@ function StudentDetails({ row, revision, changed, onResult, next }: {
               })}
             </ul>
           </section>}
-          {row.alerts.map((value) => <AlertItem key={value.id} value={value} changed={changed}
+          {row.alerts.map((value) => <ExpandedAlert key={value.id} id={value.id} revision={revision} changed={changed}
             onResult={onResult} />)}
           <AlertEvidence studentId={studentId} onChange={changed} onFollowUp={setFollowUpId} />
           {followUpId && <FollowUpLink id={followUpId} revision={revision} changed={changed}
@@ -389,6 +412,7 @@ export function AdvisorBoard({ search, changeSearch }: {
   const [searchText, setSearchText] = useState(search.name ?? "");
   const { snapshot, ensureLoaded } = useStudentDirectory();
   const [revision, setRevision] = useState(0);
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [conflictAlertId, setConflictAlertId] = useState<string>();
   const moveFocus = useRef(false);
   const changed = () => setRevision((value) => value + 1);
@@ -502,8 +526,30 @@ export function AdvisorBoard({ search, changeSearch }: {
   }
 
   const filtered = Boolean(name || advisorId || directionId || year || mine || todo || attention);
+  const counts = data && <div className="lt-research-board-counts" aria-live="polite">
+    <Text><strong>{data.total}</strong> 名在读学生</Text>
+    <Text muted><span aria-hidden="true">· </span>{data.counts.people} 人有待办或提醒，共 {data.counts.items} 项</Text>
+  </div>;
+  const advancedFilters = <>
+    <Select label="导师" placeholder="导师" clearable value={advisorId ?? null}
+      options={[...snapshot.advisorNames].map(([value, label]) => ({ value, label }))}
+      onValueChange={(value) => filter({ advisorId: value ?? undefined })} />
+    <Select label="研究方向" placeholder="研究方向" clearable searchable value={directionId ?? null}
+      options={[...snapshot.directionNames].map(([value, label]) => ({ value, label }))}
+      onValueChange={(value) => filter({ directionId: value ?? undefined })} />
+    <Select label="入学年份" placeholder="入学年份" clearable value={year?.toString() ?? null}
+      options={[...years].sort((left, right) => right - left).map((value) => ({ value: String(value), label: String(value) }))}
+      onValueChange={(value) => filter({ year: value ? Number(value) : undefined })} />
+    <Checkbox label="我指导的学生" checked={mine === true}
+      onCheckedChange={(checked) => filter({ mine: checked || undefined })} />
+  </>;
+  const reset = filtered && <Button type="button" variant="ghost" size="sm" onClick={() => {
+    moveFocus.current = false;
+    setSearchText("");
+    changeSearch({ limit: search.limit });
+  }}>重置</Button>;
   return (
-    <PageLayout title="科研工作台" bordered={false}>
+    <PageLayout title="科研工作台" bordered={false} actions={<div className="lt-research-board-desktop">{counts}</div>}>
       <div className="lt-stack" onClickCapture={saveReturnPosition}>
         {error && <Alert tone="error" title={error} />}
         {conflictAlertId && <Alert tone="error" title="本次跟进未保存"
@@ -515,14 +561,32 @@ export function AdvisorBoard({ search, changeSearch }: {
           }}>查看最新跟进</Button>} />}
         {alertId && <FollowUpLink id={alertId} revision={revision} changed={changed}
           onResult={handleFollowUpResult} close={() => changeSearch({ ...search, alertId: undefined }, true)} />}
-        <BoardFilters todo={todo} attention={attention} change={filter} />
-        {data && (
-          <div className="lt-row" aria-live="polite">
-            <Text strong>{data.total} 名在读学生</Text>
-            <Text muted><span aria-hidden="true">· </span>{data.counts.people} 人有待办或提醒，共 {data.counts.items} 项</Text>
+        <div className="lt-research-board-toolbar">
+          <BoardFilters todo={todo} attention={attention} change={filter} />
+          <div className="lt-research-board-search">
+            <Input.Search
+              aria-label="按姓名筛选" placeholder="按姓名筛选" value={searchText} maxLength={200}
+              onChange={(event) => setSearchText(event.target.value)}
+              onSearch={() => { if (name !== search.name) filter({}); }}
+              allowClear onClear={() => { setSearchText(""); filter({ name: undefined }); }}
+            />
+            <div className="lt-research-board-advanced">{advancedFilters}{reset}</div>
+            <div className="lt-research-board-mobile">
+              <Button type="button" variant="outline" icon={<Icon icon={SlidersHorizontal} />}
+                aria-haspopup="dialog" onClick={() => setFiltersOpen(true)}>
+                {advisorId || directionId || year || mine ? "筛选已启用" : "筛选"}
+              </Button>
+            </div>
           </div>
-        )}
-        <DataTable
+        </div>
+        {filtersOpen && <Dialog open title="学生筛选" onOpenChange={setFiltersOpen}>
+          <div className="lt-stack">
+            {advancedFilters}
+            <div className="lt-row">{reset}<Button onClick={() => setFiltersOpen(false)}>完成</Button></div>
+          </div>
+        </Dialog>}
+        <div className="lt-research-board-mobile">{counts}</div>
+        <DataTable className="lt-research-board-table"
           manual
           rowKey="studentId"
           dataSource={data?.rows ?? []}
@@ -573,43 +637,7 @@ export function AdvisorBoard({ search, changeSearch }: {
               />
             ),
           }}
-          toolbar={(
-            <Toolbar
-              aria-label="学生筛选"
-              search={(
-                <Input.Search
-                  aria-label="按姓名筛选" placeholder="按姓名筛选" value={searchText} maxLength={200}
-                  onChange={(event) => setSearchText(event.target.value)}
-                  onSearch={() => { if (name !== search.name) filter({}); }}
-                  allowClear onClear={() => { setSearchText(""); filter({ name: undefined }); }}
-                />
-              )}
-              start={(
-                <>
-                  <Select label="导师" placeholder="导师" clearable value={advisorId ?? null}
-                    options={[...snapshot.advisorNames].map(([value, label]) => ({ value, label }))}
-                    onValueChange={(value) => filter({ advisorId: value ?? undefined })} />
-                  <Select label="研究方向" placeholder="研究方向" clearable searchable value={directionId ?? null}
-                    options={[...snapshot.directionNames].map(([value, label]) => ({ value, label }))}
-                    onValueChange={(value) => filter({ directionId: value ?? undefined })} />
-                  <Select label="入学年份" placeholder="入学年份" clearable value={year?.toString() ?? null}
-                    options={[...years].sort((left, right) => right - left).map((value) => ({ value: String(value), label: String(value) }))}
-                    onValueChange={(value) => filter({ year: value ? Number(value) : undefined })} />
-                  <Checkbox label="我指导的学生" checked={mine === true}
-                    onCheckedChange={(checked) => filter({ mine: checked || undefined })} />
-                </>
-              )}
-              end={filtered && (
-                <Button type="button" variant="ghost" onClick={() => {
-                  moveFocus.current = false;
-                  setSearchText("");
-                  changeSearch({ limit: search.limit });
-                }}>
-                  重置
-                </Button>
-              )}
-            />
-          )}
+
         />
       </div>
     </PageLayout>

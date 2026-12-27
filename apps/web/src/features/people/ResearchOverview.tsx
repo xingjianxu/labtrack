@@ -1,13 +1,15 @@
-import { Card, Link, Tag, Text } from "@bixlab/mtone";
+import { Card, Icon, Link, Tag, Text } from "@bixlab/mtone";
+import { CalendarClock, ListChecks, MessagesSquare, Target } from "lucide-react";
+import "../research/research.css";
 import { meetingDecisionLabels } from "../meetings/MeetingActions";
 import { thisPlanWeek } from "../planning/queries";
 import { resultLabels } from "../planning/WeekPlan";
 import { reportHref } from "../reports/queries";
 import { confirmationLabels, dispositionLabels, statusLabels } from "../tasks/TaskFields";
 import { TopicState } from "../topics/TopicsPage";
-import type { ResearchPage } from "./queries";
+import type { ResearchOverviewData } from "./queries";
 
-function decisionResult(item: ResearchPage["overview"]["lastDecisions"][number]) {
+function decisionResult(item: ResearchOverviewData["lastDecisions"][number]) {
   if (item.disposition !== "active") return dispositionLabels[item.disposition];
   if (item.confirmation === "declined") return confirmationLabels.declined;
   return statusLabels[item.status];
@@ -15,7 +17,7 @@ function decisionResult(item: ResearchPage["overview"]["lastDecisions"][number])
 
 export function ResearchOverview({ personId, overview }: {
   personId: string;
-  overview: ResearchPage["overview"];
+  overview: ResearchOverviewData;
 }) {
   const { weekItems, upcoming, feedback, lastDecisions, topics } = overview;
   const plans = `/planning?${new URLSearchParams({ studentId: personId, weekStart: weekItems[0]?.weekStart ?? thisPlanWeek() })}`;
@@ -24,34 +26,44 @@ export function ResearchOverview({ personId, overview }: {
 
   return (
     <section aria-label="科研概览" className="lt-stack">
-      <div className="lt-form-grid">
-        <Card role="region" aria-label="本周计划" title="本周计划" extra={<Link href={plans}>查看周计划</Link>}>
-          {weekItems.length ? <ul className="lt-stack lt-stack--sm">
-            {weekItems.map((item) => <li key={item.id} className="lt-row" style={{ overflowWrap: "anywhere" }}>
-              <Link href={item.taskId ? `/tasks/${item.taskId}` : plans}>{item.goal}</Link>
-              {item.dueDate && <Text muted>{item.dueDate}</Text>}
-              {item.result && <Tag tone={item.result === "completed" ? "success" : "neutral"}>{resultLabels[item.result]}</Tag>}
-              {item.deferred && <Tag>已暂缓</Tag>}
-            </li>)}
-          </ul> : <Text muted>暂无本周计划</Text>}
-        </Card>
-        <Card role="region" aria-label="到期任务" title="到期任务">
-          {upcoming.length ? <ul className="lt-stack lt-stack--sm">
-            {upcoming.map((item) => <li key={item.id} className="lt-row" style={{ overflowWrap: "anywhere" }}>
+      <div className="lt-research-overview-grid">
+        <Card className="lt-research-upcoming" size="small" role="region" aria-label="到期任务"
+          title={<span className="lt-research-card-title"><Icon icon={CalendarClock} />到期任务</span>}
+          extra={<Link href="/tasks">全部任务</Link>}>
+          {upcoming.length ? <ul className="lt-research-task-list">
+            {upcoming.map((item) => <li key={item.id}>
               <Link href={`/tasks/${item.id}`}>{item.title}</Link>
-              <Text muted>{item.dueDate ?? "未设截止日"}</Text>
-              <Tag>{statusLabels[item.status]}</Tag>
-              {item.confirmation === "pending" && <Tag tone="warning">{confirmationLabels.pending}</Tag>}
+              <div className="lt-research-board-flags">
+                <Tag size="sm">{statusLabels[item.status]}</Tag>
+                {item.overdue && <Tag size="sm" tone="error">已超期</Tag>}
+                {item.confirmation === "pending" && <Tag size="sm" tone="warning">{confirmationLabels.pending}</Tag>}
+              </div>
+              <Text muted={!item.overdue} type={item.overdue ? "danger" : undefined}>{item.dueDate ?? "未设截止日"}</Text>
             </li>)}
           </ul> : <Text muted>暂无未结任务</Text>}
         </Card>
-        <Card role="region" aria-label="导师反馈" title="导师反馈">
-          {feedback.length ? <ul className="lt-stack lt-stack--sm">
+        <Card size="small" role="region" aria-label="本周计划"
+          title={<span className="lt-research-card-title"><Icon icon={ListChecks} />本周计划</span>}
+          extra={<Link href={plans}>查看周计划</Link>}>
+          {weekItems.length ? <ul className="lt-stack lt-stack--sm lt-research-plan-list">
+            {weekItems.map((item) => <li key={item.id} className="lt-row">
+              <Link href={item.taskId ? `/tasks/${item.taskId}` : plans}>{item.goal}</Link>
+              {item.dueDate && <Text muted>{item.dueDate}</Text>}
+              {item.result && <Tag size="sm" tone={item.result === "completed" ? "success" : "neutral"}>{resultLabels[item.result]}</Tag>}
+              {item.deferred && <Tag size="sm">已暂缓</Tag>}
+            </li>)}
+          </ul> : <Text muted>暂无本周计划</Text>}
+        </Card>
+        <Card size="small" role="region" aria-label="导师反馈"
+          title={<span className="lt-research-card-title"><Icon icon={MessagesSquare} />导师反馈</span>}
+          extra={!feedback.length && <Text muted>暂无反馈</Text>}
+          className={feedback.length ? undefined : "lt-research-feedback-empty"}>
+          {feedback.length > 0 && <ul className="lt-stack lt-stack--sm lt-research-plan-list">
             {feedback.map((item) => <li key={item.id} className="lt-row">
               <Link href={reportHref(personId, item.weekStart)}>{item.title}</Link>
               <time dateTime={item.date}>{item.date}</time>
             </li>)}
-          </ul> : <Text muted>暂无反馈</Text>}
+          </ul>}
         </Card>
       </div>
       {lastDecisions.length > 0 && <Card role="region" aria-label="上次决定" title="上次决定">
@@ -71,12 +83,13 @@ export function ResearchOverview({ personId, overview }: {
           </li>)}
         </ul>
       </Card>}
-      {topics.length > 0 && <div className="lt-form-grid">
-        {ownTopics.length > 0 && <Card role="region" aria-label="负责课题" title="负责课题">
+      {topics.length > 0 && <div className="lt-research-topic-grid">
+        {ownTopics.length > 0 && <Card size="small" role="region" aria-label="负责课题"
+          title={<span className="lt-research-card-title"><Icon icon={Target} />负责课题</span>}>
           <ul className="lt-stack lt-stack--sm">
             {ownTopics.map((topic) => <li key={topic.id} className="lt-row" style={{ overflowWrap: "anywhere" }}>
               <Link href={`/topics/${topic.id}`}>{topic.title}</Link>
-              {topic.role === "main" && <Tag>主课题</Tag>}
+              {topic.role === "main" && <Tag size="sm" tone="info">主课题</Tag>}
               <TopicState state={topic.state} />
             </li>)}
           </ul>
