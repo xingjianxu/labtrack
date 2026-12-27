@@ -975,3 +975,156 @@ test("Wiki 归档筛选更新时保留侧栏页脚和列表滚动位置", async 
     await page.unrouteAll({ behavior: "wait" });
   }
 });
+
+test("Wiki 编辑在侧栏、目录、后退、刷新与退出代办时确认放弃草稿", async ({ context, page }) => {
+  const origin = new URL(process.env.LABTRACK_PUBLIC_URL!).origin;
+  await context.addCookies([{ name: "labtrack_session", value: process.env.LABTRACK_BROWSER_SESSION!, url: origin }]);
+  const headers = { Origin: origin };
+  const create = async (title: string) => {
+    const response = await page.request.post(origin + "/api/wiki/pages", { headers, data: { title } });
+    expect(response.status()).toBe(201);
+    return (await response.json()).id as string;
+  };
+  const id = await create("留稿保护测试页");
+  const otherId = await create("留稿保护另一页");
+  const path = `${origin}/wiki/pages/${id}`;
+  await page.goto(path);
+  await page.getByRole("button", { name: "编辑", exact: true }).click();
+  const title = page.getByRole("textbox", { name: "标题", exact: true });
+  const editor = page.locator('[aria-label="Wiki 正文"][contenteditable="true"]');
+  const alert = page.getByRole("alertdialog", { name: "退出编辑？" });
+  const stay = alert.getByRole("button", { name: "继续编辑" });
+  const discard = alert.getByRole("button", { name: "放弃修改" });
+  const main = page.getByRole("navigation", { name: "主导航" });
+  const pageLink = page.getByRole("tree", { name: "团队 Wiki 目录" }).getByText("留稿保护另一页", { exact: true });
+
+  await title.fill("未保存的 Wiki 标题");
+  await editor.fill("留在当前窗口的正文");
+  await main.getByText("学生名册", { exact: true }).click();
+  await stay.click();
+  await expect(title).toHaveValue("未保存的 Wiki 标题");
+
+  await pageLink.click();
+  await stay.click();
+  await expect(editor).toHaveText("留在当前窗口的正文");
+  await page.evaluate(() => history.back());
+  await stay.click();
+  await expect(page).toHaveURL(path + "/edit");
+  await expect(title).toHaveValue("未保存的 Wiki 标题");
+
+  const unload = page.waitForEvent("dialog");
+  const reload = page.reload().catch(() => undefined);
+  const refreshConfirmation = await unload;
+  expect(refreshConfirmation.type()).toBe("beforeunload");
+  await refreshConfirmation.dismiss();
+  await reload;
+  await expect(editor).toHaveText("留在当前窗口的正文");
+
+  await pageLink.click();
+  await discard.click();
+  await expect(page).toHaveURL(`${origin}/wiki/pages/${otherId}`);
+
+  const switched = await page.request.post(origin + "/api/session/impersonation", {
+    headers, data: { targetAccountId: process.env.LABTRACK_ADVISOR_ACCOUNT_ID },
+  });
+  expect(switched.status()).toBe(200);
+  await page.goto(path + "/edit");
+  await expect(title).toHaveValue("留稿保护测试页");
+  await title.fill("代办会话里的草稿标题");
+  await editor.fill("代办会话里的草稿正文");
+  const restore = page.getByRole("button", { name: "退出切换" });
+  await restore.click();
+  await stay.click();
+  await expect(restore).toBeVisible();
+  await expect(editor).toHaveText("代办会话里的草稿正文");
+  await restore.click();
+  await discard.click();
+  await expect(restore).toHaveCount(0);
+  await expect(page).toHaveURL(origin + "/");
+  await page.goto(path + "/edit");
+  await expect(title).toHaveValue("留稿保护测试页");
+  await expect(editor).not.toContainText("代办会话里的草稿正文");
+});
+
+test("Wiki 保存等待期间继续编辑，断网重试后保留最新标题和正文", async ({ context, page }) => {
+  const origin = new URL(process.env.LABTRACK_PUBLIC_URL!).origin;
+  await context.addCookies([{ name: "labtrack_session", value: process.env.LABTRACK_BROWSER_SESSION!, url: origin }]);
+  const created = await page.request.post(origin + "/api/wiki/pages", {
+    headers: { Origin: origin }, data: { title: "Wiki 等待保存" },
+  });
+  expect(created.status()).toBe(201);
+  const { id } = await created.json();
+  const url = `${origin}/wiki/pages/${id}/edit`;
+  const draftUrl = `${origin}/api/wiki/pages/${id}/draft`;
+  await page.goto(url);
+  const title = page.getByRole("textbox", { name: "标题", exact: true });
+  const editor = page.locator('[aria-label="Wiki 正文"][contenteditable="true"]');
+  const save = page.getByRole("button", { name: "保存草稿", exact: true });
+
+  const committed = Promise.withResolvers<number>();
+  const release = Promise.withResolvers<void>();
+  await page.route(draftUrl, async (route) => {
+    const response = await route.fetch();
+    committed.resolve(response.status());
+    await release.promise;
+    await route.fulfill({ response });
+  }, { times: 1 });
+  await title.fill("首个提交标题");
+  await editor.fill("首个提交正文");
+  await save.click();
+  expect(await committed.promise).toBe(200);
+  await title.fill("后续输入标题");
+  await editor.fill("后续输入正文");
+  release.resolve();
+  await expect(save).toBeEnabled();
+  await expect(title).toHaveValue("后续输入标题");
+  await expect(editor).toHaveText("后续输入正文");
+
+  await page.route(draftUrl, (route) => route.abort("internetdisconnected"), { times: 1 });
+  await save.click();
+  await expect(page.locator(".lt-wiki-main").getByRole("alert")).toBeVisible();
+  await expect(title).toHaveValue("后续输入标题");
+  const retry = page.waitForResponse(draftUrl);
+  await save.click();
+  expect((await retry).status()).toBe(200);
+  await expect(page.getByRole("heading", { name: "后续输入标题", exact: true })).toBeVisible();
+  await page.reload();
+  await expect(title).toHaveValue("后续输入标题");
+  await expect(editor).toHaveText("后续输入正文");
+});
+
+test("Wiki 中文选词结束后只查询最终文字，归档切换与清空复用目录", async ({ context, page }) => {
+  const origin = new URL(process.env.LABTRACK_PUBLIC_URL!).origin;
+  await context.addCookies([{ name: "labtrack_session", value: process.env.LABTRACK_BROWSER_SESSION!, url: origin }]);
+  const created = await page.request.post(origin + "/api/wiki/pages", {
+    headers: { Origin: origin }, data: { title: "快速搜索校准终态" },
+  });
+  expect(created.status()).toBe(201);
+  const { id } = await created.json();
+  const requests: string[] = [];
+  page.on("request", (request) => {
+    const url = new URL(request.url());
+    if (url.pathname === "/api/wiki/pages" && request.method() === "GET") requests.push(url.searchParams.get("q") ?? "");
+  });
+  await page.goto(`${origin}/wiki/pages/${id}`);
+  await expect(page.getByRole("tree", { name: "团队 Wiki 目录" }).getByText("快速搜索校准终态", { exact: true })).toBeVisible();
+  await page.clock.install();
+  const search = page.getByRole("textbox", { name: "搜索 Wiki" });
+  await search.dispatchEvent("compositionstart");
+  await search.fill("kuaisu");
+  await page.clock.runFor(400);
+  expect(requests).toEqual([""]);
+  await search.fill("快速");
+  await search.dispatchEvent("compositionend");
+  await search.fill("快速搜索");
+  await search.fill("快速搜索校准终态");
+  await page.getByRole("checkbox", { name: "显示已归档页面" }).click();
+  await page.clock.runFor(300);
+  await expect(page.getByRole("list", { name: "Wiki 搜索结果" }).getByRole("button")).toHaveText("快速搜索校准终态");
+  expect(requests).toEqual(["", "快速搜索校准终态"]);
+
+  await search.clear();
+  await page.clock.runFor(300);
+  await expect(page.getByRole("tree", { name: "团队 Wiki 目录" }).getByText("快速搜索校准终态", { exact: true })).toBeVisible();
+  expect(requests).toEqual(["", "快速搜索校准终态"]);
+});

@@ -85,6 +85,9 @@ test("三周无组会仍能连续填写周报，并发保存保留首个修改",
     await competing.goto(researchUrl(firstPath));
     await expect(summaryInput(competing)).toHaveValue("");
     await summaryInput(competing).fill(staleSummary);
+    await competing.getByRole("textbox", { name: "关键进展", exact: true }).fill("另一窗口的本地进展");
+    await competing.getByRole("button", { name: "添加下周事项" }).click();
+    await competing.getByRole("textbox", { name: "下周目标", exact: true }).fill("另一窗口的本地下周计划");
     await summaryInput(author).fill(summaries[0]);
 
     const winning = waitForWrite(author, "PUT", firstPath);
@@ -100,6 +103,19 @@ test("三周无组会仍能连续填写周报，并发保存保留首个修改",
     expect(await loser.json()).toMatchObject({ code: "STALE_VERSION" });
     await expect(competing.getByText(/记录已更新|周报已更新|请刷新/).first()).toBeVisible();
     await expect(summaryInput(competing)).toHaveValue(staleSummary);
+    await competing.getByRole("button", { name: "查看最新版" }).click();
+    await expect(competing.getByText(summaries[0], { exact: true })).toBeVisible();
+    await expect(summaryInput(competing)).toHaveValue(staleSummary);
+    await expect(competing.getByRole("textbox", { name: "关键进展", exact: true })).toHaveValue("另一窗口的本地进展");
+    await expect(competing.getByRole("textbox", { name: "下周目标", exact: true })).toHaveValue("另一窗口的本地下周计划");
+
+    await competing.getByRole("navigation", { name: "主导航" }).getByText("学生名册", { exact: true }).click();
+    const leave = competing.getByRole("alertdialog", { name: "离开编辑？" });
+    await leave.getByRole("button", { name: "继续编辑" }).click();
+    await expect(summaryInput(competing)).toHaveValue(staleSummary);
+    await competing.getByRole("button", { name: "放弃草稿并载入最新版" }).click();
+    await expect(summaryInput(competing)).toHaveValue(summaries[0]);
+    await expect(competing.getByRole("textbox", { name: "下周目标", exact: true })).toHaveCount(0);
     await author.reload();
     await expect(summaryInput(author)).toHaveValue(summaries[0]);
   });
