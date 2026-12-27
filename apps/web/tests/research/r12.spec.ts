@@ -58,7 +58,9 @@ test("导师从任务列表取消处置，从详情合并并回看来源，移�
   await list.getByRole("textbox", { name: "搜索任务标题", exact: true }).fill(data.source.title);
   const sourceLink = list.getByRole("link", { name: data.source.title, exact: true });
   await expect(sourceLink).toBeVisible();
-  const sourceRow = list.getByRole("listitem").filter({ has: sourceLink });
+  const sourceRow = list.getByRole("listitem").filter({
+    has: advisor.getByRole("link", { name: data.source.title, exact: true }),
+  });
   const cancelled = await selectAction(advisor, "合并", sourceRow);
   await cancelled.getByRole("button", { name: "取消", exact: true }).click();
   await expect(cancelled).toHaveCount(0);

@@ -148,12 +148,19 @@ test("学生视角仅显示本人任务，不显示执行人筛选，并可在�
   await expect(page.getByRole("heading", { name: "学生自建任务", exact: true })).toBeVisible();
 });
 
-test("窄屏任务工具栏无横向溢出并可交办任务", async ({ context, page }) => {
+test("900 px 和手机上任务卡片无横向溢出并可交办任务", async ({ context, page }) => {
   await context.addCookies([{ name: "labtrack_session", value: process.env.LABTRACK_BROWSER_SESSION!, url: origin }]);
-  await page.setViewportSize({ width: 390, height: 844 });
+  await page.setViewportSize({ width: 900, height: 844 });
   await page.goto(new URL("/tasks", origin).href);
 
   const list = page.getByRole("region", { name: "任务列表", exact: true });
+  await expect(list.locator("> ul > li")).toHaveCount(10);
+  await expect(list.locator(".lt-task-heading")).toBeHidden();
+  const listBoxAt900 = (await list.boundingBox())!;
+  expect(listBoxAt900.x + listBoxAt900.width).toBeLessThanOrEqual(900);
+  expect(await list.evaluate((element) => element.scrollWidth)).toBeLessThanOrEqual(Math.ceil(listBoxAt900.width));
+
+  await page.setViewportSize({ width: 390, height: 844 });
   const toolbar = list.getByRole("group", { name: "任务列表操作" });
   const assign = page.getByRole("button", { name: "交办任务", exact: true });
   await expect(assign).toBeVisible();
