@@ -6,7 +6,7 @@ import {
 import { ChevronDown, ChevronRight, SlidersHorizontal } from "lucide-react";
 import "./research.css";
 import { errorMessage } from "../../lib/api";
-import { navigate } from "../../lib/navigation";
+import { history, navigate } from "../../lib/navigation";
 import { journalHref } from "../journals/queries";
 import { researchAgendaHref } from "../people/queries";
 import { StudentProfileCard, useStudentDirectory } from "../people/StudentDirectory";
@@ -522,6 +522,8 @@ export function AdvisorBoard({ search, changeSearch }: {
       url.searchParams.set("position", student);
       if (index >= 0) url.searchParams.set("positionIndex", String(offset + index));
       navigate(url.pathname + url.search + url.hash, { replace: true });
+      // The following source link can push a new route in the same click.
+      history.flush();
     }
   }
 
