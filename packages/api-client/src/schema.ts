@@ -2277,6 +2277,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/tasks/summaries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * 分页读取当前可见的任务摘要
+         * @description 先鉴权和筛选，再按最近变更时间倒序和任务 ID 排序。总数覆盖筛选后的全部记录。
+         */
+        get: operations["listTaskSummaries"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/tasks/confirmations": {
         parameters: {
             query?: never;
@@ -2467,6 +2487,28 @@ export interface paths {
          *     状态、时间线和收件记录同事务提交。任何拒绝均不改变这些记录。
          */
         post: operations["changeTaskStatus"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/tasks/{taskId}/merge-candidates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                taskId: components["parameters"]["TaskId"];
+            };
+            cookie?: never;
+        };
+        /**
+         * 导师搜索可合并的同范围任务
+         * @description 候选须活跃且未结、无待审改期。同课题任务可由不同学生执行。独立任务须由同一名学生执行。提交时重新核验源任务和目标。
+         */
+        get: operations["listTaskMergeCandidates"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -3107,6 +3149,29 @@ export interface paths {
          *     关联不影响日志的填写状态。对尚未创建的日志提交空关联时，修订号保持为 0。
          */
         put: operations["setJournalTasks"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/journals/{studentId}/{date}/task-candidates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                studentId: components["schemas"]["PersonId"];
+                date: string;
+            };
+            cookie?: never;
+        };
+        /**
+         * 查询本人实验日志当前可关联的任务
+         * @description 仅本人在开放日期或获批编辑期间可查询。分页前筛选当前由本人执行且可读的任务，同时复核跨页所选任务。
+         */
+        get: operations["listJournalTaskCandidates"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -5540,6 +5605,28 @@ export interface components {
             /** @description 按开始时间排列的可见课题归属期间。仅列出当前有权读取的课题。 */
             topicPeriods: components["schemas"]["TaskTopicPeriod"][];
         };
+        TaskSummary: {
+            /** Format: uuid */
+            id: string;
+            title: components["schemas"]["TaskTitle"];
+            priority: components["schemas"]["TaskPriority"];
+            dueDate: components["schemas"]["TaskDueDate"];
+            status: components["schemas"]["TaskStatus"];
+            confirmation: components["schemas"]["TaskConfirmation"];
+            disposition: {
+                state: components["schemas"]["TaskDispositionState"];
+            };
+            topicId: components["schemas"]["TaskTopicId"];
+            dueToday: boolean;
+            overdue: boolean;
+            assignee: components["schemas"]["PersonRef"];
+            version: number;
+            permissions: {
+                confirm: boolean;
+                confirmAndAccept: boolean;
+                dispositionActions: components["schemas"]["TaskDispositionAction"][];
+            };
+        };
         /** @enum {string} */
         TaskTopicRequestState: "pending" | "approved" | "rejected" | "cancelled";
         TaskTopicRequest: {
@@ -5575,6 +5662,15 @@ export interface components {
             decision: "approve" | "reject" | "cancel";
             /** @description 批准时必须原样提交预览返回的范围版本，拒绝和取消可省略。 */
             scopeVersion?: components["schemas"]["TopicScopeVersion"];
+        };
+        TaskChoice: {
+            /** Format: uuid */
+            id: string;
+            title: components["schemas"]["TaskTitle"];
+            assigneeName: string;
+            dueDate: components["schemas"]["TaskDueDate"];
+            sameTitle: boolean;
+            sameLabel: boolean;
         };
         TaskDispositionRequest: {
             version: components["schemas"]["Revision"];
@@ -5960,6 +6056,13 @@ export interface components {
             /** @description 锁定时关联且当前身份仍可读取的任务 ID。 */
             taskIds: string[];
         };
+        JournalTaskLabel: {
+            /** Format: uuid */
+            id: string;
+            title: string;
+            /** @description 当前日志所有者仍可选择关联该任务。 */
+            executable: boolean;
+        };
         JournalComment: {
             /** Format: uuid */
             id: string;
@@ -5998,6 +6101,8 @@ export interface components {
             requests: components["schemas"]["JournalRequest"][];
             /** @description 从早到晚排列的不可变正文快照，包含锁定时的任务关联。首次填写锁定后从 V1 开始，后续按正文实际变更增加版本。 */
             versions: components["schemas"]["JournalVersion"][];
+            /** @description 当前关联中获权可读的任务。 */
+            tasks: components["schemas"]["JournalTaskLabel"][];
             /** @description 从早到晚排列的留言和回复。 */
             comments: components["schemas"]["JournalComment"][];
         };
@@ -8546,6 +8651,8 @@ export interface operations {
                 advisorId?: components["schemas"]["PersonId"];
                 directionId?: components["schemas"]["DirectionId"];
                 degree?: components["schemas"]["Degree"];
+                /** @description 仅返回名册公开档案字段，用于人员筛选和姓名卡。 */
+                publicOnly?: boolean;
             };
             header?: never;
             path?: never;
@@ -13405,6 +13512,9 @@ export interface operations {
                 topicId?: string;
                 /** @description 为 true 时仅返回当前响应中课题归属为空的任务，此时不能同时按课题筛选。 */
                 independent?: boolean;
+                assigneeId?: string;
+                /** @description 为 true 时须指定 assigneeId，只返回仍由该学生执行且当前调用者可读的任务。 */
+                executableOnly?: boolean;
             };
             header?: never;
             path?: never;
@@ -13552,6 +13662,45 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
+        };
+    };
+    listTaskSummaries: {
+        parameters: {
+            query?: {
+                assigneeId?: string;
+                topicId?: string;
+                independent?: boolean;
+                /** @description 任务标题子串。 */
+                q?: string;
+                state?: "not_started" | "in_progress" | "pending_review" | "returned" | "completed" | "paused" | "stopped" | "merged" | "planned";
+                confirmation?: components["schemas"]["TaskConfirmation"];
+                priority?: components["schemas"]["TaskPriority"];
+                deadline?: "today" | "overdue";
+                offset?: number;
+                limit?: number;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 当前页任务摘要及筛选总数。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["TaskSummary"][];
+                        total: number;
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["InvalidFields"];
         };
     };
     decideTaskConfirmations: {
@@ -13996,7 +14145,10 @@ export interface operations {
     };
     listTaskTopicRequests: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description 仅返回仍为待审且当前可见的指定申请。 */
+                requestId?: string;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -14392,6 +14544,42 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
+            422: components["responses"]["InvalidFields"];
+        };
+    };
+    listTaskMergeCandidates: {
+        parameters: {
+            query?: {
+                /** @description 任务标题子串。 */
+                q?: string;
+                offset?: number;
+                limit?: number;
+                /** @description 同时列出有待审改期的同范围任务，供导师打开原任务办理。裁决前不可合并。 */
+                includePendingDeadline?: boolean;
+            };
+            header?: never;
+            path: {
+                taskId: components["parameters"]["TaskId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 按筛选条件分页返回当前可选目标及总数。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["TaskChoice"][];
+                        total: number;
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
             422: components["responses"]["InvalidFields"];
         };
     };
@@ -16090,7 +16278,8 @@ export interface operations {
                      *       ],
                      *       "requests": [],
                      *       "versions": [],
-                     *       "comments": []
+                     *       "comments": [],
+                     *       "tasks": []
                      *     }
                      */
                     "application/json": components["schemas"]["JournalDetail"];
@@ -16204,7 +16393,10 @@ export interface operations {
     };
     setJournalTasks: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description 为 true 时同时返回当前关联标签。 */
+                includeTasks?: boolean;
+            };
             header: {
                 /**
                  * @description 浏览器随同源写请求发送，必须匹配部署配置中的对外来源。
@@ -16250,6 +16442,7 @@ export interface operations {
                      */
                     "application/json": {
                         revision: components["schemas"]["JournalRevision"];
+                        tasks?: components["schemas"]["JournalTaskLabel"][];
                     };
                 };
             };
@@ -16286,6 +16479,58 @@ export interface operations {
                     "application/json": components["schemas"]["ApiError"];
                 };
             };
+        };
+    };
+    listJournalTaskCandidates: {
+        parameters: {
+            query?: {
+                q?: string;
+                offset?: number;
+                limit?: number;
+                /** @description 逗号分隔的已选任务 UUID，响应只返回仍有资格的任务。 */
+                selected?: string;
+            };
+            header?: never;
+            path: {
+                studentId: components["schemas"]["PersonId"];
+                date: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description 可选任务、总数和仍有效的已选任务。 */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["JournalTaskLabel"][];
+                        total: number;
+                        selected: components["schemas"]["JournalTaskLabel"][];
+                    };
+                };
+            };
+            401: components["responses"]["Unauthorized"];
+            403: components["responses"]["Forbidden"];
+            /** @description 学生或任务不存在，或当前身份无权查看该记录。 */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    /**
+                     * @example {
+                     *       "code": "NOT_FOUND",
+                     *       "message": "记录不存在"
+                     *     }
+                     */
+                    "application/json": components["schemas"]["ApiError"];
+                };
+            };
+            409: components["responses"]["JournalConflict"];
+            422: components["responses"]["InvalidFields"];
         };
     };
     requestJournalEdit: {

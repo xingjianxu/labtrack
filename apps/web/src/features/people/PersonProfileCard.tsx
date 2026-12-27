@@ -1,6 +1,9 @@
 import { Avatar, HoverCard, Link, Text } from "@bixlab/mtone";
+import { createLink } from "@tanstack/react-router";
 import { Fragment, type ReactNode } from "react";
 import { DEGREE_LABELS, type PersonView } from "../../lib/api";
+
+const ProfileLink = createLink(Link);
 
 export type PersonProfileCardVariant = "student" | "student-roster" | "user-management";
 
@@ -68,7 +71,7 @@ export function PersonProfileCard({
       align="start"
       width={304}
       openDelay={0}
-      trigger={<Link href={`/people/${person.id}`}>{label ?? person.name}</Link>}
+      trigger={<ProfileLink to="/people/$personId" params={{ personId: person.id }}>{label ?? person.name}</ProfileLink>}
       content={
         <div className="lt-stack lt-stack--sm" role="group" aria-label={`${person.name}的资料`}>
           <div className="lt-row">

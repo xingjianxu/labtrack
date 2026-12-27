@@ -22,6 +22,8 @@ type StudentDirectoryContextValue = {
   enabled: boolean;
   snapshot: StudentDirectorySnapshot;
   ensureLoaded: () => void;
+  studentError?: string;
+  studentsLoaded: boolean;
   invalidate: () => void;
 };
 
@@ -37,6 +39,7 @@ const StudentDirectoryContext = createContext<StudentDirectoryContextValue>({
   enabled: false,
   snapshot: EMPTY_SNAPSHOT,
   ensureLoaded: NOOP,
+  studentsLoaded: false,
   invalidate: NOOP,
 });
 
@@ -48,6 +51,8 @@ export function StudentDirectoryProvider({
   children: ReactNode;
 }) {
   const [snapshot, setSnapshot] = useState<StudentDirectorySnapshot>(EMPTY_SNAPSHOT);
+  const [studentError, setStudentError] = useState<string>();
+  const [studentsLoaded, setStudentsLoaded] = useState(false);
   const statusRef = useRef<"idle" | "loading" | "loaded" | "error">("idle");
   const generationRef = useRef(0);
   const controllerRef = useRef<AbortController | null>(null);
@@ -59,16 +64,20 @@ export function StudentDirectoryProvider({
     controllerRef.current = controller;
     const generation = ++generationRef.current;
     statusRef.current = "loading";
+    setStudentError(undefined);
 
     void Promise.all([
-      listPeople({ query: { kind: "student" }, signal: controller.signal }),
-      listPeople({ query: { kind: "advisor" }, signal: controller.signal }),
+      listPeople({ query: { kind: "student", publicOnly: true }, signal: controller.signal }),
+      listPeople({ query: { kind: "advisor", publicOnly: true }, signal: controller.signal }),
       listDirections({ signal: controller.signal }),
     ])
       .then(([studentsRes, advisorsRes, directionsRes]) => {
         if (controller.signal.aborted || generation !== generationRef.current) return;
         if (!studentsRes.data) {
           statusRef.current = "error";
+          setStudentsLoaded(false);
+          setSnapshot(EMPTY_SNAPSHOT);
+          setStudentError("无法读取执行人");
           return;
         }
         const students = new Map(studentsRes.data.map((person) => [person.id.toLowerCase(), person]));
@@ -83,11 +92,15 @@ export function StudentDirectoryProvider({
           advisorNames: advisorsRes.data ? advisorNames : previous.advisorNames,
           directionNames: directionsRes.data ? directionNames : previous.directionNames,
         }));
+        setStudentsLoaded(true);
         statusRef.current = advisorsRes.data && directionsRes.data ? "loaded" : "error";
       })
       .catch(() => {
         if (!controller.signal.aborted && generation === generationRef.current) {
           statusRef.current = "error";
+          setStudentsLoaded(false);
+          setSnapshot(EMPTY_SNAPSHOT);
+          setStudentError("无法读取执行人");
         }
       });
   }, [enabled]);
@@ -116,6 +129,8 @@ export function StudentDirectoryProvider({
       generationRef.current += 1;
       statusRef.current = "idle";
       setSnapshot(EMPTY_SNAPSHOT);
+      setStudentsLoaded(false);
+      setStudentError(undefined);
     }
     return () => {
       controllerRef.current?.abort();
@@ -126,8 +141,8 @@ export function StudentDirectoryProvider({
   }, [enabled]);
 
   const value = useMemo<StudentDirectoryContextValue>(
-    () => ({ enabled, snapshot, ensureLoaded, invalidate }),
-    [enabled, snapshot, ensureLoaded, invalidate],
+    () => ({ enabled, snapshot, ensureLoaded, invalidate, studentError, studentsLoaded }),
+    [enabled, snapshot, ensureLoaded, invalidate, studentError, studentsLoaded],
   );
 
   return (
