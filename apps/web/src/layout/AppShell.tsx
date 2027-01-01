@@ -123,7 +123,13 @@ export function AppShell({
       );
     }
     return (
-      <NavSubmenu label={label} icon={icon} expanded={expanded} onExpandedChange={onExpandedChange}>
+      <NavSubmenu
+        label={label}
+        icon={icon}
+        boldWhenChildActive
+        expanded={expanded}
+        onExpandedChange={onExpandedChange}
+      >
         {items.map(({ route, active }) => (
           <NavItem key={route.href} icon={route.icon} active={active} onClick={() => navigate(route.href)}>
             {route.label}
@@ -273,6 +279,7 @@ export function AppShell({
                 <NavSubmenu
                   label="组会汇报"
                   icon={<Icon icon={Presentation} />}
+                  boldWhenChildActive
                   expanded={meetingsOpen}
                   onExpandedChange={setMeetingsOpen}
                 >
@@ -303,6 +310,7 @@ export function AppShell({
                 <NavSubmenu
                   label="成果台账"
                   icon={<Icon icon={Layers} />}
+                  boldWhenChildActive
                   expanded={resultsOpen}
                   onExpandedChange={setResultsOpen}
                 >
